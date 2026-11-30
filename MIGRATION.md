@@ -57,13 +57,13 @@ Retirement moves and ports happen in follow-up issues; no script is changed by t
 
 | Decision | Files |
 |---|---|
-| keep | 59 |
+| keep | 55 |
 | port | 0 |
 | port via module issue | 0 |
 | replaced by a module function | 21 |
 | retire | 59 |
 | retire via module issue | 0 |
-| moved to tanium-powershell (#191) | 6 |
+| moved to tanium-powershell (#191) | 10 |
 | see other issue | 1 |
 | total | 146 |
 
@@ -109,7 +109,7 @@ Module issues: #44 ChromeProfile, #45 OfficeC2R, #46 SecurityPosture, #47 Storag
 | `Scripts/FileSystem/getVPNProfileReady-Sensor.ps1` | none 7-specific (Get-Service StartType fine); bug L29 -notmatch runs against Get-Item file objects (names), not contents, so the profile check never detects false; hard-coded AnyConnect 4.x path; PSSA: none | retire (retired in #135) | Archived in #135 (see ARCHIVED.md); sensor for the IP Helper service and a VPN client profile flag; broken, the profile half of the check is a no-op, and it paired with a retired 4.x VPN client setter |
 | `Scripts/FileSystem/Read-XmlFile.ps1` | none; PSSA: none | keep | Defines Read-XmlFile, loads a file as an XmlDocument. [xml] cast of Get-Content and Test-Path behave the same on 7.x |
 | `Scripts/FileSystem/Set-AnyConnectLocalProxy.ps1` | L35 Set-Content writes UTF-8 without BOM on 7.x vs ANSI on 5.1 (harmless for this XML but bytes change); L27 hard-codes the AnyConnect 4.x ProgramData path; PSSA: none | retire (retired in #135) | Archived in #135 (see ARCHIVED.md); set AllowLocalProxyConnections in 4.x VPN client profile XMLs; obsolete product, the profile folder moved in the 5.x release so the path is gone |
-| `Scripts/FileSystem/TaniumFileHash-Package.ps1` | none after the #132 port; PSSA: none | keep (ported in #132) | Tanium package: hash of a URL-decoded file path. No powershell.exe relaunch and no LoadWithPartialName; a System32 path is rewritten to Sysnative only when a 32-bit host runs on 64-bit Windows, and the script exits 1 when no hash is written |
+| `Scripts/FileSystem/TaniumFileHash-Package.ps1` | none after the #132 port; PSSA: none | moved to tanium-powershell (#191) | Tanium package: hash of a URL-decoded file path. No powershell.exe relaunch and no LoadWithPartialName; a System32 path is rewritten to Sysnative only when a 32-bit host runs on 64-bit Windows, and the script exits 1 when no hash is written. It was ported in #132 before the move. |
 | `Scripts/FileSystem/Test-JsonFile.ps1` | L48 ConvertFrom-Json on 7.x is more lenient (accepts // comments, trailing commas in some versions) so a file can validate on 7.x that fails on 5.1; L49 valid JSON that is falsy (false, 0, empty array) outputs nothing; PSSA: none | keep | Defines Test-JsonFile, returns true/false for valid JSON. Runs on 7.x; leniency is acceptable for a validity probe (could use Test-Json on 7.x later) |
 | `Scripts/FileSystem/Test-XmlFile.ps1` | none; depends on Read-XmlFile being dot-sourced; PSSA: none | keep | Defines Test-XmlFile, returns true/false for valid XML. Pure PowerShell plus Read-XmlFile, same behaviour on 7.x |
 | `Scripts/FileSystem/Uninstall OneDrive-Package.ps1` | none 7-specific (registry provider, Start-Process fine); bugs: L48 .\taskkill.exe is cwd-relative so explorer is never stopped, L36-43 only looks for the Windows 10 inbox OneDriveSetup.exe in SysWOW64/System32, L51 deletes the user's OneDrive folder with data; PSSA: none | retire (retired in #135) | Archived in #135 (see ARCHIVED.md); uninstalled OneDrive from the Windows 10 inbox installer locations; obsolete product, current installs are per-user or under Program Files and the explorer stop step never worked |
@@ -157,11 +157,11 @@ Module issues: #44 ChromeProfile, #45 OfficeC2R, #46 SecurityPosture, #47 Storag
 | `Scripts/Network/Get-AttachedMonitorInfo-Sensor.ps1` | none (already CIM, L147-L190), PSSA: none | moved to tanium-powershell (#191) | Reports attached monitors from WMI EDID classes. Get-CimInstance against root\WMI runs unchanged on 7. Its bugs were fixed in #148 before the move. |
 | `Scripts/Network/Get-CrestronAPIData.ps1` | none, PSSA: none, Sleep alias L42 exists on Windows 7.x | keep | Reads Crestron XiO Cloud account, device, group and status data. Invoke-RestMethod with a header dictionary runs unchanged on 7 |
 | `Scripts/Network/Get-ScopeDetails-Sensor.ps1` | DhcpServer module (loads via WinPSCompat on 7 at worst), hard-coded internal DHCP server IP excluded L31, all output commented out L58-L64 | retire (retired in #140) | Archived in #140 (see ARCHIVED.md); Broken/incomplete: writes nothing to the pipeline despite the sensor name; hard-coded internal server exclusion |
-| `Scripts/Network/GetGeoIP-Sensor.ps1` | none, PSSA: none | keep (bugs fixed in #147) | Defines Get-GeoIP lookup against the ip-api.com service. Invoke-RestMethod and Write-Progress run unchanged on 7 |
+| `Scripts/Network/GetGeoIP-Sensor.ps1` | none, PSSA: none | moved to tanium-powershell (#191) | Defines Get-GeoIP lookup against the ip-api.com service. Invoke-RestMethod and Write-Progress run unchanged on 7. Its bugs were fixed in #147 before the move. |
 | `Scripts/Network/GetLocation.ps1` | none after the #133 port; PSSA: none | keep (ported in #133) | Reports street address, coordinates and public IP of the device. Uses the Windows Runtime Geolocator through a small Add-Type helper instead of System.Device, and stops with an error that says why when location is off, denied or times out; the rest is Invoke-RestMethod |
-| `Scripts/Network/GetNETFrameworkVersionScript-Package.ps1` | none for 7.x, PSSA: none, -UseBasicParsing L39 is a harmless no-op on 7, source URL pins the master branch L38 and may be stale | keep | Generates a script listing installed .NET Framework versions. Invoke-WebRequest content splitting and registry reads run unchanged on 7 |
+| `Scripts/Network/GetNETFrameworkVersionScript-Package.ps1` | none for 7.x, PSSA: none, -UseBasicParsing L39 is a harmless no-op on 7, source URL pins the master branch L38 and may be stale | moved to tanium-powershell (#191) | Generates a script listing installed .NET Framework versions. Invoke-WebRequest content splitting and registry reads run unchanged on 7 |
 | `Scripts/Network/GetTZConfiguration.ps1` | none, PSSA: none | keep | Reports time zone auto-update and NTP settings as one line. Microsoft.Win32.RegistryKey and Get-Service run unchanged on 7 Windows |
-| `Scripts/Network/GetWindowsTimeSettings-Package.ps1` | none, PSSA: none, Split(',') L70 single-char so .NET Core overload behaves the same | keep | Reports NTP server, poll interval and w32time status as one line. Registry provider, New-TimeSpan and Get-Service run unchanged on 7 |
+| `Scripts/Network/GetWindowsTimeSettings-Package.ps1` | none, PSSA: none, Split(',') L70 single-char so .NET Core overload behaves the same | moved to tanium-powershell (#191) | Reports NTP server, poll interval and w32time status as one line. Registry provider, New-TimeSpan and Get-Service run unchanged on 7 |
 | `Scripts/Network/multipleips.ps1` | PSSA: false positive (abbrev, Format-Table -a L61 is -AutoSize) | keep | Lists AD computers that share an IPv4 address in DNS. ActiveDirectory RSAT module and Compare-Object run unchanged on 7 |
 | `Scripts/Network/Protect Privacy-Package.ps1` | none for 7.x, PSSA: none, ScheduledTasks module loads natively on 7 | retire (retired in #139) | Archived in #139 (see ARCHIVED.md); Windows 10 1709-era tweak set now handled by policy (obsolete product) |
 | `Scripts/Network/Remove Bloatware RegKeys.ps1` | none for 7.x, PSSA: none, relies on unmapped HKCR: drive | retire (retired in #140) | Archived in #140 (see ARCHIVED.md); Obsolete product: keys pinned to 2017-era package versions (builds 15063 and 16299) that no longer exist |
