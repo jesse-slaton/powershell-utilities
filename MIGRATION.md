@@ -57,13 +57,13 @@ Retirement moves and ports happen in follow-up issues; no script is changed by t
 
 | Decision | Files |
 |---|---|
-| keep | 61 |
+| keep | 59 |
 | port | 0 |
 | port via module issue | 0 |
 | replaced by a module function | 21 |
 | retire | 59 |
 | retire via module issue | 0 |
-| moved to tanium-powershell (#191) | 4 |
+| moved to tanium-powershell (#191) | 6 |
 | see other issue | 1 |
 | total | 146 |
 
@@ -138,7 +138,7 @@ Module issues: #44 ChromeProfile, #45 OfficeC2R, #46 SecurityPosture, #47 Storag
 | `Scripts/General/Set-URLInfoAbout-Package.ps1` | PSSA: none. Already CIM (L32), registry .NET API; minor non-7 bug, undefined $Computer in warning (L78) | retire (retired in #138) | Archived in #138 (see ARCHIVED.md); rewrote support links to one endpoint product's 8.5 documentation (obsolete product, org-specific tweak) |
 | `Scripts/General/Show-ProcessTree-Sensor.ps1` | PSSA: none. CIM already; L38 assigns read-only automatic $pid (errors on every version), filter L39 never selects by parent | retire (retired in #138) | Archived in #138 (see ARCHIVED.md); unfinished; read-only $pid assignment and a broken filter make output unusable |
 | `Scripts/General/StuffedScopeArray.ps1` | PSSA: none. CIM already (L40); multi-address adapters break the [ipaddress] casts (L49-50) on every version | retire (retired in #138) | Archived in #138 (see ARCHIVED.md); depends on an internally staged location file under a hard-coded support-tools folder (org-specific) |
-| `Scripts/General/Test-InternetConnection-Sensor.ps1` | PSSA: none. Invoke-WebRequest .Content (L52-54) and Resolve-DnsName (DnsClient loads natively on 7.x) | keep | Defines Test-InternetConnection using Windows NCSI probe settings. Content-only web probe and DnsClient work unchanged on 7.x |
+| `Scripts/General/Test-InternetConnection-Sensor.ps1` | PSSA: none. Invoke-WebRequest .Content (L52-54) and Resolve-DnsName (DnsClient loads natively on 7.x) | moved to tanium-powershell (#191) | Defines Test-InternetConnection using Windows NCSI probe settings. Content-only web probe and DnsClient work unchanged on 7.x |
 | `Scripts/General/Test-MIAVC-Sensor.ps1` | PSSA: none. Registry .NET API only; operator string L249 matches no switch branch (L257), result always empty | retire (retired in #137) | Archived in #137 (see ARCHIVED.md); obsolete product; hard-coded to one VPN client's 4.7 version (renamed since) and the version comparison is broken |
 | `Scripts/General/test-UIforPS7.ps1` | PSSA: none. Requires an Avalonia PowerShell module for ConvertTo-AvaloniaWindow (L36-40) | retire (retired in #137) | Archived in #137 (see ARCHIVED.md); broken and incomplete; a throwaway demo with no function that depends on an unmaintained third-party UI toolkit |
 | `Scripts/General/Test-VPNConnection.ps1` | PSSA: none. Already CIM (L122, L125) | keep | Defines Test-VPNConnection, detects an active VPN adapter via CIM. CIM-only adapter checks, fine on 7.x |
@@ -154,7 +154,7 @@ Module issues: #44 ChromeProfile, #45 OfficeC2R, #46 SecurityPosture, #47 Storag
 | `Scripts/Network/ExportandUploadSecurityEvtxToS3Bucket.ps1` | Get-EventLog L49 removed in 7 (PSSA real hit), ZipFile.CreateFromDirectory on a file L52 always fails, $env:COMPUTERNAME_ L46 empty | retire (retired in #140) | Archived in #140 (see ARCHIVED.md); Broken/incomplete: the zip step always fails so nothing is ever uploaded; near-duplicate of the other event-log upload script |
 | `Scripts/Network/Find-WMIPigs.ps1` | none blocking, PSSA: none, uses Get-WinEvent L510-L511, Out-File L599 JSON becomes UTF-8 no BOM instead of UTF-16LE on 7 | keep | Traces 5 seconds of WMI activity and joins it to processes. Get-WinEvent, wevtutil, auditpol and ConvertTo-Json of flat objects run unchanged on 7 |
 | `Scripts/Network/Fix Whitelisted Apps-Sensor.ps1` | Appx cmdlets L29-L35 load only via WinPSCompat on 7, guard L29 selects nonexistent properties so the block never runs | retire (retired in #139) | Archived in #139 (see ARCHIVED.md); its if test was never true on a normal system, so it did nothing, and it targeted a discontinued preinstalled app (broken/incomplete) |
-| `Scripts/Network/Get-AttachedMonitorInfo-Sensor.ps1` | none (already CIM, L147-L190), PSSA: none | keep (bugs fixed in #148) | Reports attached monitors from WMI EDID classes. Get-CimInstance against root\WMI runs unchanged on 7 |
+| `Scripts/Network/Get-AttachedMonitorInfo-Sensor.ps1` | none (already CIM, L147-L190), PSSA: none | moved to tanium-powershell (#191) | Reports attached monitors from WMI EDID classes. Get-CimInstance against root\WMI runs unchanged on 7. Its bugs were fixed in #148 before the move. |
 | `Scripts/Network/Get-CrestronAPIData.ps1` | none, PSSA: none, Sleep alias L42 exists on Windows 7.x | keep | Reads Crestron XiO Cloud account, device, group and status data. Invoke-RestMethod with a header dictionary runs unchanged on 7 |
 | `Scripts/Network/Get-ScopeDetails-Sensor.ps1` | DhcpServer module (loads via WinPSCompat on 7 at worst), hard-coded internal DHCP server IP excluded L31, all output commented out L58-L64 | retire (retired in #140) | Archived in #140 (see ARCHIVED.md); Broken/incomplete: writes nothing to the pipeline despite the sensor name; hard-coded internal server exclusion |
 | `Scripts/Network/GetGeoIP-Sensor.ps1` | none, PSSA: none | keep (bugs fixed in #147) | Defines Get-GeoIP lookup against the ip-api.com service. Invoke-RestMethod and Write-Progress run unchanged on 7 |

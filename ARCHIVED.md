@@ -231,3 +231,5 @@ has the file.
 | `Scripts/ActiveDirectory/Get-OfficeCOMAddins-Sensor.ps1` | `Sensors/Get-OfficeCOMAddins-Sensor.ps1` | `0067638` |
 | `Scripts/General/GetBinaryTypeTaniumSensor.ps1` | `Sensors/GetBinaryTypeTaniumSensor.ps1` | `0067638` |
 | `Scripts/General/ncsidiag-Package.ps1` | `Packages/Network/ncsidiag-Package.ps1` | `0067638` |
+| `Scripts/General/Test-InternetConnection-Sensor.ps1` | `Sensors/Test-InternetConnection-Sensor.ps1` | `920ccf9` |
+| `Scripts/Network/Get-AttachedMonitorInfo-Sensor.ps1` | `Admin/Get-AttachedMonitorInfo-Sensor.ps1` | `920ccf9` |
