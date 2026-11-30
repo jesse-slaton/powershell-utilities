@@ -165,7 +165,7 @@ migrations, or targeted an obsolete product. Last commit that has them: `6944d13
 |---|---|
 | `Scripts/Network/ExportandUploadApplicationCrashEvtxToS3Bucket.ps1` | Exported 7 days of application crash events and meant to upload them to a remote bucket; the zip step always failed, so nothing was ever uploaded (broken/incomplete, near-duplicate of the Security variant). |
 | `Scripts/Network/ExportandUploadSecurityEvtxToS3Bucket.ps1` | Exported 7 days of the Security log and meant to upload it to a remote bucket; the zip step always failed, so nothing was ever uploaded (broken/incomplete, near-duplicate of the crash-event variant). |
-| `Scripts/Network/WPRtoS3Upload.ps1` | Meant to install the recorder, record 5 minutes and upload the zip to a remote bucket; it never produced an ETL file (superseded by StartWPRSession-Sensor.ps1). |
+| `Scripts/Network/WPRtoS3Upload.ps1` | Meant to install the recorder, record 5 minutes and upload the zip to a remote bucket; it never produced an ETL file (superseded by StartWPRSession-Sensor.ps1, now in jesse-slaton/tanium-powershell). |
 | `Scripts/Network/TestRestoreScript.ps1` | Wrote a sample backup JSON for an external restore script that is not in this repository (orphan test fixture, broken/incomplete). |
 | `Scripts/Network/Get-ScopeDetails-Sensor.ps1` | Collected active DHCP scopes and option 1 values, but wrote nothing to the pipeline despite its sensor name and hard-coded an internal server exclusion (broken/incomplete). |
 | `Scripts/Network/Set-DhcpNetBiosOverTcpIpOption.ps1` | Set DHCP vendor option 1 on all servers to disable NetBIOS; a one-time fleet-wide migration with a hard-coded internal server exclusion. |
@@ -237,3 +237,6 @@ has the file.
 | `Scripts/Network/GetGeoIP-Sensor.ps1` | `Admin/GetGeoIP-Sensor.ps1` | `92a18b1` |
 | `Scripts/Network/GetNETFrameworkVersionScript-Package.ps1` | `Packages/System/GetNETFrameworkVersionScript-Package.ps1` | `92a18b1` |
 | `Scripts/Network/GetWindowsTimeSettings-Package.ps1` | `Packages/System/GetWindowsTimeSettings-Package.ps1` | `92a18b1` |
+| `Scripts/Network/StartWPRSession-Sensor.ps1` | `Packages/System/StartWPRSession-Sensor.ps1` | `92f9f0e` |
+| `Scripts/System/Get-NETFrameworkCryptoSettings-Sensor.ps1` | `Sensors/Get-NETFrameworkCryptoSettings-Sensor.ps1` | `92f9f0e` |
+| `Scripts/System/Get-Sysinternals-Sensor.ps1` | `Packages/System/Get-Sysinternals-Sensor.ps1` | `92f9f0e` |
