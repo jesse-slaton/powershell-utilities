@@ -42,6 +42,8 @@ class library types.
   work. A port via row can need no 7.x change at all.
 - **retire** - moved to the archive per [ARCHIVED.md](./ARCHIVED.md), for one reason: obsolete product,
   one-time migration, superseded, org-specific, or broken/incomplete.
+- **moved to tanium-powershell (#191)** - the script now lives in jesse-slaton/tanium-powershell, which
+  owns it; see [ARCHIVED.md](./ARCHIVED.md) for its path there.
 - **see #NN** - decided in another issue.
 - **replaced by \<module\> (#NN)** - the module issue removed the script; a function in that module does its job.
 
@@ -55,12 +57,13 @@ Retirement moves and ports happen in follow-up issues; no script is changed by t
 
 | Decision | Files |
 |---|---|
-| keep | 65 |
+| keep | 61 |
 | port | 0 |
 | port via module issue | 0 |
 | replaced by a module function | 21 |
 | retire | 59 |
 | retire via module issue | 0 |
+| moved to tanium-powershell (#191) | 4 |
 | see other issue | 1 |
 | total | 146 |
 
@@ -78,8 +81,8 @@ Module issues: #44 ChromeProfile, #45 OfficeC2R, #46 SecurityPosture, #47 Storag
 | `Modules/MsiTools/Public/Get-MsiFileInfo.ps1` | none; SessionState path resolution and ordinal Hashtable are BCL/engine APIs; PSSA: none | keep | Reads MSI Property table (with optional MST transforms) as hashtable. COM through MsiComHelpers, no edition-specific constructs; CI matrix runs pwsh |
 | `Scripts/ActiveDirectory/Get-AllWorkstationsOUs.ps1` | none 7-specific; Export-Csv on 7 omits the #TYPE line (l.57, improvement); pre-existing logic bug: lastLogon filter uses a date 45 days in the future (l.42-47); PSSA: none | keep | Exports enabled workstation accounts and their OUs to CSV. ActiveDirectory RSAT module and Export-Csv are fine on 7.x |
 | `Scripts/ActiveDirectory/Get-GPProcessingTime.ps1` | none 7-specific; Get-WinEvent (l.130,138) is supported; pre-existing bug l.187 tests $unw instead of $cnw; PSSA: none | keep | Reports Group Policy processing time from GP operational events. Get-WinEvent, Test-Connection -Quiet and [xml] all run on 7.x |
-| `Scripts/ActiveDirectory/Get-OfficeAddIns-Sensor.ps1` | none; ConvertTo-Csv default still quotes all fields on 7 so the quote strip (l.75) behaves the same; PSSA: none | keep | Sensor listing registry-registered Office add-ins, pipe-delimited. Registry provider and ConvertTo-Csv only |
-| `Scripts/ActiveDirectory/Get-OfficeCOMAddins-Sensor.ps1` | none; method enumeration of .Replace on the CSV string array (l.74) works on 7; PSSA: none | keep | Sensor listing Office COM add-ins for the C2R platform hive. Registry provider and ConvertTo-Csv only |
+| `Scripts/ActiveDirectory/Get-OfficeAddIns-Sensor.ps1` | none; ConvertTo-Csv default still quotes all fields on 7 so the quote strip (l.75) behaves the same; PSSA: none | moved to tanium-powershell (#191) | Sensor listing registry-registered Office add-ins, pipe-delimited. Registry provider and ConvertTo-Csv only |
+| `Scripts/ActiveDirectory/Get-OfficeCOMAddins-Sensor.ps1` | none; method enumeration of .Replace on the CSV string array (l.74) works on 7; PSSA: none | moved to tanium-powershell (#191) | Sensor listing Office COM add-ins for the C2R platform hive. Registry provider and ConvertTo-Csv only |
 | `Scripts/ActiveDirectory/GetLastComputerPolicyRefresh.ps1` | none after the #132 port; PSSA: none | keep (ported in #132) | Reports time since last computer Group Policy refresh. Reads the Group Policy key in-process through the 64-bit registry view (no loopback Invoke-Command) and prints the day count |
 | `Scripts/ActiveDirectory/GetLastUserDetails-Package.ps1` | relaunches hard-coded sysnative powershell.exe (l.35-38), so on 7 x86 it falls back into 5.1; broken logic: literal "Domain='{0}'" filter (l.70), same newest 4624 event for every account (l.74), PSCustomObject + string concatenation fails (l.88); PSSA: false positive (abbrev -Class, -Propert) | retire (retired in #134) | Archived in #134 (see ARCHIVED.md); tried to report the most recent interactive logon per user; the output line cannot be produced and the per-user logic never worked |
 | `Scripts/ActiveDirectory/Test-InteractiveLogonUser.ps1` | calls Test-Process (l.61), which is neither built in nor defined in the repo; PSSA: none | retire (retired in #134) | Archived in #134 (see ARCHIVED.md); a function inferring interactive logon from explorer; it calls an undefined Test-Process command and cannot run anywhere |
@@ -123,11 +126,11 @@ Module issues: #44 ChromeProfile, #45 OfficeC2R, #46 SecurityPosture, #47 Storag
 | `Scripts/General/Get-Weather.ps1` | PSSA: none. Invoke-WebRequest .Content plus ConvertFrom-Json (L75, L79), no DOM parsing | keep | Returns current weather for a postal code from OpenWeatherMap. Uses only Content and JSON, behaves the same on 7.x |
 | `Scripts/General/Get-WindowsErrorCodeInfo.ps1` | PSSA: none. Invoke-WebRequest .content (L86) and ConvertFrom-Json, no DOM parsing | keep | Looks up Windows error codes in a downloaded or local JSON list. Content plus JSON only, fine on 7.x; depends on a third-party gist URL (L72) |
 | `Scripts/General/GetBetaVersions.ps1` | PSSA: none. Uses AngleSharp instead of ParsedHtml, so 7.x-safe in principle; DLL path hard-coded to a personal folder (L28); stops after parsing (L50) | retire (retired in #136) | Archived in #136 (see ARCHIVED.md); an unfinished stub with a personal hard-coded DLL path and no output; broken/incomplete |
-| `Scripts/General/GetBinaryTypeTaniumSensor.ps1` | PSSA: none. Enums, BinaryReader, File.Open (L429-431) are BCL and fine on 7.x | keep | Tanium sensor reporting 32-bit or 64-bit for listed PE files. Pure .NET BCL PE header parsing, runs unchanged on 7.x |
-| `Scripts/General/GetExplorerArch-Package.ps1` | PSSA: none. Same BCL PE parser as GetBinaryTypeTaniumSensor.ps1, path read from App Paths (L26) | retire (retired in #136) | Archived in #136 (see ARCHIVED.md); reported the bitness of one hard-coded browser; superseded by the kept binary-type sensor and misnamed |
+| `Scripts/General/GetBinaryTypeTaniumSensor.ps1` | PSSA: none. Enums, BinaryReader, File.Open (L429-431) are BCL and fine on 7.x | moved to tanium-powershell (#191) | Tanium sensor reporting 32-bit or 64-bit for listed PE files. Pure .NET BCL PE header parsing, runs unchanged on 7.x |
+| `Scripts/General/GetExplorerArch-Package.ps1` | PSSA: none. Same BCL PE parser as GetBinaryTypeTaniumSensor.ps1, path read from App Paths (L26) | retire (retired in #136) | Archived in #136 (see ARCHIVED.md); reported the bitness of one hard-coded browser; superseded by the binary-type sensor (now in tanium-powershell) and misnamed |
 | `Scripts/General/Import-WindowsErrorCode.ps1` | PSSA: none. L77, L81 use Invoke-WebRequest .AllElements (HTML DOM parsing, gone in 7.x); scraped msdn.microsoft.com URLs (L57-68) are retired pages | retire (retired in #138) | Archived in #138 (see ARCHIVED.md); scraped error codes from a retired documentation site; depends on removed DOM parsing and old page layouts; Get-WindowsErrorCodeInfo.ps1 covers the lookup |
 | `Scripts/General/move_win10.ps1` | PSSA: none. ActiveDirectory RSAT cmdlets (L292-293) fine on 7.x | retire (retired in #137) | Archived in #137 (see ARCHIVED.md); one-time migration with a hard-coded computer list and staging OU for a past Windows 10 rollout |
-| `Scripts/General/ncsidiag-Package.ps1` | PSSA: false positive (abbrev), New-Object -Type L81 resolves to -TypeName. Invoke-WebRequest .Content (L48-50), Resolve-DnsName, CIM (L69) | keep | Checks NCSI web and DNS probes and prints a one-line summary. Content-only probe, DnsClient and CIM run unchanged on 7.x |
+| `Scripts/General/ncsidiag-Package.ps1` | PSSA: false positive (abbrev), New-Object -Type L81 resolves to -TypeName. Invoke-WebRequest .Content (L48-50), Resolve-DnsName, CIM (L69) | moved to tanium-powershell (#191) | Checks NCSI web and DNS probes and prints a one-line summary. Content-only probe, DnsClient and CIM run unchanged on 7.x |
 | `Scripts/General/New-MtrWallpaper.ps1` | PSSA: none. System.Xml.XmlTextWriter (L70) exists in .NET on 7.x | keep | Sets a random custom wallpaper on a Teams Rooms system. File and XmlTextWriter calls run unchanged on 7.x |
 | `Scripts/General/Restart-DLO.ps1` | PSSA: none. Already CIM (Get-CimInstance/Invoke-CimMethod L47-49) | keep | Restarts the DLO backup client and clears user DLO settings. CIM and service cmdlets only, fine on 7.x |
 | `Scripts/General/Search-WindowsIndex.ps1` | PSSA: none. ADODB COM (L72-73) fine on 7.x | keep | Finds files by name through the Windows Search index. COM-based query runs unchanged on 7.x Windows |
