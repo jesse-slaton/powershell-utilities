@@ -229,7 +229,11 @@ has the file.
 |---|---|---|
 | `Scripts/ActiveDirectory/Get-OfficeAddIns-Sensor.ps1` | `Sensors/Get-OfficeAddIns-Sensor.ps1` | `0067638` |
 | `Scripts/ActiveDirectory/Get-OfficeCOMAddins-Sensor.ps1` | `Sensors/Get-OfficeCOMAddins-Sensor.ps1` | `0067638` |
+| `Scripts/FileSystem/TaniumFileHash-Package.ps1` | `Packages/FileSystem/TaniumFileHash-Package.ps1` | `92a18b1` |
 | `Scripts/General/GetBinaryTypeTaniumSensor.ps1` | `Sensors/GetBinaryTypeTaniumSensor.ps1` | `0067638` |
 | `Scripts/General/ncsidiag-Package.ps1` | `Packages/Network/ncsidiag-Package.ps1` | `0067638` |
 | `Scripts/General/Test-InternetConnection-Sensor.ps1` | `Sensors/Test-InternetConnection-Sensor.ps1` | `920ccf9` |
 | `Scripts/Network/Get-AttachedMonitorInfo-Sensor.ps1` | `Admin/Get-AttachedMonitorInfo-Sensor.ps1` | `920ccf9` |
+| `Scripts/Network/GetGeoIP-Sensor.ps1` | `Admin/GetGeoIP-Sensor.ps1` | `92a18b1` |
+| `Scripts/Network/GetNETFrameworkVersionScript-Package.ps1` | `Packages/System/GetNETFrameworkVersionScript-Package.ps1` | `92a18b1` |
+| `Scripts/Network/GetWindowsTimeSettings-Package.ps1` | `Packages/System/GetWindowsTimeSettings-Package.ps1` | `92a18b1` |

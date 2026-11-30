@@ -21,8 +21,8 @@
 
 .NOTES
     Requires administrator rights. Works in Windows PowerShell 5.1 and PowerShell 7.
-    GetWindowsTimeSettings-Package.ps1 and GetTZConfiguration.ps1 report on these
-    settings.
+    GetTZConfiguration.ps1 reports on these settings, as does
+    GetWindowsTimeSettings-Package.ps1, now in jesse-slaton/tanium-powershell.
 #>
 # Set the time server to time.windows.com
 Set-ItemProperty -Path HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Parameters -Name NtpServer -Value "time.windows.com,0x9" -Type String
