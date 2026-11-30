@@ -217,3 +217,17 @@ that has them: `b526c9d88c5b`.
 | `Scripts/System/HWImageInfoSensor.ps1` | Reported imaging details from a registry key written only by an internal imaging process (org-specific). |
 | `Scripts/System/parseCBSCSV.ps1` | Converted a parsed servicing CSV into pipe-delimited age lines; broken/incomplete, it consumed a hard-coded CSV produced by a parser that is not in this repository. |
 | `Scripts/System/SetBackupServerHostAddresses.ps1` | Rewrote the backup server list in VPN client profiles; org-specific, with hard-coded organization match text and a VPN host list, targeting a pre-rename VPN client profile folder. |
+
+## Moved to tanium-powershell (#191, 2026-11)
+
+These Tanium sensors and packages now live in
+[jesse-slaton/tanium-powershell](https://github.com/jesse-slaton/tanium-powershell), which owns them
+from here on: change them there, not here. Each row gives the path there and the last commit here that
+has the file.
+
+| Path | Now in tanium-powershell | Last commit here |
+|---|---|---|
+| `Scripts/ActiveDirectory/Get-OfficeAddIns-Sensor.ps1` | `Sensors/Get-OfficeAddIns-Sensor.ps1` | `0067638` |
+| `Scripts/ActiveDirectory/Get-OfficeCOMAddins-Sensor.ps1` | `Sensors/Get-OfficeCOMAddins-Sensor.ps1` | `0067638` |
+| `Scripts/General/GetBinaryTypeTaniumSensor.ps1` | `Sensors/GetBinaryTypeTaniumSensor.ps1` | `0067638` |
+| `Scripts/General/ncsidiag-Package.ps1` | `Packages/Network/ncsidiag-Package.ps1` | `0067638` |
