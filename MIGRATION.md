@@ -57,13 +57,13 @@ Retirement moves and ports happen in follow-up issues; no script is changed by t
 
 | Decision | Files |
 |---|---|
-| keep | 55 |
+| keep | 52 |
 | port | 0 |
 | port via module issue | 0 |
 | replaced by a module function | 21 |
 | retire | 59 |
 | retire via module issue | 0 |
-| moved to tanium-powershell (#191) | 10 |
+| moved to tanium-powershell (#191) | 13 |
 | see other issue | 1 |
 | total | 146 |
 
@@ -167,10 +167,10 @@ Module issues: #44 ChromeProfile, #45 OfficeC2R, #46 SecurityPosture, #47 Storag
 | `Scripts/Network/Remove Bloatware RegKeys.ps1` | none for 7.x, PSSA: none, relies on unmapped HKCR: drive | retire (retired in #140) | Archived in #140 (see ARCHIVED.md); Obsolete product: keys pinned to 2017-era package versions (builds 15063 and 16299) that no longer exist |
 | `Scripts/Network/Revert Changes.ps1` | Add-AppxPackage L41 loads only via WinPSCompat on 7 | retire (retired in #139) | Archived in #139 (see ARCHIVED.md); partial undo of the retired debloat and privacy scripts (obsolete product) |
 | `Scripts/Network/Set-DhcpNetBiosOverTcpIpOption.ps1` | DhcpServer module (loads via WinPSCompat on 7 at worst), hard-coded internal DHCP server IP excluded L37, [Environment]::Exit L69 kills the host | retire (retired in #140) | Archived in #140 (see ARCHIVED.md); One-time migration: a single fleet-wide DHCP server option change with a hard-coded internal server exclusion |
-| `Scripts/Network/StartWPRSession-Sensor.ps1` | none, PSSA: none | keep (bugs fixed in #147) | Records a WPR trace for a set duration to an ETL file. Wpr.exe via Start-Process runs unchanged on 7 |
+| `Scripts/Network/StartWPRSession-Sensor.ps1` | none, PSSA: none | moved to tanium-powershell (#191) | Records a WPR trace for a set duration to an ETL file. Wpr.exe via Start-Process runs unchanged on 7. Its bugs were fixed in #147 before the move. |
 | `Scripts/Network/Stop Edge PDF.ps1` | none for 7.x, PSSA: none, relies on unmapped HKCR: drive and Set-Item L56 does not rename the key | retire (retired in #139) | Archived in #139 (see ARCHIVED.md); targeted the legacy browser engine's AppX ProgID, and the key-rename logic was broken (obsolete product) |
 | `Scripts/Network/TestRestoreScript.ps1` | none, PSSA: none, Set-Content L32 writes UTF-8 no BOM on 7 | retire (retired in #140) | Archived in #140 (see ARCHIVED.md); Broken/incomplete: orphan test fixture for a restore script that is not in this repository |
-| `Scripts/Network/WPRtoS3Upload.ps1` | none for 7.x, PSSA: none, wpr.exe arguments L58 are not valid WPR syntax and /stop is never called | retire (retired in #140) | Archived in #140 (see ARCHIVED.md); Superseded: the kept recording sensor does the recording correctly and this one never produces an ETL file |
+| `Scripts/Network/WPRtoS3Upload.ps1` | none for 7.x, PSSA: none, wpr.exe arguments L58 are not valid WPR syntax and /stop is never called | retire (retired in #140) | Archived in #140 (see ARCHIVED.md); Superseded: the recording sensor (now in tanium-powershell) does the recording correctly and this one never produces an ETL file |
 | `Scripts/Office/ChangeOLP.ps1` | none 7-specific (WinForms and Add-Type MemberDefinition fine on Windows 7.x); L121 Out-File writes UTF-8 no BOM on 7.x vs UTF-16LE on 5.1 (ODT reads both); dialog text mentions Skype for Business; PSSA: none | keep | WinForms dialog to add or remove an Office 365 language pack. WinForms, registry and ODT setup.exe all work under pwsh on Windows; optional: pin -Encoding utf8 on L121 |
 | `Scripts/Office/Get-Bitness.ps1` | none; PSSA: none | replaced by OfficeC2R (#45) | Removed in #45: `Get-Bitness` in `Modules/OfficeC2R` reports the current process as x86 or x64 |
 | `Scripts/Office/Get-Office365Channel.ps1` | none (Microsoft.Win32.RegistryKey OpenBaseKey is BCL on 7.x); PSSA: none | replaced by OfficeC2R (#45) | Removed in #45: `Get-OfficeC2RChannel` (alias `Get-Office365Channel`) reads the channel through the 64-bit registry view |
@@ -197,10 +197,10 @@ Module issues: #44 ChromeProfile, #45 OfficeC2R, #46 SecurityPosture, #47 Storag
 | `Scripts/System/DetectSSD.ps1` | PSSA: none. Add-Type of BCL-only P/Invoke C# (l.26-342) compiles on 7.x; all members private, Main never invoked, so the script does nothing | retire (retired in #47) | Archived in #47 (see ARCHIVED.md); it never ran its checks, and `Test-SSD` runs the same two |
 | `Scripts/System/Get-LoadAvg.ps1` | PSSA: none. Already #Requires -Version 7.0 (l.1) with ForEach-Object -Parallel and CIM, no 7.x blockers. Not 7-specific: hard-coded internal computer-name filter (l.35), divides 11 samples by 10 (l.46-57) | keep | Average CPU load across matching AD computers. Already 7-only; the hard-coded filter and the sample-count average are pre-existing bugs, not 7.x blockers |
 | `Scripts/System/Get-MalformedPathEntries-Sensor.ps1` | PSSA: none. Regex split, System.IO, Test-Path only; fine on 7.x | keep (ported in #48) | Sensor: a thin wrapper around `Get-MalformedPathEntry` in `Modules/PathRepair`, kept at this path because a deployment tool runs it by name. Prints one sensor-error line and exits 1 when the module cannot load or PATH cannot be analyzed |
-| `Scripts/System/Get-NETFrameworkCryptoSettings-Sensor.ps1` | none after the #132 port; PSSA: none | keep (ported in #132) | Reports .NET Framework TLS and strong-crypto registry values. Reads through the 64-bit registry view instead of relaunching a 32-bit host into Windows PowerShell |
+| `Scripts/System/Get-NETFrameworkCryptoSettings-Sensor.ps1` | none after the #132 port; PSSA: none | moved to tanium-powershell (#191) | Reports .NET Framework TLS and strong-crypto registry values. Reads through the 64-bit registry view instead of relaunching a 32-bit host into Windows PowerShell. It was ported in #132 before the move. |
 | `Scripts/System/Get-OSArchitecture.ps1` | PSSA: none. Get-CimInstance (l.54), fine on 7.x. The catch rethrows (l.69-71); #147 replaced the [Environment]::Exit that ended the host | keep (bugs fixed in #147) | Reports OS architecture from Win32_Processor AddressWidth. CIM-only, runs on 7.x unchanged |
 | `Scripts/System/Get-SMART.ps1` | PSSA: none. CIM read (l.37) fine; self-elevation hard-codes powershell.exe (l.33) so a 7.x run relaunches in Windows PowerShell | replaced by StorageHealth (#47) | Removed in #47: `Get-SmartAttribute` returns the raw SMART attribute table per disk as objects, without the powershell.exe self-elevation |
-| `Scripts/System/Get-Sysinternals-Sensor.ps1` | PSSA: none. Invoke-WebRequest -UseBasicParsing (l.48) is a no-op on 7.x; Expand-Archive, Stop-Process fine | keep | Downloads Sysinternals Suite and extracts to a local bin folder. Web download, archive and process cmdlets all present on 7.x |
+| `Scripts/System/Get-Sysinternals-Sensor.ps1` | PSSA: none. Invoke-WebRequest -UseBasicParsing (l.48) is a no-op on 7.x; Expand-Archive, Stop-Process fine | moved to tanium-powershell (#191) | Downloads Sysinternals Suite and extracts to a local bin folder. Web download, archive and process cmdlets all present on 7.x |
 | `Scripts/System/Get-WMIActivityTrace.ps1` | PSSA: none. Get-WinEvent (l.149-150), wevtutil/auditpol, BCL Add-Type, Install-Module -AcceptLicense all fine on 7.x. Typo $processbefore (l.115) not 7.x-specific | keep | Traces WMI activity 3 minutes, joins with process audit events. Uses Get-WinEvent not Get-EventLog; no removed APIs |
 | `Scripts/System/getfailedinstalllogs.ps1` | PSSA: none. Test-NetConnection, Get-ChildItem fine on 7.x; remote result never used (l.30); pings $computers not $Computer (l.29) | retire (retired in #144) | Archived in #144 (see ARCHIVED.md); org-specific, hard-codes an internal computer name and an internal tooling log path |
 | `Scripts/System/HWImageInfoSensor.ps1` | PSSA: none. Registry read and Write-Host fine on 7.x; Write-Host -ErrorAction Stop (l.40,44) is meaningless on every version | retire (retired in #144) | Archived in #144 (see ARCHIVED.md); org-specific, reads a registry key written only by an internal imaging process |
