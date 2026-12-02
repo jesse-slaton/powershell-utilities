@@ -240,5 +240,6 @@ has the file.
 | `Scripts/Network/GetNETFrameworkVersionScript-Package.ps1` | `Packages/System/GetNETFrameworkVersionScript-Package.ps1` | `92a18b1` |
 | `Scripts/Network/GetWindowsTimeSettings-Package.ps1` | `Packages/System/GetWindowsTimeSettings-Package.ps1` | `92a18b1` |
 | `Scripts/Network/StartWPRSession-Sensor.ps1` | `Packages/System/StartWPRSession-Sensor.ps1` | `92f9f0e` |
+| `Scripts/Office/GetOfficeVersion-Package.ps1` | `Packages/Office/GetOfficeVersion-Package.ps1` | `d00a7a0` |
 | `Scripts/System/Get-NETFrameworkCryptoSettings-Sensor.ps1` | `Sensors/Get-NETFrameworkCryptoSettings-Sensor.ps1` | `92f9f0e` |
 | `Scripts/System/Get-Sysinternals-Sensor.ps1` | `Packages/System/Get-Sysinternals-Sensor.ps1` | `92f9f0e` |

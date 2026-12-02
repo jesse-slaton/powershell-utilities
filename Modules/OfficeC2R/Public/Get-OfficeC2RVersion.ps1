@@ -20,8 +20,8 @@ function Get-OfficeC2RVersion {
         downloads nothing. A failed download is a terminating
         error. Read-only on this computer.
 
-        Replaces the logic of Scripts/Office/GetOfficeVersion-Package.ps1, which is now a
-        thin wrapper that saves this output as CLIXML.
+        Formerly a standalone package script (now in tanium-powershell) that saved this
+        output as CLIXML.
 
     .EXAMPLE
         Get-OfficeC2RVersion
