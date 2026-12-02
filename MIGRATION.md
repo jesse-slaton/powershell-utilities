@@ -45,7 +45,7 @@ class library types.
 - **moved to tanium-powershell (#191)** - the script now lives in jesse-slaton/tanium-powershell, which
   owns it; see [ARCHIVED.md](./ARCHIVED.md) for its path there.
 - **moved to tanium-powershell (#213)** - as above, moved under #213; the drive-health sensor now lives
-  there as a package plus a sensor, and the shadow-storage package lives there too.
+  there as a package plus a sensor, and the shadow-storage and Office-version packages live there too.
 - **see #NN** - decided in another issue.
 - **replaced by \<module\> (#NN)** - the module issue removed the script; a function in that module does its job.
 
@@ -59,14 +59,14 @@ Retirement moves and ports happen in follow-up issues; no script is changed by t
 
 | Decision | Files |
 |---|---|
-| keep | 50 |
+| keep | 49 |
 | port | 0 |
 | port via module issue | 0 |
 | replaced by a module function | 21 |
 | retire | 59 |
 | retire via module issue | 0 |
 | moved to tanium-powershell (#191) | 13 |
-| moved to tanium-powershell (#213) | 2 |
+| moved to tanium-powershell (#213) | 3 |
 | see other issue | 1 |
 | total | 146 |
 
@@ -182,7 +182,7 @@ Module issues: #44 ChromeProfile, #45 OfficeC2R, #46 SecurityPosture, #47 Storag
 | `Scripts/Office/Get-ProcessBitness-Sensor.ps1` | none 7-specific (Get-Process -Module fine); L76 calls Test-Process, which is defined nowhere in the repo, so the function always fails; PSSA: none | retire (retired in #141) | Archived in #141 (see ARCHIVED.md); broken/incomplete; depends on an undefined Test-Process helper and has never run as committed |
 | `Scripts/Office/GetOffice365Bitness.ps1` | none (BCL registry API); PSSA: none | replaced by OfficeC2R (#45) | Removed in #45: `Get-OfficeC2RBitness` (alias `Get-OfficeClickToRunBitness`) reads the Office platform through the 64-bit registry view |
 | `Scripts/Office/GetOffice365Channel-Package.ps1` | L27-33 sysnative powershell.exe relaunch forces 5.1; PSSA: none | retire (retired in #45) | Archived in #45 (see ARCHIVED.md); `Get-OfficeC2RChannel` does the same job without the powershell.exe relaunch |
-| `Scripts/Office/GetOfficeVersion-Package.ps1` | L35 ConvertFrom-Json on 7.x auto-converts ISO-8601 date strings to DateTime (releaseDate here is 'yyyy MMM dd' so L41 ParseExact still works, but any ISO field changes type); Invoke-WebRequest -UseBasicParsing fine; L52/L55 Compress/Expand without -Force error on rerun; depends on a third-party API; PSSA: none | keep (ported in #45) | Tanium package: a thin wrapper that imports the OfficeC2R module, calls `Get-OfficeC2RVersion` and exports the result to FilteredVersions.xml |
+| `Scripts/Office/GetOfficeVersion-Package.ps1` | L35 ConvertFrom-Json on 7.x auto-converts ISO-8601 date strings to DateTime (releaseDate here is 'yyyy MMM dd' so L41 ParseExact still works, but any ISO field changes type); Invoke-WebRequest -UseBasicParsing fine; L52/L55 Compress/Expand without -Force error on rerun; depends on a third-party API; PSSA: none | moved to tanium-powershell (#213) | Tanium package: was a thin wrapper that imported the OfficeC2R module, called `Get-OfficeC2RVersion` and exported the result to FilteredVersions.xml (ported in #45); moved to tanium-powershell in #213 (see ARCHIVED.md) |
 | `Scripts/Office/MigrateOffice.ps1` | L56 Write-Host -Level is invalid on every version (real PSSA hit); L44/L51 -Message binds to -Object (works); L126 PSSA: false positive (XmlTextWriter.Create resolves to XmlWriter.Create); L133 Set-Content encoding differs (UTF-8 no BOM on 7.x), harmless; L77 hard-codes an organization name in the Company setting; L88 .split on null when the registry value is missing | retire (retired in #141) | Archived in #141 (see ARCHIVED.md); one-time migration from the MSI build to the click-to-run build and from 32-bit to 64-bit, with a hard-coded organization Company value |
 | `Scripts/Office/Set-OneBaseRetrievalButtonValue.ps1` | L40 Set-Content writes UTF-8 no BOM on 7.x vs ANSI on 5.1 (bytes of the .config change); L40 case-sensitive Replace after case-insensitive -match; PSSA: none | retire (retired in #141) | Archived in #141 (see ARCHIVED.md); obsolete product; edited a third-party document-management add-in's Office 2016 integration folder, an org-specific setting |
 | `Scripts/Office/SwitchOfficeC2RChannel.ps1` | PSSA: false positive (Set-ItemProperty -Type is a registry provider dynamic param, L79/L83); not 7-specific bugs: L73-75 channel GUIDs mismatched (MonthlyEnterprise maps to Current Preview, SemiAnnual to SAE Preview, Beta to SAE, per the GUID table in Get-Office365Channel.ps1), L46 Test-OfficeCdnConnectivity is never called, L81-82 create empty HKCU policy keys, L85 Set-Location $PSScriptRoot unneeded | replaced by OfficeC2R (#45) | Removed in #45: `Set-OfficeC2RChannel` writes the channel with the correct channel GUIDs and stops with an error on failure |
