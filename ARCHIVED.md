@@ -230,6 +230,7 @@ has the file.
 | `Scripts/ActiveDirectory/Get-OfficeAddIns-Sensor.ps1` | `Sensors/Get-OfficeAddIns-Sensor.ps1` | `0067638` |
 | `Scripts/ActiveDirectory/Get-OfficeCOMAddins-Sensor.ps1` | `Sensors/Get-OfficeCOMAddins-Sensor.ps1` | `0067638` |
 | `Scripts/FileSystem/Get-DriveHealthStats2-Sensor.ps1` | `Packages/FileSystem/Export-DriveHealthStats2-Package.ps1` and `Sensors/Get-DriveHealthStats2-Sensor.ps1` | `759837f` |
+| `Scripts/FileSystem/GetSystemDriveShadowStorageMaxSize-Package.ps1` | `Packages/FileSystem/GetSystemDriveShadowStorageMaxSize-Package.ps1` | `93aca64` |
 | `Scripts/FileSystem/TaniumFileHash-Package.ps1` | `Packages/FileSystem/TaniumFileHash-Package.ps1` | `92a18b1` |
 | `Scripts/General/GetBinaryTypeTaniumSensor.ps1` | `Sensors/GetBinaryTypeTaniumSensor.ps1` | `0067638` |
 | `Scripts/General/ncsidiag-Package.ps1` | `Packages/Network/ncsidiag-Package.ps1` | `0067638` |
