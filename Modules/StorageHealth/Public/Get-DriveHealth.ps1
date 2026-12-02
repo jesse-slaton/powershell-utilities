@@ -20,8 +20,8 @@ function Get-DriveHealth {
         letter.
 
         Merges Scripts/FileSystem/Get-DriveHealthStats.ps1 (the Wmi path) and
-        Scripts/FileSystem/Get-DriveHealthStats2-Sensor.ps1 (the Smartctl path, now a thin
-        wrapper around this function). Fixed on the way: each attribute is read from its own
+        Scripts/FileSystem/Get-DriveHealthStats2-Sensor.ps1 (the Smartctl path; that sensor
+        now lives in tanium-powershell). Fixed on the way: each attribute is read from its own
         record (the old Wmi script put the last attribute's value in every column and carried
         values over from the previous disk), and every drive is reported (the old sensor kept
         only the last drive).
