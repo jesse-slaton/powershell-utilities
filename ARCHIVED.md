@@ -218,7 +218,7 @@ that has them: `b526c9d88c5b`.
 | `Scripts/System/parseCBSCSV.ps1` | Converted a parsed servicing CSV into pipe-delimited age lines; broken/incomplete, it consumed a hard-coded CSV produced by a parser that is not in this repository. |
 | `Scripts/System/SetBackupServerHostAddresses.ps1` | Rewrote the backup server list in VPN client profiles; org-specific, with hard-coded organization match text and a VPN host list, targeting a pre-rename VPN client profile folder. |
 
-## Moved to tanium-powershell (#191 and #213, 2026-11)
+## Moved to tanium-powershell (#191, 2026-11; #213, 2026-12)
 
 These Tanium sensors and packages now live in
 [jesse-slaton/tanium-powershell](https://github.com/jesse-slaton/tanium-powershell), which owns them

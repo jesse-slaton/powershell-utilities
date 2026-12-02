@@ -19,9 +19,8 @@ function Get-DriveHealth {
         SerialNumber, BusType and FirmwareVersion come from the disk that holds the drive
         letter.
 
-        Merges Scripts/FileSystem/Get-DriveHealthStats.ps1 (the Wmi path) and
-        Scripts/FileSystem/Get-DriveHealthStats2-Sensor.ps1 (the Smartctl path; that sensor
-        now lives in tanium-powershell). Fixed on the way: each attribute is read from its own
+        Merges the old Wmi drive-health script and the old Smartctl drive-health sensor (that
+        sensor now lives in tanium-powershell). Fixed on the way: each attribute is read from its own
         record (the old Wmi script put the last attribute's value in every column and carried
         values over from the previous disk), and every drive is reported (the old sensor kept
         only the last drive).
