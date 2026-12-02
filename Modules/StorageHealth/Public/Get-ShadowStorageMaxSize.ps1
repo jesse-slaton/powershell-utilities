@@ -12,9 +12,8 @@ function Get-ShadowStorageMaxSize {
         A missing volume or shadow storage association, or a failed CIM query, is a
         terminating error.
 
-        Formerly a standalone package script (now in tanium-powershell).
-        Win32_ShadowStorage cannot be read from
-        32-bit PowerShell on 64-bit Windows ("Initialization failure"); the former script
+        Formerly a standalone package script (now in tanium-powershell). Win32_ShadowStorage
+        cannot be read from 32-bit PowerShell on 64-bit Windows ("Initialization failure"); the former script
         re-ran itself in the 64-bit Windows PowerShell (sysnative powershell.exe) for that
         reason. This function asks WMI for the 64-bit provider instead, so it answers in the
         calling process from either bitness and from PowerShell 7 as well.
