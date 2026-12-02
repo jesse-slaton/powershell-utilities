@@ -45,7 +45,7 @@ class library types.
 - **moved to tanium-powershell (#191)** - the script now lives in jesse-slaton/tanium-powershell, which
   owns it; see [ARCHIVED.md](./ARCHIVED.md) for its path there.
 - **moved to tanium-powershell (#213)** - as above, moved under #213; the drive-health sensor now lives
-  there as a package plus a sensor.
+  there as a package plus a sensor, and the shadow-storage package lives there too.
 - **see #NN** - decided in another issue.
 - **replaced by \<module\> (#NN)** - the module issue removed the script; a function in that module does its job.
 
@@ -59,14 +59,14 @@ Retirement moves and ports happen in follow-up issues; no script is changed by t
 
 | Decision | Files |
 |---|---|
-| keep | 51 |
+| keep | 50 |
 | port | 0 |
 | port via module issue | 0 |
 | replaced by a module function | 21 |
 | retire | 59 |
 | retire via module issue | 0 |
 | moved to tanium-powershell (#191) | 13 |
-| moved to tanium-powershell (#213) | 1 |
+| moved to tanium-powershell (#213) | 2 |
 | see other issue | 1 |
 | total | 146 |
 
@@ -108,7 +108,7 @@ Module issues: #44 ChromeProfile, #45 OfficeC2R, #46 SecurityPosture, #47 Storag
 | `Scripts/FileSystem/Get-DriveHealthStats.ps1` | none 7-specific (Get-Disk, Get-CimInstance fine); bugs: L57 switches on $result.AttrID instead of $r.AttrID so every column gets the last attribute, values leak across disks, L58-62 ToString() -eq $null never true; L79 ft output not objects; PSSA: false positive (abbrev, ft -a) | replaced by StorageHealth (#47) | Removed in #47: `Get-DriveHealth` returns one object per fixed drive with each attribute in its own property, fixing the column bug |
 | `Scripts/FileSystem/Get-DriveHealthStats2-Sensor.ps1` | none 7-specific (CIM, smartctl.exe, Write-Host to information stream behaves as on 5.1); bug: L31 resets $attributes per drive so only the last drive is reported, L36-37 re-run Get-Partition per attribute; needs smartctl on PATH; PSSA: false positive (abbrev, Add-Member -in/-m) | moved to tanium-powershell (#213) | Sensor: was a thin wrapper around `Get-DriveHealth -Source Smartctl` in `Modules/StorageHealth` (ported in #47); moved to tanium-powershell in #213 as a package plus a sensor (see ARCHIVED.md). It wrote one line per drive (the old script wrote only the last), and one sensor-error line with exit 1 when the module or the drive health could not be read |
 | `Scripts/FileSystem/Get-WiredLANProfile.ps1` | none 7-specific (Set-Service -Status Running supported on 7.x); bug L64 stray '$' after the catch block runs as a command and errors ('The term $ is not recognized', verified with pwsh) whenever dot3svc was not running; L69 index error when no profile; PSSA: none | keep | Outputs first wired LAN 802.1X profile and dot3svc status. netsh parsing and Set-Service run on 7.x unchanged; the stray token at L64 and the empty-profile case are pre-existing bugs, not 7.x blockers |
-| `Scripts/FileSystem/GetSystemDriveShadowStorageMaxSize-Package.ps1` | L27-33 32-bit relaunch hard-codes powershell.exe via sysnative (relaunches into 5.1; from 32-bit pwsh $PSHome is under Program Files (x86) so the path rewrite yields a missing powershell.exe); CIM queries fine; PSSA: none | keep (ported in #47) | Package: a thin wrapper around `Get-ShadowStorageMaxSize` in `Modules/StorageHealth`, kept at this path because a deployment tool runs it by name |
+| `Scripts/FileSystem/GetSystemDriveShadowStorageMaxSize-Package.ps1` | L27-33 32-bit relaunch hard-codes powershell.exe via sysnative (relaunches into 5.1; from 32-bit pwsh $PSHome is under Program Files (x86) so the path rewrite yields a missing powershell.exe); CIM queries fine; PSSA: none | moved to tanium-powershell (#213) | Package: was a thin wrapper around `Get-ShadowStorageMaxSize` in `Modules/StorageHealth` (ported in #47); moved to tanium-powershell in #213 (see ARCHIVED.md) |
 | `Scripts/FileSystem/getVPNProfileReady-Sensor.ps1` | none 7-specific (Get-Service StartType fine); bug L29 -notmatch runs against Get-Item file objects (names), not contents, so the profile check never detects false; hard-coded AnyConnect 4.x path; PSSA: none | retire (retired in #135) | Archived in #135 (see ARCHIVED.md); sensor for the IP Helper service and a VPN client profile flag; broken, the profile half of the check is a no-op, and it paired with a retired 4.x VPN client setter |
 | `Scripts/FileSystem/Read-XmlFile.ps1` | none; PSSA: none | keep | Defines Read-XmlFile, loads a file as an XmlDocument. [xml] cast of Get-Content and Test-Path behave the same on 7.x |
 | `Scripts/FileSystem/Set-AnyConnectLocalProxy.ps1` | L35 Set-Content writes UTF-8 without BOM on 7.x vs ANSI on 5.1 (harmless for this XML but bytes change); L27 hard-codes the AnyConnect 4.x ProgramData path; PSSA: none | retire (retired in #135) | Archived in #135 (see ARCHIVED.md); set AllowLocalProxyConnections in 4.x VPN client profile XMLs; obsolete product, the profile folder moved in the 5.x release so the path is gone |
