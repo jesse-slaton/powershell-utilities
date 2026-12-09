@@ -205,7 +205,7 @@ Describe 'PowerShell standards: the entry point fails and says why' {
     It 'exits 1 and names a baseline entry that no longer occurs' {
         $clean = "function Test-Probe {`n    `$probe = 1`n}`n"
         $repository = New-StandardsRepository -Name 'stale' `
-            -Baseline "@{ 'Clean.ps1' = @('PSAvoidTrailingWhitespace') }" -Files @()
+            -Baseline "@{ 'Clean.ps1' = @{ 'PSAvoidTrailingWhitespace' = 1 } }" -Files @()
         Set-Content -LiteralPath (Join-Path $repository 'Clean.ps1') -Value $clean -NoNewline
         & git -C $repository add --all
 

@@ -213,23 +213,42 @@ if ($MyInvocation.InvocationName -ne '.') {
     $violation = @(Get-LayoutViolation -RepositoryRoot $repositoryRoot)
     $baseline = Get-StandardsBaseline -RepositoryRoot $repositoryRoot
 
-    $unknown = @()
-    $knownFinding = @()
+    # The baseline records how many times a file and rule pair occurs, not only that it occurs:
+    # a second violation of the same rule in the same file is a new violation, and it must fail.
+    $actual = @{}
     foreach ($finding in $violation) {
-        $listed = $baseline.ContainsKey($finding.Path) -and ($baseline[$finding.Path] -contains $finding.Rule)
-        if ($listed) {
-            $knownFinding += $finding
-        } else {
-            $unknown += $finding
+        $key = '{0}|{1}' -f $finding.Path, $finding.Rule
+        if (-not $actual.ContainsKey($key)) { $actual[$key] = 0 }
+        $actual[$key]++
+    }
+
+    $allowed = @{}
+    foreach ($file in $baseline.Keys) {
+        foreach ($rule in $baseline[$file].Keys) {
+            $allowed['{0}|{1}' -f $file, $rule] = [int]$baseline[$file][$rule]
         }
     }
 
-    $stale = foreach ($file in $baseline.Keys) {
-        foreach ($rule in $baseline[$file]) {
-            $still = $violation | Where-Object { $_.Path -eq $file -and $_.Rule -eq $rule }
-            if (-not $still) {
-                "$file $rule"
+    $knownFinding = @()
+    $unknown = @()
+    foreach ($key in $actual.Keys) {
+        $limit = if ($allowed.ContainsKey($key)) { $allowed[$key] } else { 0 }
+        $seen = $actual[$key]
+        $matching = @($violation | Where-Object { '{0}|{1}' -f $_.Path, $_.Rule -eq $key })
+        if ($seen -le $limit) {
+            $knownFinding += $matching
+        } else {
+            if ($limit -gt 0) {
+                $knownFinding += $matching[0..($limit - 1)]
             }
+            $unknown += $matching[$limit..($seen - 1)]
+        }
+    }
+
+    $stale = foreach ($key in $allowed.Keys) {
+        $seen = if ($actual.ContainsKey($key)) { $actual[$key] } else { 0 }
+        if ($seen -lt $allowed[$key]) {
+            '{0} (baseline {1}, found {2})' -f ($key -replace '\|', ' '), $allowed[$key], $seen
         }
     }
 
@@ -239,15 +258,15 @@ if ($MyInvocation.InvocationName -ne '.') {
 
     if ($unknown.Count -gt 0) {
         $unknown | ForEach-Object { 'VIOLATION {0}:{1} {2}: {3}' -f $_.Path, $_.Line, $_.Rule, $_.Message }
-        Write-Error ("$($unknown.Count) violation(s) not in Tests/StandardsBaseline.psd1. " +
-            'Fix them, or add the file and rule to the baseline with a reason in the pull request.')
+        Write-Error ("$($unknown.Count) violation(s) beyond Tests/StandardsBaseline.psd1. " +
+            'Fix them, or raise the count for that file and rule with a reason in the pull request.')
         exit 1
     }
 
     if (@($stale).Count -gt 0) {
-        @($stale) | ForEach-Object { "STALE $($_)" }
-        Write-Error ('Tests/StandardsBaseline.psd1 lists violations that no longer occur. ' +
-            'Remove those entries: the baseline only shrinks.')
+        @($stale) | ForEach-Object { "STALE $_" }
+        Write-Error ('Tests/StandardsBaseline.psd1 records more occurrences than the tree has. ' +
+            'Lower or remove those entries: the baseline only shrinks.')
         exit 1
     }
 
