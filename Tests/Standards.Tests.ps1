@@ -26,9 +26,21 @@ BeforeAll {
         )
 
         $script = Join-Path $script:RepositoryRoot 'Tests/Test-PowerShellStandards.ps1'
-        $output = & $script:HostExecutable -NoProfile -File $script -Path $Repository 2>&1
+
+        # Windows PowerShell 5.1 turns a native command's merged stderr into an ErrorRecord, and
+        # Pester runs tests with ErrorActionPreference Stop, so the child's own Write-Error would
+        # abort the test before its exit code is read. Capture with the preference relaxed.
+        $previous = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            $output = & $script:HostExecutable -NoProfile -File $script -Path $Repository 2>&1
+            $exitCode = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $previous
+        }
+
         [pscustomobject]@{
-            ExitCode = $LASTEXITCODE
+            ExitCode = $exitCode
             Output   = ($output | Out-String)
         }
     }
