@@ -77,8 +77,7 @@ function Invoke-PathRepairCore {
 
     if ($PSBoundParameters.ContainsKey('Value')) {
         $pathValue = [pscustomobject]@{ Value = $Value; Kind = $Kind }
-    }
-    else {
+    } else {
         $pathValue = Read-UserEnvironmentValue -Name 'PATH'
     }
     $pathRaw = $pathValue.Value
@@ -122,8 +121,7 @@ function Invoke-PathRepairCore {
             if (Test-PathDirectory -Path $corrected) {
                 $suggested = $corrected
                 $reason = 'Incorrect semicolon after drive letter'
-            }
-            else {
+            } else {
                 $remove = $true
                 $reason = 'Incorrect semicolon after drive letter, no valid path found'
             }
@@ -156,8 +154,7 @@ function Invoke-PathRepairCore {
                             break
                         }
                     }
-                }
-                else {
+                } else {
                     # SkipUnc keeps an entry that is UNC as written or once its %VAR% is expanded.
                     $isUnc = $suggested.Trim('"').StartsWith('\\') -or $expanded.Trim('"').StartsWith('\\')
                     $missing = -not ($SkipUnc -and $isUnc) -and -not (Test-PathDirectory -Path $suggested)
@@ -197,8 +194,7 @@ function Invoke-PathRepairCore {
                 if ($parts.Count -eq 0) {
                     $remove = $true
                     $reason = 'Quoted span holds only duplicate entries'
-                }
-                else {
+                } else {
                     $suggested = $parts -join ';'
                 }
             }
@@ -222,8 +218,7 @@ function Invoke-PathRepairCore {
         $seenPaths[$suggested] = $index
         if ($suggested -ceq $entry) {
             $stablePaths[$suggested] = $true
-        }
-        elseif ($reason -like 'Quoted span holds several entries*') {
+        } elseif ($reason -like 'Quoted span holds several entries*') {
             # Each part of an unquoted span is an entry of its own from here on, so a later
             # copy of a part is a duplicate of this span, skipped if the span is declined.
             foreach ($part in $suggested -split ';') {
@@ -437,14 +432,12 @@ function Select-ApprovedPathChange {
         }
         if ($null -eq $change.NewEntry) {
             $action = "Remove entry '$($change.Entry)' ($($change.Reason))"
-        }
-        else {
+        } else {
             $action = "Replace entry '$($change.Entry)' with '$($change.NewEntry)' ($($change.Reason))"
         }
         if ($Cmdlet.ShouldProcess($Target, $action)) {
             $approved[[int]$change.Index] = $change
-        }
-        else {
+        } else {
             $declined[[int]$change.Index] = $true
         }
     }
@@ -454,8 +447,7 @@ function Select-ApprovedPathChange {
     for ($index = 0; $index -lt $entries.Count; $index++) {
         if (-not $approved.ContainsKey($index)) {
             $kept.Add($entries[$index])
-        }
-        elseif ($null -ne $approved[$index].NewEntry) {
+        } elseif ($null -ne $approved[$index].NewEntry) {
             $kept.Add($approved[$index].NewEntry)
         }
     }
@@ -528,8 +520,7 @@ function Select-ApprovedPathRepair {
     # Warnings come back in the output (3>&1), to be shown only for the plan that is used.
     try {
         $output = @(Invoke-PathRepairTarget @TargetParams 3>&1)
-    }
-    catch {
+    } catch {
         Write-Error "An error occurred while processing the $Target`: $($_.Exception.Message)"
         return
     }
@@ -545,8 +536,7 @@ function Select-ApprovedPathRepair {
         if ($Cmdlet.ShouldProcess($Target, $action)) {
             $confirmed[[int]$join.Index] = $true
             $approved[[int]$join.Index] = $join
-        }
-        elseif ($WhatIfPreference) {
+        } elseif ($WhatIfPreference) {
             $approved[[int]$join.Index] = $join
         }
     }
@@ -559,15 +549,13 @@ function Select-ApprovedPathRepair {
             if ($approved.ContainsKey($index)) {
                 $joined.Add($approved[$index].NewEntry)
                 $index++
-            }
-            else {
+            } else {
                 $joined.Add($entries[$index])
             }
         }
         try {
             $output = @(Invoke-PathRepairTarget @TargetParams -Value ($joined.ToArray() -join ';') -Kind $preview.OriginalKind 3>&1)
-        }
-        catch {
+        } catch {
             Write-Error "An error occurred while processing the $Target`: $($_.Exception.Message)"
             return
         }

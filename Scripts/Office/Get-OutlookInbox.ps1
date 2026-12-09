@@ -32,6 +32,7 @@
     for Windows PowerShell 5.1.
 #>
 
+# The comment-based help above describes this script, not the function below.
 function Search-Office2016 {
     <#
     .SYNOPSIS

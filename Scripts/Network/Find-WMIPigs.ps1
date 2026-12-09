@@ -42,6 +42,7 @@
     name. Join-Object is third-party code (see its own help for the source).
 #>
 
+# The comment-based help above describes this script, not the function below.
 function Join-Object {
     <#
     .SYNOPSIS
@@ -282,8 +283,7 @@ function Join-Object {
                     $expressionValue = $expression.Invoke($item)[0]
 
                     $hash[$hashName] = $expressionValue
-                }
-                else {
+                } else {
                     foreach ($itemProperty in $item.psobject.Properties) {
                         if ($itemProperty.Name -like $property) {
                             $hash[$itemProperty.Name] = $itemProperty.Value
@@ -315,8 +315,7 @@ function Join-Object {
                     $Output = @{Name = $HashName; Expression = $Expression }
                     Write-Verbose "Found $Side property hash with name $($Output.Name), expression:`n$($Output.Expression | out-string)"
                     $Output
-                }
-                else {
+                } else {
                     foreach ($ThisProp in $RealObject.psobject.Properties) {
                         if ($ThisProp.Name -like $Prop) {
                             Write-Verbose "Found $Side property '$($ThisProp.Name)'"
@@ -377,8 +376,7 @@ function Join-Object {
         #We pull all the data for comparison later, no streaming
         if ($bound) {
             $LeftData = $Left
-        }
-        Else {
+        } Else {
             foreach ($Object in $Left) {
                 [void]$LeftData.add($Object)
             }
@@ -434,8 +432,7 @@ function Join-Object {
                     Expression = [scriptblock]::create("param(`$_) `$_.'$RightProp'")
                 }
                 $AllProps += "$Prefix$RightProp$Suffix"
-            }
-            else {
+            } else {
                 Write-Verbose "Skipping transformation of calculated property with name $($RightProp.Name), expression:`n$($RightProp.Expression | out-string)"
                 $AllProps += [string]$RightProp["Name"]
                 $RightProp
@@ -458,8 +455,7 @@ function Join-Object {
                         WriteJoinObjectOutput $leftItem $null $LeftProperties $RightProperties | Select-Object $AllProps
                     }
                 }
-            }
-            else {
+            } else {
                 foreach ($leftItem in $leftBucket) {
                     foreach ($rightItem in $rightBucket) {
                         WriteJoinObjectOutput $leftItem $rightItem $LeftProperties $RightProperties | Select-Object $AllProps

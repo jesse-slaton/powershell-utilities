@@ -53,8 +53,7 @@ Describe 'Enable-Tls12ForProcess' {
 
             $Now = [System.Net.ServicePointManager]::SecurityProtocol
             $Now | Should -Be ([System.Net.SecurityProtocolType]::Tls -bor [System.Net.SecurityProtocolType]::Tls12)
-        }
-        finally {
+        } finally {
             [System.Net.ServicePointManager]::SecurityProtocol = $Saved
         }
     }
@@ -117,8 +116,7 @@ Describe 'Install-PSWindowsUpdateModule' {
                 Install-PSWindowsUpdateModule | Out-Null
 
                 [System.Net.ServicePointManager]::SecurityProtocol | Should -Be ([System.Net.SecurityProtocolType]::Tls)
-            }
-            finally {
+            } finally {
                 [System.Net.ServicePointManager]::SecurityProtocol = $Saved
             }
             Should -Invoke Set-ItemProperty -Times 0 -Exactly

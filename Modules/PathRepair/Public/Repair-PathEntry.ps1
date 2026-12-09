@@ -143,14 +143,12 @@ function Repair-PathEntry {
     if ($applied) {
         try {
             $null = Invoke-PathRepairTarget @targetParams -Apply -OriginalPath $preview.OriginalPath -OriginalKind $preview.OriginalKind -NewPath $newPath
-        }
-        catch {
+        } catch {
             Write-Error "An error occurred while processing the $target`: $($_.Exception.Message)"
             return
         }
         Write-Verbose "Original $target backed up to BADPATH; new PATH applied."
-    }
-    else {
+    } else {
         $changes = @($selection.Proposed)
         $newPath = $selection.Plan.NewPath
     }

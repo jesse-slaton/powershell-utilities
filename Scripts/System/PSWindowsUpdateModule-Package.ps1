@@ -49,6 +49,7 @@
     Install-PSResource on every host) follows the precedent set in #125.
 #>
 
+# The comment-based help above describes this script, not the function below.
 function Get-ModuleInstaller {
     <#
     .SYNOPSIS
@@ -63,11 +64,9 @@ function Get-ModuleInstaller {
 
     if (Get-Command -Name Install-PSResource -ErrorAction SilentlyContinue) {
         'Install-PSResource'
-    }
-    elseif ($Edition -eq 'Desktop' -and (Get-Command -Name Install-Module -ErrorAction SilentlyContinue)) {
+    } elseif ($Edition -eq 'Desktop' -and (Get-Command -Name Install-Module -ErrorAction SilentlyContinue)) {
         'Install-Module'
-    }
-    else {
+    } else {
         throw "Install-PSResource is not available in this $Edition edition PowerShell host. Install the Microsoft.PowerShell.PSResourceGet module or upgrade to PowerShell 7.4 or later."
     }
 }
@@ -99,8 +98,7 @@ function Install-PSWindowsUpdateModule {
     Write-Output "Installing PSWindowsUpdate with $Installer"
     if ($Installer -eq 'Install-PSResource') {
         Install-PSResource -Name PSWindowsUpdate -Repository PSGallery -Scope AllUsers -TrustRepository -AcceptLicense -Quiet -ErrorAction Stop
-    }
-    else {
+    } else {
         # Windows PowerShell 5.1 fallback only; removed with it when #145 lands.
         Enable-Tls12ForProcess
         Install-Module -Name PSWindowsUpdate -Repository PSGallery -Scope AllUsers -Force -Confirm:$false -ErrorAction Stop

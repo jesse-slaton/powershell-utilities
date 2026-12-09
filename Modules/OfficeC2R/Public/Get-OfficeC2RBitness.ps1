@@ -38,8 +38,7 @@ function Get-OfficeC2RBitness {
 
     try {
         $config = Get-OfficeC2RConfigurationValue -Name 'Platform' -ErrorAction Stop
-    }
-    catch {
+    } catch {
         $PSCmdlet.WriteError($_)
         return
     }

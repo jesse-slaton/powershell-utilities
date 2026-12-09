@@ -156,8 +156,7 @@ namespace PsuGeolocation
                 int status;
                 Check(Slot<GetInt32Method>(locator, GeolocatorGetLocationStatus)(locator, out status), "Geolocator.LocationStatus");
                 return status;
-            }
-            finally
+            } finally
             {
                 Release(locator);
                 Release(inspectable);
@@ -214,8 +213,7 @@ namespace PsuGeolocation
                 Check(Slot<GetDoubleMethod>(coordinate, GeocoordinateGetLatitude)(coordinate, out latitude), "Geocoordinate.Latitude");
                 Check(Slot<GetDoubleMethod>(coordinate, GeocoordinateGetLongitude)(coordinate, out longitude), "Geocoordinate.Longitude");
                 return new double[] { latitude, longitude };
-            }
-            finally
+            } finally
             {
                 Release(coordinate);
                 Release(position);
@@ -266,8 +264,7 @@ function Get-DeviceCoordinate {
     )
     try {
         $Position = Invoke-GeolocatorRequest -TimeoutSeconds $TimeoutSeconds
-    }
-    catch {
+    } catch {
         # A .NET method call wraps its exception in MethodInvocationException; report the real one.
         $Reason = $_.Exception
         if ($Reason -is [System.Management.Automation.MethodInvocationException] -and $Reason.InnerException) {

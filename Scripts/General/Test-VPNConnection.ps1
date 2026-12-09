@@ -195,8 +195,7 @@
                 }
             }
             Return $false
-        }
-        Catch {
+        } Catch {
             Return $false
         }
     }

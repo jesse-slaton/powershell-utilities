@@ -53,8 +53,7 @@ Function EXTERMINATE {
 #Stop DLO Service
 Try {
     $DLOService | Stop-Service -Force -ErrorAction Stop
-}
-Catch {
+} Catch {
     EXTERMINATE -ProcessName $DLOServiceEXE
 }
 

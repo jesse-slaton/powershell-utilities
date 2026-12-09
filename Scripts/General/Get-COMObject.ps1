@@ -27,6 +27,7 @@
     users). Works in Windows PowerShell 5.1 and PowerShell 7.
 #>
 
+# The comment-based help above describes this script, not the function below.
 function Get-ComObject {
 
     <#
@@ -72,8 +73,7 @@ function Get-ComObject {
 
     if ($Filter) {
         $ListofObjects | Where-Object { $_ -like $Filter }
-    }
-    else {
+    } else {
         $ListofObjects
     }
 }

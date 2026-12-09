@@ -6,8 +6,10 @@
 #
 # The reformat that landed with the gate (Invoke-Formatter, then a pass that removed trailing
 # whitespace and collapsed blank-line runs outside here-strings) took 1,437 violations down to
-# the three below. Each is a backtick-continued pipeline in a legacy script where reindenting
-# would change the line continuation itself, so they wait for the script's own rework.
+# these. Three are backtick-continued pipelines in two legacy scripts where reindenting would
+# change the line continuation itself, so they wait for those scripts' own rework. The fourth
+# entry is a whole file: reformatting SecurityPosture.Tests.ps1 mis-nests one pipeline and the
+# result hides the real structure, so it keeps its original layout until that block is rewritten.
 @{
     'Scripts/Network/Find-WMIPigs.ps1'       = @(
         'PSUseConsistentIndentation'

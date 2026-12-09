@@ -118,10 +118,8 @@ function Get-BitLockerAdRecoveryInfo {
                 ConvertFrom-BitLockerRecoveryEntry -Name ([string]$result.Properties['name'][0]) `
                     -VolumeGuid ([byte[]]$result.Properties['msfve-volumeguid'][0])
             }
-        }
-        finally { $found.Dispose() }
-    }
-    finally {
+        } finally { $found.Dispose() }
+    } finally {
         if ($null -ne $computerEntry) { $computerEntry.Dispose() }
         $searcher.Dispose()
     }

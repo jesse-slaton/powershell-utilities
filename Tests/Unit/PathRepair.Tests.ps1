@@ -152,8 +152,7 @@ Describe 'Get-MalformedPathEntry' {
             $result.Count | Should -Be 1
             $result[0].Entry | Should -BeExactly "Tools\%$varName%"
             $result[0].Issue | Should -Be 'REG_SZ PATH: %VAR% is not expanded by Windows, suggest REG_EXPAND_SZ'
-        }
-        finally {
+        } finally {
             [System.Environment]::SetEnvironmentVariable($varName, $null, 'Process')
         }
     }
@@ -173,8 +172,7 @@ Describe 'Get-MalformedPathEntry' {
             $result[0].SuggestedEntry | Should -BeExactly "%$varName%\tools"
             # Reported before, and without, the existence check.
             Should -Invoke Test-PathDirectory -ModuleName PathRepair -Times 0 -Exactly -ParameterFilter { $Path -eq "%$varName%\tools" }
-        }
-        finally {
+        } finally {
             [System.Environment]::SetEnvironmentVariable($varName, $null, 'Process')
         }
     }
@@ -190,8 +188,7 @@ Describe 'Get-MalformedPathEntry' {
             $result[0].SuggestedEntry | Should -BeExactly "%$varName%\tools"
             $result[1].Issue | Should -Be 'Duplicate entry'
             $result[1].SuggestedEntry | Should -Be 'Delete'
-        }
-        finally {
+        } finally {
             [System.Environment]::SetEnvironmentVariable($varName, $null, 'Process')
         }
     }
@@ -262,8 +259,7 @@ Describe 'Get-MalformedPathEntry, with real directory checks' {
             $result[0].Entry | Should -BeExactly $entry
             $result[0].Issue | Should -Be 'REG_SZ PATH: %VAR% is not expanded by Windows, suggest REG_EXPAND_SZ'
             $result[0].SuggestedEntry | Should -BeExactly $entry
-        }
-        finally {
+        } finally {
             Pop-Location
             [System.Environment]::SetEnvironmentVariable($varName, $null, 'Process')
         }
@@ -290,8 +286,7 @@ Describe 'Repair-PathEntry, with real directory checks' {
             "$warn" | Should -Match ([regex]::Escape("'$script:entry'"))
             "$warn" | Should -Match 'REG_SZ.*REG_EXPAND_SZ'
             "$warn" | Should -Not -Match 'does not exist'
-        }
-        finally {
+        } finally {
             [System.Environment]::SetEnvironmentVariable($varName, $null, 'Process')
         }
     }
@@ -443,8 +438,7 @@ Describe 'Repair-PathEntry' {
                 "$warn" | Should -Match 'REG_SZ.*REG_EXPAND_SZ'
             }
             $script:kinds['PATH'] | Should -BeExactly $Kind
-        }
-        finally {
+        } finally {
             [System.Environment]::SetEnvironmentVariable($varName, $null, 'Process')
         }
     }
@@ -458,8 +452,7 @@ Describe 'Repair-PathEntry' {
             }
             Mock Test-PathDirectory -ModuleName PathRepair { $true }
             @((Repair-PathEntry -FixTypes Duplicates -Confirm:$false).Changes).Count | Should -Be 0
-        }
-        finally {
+        } finally {
             [System.Environment]::SetEnvironmentVariable($varName, $null, 'Process')
         }
     }
@@ -804,8 +797,7 @@ try {
             try {
                 $null = Repair-PathEntry -FixTypes NonExistentPaths -Prompt:$Prompt -ErrorAction Stop
                 'NO-PROMPT'
-            }
-            catch {
+            } catch {
                 "PROMPTED: $($_.Exception.Message)"
             }
         }
@@ -814,8 +806,7 @@ try {
             try {
                 $output = @($ps.AddScript("$run").AddArgument($manifest).AddArgument($case.Prompt).Invoke())
                 $output[-1] | Should -Match $case.Expected
-            }
-            finally {
+            } finally {
                 $ps.Dispose()
             }
         }
@@ -1116,8 +1107,7 @@ function Test-PathDirectory { param([string]$Path, [switch]$Literal) $t = $Path.
             @($outcome.ActualWarnings) | Should -Be @($outcome.OracleWarnings) -Because $because
             @($outcome.Selection.Plan.Changes | ForEach-Object { "$($_.Entry)>$($_.NewEntry)>$($_.Reason)" }) |
                 Should -Be @($outcome.Plan.Changes | ForEach-Object { "$($_.Entry)>$($_.NewEntry)>$($_.Reason)" }) -Because $because
-        }
-        finally {
+        } finally {
             [System.Environment]::SetEnvironmentVariable($row.VarName, $null, 'Process')
         }
     }
@@ -1192,14 +1182,12 @@ Describe 'Repair-PathEntry -ComputerName' {
             # Off Windows there is no User scope, so the core's registry read throws.
             if ($failure) {
                 $failure.Message | Should -Match 'exists only on Windows'
-            }
-            else {
+            } else {
                 @($ps.Streams.Error) | Should -BeNullOrEmpty
                 $output.Count | Should -Be 1
                 $output[0].Applied | Should -BeFalse
             }
-        }
-        finally {
+        } finally {
             $ps.Dispose()
         }
     }
@@ -1220,8 +1208,7 @@ Describe 'Repair-PathEntry -ComputerName' {
             $output[0].OriginalPath | Should -BeExactly 'A;A'
             $output[0].OriginalKind | Should -BeExactly 'ExpandString'
             $output[0].NewPath | Should -BeExactly 'A'
-        }
-        finally {
+        } finally {
             $ps.Dispose()
         }
     }
@@ -1297,8 +1284,7 @@ Describe 'Invoke-PathRepairCore' {
                     Should -BeExactly "C:\Good;%$VarName%\bin;\\server\share"
                 (Invoke-PathRepairCore -FixTypes NonExistentPaths).NewPath | Should -BeExactly 'C:\Good'
             }
-        }
-        finally {
+        } finally {
             [System.Environment]::SetEnvironmentVariable($varName, $null, 'Process')
         }
     }
@@ -1324,15 +1310,13 @@ Describe 'Invoke-PathRepairCore' {
                 if ($Kept) {
                     $result.NewPath | Should -BeExactly "C:\Good;%$VarName%"
                     @($result.Changes).Count | Should -Be 0
-                }
-                else {
+                } else {
                     $result.NewPath | Should -BeExactly 'C:\Good'
                     @($result.Changes)[0].Entry | Should -BeExactly "%$VarName%"
                     @($result.Changes)[0].Reason | Should -Be 'Non-existent directory'
                 }
             }
-        }
-        finally {
+        } finally {
             [System.Environment]::SetEnvironmentVariable($varName, $null, 'Process')
         }
     }
@@ -1391,15 +1375,13 @@ Describe 'Invoke-PathRepairCore' {
                 if ($Joined) {
                     @($plan.Joins)[0].NewEntry | Should -BeExactly "C:\Tools\%$VarName%"
                     $warnings | Should -BeNullOrEmpty
-                }
-                else {
+                } else {
                     @($plan.Joins).Count | Should -Be 0
                     @($warnings).Count | Should -Be 1
                     "$($warnings[0])" | Should -BeLike "*'Tools\%$VarName%' kept*"
                 }
             }
-        }
-        finally {
+        } finally {
             [System.Environment]::SetEnvironmentVariable($varName, $null, 'Process')
         }
     }
@@ -1427,8 +1409,7 @@ Describe 'Invoke-PathRepairCore' {
                 @(Get-PathJoinCandidate -Entries 'C:\', "Tools\%$VarName%" -Literal $false).Count | Should -Be 0
                 Should -Invoke Test-PathDirectory -Times 0 -Exactly
             }
-        }
-        finally {
+        } finally {
             [System.Environment]::SetEnvironmentVariable($varName, $null, 'Process')
         }
     }
@@ -1444,8 +1425,7 @@ Describe 'Invoke-PathRepairCore' {
                 $joins.Count | Should -Be 1
                 $joins[0].NewEntry | Should -BeExactly "C:\Tools\%$VarName%"
             }
-        }
-        finally {
+        } finally {
             [System.Environment]::SetEnvironmentVariable($varName, $null, 'Process')
         }
     }
@@ -1598,8 +1578,7 @@ Describe 'Private helpers' {
                 Read-EnvironmentVariable -Name $name | Should -Be 'value'
                 [System.Environment]::SetEnvironmentVariable($name, $null, 'Process')
                 Read-EnvironmentVariable -Name $name | Should -BeNullOrEmpty
-            }
-            finally {
+            } finally {
                 [System.Environment]::SetEnvironmentVariable($name, $null, 'Process')
             }
         }
@@ -1616,8 +1595,7 @@ Describe 'Private helpers' {
                 Test-PathDirectory -Path ('"%{0}%{1}missing"' -f $Name, [System.IO.Path]::DirectorySeparatorChar) | Should -BeFalse
                 Test-PathDirectory -Path ('%{0}%{1}bin' -f $Name, [System.IO.Path]::DirectorySeparatorChar) -Literal | Should -BeFalse
             }
-        }
-        finally {
+        } finally {
             [System.Environment]::SetEnvironmentVariable($name, $null, 'Process')
         }
     }
@@ -1718,8 +1696,7 @@ Describe 'Private helpers' {
             }
             Import-Module (Join-Path $repoRoot 'Modules/PathRepair/PathRepair.psd1') -Force
             { InModuleScope PathRepair { Send-EnvironmentChange -WarningAction SilentlyContinue } } | Should -Not -Throw
-        }
-        finally {
+        } finally {
             $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
             $key.DeleteValue($name, $false)
             $key.Dispose()

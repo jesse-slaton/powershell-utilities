@@ -102,8 +102,7 @@ $close.Add_Click({
         $regpath = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
         if (Test-Path $(join-path $regpath $optionpath)) {
             $addrem = 'Remove'
-        }
-        else {
+        } else {
             $addrem = 'Add'
         }
 

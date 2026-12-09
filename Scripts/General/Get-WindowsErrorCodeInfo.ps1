@@ -75,12 +75,10 @@ Function Get-WindowsErrorCodeInfo {
 
             If ($LocalJSONFilePath) {
                 $JSON = Get-Content .\ErrorCodes.json -Raw | ConvertFrom-Json
-            }
-            ElseIf ($GithubJSONUrl) {
+            } ElseIf ($GithubJSONUrl) {
                 $JSON = (Invoke-WebRequest -Uri $GithubJSONUrl).content | ConvertFrom-Json
             }
-        }
-        Catch {
+        } Catch {
             "Something went wrong! please try running the script again."
         }
     }
@@ -89,8 +87,7 @@ Function Get-WindowsErrorCodeInfo {
         Foreach ($Item in $ExitCode) {
             If ($Item) {
                 $JSON.PSObject.BaseObject | Where { $_.exitCode -eq $ExitCode }
-            }
-            else {
+            } else {
                 $JSON.PSObject.BaseObject
                 break;
             }

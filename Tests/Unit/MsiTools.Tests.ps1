@@ -337,14 +337,12 @@ Describe 'Get-MsiFileInfo against the real Windows Installer COM object' -Skip:(
                     try {
                         $null = Invoke-RealMsiMember $view Execute
                         $null = Invoke-RealMsiMember $view Close
-                    }
-                    finally {
+                    } finally {
                         Close-RealMsiObject $view
                     }
                 }
                 $null = Invoke-RealMsiMember $database Commit
-            }
-            finally {
+            } finally {
                 Close-RealMsiObject $database
                 Close-RealMsiObject $installer
             }
@@ -372,8 +370,7 @@ Describe 'Get-MsiFileInfo against the real Windows Installer COM object' -Skip:(
         try {
             $database = Invoke-RealMsiMember $installer OpenDatabase @($msi, 0 <#msiOpenDatabaseModeReadOnly#>)
             { Remove-Item -LiteralPath $msi -ErrorAction Stop } | Should -Throw
-        }
-        finally {
+        } finally {
             Close-RealMsiObject $database
             Close-RealMsiObject $installer
         }

@@ -36,8 +36,7 @@ if ((Get-Service -Name tzautoupdate).StartType -ne 'Automatic') {
     If ($LocationSetting -eq "Deny") {
         Write-Output "Location is disabled"
         Set-ItemProperty -Path $RegPath -Name Value -Value "Allow"
-    }
-    Else {
+    } Else {
         Write-Output "Location is enabled"
     }
     # Start tzautoupdate service

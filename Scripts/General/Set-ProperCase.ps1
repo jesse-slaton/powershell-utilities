@@ -19,6 +19,7 @@
     rights or network access needed.
 #>
 
+# The comment-based help above describes this script, not the function below.
 function Set-ProperCase {
     <#
     .SYNOPSIS

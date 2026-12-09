@@ -20,6 +20,7 @@
     None.
 #>
 
+# The comment-based help above describes this script, not the function below.
 function Read-XmlFile {
     <#
     .SYNOPSIS
@@ -57,12 +58,10 @@ function Read-XmlFile {
         try {
             [xml]$XmlFile = Get-Content $Path -ErrorAction Stop
             $XmlFile
-        }
-        catch {
+        } catch {
             Write-Warning "$Path is not a valid XML file."
         }
-    }
-    else {
+    } else {
         Write-Warning "$Path not found"
     }
 }

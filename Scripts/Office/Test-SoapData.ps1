@@ -29,6 +29,7 @@
     the service.
 #>
 
+# The comment-based help above describes this script, not the function below.
 function Test-SoapData {
     <#
     .SYNOPSIS
@@ -63,8 +64,7 @@ function Test-SoapData {
     [xml]$SoapDataXml = ($SoapData).Content
     if ($SoapDataXml.Envelope.Body) {
         Write-Output $true
-    }
-    else {
+    } else {
         Write-Output $false
     }
 }

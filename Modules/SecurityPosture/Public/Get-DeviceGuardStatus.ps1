@@ -47,8 +47,7 @@ function Get-DeviceGuardStatus {
 
     try {
         $osVersion = Get-SecurityPostureOSVersion
-    }
-    catch {
+    } catch {
         Write-Error -Message "Failed to read the operating system version: $($_.Exception.Message)" -Category ReadError
         return
     }
@@ -60,8 +59,7 @@ function Get-DeviceGuardStatus {
 
     try {
         $deviceGuard = Get-DeviceGuardInstance
-    }
-    catch {
+    } catch {
         Write-Error -Message "Failed to read Win32_DeviceGuard: $($_.Exception.Message)" -Category ReadError
         return
     }

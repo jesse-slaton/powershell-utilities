@@ -132,17 +132,13 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
             $current = $Element
             for ($i = 0; $i -lt 32; $i++) {
                 $inner = $null
-                if ($current -is [System.Management.Automation.Language.ParenExpressionAst]) { $inner = $current.Pipeline }
-                elseif ($current -is [System.Management.Automation.Language.SubExpressionAst] -or
+                if ($current -is [System.Management.Automation.Language.ParenExpressionAst]) { $inner = $current.Pipeline } elseif ($current -is [System.Management.Automation.Language.SubExpressionAst] -or
                     $current -is [System.Management.Automation.Language.ArrayExpressionAst]) {
                     $statements = @($current.SubExpression.Statements)
                     if ($statements.Count -eq 1) { $inner = $statements[0] }
-                }
-                elseif ($current -is [System.Management.Automation.Language.PipelineAst]) {
+                } elseif ($current -is [System.Management.Automation.Language.PipelineAst]) {
                     if ($current.PipelineElements.Count -eq 1) { $inner = $current.PipelineElements[0] }
-                }
-                elseif ($current -is [System.Management.Automation.Language.CommandExpressionAst]) { $inner = $current.Expression }
-                elseif ($current -is [System.Management.Automation.Language.ConvertExpressionAst]) { $inner = $current.Child }
+                } elseif ($current -is [System.Management.Automation.Language.CommandExpressionAst]) { $inner = $current.Expression } elseif ($current -is [System.Management.Automation.Language.ConvertExpressionAst]) { $inner = $current.Child }
                 if ($null -eq $inner) { return $current }
                 $current = $inner
             }
@@ -210,8 +206,7 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
                     $i++
                     continue
                 }
-                if ($element -is [System.Management.Automation.Language.VariableExpressionAst] -and $element.Splatted) { $splatted.Add($element) }
-                else { $positional.Add($element) }
+                if ($element -is [System.Management.Automation.Language.VariableExpressionAst] -and $element.Splatted) { $splatted.Add($element) } else { $positional.Add($element) }
                 $i++
             }
             return [pscustomobject]@{ Named = $named; Positional = $positional.ToArray(); Splatted = $splatted.ToArray() }
@@ -260,8 +255,7 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
                 while ($left -is [System.Management.Automation.Language.AttributedExpressionAst]) { $left = $left.Child }
                 if ($left -is [System.Management.Automation.Language.VariableExpressionAst]) {
                     if ((Get-NormalizedVariableName -Variable $left) -ne $Name) { continue }
-                    if ($node.Operator -eq [System.Management.Automation.Language.TokenKind]::Equals) { [pscustomobject]@{ Kind = 'Value'; Value = $node.Right } }
-                    else { [pscustomobject]@{ Kind = 'Unknown'; Value = $null } }
+                    if ($node.Operator -eq [System.Management.Automation.Language.TokenKind]::Equals) { [pscustomobject]@{ Kind = 'Value'; Value = $node.Right } } else { [pscustomobject]@{ Kind = 'Unknown'; Value = $null } }
                     continue
                 }
                 # $x.Name = ..., $x[0] = ..., $a, $b = ...: any write that mentions the name.
@@ -305,8 +299,7 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
                 $stack.Insert(0, $node)
                 foreach ($operand in $stack) {
                     $operand = Get-UnwrappedElement -Element $operand
-                    if ($operand -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $parts.Add($operand.Value) }
-                    else { $parts.Add($operand) }
+                    if ($operand -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $parts.Add($operand.Value) } else { $parts.Add($operand) }
                 }
                 return , $parts.ToArray()
             }
@@ -332,8 +325,7 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
             if ($null -ne $parts) {
                 $values = @('')
                 foreach ($part in $parts) {
-                    if ($part -is [string]) { $partValues = @($part) }
-                    else {
+                    if ($part -is [string]) { $partValues = @($part) } else {
                         $partValues = Get-StaticValue -Element $part -Ast $Ast -Depth $next
                         if ($null -eq $partValues) { return $null }
                     }
@@ -409,8 +401,7 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
             $suffixes = @('')
             for ($i = $parts.Count - 1; $i -ge 0; $i--) {
                 $part = $parts[$i]
-                if ($part -is [string]) { $partValues = @($part) }
-                else {
+                if ($part -is [string]) { $partValues = @($part) } else {
                     $partValues = Get-StaticValue -Element $part -Ast $Ast -Depth $next
                     if ($null -eq $partValues) {
                         # An unknown last part decides by itself ("$PWD\$tool", $tool = Join-Path ...).
@@ -480,8 +471,7 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
             # @($private + $public), @($a, $b): every operand must be an item source.
             $operands = $null
             if ($Element -is [System.Management.Automation.Language.BinaryExpressionAst] -and
-                $Element.Operator -eq [System.Management.Automation.Language.TokenKind]::Plus) { $operands = @($Element.Left, $Element.Right) }
-            elseif ($Element -is [System.Management.Automation.Language.ArrayLiteralAst]) { $operands = $Element.Elements }
+                $Element.Operator -eq [System.Management.Automation.Language.TokenKind]::Plus) { $operands = @($Element.Left, $Element.Right) } elseif ($Element -is [System.Management.Automation.Language.ArrayLiteralAst]) { $operands = $Element.Elements }
             if ($null -ne $operands) {
                 foreach ($operand in $operands) {
                     if (-not (Test-RootItemSource -Element $operand -Ast $Ast -Depth $next)) { return $false }
@@ -644,8 +634,7 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
                 return $true
             }
             $items = $null
-            if ($Element -is [System.Management.Automation.Language.ArrayLiteralAst]) { $items = $Element.Elements }
-            elseif ($Element -is [System.Management.Automation.Language.ArrayExpressionAst] -or
+            if ($Element -is [System.Management.Automation.Language.ArrayLiteralAst]) { $items = $Element.Elements } elseif ($Element -is [System.Management.Automation.Language.ArrayExpressionAst] -or
                 $Element -is [System.Management.Automation.Language.SubExpressionAst]) { $items = $Element.SubExpression.Statements }
             if ($null -ne $items) {
                 foreach ($item in $items) {
@@ -731,8 +720,7 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
                                 if ($key -eq 'Name' -or $key -eq 'FullyQualifiedName') { $candidates.Add($pair.Item2) }
                             }
                         }
-                    }
-                    else { $candidates.Add($source) }
+                    } else { $candidates.Add($source) }
                 }
             }
             # '.\x' | Import-Module: the module name arrives as pipeline input.

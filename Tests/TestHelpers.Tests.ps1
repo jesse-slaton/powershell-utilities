@@ -154,8 +154,7 @@ Describe 'Register-CommandStub' {
             Get-Command Get-TestHelperStubGone -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
             Get-TestHelperNotAStub | Should -Be 'real'
             (Get-Command Get-Date).CommandType | Should -Be 'Cmdlet'
-        }
-        finally {
+        } finally {
             Remove-Item -LiteralPath 'Function:\Get-TestHelperNotAStub', 'Function:\Get-TestHelperStubGone' -ErrorAction SilentlyContinue
         }
     }

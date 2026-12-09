@@ -42,8 +42,7 @@ function Test-ChromeLegacyBackupZip {
             }
         }
         return $true
-    }
-    finally {
+    } finally {
         $archive.Dispose()
     }
 }
@@ -160,14 +159,12 @@ function Expand-ChromeBackupZip {
         foreach ($target in $targets) {
             if ($target.IsFolder) {
                 $null = [System.IO.Directory]::CreateDirectory($target.Path)
-            }
-            else {
+            } else {
                 $null = [System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($target.Path))
                 [System.IO.Compression.ZipFileExtensions]::ExtractToFile($target.Entry, $target.Path, $false)
             }
         }
-    }
-    finally {
+    } finally {
         $archive.Dispose()
     }
 }
@@ -207,8 +204,7 @@ function Test-ChromeZipHasFile {
             if ($entry.Name -ne '') { return $true }
         }
         return $false
-    }
-    finally {
+    } finally {
         $archive.Dispose()
     }
 }

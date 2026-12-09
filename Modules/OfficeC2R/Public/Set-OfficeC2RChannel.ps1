@@ -93,8 +93,7 @@ function Set-OfficeC2RChannel {
 
     try {
         Write-OfficeC2RConfigurationValue -Name 'UpdateChannel' -Value $channelUrl -ErrorAction Stop
-    }
-    catch {
+    } catch {
         Write-Error -Message "Unable to set UpdateChannel, so the update was not run: $($_.Exception.Message)" -Exception $_.Exception -Category WriteError
         return
     }

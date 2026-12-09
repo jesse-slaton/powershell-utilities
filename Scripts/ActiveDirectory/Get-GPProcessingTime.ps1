@@ -208,8 +208,7 @@
                 $object | Add-Member -MemberType NoteProperty -Name Usr_IsSlowLink -Value $uIsSlowLink
                 $object | Add-Member -MemberType NoteProperty -Name Usr_DomainController -Value $udcname
                 $gpprocessresult += $object
-            }
-            Else {
+            } Else {
                 write-output "Client $comp is NOT reachable, skipping"
             }
             Write-Progress -Activity "Processing $comp" -Status "Processing $si of $compcount" -PercentComplete (($si / $compcount) * 100)

@@ -67,8 +67,7 @@ function Get-UserCredentials {
             $Script:userName = $credential.GetNetworkCredential().UserName
 
             $password2 = $credential.GetNetworkCredential().Password
-        }
-        catch {
+        } catch {
             Write-Warning -Message ('There was a problem with what you entered: {0}' -f $_.exception.message)
             continue
         }
@@ -80,8 +79,7 @@ function Get-UserCredentials {
             Write-Output $credential
             $more = $false
             Remove-Variable password2 -Force
-        }
-        else {
+        } else {
             $counter++
 
             Write-Warning -Message ('The password you entered for {0} was incorrect.  Attempts {1}. Please try again.' -f $userName, $counter)

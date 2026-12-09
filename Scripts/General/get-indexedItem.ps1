@@ -152,10 +152,8 @@ Function Get-IndexedItem {
 
     #Make a giant SELECT clause from the field lists; replace "|" with ", " - field prefixes will be inserted later.
     #There is an extra comma to ensure the last field name is recognized and gets a prefix. This is tidied up later
-    if ($first) { $SQL = "SELECT TOP $first " }
-    else { $SQL = "SELECT " }
-    if ($property) { $SQL += ($property -join ", ") + ", " }
-    else {
+    if ($first) { $SQL = "SELECT TOP $first " } else { $SQL = "SELECT " }
+    if ($property) { $SQL += ($property -join ", ") + ", " } else {
         foreach ($type in $fieldTypes) {
             $SQL += ((get-variable "$($type)Fields").value -replace "\|", ", " ) + ", "
         }
@@ -164,8 +162,7 @@ Function Get-IndexedItem {
     #IF a UNC name was specified as the path, build the FROM ... WHERE clause to include the computer name.
     if ($path -match "\\\\([^\\]+)\\.") {
         $sql += " FROM $($matches[1]).SYSTEMINDEX WHERE "
-    }
-    else { $sql += " FROM SYSTEMINDEX WHERE " }
+    } else { $sql += " FROM SYSTEMINDEX WHERE " }
 
     #If a WHERE condidtion was provided via -Filter, add it now
 
@@ -178,8 +175,7 @@ Function Get-IndexedItem {
         $Filter = $Filter -replace "\s*=\s*(?='.+%'\s*$)" , " LIKE "
         #If a no predicate was specified, use the term in a contains search over all fields.
         $filter = ($filter | ForEach-Object {
-                if ($_ -match "'|=|<|>|like|contains|freetext") { $_ }
-                else { "Contains(*,'$_')" }
+                if ($_ -match "'|=|<|>|like|contains|freetext") { $_ } else { "Contains(*,'$_')" }
             })
         #if $filter is an array of single conditions join them together with AND
         $SQL += $Filter -join " AND "
@@ -204,8 +200,7 @@ Function Get-IndexedItem {
     if ($sql -match "WHERE\s*$") { Write-warning "You need to specify either a path , or a filter." ; return }
 
     #Add any order-by condition(s). Note there is an extra trailing comma to ensure field names are recognised when prefixes are inserted .
-    if ($Value) { $SQL = "GROUP ON $Value, OVER ( $SQL )" }
-    elseif ($orderby) { $sql += " ORDER BY " + ($orderby -join " , " ) + "," }
+    if ($Value) { $SQL = "GROUP ON $Value, OVER ( $SQL )" } elseif ($orderby) { $sql += " ORDER BY " + ($orderby -join " , " ) + "," }
 
     # For each entry in the PROPERTYALIASES Hash table look for the KEY part being used as a field name
     # and replace it with the associated value. The operation becomes
@@ -238,18 +233,15 @@ Function Get-IndexedItem {
     if ($adapter.Fill($ds)) {
         foreach ($row in $ds.Tables[0]) {
             #If the dataRow refers to a file output a file obj with extra properties, otherwise output a PSobject
-            if ($Value) { $row | Select-Object -Property @{name = $Value; expression = { $_.($ds.Tables[0].columns[0].columnname) } } }
-            else {
+            if ($Value) { $row | Select-Object -Property @{name = $Value; expression = { $_.($ds.Tables[0].columns[0].columnname) } } } else {
                 if (($row."System.ItemUrl" -match "^file:") -and (-not $NoFiles)) {
                     $obj = (Get-item -force -LiteralPath (($row."System.ItemUrl" -replace "^file:", "") -replace "\/", "\"))
                     if (-not $obj) { $obj = New-Object psobject }
-                }
-                else {
+                } else {
                     if ($row."System.ItemUrl") {
                         $obj = New-Object psobject -Property @{Path = $row."System.ItemUrl" }
                         Add-Member -force -InputObject $obj -Name "ToString" -MemberType "scriptmethod" -Value { $this.path }
-                    }
-                    else { $obj = New-Object psobject }
+                    } else { $obj = New-Object psobject }
                 }
                 if ($obj) {
                     #Add all the the non-null dbColumns removing the prefix from the property name.

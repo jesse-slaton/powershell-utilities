@@ -179,8 +179,7 @@ Describe 'Enable-SystemDriveRestore from 32-bit PowerShell' {
             { Enable-SystemDriveRestore -Confirm:$false } | Should -Throw '*must run in 64-bit PowerShell*'
             Should -Invoke Invoke-CimMethod -ModuleName StorageHealth -Times 0 -Exactly
             Should -Invoke Invoke-VssAdmin -ModuleName StorageHealth -Times 0 -Exactly
-        }
-        finally {
+        } finally {
             $env:SystemDrive = $savedSystemDrive
         }
     }

@@ -26,6 +26,7 @@
     or later.
 #>
 
+# The comment-based help above describes this script, not the function below.
 function ConvertFrom-NetshProfiles {
     [CmdletBinding()]
     Param(
@@ -57,8 +58,7 @@ $ServiceStatus = (Get-Service $ServiceName).Status
 if ($ServiceStatus -ne 'Running') {
     try {
         Set-Service -Name $ServiceName -StartupType Automatic -Status Running -ErrorAction Stop
-    }
-    catch {
+    } catch {
         throw "Check that $ServiceName is running."
     }$
 }

@@ -101,8 +101,7 @@ function Read-UserEnvironmentValue {
             throw "HKCU\Environment\$Name is a $kind value, not a string; nothing changed."
         }
         [pscustomobject]@{ Value = [string]$value; Kind = $kind }
-    }
-    finally {
+    } finally {
         if ($ownKey) { $Key.Dispose() }
     }
 }
@@ -174,13 +173,11 @@ function Write-UserEnvironmentValue {
         }
         if ([string]::IsNullOrEmpty($Kind)) {
             $Kind = if ($Value.Contains('%')) { 'ExpandString' } else { 'String' }
-        }
-        elseif ($Kind -notin 'String', 'ExpandString') {
+        } elseif ($Kind -notin 'String', 'ExpandString') {
             throw "Kind must be String or ExpandString, not $Kind; HKCU\Environment\$Name not changed."
         }
         $Key.SetValue($Name, $Value, [Microsoft.Win32.RegistryValueKind]$Kind)
-    }
-    finally {
+    } finally {
         if ($ownKey) { $Key.Dispose() }
     }
 }
@@ -232,8 +229,7 @@ public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wP
         $smtoAbortIfHung = 0x0002
         $result = [UIntPtr]::Zero
         $sent = $native::SendMessageTimeout($hwndBroadcast, $wmSettingChange, [UIntPtr]::Zero, 'Environment', $smtoAbortIfHung, 1000, [ref]$result)
-    }
-    catch {
+    } catch {
         Write-Warning "$notTold ($($_.Exception.Message))"
         return
     }
@@ -383,8 +379,7 @@ function Split-PathValue {
         if ($char -eq ';' -and -not $inQuotes) {
             $segments.Add($current.ToString())
             $null = $current.Clear()
-        }
-        else {
+        } else {
             $null = $current.Append($char)
         }
     }
@@ -395,8 +390,7 @@ function Split-PathValue {
     foreach ($segment in $segments) {
         if ($segment.Contains(';') -and $segment -notmatch '^"[^"]*"$') {
             $segment.Split(';')
-        }
-        else {
+        } else {
             $segment
         }
     }

@@ -86,10 +86,15 @@ function Get-LayoutViolation {
         [string] $RepositoryRoot
     )
 
-    # Re-importing a module that the suite already loaded fails on duplicate type data, so
-    # import it only when absent. CI installs the pinned 1.23.0 and loads nothing before this.
-    if (-not (Get-Module -Name PSScriptAnalyzer)) {
+    # The gate's results must match CI, which installs 1.23.0. Re-importing that module after
+    # another version is loaded fails on duplicate assembly and type data, so refuse instead of
+    # silently analyzing with a different version: run the gate in a fresh process.
+    $loaded = Get-Module -Name PSScriptAnalyzer
+    if (-not $loaded) {
         Import-Module PSScriptAnalyzer -RequiredVersion 1.23.0 -ErrorAction Stop
+    } elseif ($loaded.Version -ne [version]'1.23.0') {
+        throw ("PSScriptAnalyzer {0} is already loaded; the gate pins 1.23.0. " +
+            'Run Tests/Test-PowerShellStandards.ps1 in a fresh process.') -f $loaded.Version
     }
 
     $settings = Join-Path $RepositoryRoot 'PSScriptAnalyzerSettings.psd1'
@@ -158,11 +163,19 @@ function Get-WhitespaceViolation {
             }
         }
 
+        # A file that ends with a newline splits into a trailing empty field; that field is the
+        # terminator, not a blank line, and counting it would reject a permitted single blank
+        # line before EOF.
+        $line = @($text -split "`n")
+        if ($line.Count -gt 1 -and $line[-1] -eq '') {
+            $line = @($line[0..($line.Count - 2)])
+        }
+
         $lineNumber = 0
         $blankRun = 0
-        foreach ($line in $text -split "`n") {
+        foreach ($current in $line) {
             $lineNumber++
-            if ([string]::IsNullOrWhiteSpace($line)) {
+            if ([string]::IsNullOrWhiteSpace($current)) {
                 $blankRun++
                 if ($blankRun -eq 2) {
                     [pscustomobject]@{
@@ -172,8 +185,7 @@ function Get-WhitespaceViolation {
                         Message = 'more than one consecutive blank line'
                     }
                 }
-            }
-            else {
+            } else {
                 $blankRun = 0
             }
         }
@@ -207,8 +219,7 @@ if ($MyInvocation.InvocationName -ne '.') {
         $listed = $baseline.ContainsKey($finding.Path) -and ($baseline[$finding.Path] -contains $finding.Rule)
         if ($listed) {
             $knownFinding += $finding
-        }
-        else {
+        } else {
             $unknown += $finding
         }
     }

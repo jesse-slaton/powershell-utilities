@@ -104,8 +104,7 @@ Describe 'Module <Name>' -ForEach $script:moduleCases {
         try {
             $module = Import-Module -Name $copyManifest -Force -PassThru -ErrorAction Stop
             (@($module.ExportedFunctions.Keys | Sort-Object) -join ', ') | Should -Be ($declaredFunctions -join ', ')
-        }
-        finally {
+        } finally {
             Remove-Module -Name $Name -Force -ErrorAction SilentlyContinue
         }
     }

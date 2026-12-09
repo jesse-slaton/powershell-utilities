@@ -17,6 +17,22 @@ BeforeAll {
     $script:FixturePath = Join-Path $PSScriptRoot 'Fixtures/Standards'
     . (Join-Path $PSScriptRoot 'Test-PowerShellStandards.ps1')
 
+    $script:HostExecutable = (Get-Process -Id $PID).Path
+
+    function Invoke-StandardsEntryPoint {
+        param(
+            [Parameter(Mandatory)]
+            [string] $Repository
+        )
+
+        $script = Join-Path $script:RepositoryRoot 'Tests/Test-PowerShellStandards.ps1'
+        $output = & $script:HostExecutable -NoProfile -File $script -Path $Repository 2>&1
+        [pscustomobject]@{
+            ExitCode = $LASTEXITCODE
+            Output   = ($output | Out-String)
+        }
+    }
+
     function Get-StandardFixtureFinding {
         param(
             [Parameter(Mandatory)]
@@ -32,31 +48,12 @@ BeforeAll {
 }
 
 Describe 'PowerShell standards: the tree' {
-    It 'has no layout violation outside the baseline' {
-        $violation = @(Get-LayoutViolation -RepositoryRoot $script:RepositoryRoot)
-        $baseline = Get-StandardsBaseline -RepositoryRoot $script:RepositoryRoot
+    It 'passes, with no violation outside the baseline' {
+        $run = Invoke-StandardsEntryPoint -Repository $script:RepositoryRoot
 
-        $unknown = @($violation | Where-Object {
-                -not ($baseline.ContainsKey($_.Path) -and ($baseline[$_.Path] -contains $_.Rule))
-            })
-
-        $unknown | Should -BeNullOrEmpty -Because (
-            ($unknown | ForEach-Object { '{0}:{1} {2}' -f $_.Path, $_.Line, $_.Rule }) -join '; ')
-    }
-
-    It 'has no stale baseline entry' {
-        $violation = @(Get-LayoutViolation -RepositoryRoot $script:RepositoryRoot)
-        $baseline = Get-StandardsBaseline -RepositoryRoot $script:RepositoryRoot
-
-        $stale = @(foreach ($file in $baseline.Keys) {
-                foreach ($rule in $baseline[$file]) {
-                    if (-not ($violation | Where-Object { $_.Path -eq $file -and $_.Rule -eq $rule })) {
-                        "$file $rule"
-                    }
-                }
-            })
-
-        $stale | Should -BeNullOrEmpty -Because 'the baseline only shrinks'
+        $run.ExitCode | Should -Be 0
+        $run.Output | Should -Match '0 new\.'
+        $run.Output | Should -Not -Match '(?m)^(VIOLATION|STALE) '
     }
 }
 
@@ -193,22 +190,6 @@ Describe 'PowerShell standards: the entry point fails and says why' {
             & git -C $repository init --quiet
             & git -C $repository add --all
             $repository
-        }
-
-        $script:HostExecutable = (Get-Process -Id $PID).Path
-
-        function Invoke-StandardsEntryPoint {
-            param(
-                [Parameter(Mandatory)]
-                [string] $Repository
-            )
-
-            $script = Join-Path $script:RepositoryRoot 'Tests/Test-PowerShellStandards.ps1'
-            $output = & $script:HostExecutable -NoProfile -File $script -Path $Repository 2>&1
-            [pscustomobject]@{
-                ExitCode = $LASTEXITCODE
-                Output   = ($output | Out-String)
-            }
         }
     }
 

@@ -56,12 +56,10 @@ function Format-MsiLog {
                 $color = $ColorMap[$level]
                 if ($color) {
                     Write-Host $_ -ForegroundColor $color
-                }
-                else {
+                } else {
                     Write-Host $_
                 }
-            }
-            else {
+            } else {
                 Write-Host $_
             }
         }

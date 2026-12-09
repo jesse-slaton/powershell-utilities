@@ -94,8 +94,7 @@ function Get-MalformedPathEntry {
                         Issue          = 'Incorrect semicolon after drive letter, joined entry is a duplicate'
                         SuggestedEntry = 'Delete'
                     }
-                }
-                else {
+                } else {
                     [PSCustomObject]@{
                         Entry          = "$entry;$next"
                         Issue          = 'Incorrect semicolon after drive letter, suggest joining'
@@ -123,8 +122,7 @@ function Get-MalformedPathEntry {
         if ($duplicate) {
             $issue = 'Duplicate entry'
             $suggestedEntry = 'Delete'
-        }
-        else {
+        } else {
             $seenPaths[$entry] = $true
             if ($joinedPaths.ContainsKey($entry)) {
                 # Only a proposed join repeats it: deleting this copy without that join would lose it.
@@ -144,8 +142,7 @@ function Get-MalformedPathEntry {
                 $issue = 'REG_SZ PATH: %VAR% is not expanded by Windows, suggest REG_EXPAND_SZ'
                 $suggestedEntry = $entry
             }
-        }
-        elseif ($entry -notmatch '^("?)[A-Z]:\\\1$' -and -not (Test-PathDirectory -Path $entry -Literal)) {
+        } elseif ($entry -notmatch '^("?)[A-Z]:\\\1$' -and -not (Test-PathDirectory -Path $entry -Literal)) {
             # A drive root, with or without a balanced pair of quotes, is exempt. -notmatch ignores case.
             $issue = 'Non-existent directory'
             $suggestedEntry = 'Delete'

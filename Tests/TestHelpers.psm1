@@ -37,8 +37,7 @@ function Get-TrackedScript {
         $paths |
             Where-Object { $_ -match '\.psm?1$' -and $_ -notmatch '\.Tests\.ps1$' } |
             ForEach-Object { Get-Item -LiteralPath (Join-Path $script:RepoRoot $_) }
-    }
-    else {
+    } else {
         Get-ChildItem -Path (Join-Path $script:RepoRoot 'Scripts'), (Join-Path $script:RepoRoot 'Modules') -Recurse -File -Include '*.ps1', '*.psm1' -ErrorAction SilentlyContinue |
             Where-Object { $_.Name -notlike '*.Tests.ps1' }
     }
@@ -254,8 +253,7 @@ function Register-CommandStub {
         }
 
         $declarations = @(foreach ($p in $Parameter) {
-                if ($p -eq $PipelineParameter) { "[Parameter(ValueFromPipeline = `$true)] `$$p" }
-                else { "[Parameter()] `$$p" }
+                if ($p -eq $PipelineParameter) { "[Parameter(ValueFromPipeline = `$true)] `$$p" } else { "[Parameter()] `$$p" }
             })
         $declarations += foreach ($s in $Switch) { "[Parameter()] [switch] `$$s" }
         $declarations += '[Parameter(ValueFromRemainingArguments = $true)] $StubRemainingArguments'
@@ -332,8 +330,7 @@ function Get-PowerShellEncodingProblem {
     # Strict decoder: throws on invalid UTF-8 instead of substituting U+FFFD. New-Object, not
     # ::new(), so this also runs on Windows PowerShell 5.1.
     $strictUtf8 = New-Object System.Text.UTF8Encoding -ArgumentList $false, $true
-    try { $text = $strictUtf8.GetString($Bytes) }
-    catch [System.Text.DecoderFallbackException] { return 'not valid UTF-8 (UTF-16 without a byte order mark?)' }
+    try { $text = $strictUtf8.GetString($Bytes) } catch [System.Text.DecoderFallbackException] { return 'not valid UTF-8 (UTF-16 without a byte order mark?)' }
 
     # A byte below 0x20 is never part of a multi-byte UTF-8 sequence, so matching the decoded
     # text finds every such byte. NUL is the usual sign of BOM-less UTF-16.

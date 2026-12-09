@@ -64,8 +64,7 @@ function Restore-ChromeBookmark {
     $bookmarks = Join-Path $ProfilePath 'Bookmarks'
     try {
         Copy-Item -LiteralPath $copy -Destination $bookmarks -Force -PassThru -ErrorAction Stop
-    }
-    catch {
+    } catch {
         Write-Error -Message ("Error restoring Chrome bookmarks {0} from {1}: {2}" -f $bookmarks, $copy, $_.Exception.Message) -TargetObject $copy
     }
 }

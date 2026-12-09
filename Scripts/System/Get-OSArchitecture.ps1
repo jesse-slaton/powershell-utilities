@@ -29,6 +29,7 @@ script, not the PowerShell session; run with powershell.exe -File, the process
 exit code is 1.
 #>
 
+# The comment-based help above describes this script, not the function below.
 function Get-OSArchitecture {
     <#
     .SYNOPSIS
@@ -63,8 +64,7 @@ function Get-OSArchitecture {
                     'Unknown'
                 }
             }
-        }
-        Catch {
+        } Catch {
             # Rethrow rather than [Environment]::Exit, which would end the whole
             # PowerShell process (and the caller's session) instead of this script.
             throw

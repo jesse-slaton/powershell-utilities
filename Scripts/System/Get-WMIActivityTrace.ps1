@@ -113,8 +113,7 @@ foreach ($beforeprocess in $beforeprocesses) {
         $beforeprocessleaf = Try { $beforeprocess.Path | Split-Path -Leaf -Resolve -ErrorAction Stop } Catch { $beforeprocess.Name }
         Try {
             $ProcessHashTable.Add([string]$processbefore.id, $beforeprocessleaf )
-        }
-        Catch { }
+        } Catch { }
     }
 }
 
@@ -141,8 +140,7 @@ foreach ($afterprocess in $afterprocesses) {
         $afterprocessleaf = Try { $afterprocess.Path | Split-Path -Leaf -Resolve -ErrorAction Stop } Catch { $afterprocess.Name }
         Try {
             $ProcessHashTable.Add([string]$afterprocess.id, $afterprocessleaf)
-        }
-        Catch { }
+        } Catch { }
     }
 }
 
@@ -171,8 +169,7 @@ foreach ($event in $SecurityEventLog) {
     If ($ProcessName.Length -gt 0 -and $ProcessId -notin $ProcessHashTable.Keys ) {
         Try {
             $ProcessHashTable.Add([string]$ProcessID, $ProcessName)
-        }
-        Catch { }
+        } Catch { }
     }
     $SecurityObjects += $SecurityData
 }
@@ -224,8 +221,7 @@ Try {
     if ($result -eq -2) {
         throw "Background IO priority could not be unset"
     }
-}
-Catch { }
+} Catch { }
 
 $CombinedObject | Select-Object -Property `
 @{Name = "Computer Name"; Expression = { $ComputerName } },

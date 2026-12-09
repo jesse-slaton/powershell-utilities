@@ -66,8 +66,7 @@ function Get-BitLockerVolumeStatus {
 
     try {
         $volumes = @(Get-BitLockerEncryptableVolume @remote)
-    }
-    catch {
+    } catch {
         Write-Error -Message "Failed to read the BitLocker volumes of ${ComputerName}: $($_.Exception.Message)" -Category ReadError -TargetObject $ComputerName
         return
     }
@@ -77,8 +76,7 @@ function Get-BitLockerVolumeStatus {
     try {
         $recovery = @(Get-BitLockerAdRecoveryInfo -ComputerName $ComputerName)
         $adRead = $true
-    }
-    catch {
+    } catch {
         Write-Error -Message "Failed to read the BitLocker recovery information of $ComputerName from Active Directory: $($_.Exception.Message)" -Category ReadError -TargetObject $ComputerName
     }
 
@@ -93,8 +91,7 @@ function Get-BitLockerVolumeStatus {
         $conversionCode = [int]$volume.ConversionStatus
         $percentage = $null
         if ($conversionCode -ge 2 -and $conversionCode -le 5) {
-            try { $percentage = Get-BitLockerEncryptionPercentage -Volume $volume }
-            catch { Write-Warning "Could not read the encryption percentage of $($volume.DriveLetter): $($_.Exception.Message)" }
+            try { $percentage = Get-BitLockerEncryptionPercentage -Volume $volume } catch { Write-Warning "Could not read the encryption percentage of $($volume.DriveLetter): $($_.Exception.Message)" }
         }
 
         $volumeId = $null

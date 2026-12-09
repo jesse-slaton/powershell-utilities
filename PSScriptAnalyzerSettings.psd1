@@ -78,7 +78,9 @@
         }
         PSPlaceCloseBrace          = @{
             Enable             = $true
-            NewLineAfter       = $true
+            # False so `} else {`, `} catch {` and `} finally {` stay on one line, which is what
+            # STANDARDS.md rule 10 requires. With $true the rule rejects the documented form.
+            NewLineAfter       = $false
             IgnoreOneLineBlock = $true
             NoEmptyLineBefore  = $true
         }

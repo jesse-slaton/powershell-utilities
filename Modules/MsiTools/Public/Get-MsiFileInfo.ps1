@@ -127,11 +127,9 @@ function Get-MsiFileInfo {
                         foreach ($r in $RemoveProperties) { $MSIProperties.Remove($r) }
                     }
                     $MSIProperties
-                }
-                Catch {
+                } Catch {
                     Write-Error -Message ("Failed to get MSI file properties for {0}: {1}" -f $File, $_.Exception.Message) -TargetObject $File
-                }
-                Finally {
+                } Finally {
                     # Close the view and release every COM object now, so the .msi file handle is
                     # freed here rather than whenever the garbage collector runs. A failed Close is
                     # reported, and the objects are still released (Record, View, then Database).
@@ -139,17 +137,14 @@ function Get-MsiFileInfo {
                         if ($null -ne $View) {
                             $null = Invoke-MsiComMember -Target $View -Name Close
                         }
-                    }
-                    catch {
+                    } catch {
                         Write-Error -Message ("Failed to close the MSI view for {0}: {1}" -f $File, $_.Exception.Message) -TargetObject $File
-                    }
-                    finally {
+                    } finally {
                         foreach ($ComObject in $Record, $View, $MSIDatabase) { Close-MsiComObject -InputObject $ComObject }
                     }
                 }
             }
-        }
-        catch {
+        } catch {
             Close-MsiComObject -InputObject $WindowsInstaller
             $WindowsInstaller = $null
             throw

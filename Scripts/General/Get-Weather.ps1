@@ -91,13 +91,11 @@ Function Get-Weather {
             }
 
             return $Weatherobject
-        }
-        else {
+        } else {
             Write-Verbose "HTTP CODE : $($Webrequest.StatusCode)"
             return $Null
         }
-    }
-    Catch {
+    } Catch {
         Write-Verbose "ERROR: $($_)"
         return $NULL
     }
