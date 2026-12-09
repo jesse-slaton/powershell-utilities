@@ -71,16 +71,49 @@ BeforeAll {
             [string[]] $Files = @()
         )
 
-        $repository = Join-Path $TestDrive $Name
+        $repository = Join-Path -Path $TestDrive -ChildPath $Name
         New-Item -ItemType Directory -Path $repository, (Join-Path $repository 'Tests') -Force | Out-Null
-        Copy-Item -LiteralPath (Join-Path $script:RepositoryRoot 'PSScriptAnalyzerSettings.psd1') -Destination $repository
-        Write-LfFile -Path (Join-Path $repository 'Tests/StandardsBaseline.psd1') -Text ($Baseline + "`n")
+        Copy-Item -LiteralPath (Join-Path -Path $script:RepositoryRoot -ChildPath 'PSScriptAnalyzerSettings.psd1') -Destination $repository
+        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Tests/StandardsBaseline.psd1') -Text ($Baseline + "`n")
         foreach ($file in $Files) {
             Write-LfFile -Path (Join-Path $repository $file) -Text "function Test-Probe {`n  `$probe = 1`n}"
         }
         & git -C $repository init --quiet
         & git -C $repository add --all
         $repository
+    }
+
+    function Get-RepositoryFromFixture {
+        param(
+            [Parameter(Mandatory)]
+            [string] $Name,
+
+            [Parameter(Mandatory)]
+            [string] $Fixture
+        )
+
+        $repository = Join-Path -Path $TestDrive -ChildPath $Name
+        New-Item -ItemType Directory -Path $repository -Force | Out-Null
+        Copy-Item -LiteralPath (Join-Path -Path $script:FixturePath -ChildPath $Fixture) -Destination $repository
+        & git -C $repository init --quiet
+        & git -C $repository add --all
+        $repository
+    }
+
+    function Get-RuleFromFixture {
+        param(
+            [Parameter(Mandatory)]
+            [string] $Fixture,
+
+            [Parameter(Mandatory)]
+            [string] $Check
+        )
+
+        $repository = Get-RepositoryFromFixture -Name ("rule-" + [guid]::NewGuid()) -Fixture $Fixture
+        $rule = @(& $Check -RepositoryRoot $repository | ForEach-Object { $_.Rule })
+        # Best effort: the fixture may already be gone after a failed assertion.
+        Remove-Item $repository -Recurse -Force -ErrorAction SilentlyContinue
+        $rule
     }
 
     function Get-StandardFixtureFinding {
@@ -92,8 +125,8 @@ BeforeAll {
             [string[]] $Rule
         )
 
-        $settings = Join-Path $script:RepositoryRoot 'PSScriptAnalyzerSettings.psd1'
-        Invoke-ScriptAnalyzer -Path (Join-Path $script:FixturePath $File) -Settings $settings -IncludeRule $Rule
+        $settings = Join-Path -Path $script:RepositoryRoot -ChildPath 'PSScriptAnalyzerSettings.psd1'
+        Invoke-ScriptAnalyzer -Path (Join-Path -Path $script:FixturePath -ChildPath $File) -Settings $settings -IncludeRule $Rule
     }
 }
 
@@ -155,7 +188,7 @@ Describe 'PowerShell standards: fixtures are flagged' {
     ) {
         $repository = Join-Path $TestDrive 'blank-run'
         New-Item -ItemType Directory -Path $repository -Force | Out-Null
-        Copy-Item -LiteralPath (Join-Path $script:FixturePath $File) -Destination $repository
+        Copy-Item -LiteralPath (Join-Path -Path $script:FixturePath -ChildPath $File) -Destination $repository
         & git -C $repository init --quiet
         & git -C $repository add --all
 
@@ -172,10 +205,10 @@ Describe 'PowerShell standards: clean fixtures are not flagged' {
         @{ File = 'Whitespace.Good.ps1' }
         @{ File = 'TrailingWhitespace.Good.ps1' }
     ) {
-        $settings = Join-Path $script:RepositoryRoot 'PSScriptAnalyzerSettings.psd1'
+        $settings = Join-Path -Path $script:RepositoryRoot -ChildPath 'PSScriptAnalyzerSettings.psd1'
         $rules = 'PSAvoidTrailingWhitespace', 'PSUseConsistentIndentation', 'PSUseConsistentWhitespace',
         'PSPlaceOpenBrace', 'PSPlaceCloseBrace', 'PSUseApprovedVerbs'
-        @(Invoke-ScriptAnalyzer -Path (Join-Path $script:FixturePath $File) -Settings $settings -IncludeRule $rules) |
+        @(Invoke-ScriptAnalyzer -Path (Join-Path -Path $script:FixturePath -ChildPath $File) -Settings $settings -IncludeRule $rules) |
             Should -BeNullOrEmpty
     }
 
@@ -184,7 +217,7 @@ Describe 'PowerShell standards: clean fixtures are not flagged' {
     ) {
         $repository = Join-Path $TestDrive 'blank-run-good'
         New-Item -ItemType Directory -Path $repository -Force | Out-Null
-        Copy-Item -LiteralPath (Join-Path $script:FixturePath $File) -Destination $repository
+        Copy-Item -LiteralPath (Join-Path -Path $script:FixturePath -ChildPath $File) -Destination $repository
         & git -C $repository init --quiet
         & git -C $repository add --all
 
@@ -230,7 +263,7 @@ Describe 'PowerShell standards: the entry point fails and says why' {
     It 'exits 1 and names a baseline entry that no longer occurs' {
         $repository = New-StandardsRepository -Name 'stale' `
             -Baseline "@{ 'Clean.ps1' = @{ 'PSAvoidTrailingWhitespace' = 1 } }" -Files @()
-        Write-LfFile -Path (Join-Path $repository 'Clean.ps1') -Text "function Test-Probe {`n    `$probe = 1`n}`n"
+        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Clean.ps1') -Text "#Requires -Version 5.1`n`n[CmdletBinding()]`nparam()`n`nfunction Test-Probe {`n    `$probe = 1`n}`n"
         & git -C $repository add --all
 
         $run = Invoke-StandardsEntryPoint -Repository $repository
@@ -241,7 +274,7 @@ Describe 'PowerShell standards: the entry point fails and says why' {
 
     It 'exits 0 when the tree matches the baseline' {
         $repository = New-StandardsRepository -Name 'clean' -Baseline '@{ }' -Files @()
-        Write-LfFile -Path (Join-Path $repository 'Clean.ps1') -Text "function Test-Probe {`n    `$probe = 1`n}`n"
+        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Clean.ps1') -Text "#Requires -Version 5.1`n`n[CmdletBinding()]`nparam()`n`nfunction Test-Probe {`n    `$probe = 1`n}`n"
         & git -C $repository add --all
 
         $run = Invoke-StandardsEntryPoint -Repository $repository
@@ -276,7 +309,7 @@ Describe 'PowerShell standards: the checks leave no escape route' {
     It 'does not mistake a comment ending in a here-string opener for a here-string' {
         $repository = Join-Path $TestDrive 'comment-opener'
         New-Item -ItemType Directory -Path $repository -Force | Out-Null
-        Write-LfFile -Path (Join-Path $repository 'Comment.ps1') -Text "# sample @'`n`n`n`$value = 1`n"
+        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Comment.ps1') -Text "# sample @'`n`n`n`$value = 1`n"
         & git -C $repository init --quiet
         & git -C $repository add --all
 
@@ -320,7 +353,7 @@ Describe 'PowerShell standards: script help stays on the script' {
     It 'never separates a help block from a function with a blank line only' {
         $offenders = foreach ($relative in Get-StandardsTrackedFile) {
             if (($relative -replace '\\', '/') -like 'Tests/Fixtures/*') { continue }
-            $text = [System.IO.File]::ReadAllText((Join-Path $script:RepositoryRoot $relative))
+            $text = [System.IO.File]::ReadAllText((Join-Path -Path $script:RepositoryRoot -ChildPath $relative))
             if ($text -match '(?m)^#>\r?\n\r?\n(?:function|Function) ') { $relative -replace '\\', '/' }
         }
 
@@ -332,7 +365,7 @@ Describe 'PowerShell standards: script help stays on the script' {
     It 'keeps script-level help wherever the separator comment is used' {
         $offenders = foreach ($relative in Get-StandardsTrackedFile) {
             if (($relative -replace '\\', '/') -like 'Tests/Fixtures/*') { continue }
-            $full = Join-Path $script:RepositoryRoot $relative
+            $full = Join-Path -Path $script:RepositoryRoot -ChildPath $relative
             $text = [System.IO.File]::ReadAllText($full)
             if ($text -notmatch ('(?m)^' + [regex]::Escape($script:StandardsNote) + '$')) {
                 continue
@@ -347,5 +380,101 @@ Describe 'PowerShell standards: script help stays on the script' {
         }
 
         $offenders | Should -BeNullOrEmpty -Because 'the separator comment exists to keep Get-Help on the script path working'
+    }
+}
+
+Describe 'PowerShell standards: output, aliases, errors and headers' {
+    It 'flags <Fixture> with <Rule>' -ForEach @(
+        @{ Fixture = 'WriteHost.Bad.ps1'; Rule = 'PSAvoidUsingWriteHost' }
+        @{ Fixture = 'Alias.Bad.ps1'; Rule = 'PSAvoidUsingCmdletAliases' }
+        @{ Fixture = 'Positional.Three.Bad.ps1'; Rule = 'PSAvoidUsingPositionalParameters' }
+        @{ Fixture = 'EmptyCatch.Bad.ps1'; Rule = 'PSAvoidUsingEmptyCatchBlock' }
+        @{ Fixture = 'ShouldProcess.Function.Bad.ps1'; Rule = 'PSUseShouldProcessForStateChangingFunctions' }
+    ) {
+        (Get-StandardFixtureFinding -File $Fixture -Rule $Rule).RuleName | Should -Contain $Rule
+    }
+
+    It 'flags a second positional argument in <Fixture>' -ForEach @(
+        @{ Fixture = 'Positional.Bad.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Contain 'PositionalArgument'
+    }
+
+    It 'accepts a named second argument in <Fixture>' -ForEach @(
+        @{ Fixture = 'Positional.Good.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Not -Contain 'PositionalArgument'
+    }
+
+    It 'flags an uncommented SilentlyContinue in <Fixture>' -ForEach @(
+        @{ Fixture = 'SilentPreference.Bad.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Contain 'SilentPreference'
+    }
+
+    It 'accepts a commented SilentlyContinue in <Fixture>' -ForEach @(
+        @{ Fixture = 'SilentPreference.Good.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Not -Contain 'SilentPreference'
+    }
+
+    It 'flags an uncommented SilentlyContinue through a splat in <Fixture>' -ForEach @(
+        @{ Fixture = 'SilentSplat.Bad.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Contain 'SilentPreference'
+    }
+
+    It 'accepts a commented splat in <Fixture>' -ForEach @(
+        @{ Fixture = 'SilentSplat.Good.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Not -Contain 'SilentPreference'
+    }
+
+    It 'flags an uncommented PSDefaultParameterValues entry in <Fixture>' -ForEach @(
+        @{ Fixture = 'SilentDefault.Bad.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Contain 'SilentPreference'
+    }
+
+    It 'accepts a commented PSDefaultParameterValues entry in <Fixture>' -ForEach @(
+        @{ Fixture = 'SilentDefault.Good.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Not -Contain 'SilentPreference'
+    }
+
+    It 'flags <Fixture> without a top-level exit' -ForEach @(
+        @{ Fixture = 'NoExit-Sensor.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Contain 'MissingExit'
+    }
+
+    It 'accepts <Fixture> with a top-level exit' -ForEach @(
+        @{ Fixture = 'WithExit-Sensor.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Not -Contain 'MissingExit'
+    }
+
+    It 'flags a top-level state change without ShouldProcess in <Fixture>' -ForEach @(
+        @{ Fixture = 'ScriptShouldProcess.Bad.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Contain 'ScriptShouldProcess'
+    }
+
+    It 'accepts SupportsShouldProcess in <Fixture>' -ForEach @(
+        @{ Fixture = 'ScriptShouldProcess.Good.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Not -Contain 'ScriptShouldProcess'
+    }
+
+    It 'flags a missing header in <Fixture>' -ForEach @(
+        @{ Fixture = 'MissingRequires.Bad.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-HeaderViolation' | Should -Contain 'MissingRequires'
+    }
+
+    It 'accepts a complete header in <Fixture>' -ForEach @(
+        @{ Fixture = 'Header.Good.ps1' }
+    ) {
+        @(Get-RuleFromFixture -Fixture $Fixture -Check 'Get-HeaderViolation') | Should -BeNullOrEmpty
     }
 }

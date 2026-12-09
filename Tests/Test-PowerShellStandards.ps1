@@ -52,13 +52,20 @@ param(
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 
-$script:LayoutRules = @(
+$script:AnalyzerRules = @(
+    # Layout (rules 2 and 10, #152).
     'PSAvoidTrailingWhitespace'
     'PSUseConsistentIndentation'
     'PSUseConsistentWhitespace'
     'PSPlaceOpenBrace'
     'PSPlaceCloseBrace'
     'PSUseApprovedVerbs'
+    # Output, aliases, errors and ShouldProcess (rules 3, 6, 7 and 8, #153).
+    'PSAvoidUsingWriteHost'
+    'PSAvoidUsingCmdletAliases'
+    'PSAvoidUsingPositionalParameters'
+    'PSAvoidUsingEmptyCatchBlock'
+    'PSUseShouldProcessForStateChangingFunctions'
 )
 
 function Get-TrackedPowerShellFile {
@@ -109,7 +116,7 @@ function Get-LayoutViolation {
         $null = $tracked.Add(($relative -replace '\\', '/'))
     }
 
-    $analyzer = @(Invoke-ScriptAnalyzer -Path $RepositoryRoot -Recurse -Settings $settings -IncludeRule $script:LayoutRules)
+    $analyzer = @(Invoke-ScriptAnalyzer -Path $RepositoryRoot -Recurse -Settings $settings -IncludeRule $script:AnalyzerRules)
     foreach ($finding in $analyzer) {
         $relative = $finding.ScriptPath.Substring($RepositoryRoot.Length).TrimStart('\', '/') -replace '\\', '/'
         if (-not $tracked.Contains($relative)) {
@@ -127,6 +134,8 @@ function Get-LayoutViolation {
     }
 
     Get-WhitespaceViolation -RepositoryRoot $RepositoryRoot
+    Get-HeaderViolation -RepositoryRoot $RepositoryRoot
+    Get-AstViolation -RepositoryRoot $RepositoryRoot
 }
 
 function Get-WhitespaceViolation {
@@ -238,6 +247,271 @@ function Get-WhitespaceViolation {
                 }
             } else {
                 $blankRun = 0
+            }
+        }
+    }
+}
+
+function Get-AstViolation {
+    <#
+    .SYNOPSIS
+        Reports the rules the stock analyzer cannot express (STANDARDS.md rules 6, 7 and 8):
+        more than one positional argument per command, SilentlyContinue or Ignore without a
+        comment, a Sensor or Package script without a top-level exit, and a script that changes
+        state at top level without SupportsShouldProcess.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string] $RepositoryRoot
+    )
+
+    $silentParameter = '^(ea|erroraction|wa|warningaction|infa|informationaction|proga|progressaction)'
+    $silentValue = '^(SilentlyContinue|Ignore|0)$'
+    $stateChanging = '^(Remove|Set|Stop|New|Restart|Disable|Enable|Update|Install|Uninstall|Start|Clear|Add|Move|Copy|Rename|Reset|Repair|Register|Unregister)-'
+
+    foreach ($relative in Get-TrackedPowerShellFile -RepositoryRoot $RepositoryRoot) {
+        $normalized = $relative -replace '\\', '/'
+        if ($normalized -like 'Tests/Fixtures/*') {
+            continue
+        }
+
+        $full = Join-Path $RepositoryRoot $relative
+        $tokens = $null
+        $errors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($full, [ref]$tokens, [ref]$errors)
+
+        $commentLine = [System.Collections.Generic.HashSet[int]]::new()
+        foreach ($token in $tokens) {
+            if ($token.Kind.ToString() -eq 'Comment') {
+                $null = $commentLine.Add($token.Extent.EndLineNumber)
+            }
+        }
+
+        $hasComment = {
+            param([int] $Line)
+            $commentLine.Contains($Line) -or $commentLine.Contains($Line - 1)
+        }
+
+        $command = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true)
+        foreach ($node in $command) {
+            # Only PowerShell commands: a native tool (git -C dir add) and the Pester DSL
+            # (Describe 'name' { }) take positional arguments that cannot be named.
+            if ($node.GetCommandName() -notmatch '-') {
+                continue
+            }
+
+            $elements = @($node.CommandElements)
+            $positional = 0
+            for ($index = 1; $index -lt $elements.Count; $index++) {
+                $candidate = $elements[$index]
+                if ($candidate -is [System.Management.Automation.Language.CommandParameterAst]) {
+                    # A named parameter's value is the next element unless the -Name:value form
+                    # attached it; either way it is not positional.
+                    $value = $candidate.Argument
+                    if (-not $value -and $index + 1 -lt $elements.Count -and
+                        $elements[$index + 1] -isnot [System.Management.Automation.Language.CommandParameterAst]) {
+                        $value = $elements[$index + 1]
+                        $index++
+                    }
+
+                    if ($candidate.ParameterName -match $silentParameter -and $null -ne $value) {
+                        $text = $value.Extent.Text.Trim("'", '"')
+                        if ($text -match $silentValue -and -not (& $hasComment $candidate.Extent.StartLineNumber)) {
+                            [pscustomobject]@{
+                                Path    = $normalized
+                                Line    = $candidate.Extent.StartLineNumber
+                                Rule    = 'SilentPreference'
+                                Message = "-$($candidate.ParameterName) $text without a comment on the same or previous line"
+                            }
+                        }
+                    }
+                    continue
+                }
+
+                $positional++
+            }
+
+            if ($positional -gt 1) {
+                [pscustomobject]@{
+                    Path    = $normalized
+                    Line    = $node.Extent.StartLineNumber
+                    Rule    = 'PositionalArgument'
+                    Message = "more than one positional argument in '$($node.GetCommandName())'"
+                }
+            }
+        }
+
+        foreach ($splat in $ast.FindAll({ param($node)
+                    $node -is [System.Management.Automation.Language.VariableExpressionAst] -and $node.Splatted
+                }, $true)) {
+            $name = $splat.VariablePath.UserPath
+            $assigned = $ast.FindAll({ param($node)
+                    $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and
+                    $node.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and
+                    $node.Left.VariablePath.UserPath -eq $name
+                }, $true)
+            foreach ($node in $assigned) {
+                $table = if ($node.Right -is [System.Management.Automation.Language.CommandExpressionAst]) { $node.Right.Expression } else { $node.Right }
+                if ($table -isnot [System.Management.Automation.Language.HashtableAst]) {
+                    continue
+                }
+                foreach ($pair in $table.KeyValuePairs) {
+                    $key = $pair.Item1.Extent.Text.Trim("'", '"')
+                    if ($key -notmatch $silentParameter) {
+                        continue
+                    }
+                    $value = $pair.Item2.Extent.Text.Trim("'", '"')
+                    if ($value -match $silentValue -and -not (& $hasComment $splat.Extent.StartLineNumber)) {
+                        [pscustomobject]@{
+                            Path    = $normalized
+                            Line    = $splat.Extent.StartLineNumber
+                            Rule    = 'SilentPreference'
+                            Message = "splat `$$name sets $key $value without a comment on the same or previous line"
+                        }
+                    }
+                }
+            }
+        }
+
+        foreach ($node in $ast.FindAll({ param($inner)
+                    $inner -is [System.Management.Automation.Language.AssignmentStatementAst] -and
+                    $inner.Left -is [System.Management.Automation.Language.IndexExpressionAst] -and
+                    $inner.Left.Target -is [System.Management.Automation.Language.VariableExpressionAst] -and
+                    $inner.Left.Target.VariablePath.UserPath -eq 'PSDefaultParameterValues'
+                }, $true)) {
+            $key = $node.Left.Index.Extent.Text.Trim("'", '"')
+            if ($key -match (':(' + $silentParameter.TrimStart('^') + ')$')) {
+                $value = $node.Right.Extent.Text.Trim("'", '"')
+                if ($value -match $silentValue -and -not (& $hasComment $node.Extent.StartLineNumber)) {
+                    [pscustomobject]@{
+                        Path    = $normalized
+                        Line    = $node.Extent.StartLineNumber
+                        Rule    = 'SilentPreference'
+                        Message = "PSDefaultParameterValues sets $key $value without a comment on the same or previous line"
+                    }
+                }
+            }
+        }
+
+        $assignment = $ast.FindAll({ param($node)
+                $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and
+                $node.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and
+                $node.Left.VariablePath.UserPath -match '^(Error|Warning|Information|Progress)ActionPreference$'
+            }, $true)
+        foreach ($node in $assignment) {
+            $value = $node.Right.Extent.Text.Trim("'", '"')
+            if ($value -match $silentValue -and -not (& $hasComment $node.Extent.StartLineNumber)) {
+                [pscustomobject]@{
+                    Path    = $normalized
+                    Line    = $node.Extent.StartLineNumber
+                    Rule    = 'SilentPreference'
+                    Message = "`$$($node.Left.VariablePath.UserPath) = $value without a comment on the same or previous line"
+                }
+            }
+        }
+
+        if ($normalized -match '-(Sensor|Package)\.ps1$') {
+            $last = @($ast.EndBlock.Statements) | Select-Object -Last 1
+            if (-not ($last -and $last -is [System.Management.Automation.Language.ExitStatementAst])) {
+                [pscustomobject]@{
+                    Path    = $normalized
+                    Line    = 1
+                    Rule    = 'MissingExit'
+                    Message = 'a Sensor or Package script must end with a top-level exit'
+                }
+            }
+        }
+
+        if ($normalized -match '\.ps1$') {
+            $supports = $false
+            if ($ast.ParamBlock) {
+                $supports = @($ast.ParamBlock.Attributes | Where-Object {
+                        $_.TypeName.Name -eq 'CmdletBinding' -and
+                        @($_.NamedArguments | Where-Object {
+                                $_.ArgumentName -eq 'SupportsShouldProcess' -and
+                                ($null -eq $_.Argument -or $_.Argument.Extent.Text -match '^(\$true|SupportsShouldProcess)$')
+                            }).Count -gt 0
+                    }).Count -gt 0
+            }
+            if (-not $supports) {
+                $changesState = $ast.EndBlock.Statements | Where-Object {
+                    if ($_ -is [System.Management.Automation.Language.FunctionDefinitionAst]) {
+                        return $false
+                    }
+                    @($_.FindAll({ param($inner)
+                                $inner -is [System.Management.Automation.Language.CommandAst] -and
+                                $inner.GetCommandName() -match $stateChanging
+                            }, $true)).Count -gt 0
+                } | Select-Object -First 1
+                if ($changesState) {
+                    [pscustomobject]@{
+                        Path    = $normalized
+                        Line    = $changesState.Extent.StartLineNumber
+                        Rule    = 'ScriptShouldProcess'
+                        Message = 'top-level state change without [CmdletBinding(SupportsShouldProcess)]'
+                    }
+                }
+            }
+        }
+    }
+}
+
+function Get-HeaderViolation {
+    <#
+    .SYNOPSIS
+        Reports the header rules (STANDARDS.md rule 8) that a parser can see: a #Requires
+        line, [CmdletBinding()] and a param() block on every script.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string] $RepositoryRoot
+    )
+
+    foreach ($relative in Get-TrackedPowerShellFile -RepositoryRoot $RepositoryRoot) {
+        if ($relative -notmatch '\.ps1$') {
+            continue
+        }
+
+        $normalized = $relative -replace '\\', '/'
+        if ($normalized -like 'Tests/Fixtures/*') {
+            continue
+        }
+
+        $full = Join-Path $RepositoryRoot $relative
+        $tokens = $null
+        $errors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($full, [ref]$tokens, [ref]$errors)
+
+        if (-not ($tokens | Where-Object { $_.Kind.ToString() -eq 'Comment' -and $_.Text -match '^#Requires\s+-Version' })) {
+            [pscustomobject]@{
+                Path    = $normalized
+                Line    = 1
+                Rule    = 'MissingRequires'
+                Message = 'no #Requires -Version 5.1 line'
+            }
+        }
+
+        $hasCmdletBinding = $false
+        if ($ast.ParamBlock) {
+            $hasCmdletBinding = @($ast.ParamBlock.Attributes |
+                    Where-Object { $_.TypeName.Name -eq 'CmdletBinding' }).Count -gt 0
+        }
+
+        if (-not $ast.ParamBlock) {
+            [pscustomobject]@{
+                Path    = $normalized
+                Line    = 1
+                Rule    = 'MissingParamBlock'
+                Message = 'no param() block'
+            }
+        } elseif (-not $hasCmdletBinding) {
+            [pscustomobject]@{
+                Path    = $normalized
+                Line    = $ast.ParamBlock.Extent.StartLineNumber
+                Rule    = 'MissingCmdletBinding'
+                Message = 'no [CmdletBinding()] attribute'
             }
         }
     }
