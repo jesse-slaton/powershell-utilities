@@ -75,6 +75,13 @@ Describe 'PowerShell standards: fixtures are flagged' {
             Should -Contain 'PSPlaceOpenBrace'
     }
 
+    It 'flags closing brace placement in <File>' -ForEach @(
+        @{ File = 'CloseBrace.Bad.ps1' }
+    ) {
+        (Get-StandardFixtureFinding -File $File -Rule 'PSPlaceCloseBrace').RuleName |
+            Should -Contain 'PSPlaceCloseBrace'
+    }
+
     It 'flags operator spacing in <File>' -ForEach @(
         @{ File = 'Whitespace.Bad.ps1' }
     ) {
@@ -114,6 +121,7 @@ Describe 'PowerShell standards: clean fixtures are not flagged' {
     It 'accepts <File>' -ForEach @(
         @{ File = 'Indentation.Good.ps1' }
         @{ File = 'Brace.Good.ps1' }
+        @{ File = 'CloseBrace.Good.ps1' }
         @{ File = 'Whitespace.Good.ps1' }
         @{ File = 'TrailingWhitespace.Good.ps1' }
     ) {
@@ -159,5 +167,82 @@ Describe 'PowerShell standards: line endings and final newline' {
         & git -C $repository add --all
 
         @(Get-WhitespaceViolation -RepositoryRoot $repository) | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'PowerShell standards: the entry point fails and says why' {
+    BeforeAll {
+        function New-StandardsRepository {
+            param(
+                [Parameter(Mandatory)]
+                [string] $Name,
+
+                [Parameter(Mandatory)]
+                [string] $Baseline,
+
+                [string[]] $Files = @()
+            )
+
+            $repository = Join-Path $TestDrive $Name
+            New-Item -ItemType Directory -Path $repository, (Join-Path $repository 'Tests') -Force | Out-Null
+            Copy-Item -LiteralPath (Join-Path $script:RepositoryRoot 'PSScriptAnalyzerSettings.psd1') -Destination $repository
+            Set-Content -LiteralPath (Join-Path $repository 'Tests/StandardsBaseline.psd1') -Value $Baseline
+            foreach ($file in $Files) {
+                Set-Content -LiteralPath (Join-Path $repository $file) -Value "function Test-Probe {`n  `$probe = 1`n}"
+            }
+            & git -C $repository init --quiet
+            & git -C $repository add --all
+            $repository
+        }
+
+        $script:HostExecutable = (Get-Process -Id $PID).Path
+
+        function Invoke-StandardsEntryPoint {
+            param(
+                [Parameter(Mandatory)]
+                [string] $Repository
+            )
+
+            $script = Join-Path $script:RepositoryRoot 'Tests/Test-PowerShellStandards.ps1'
+            $output = & $script:HostExecutable -NoProfile -File $script -Path $Repository 2>&1
+            [pscustomobject]@{
+                ExitCode = $LASTEXITCODE
+                Output   = ($output | Out-String)
+            }
+        }
+    }
+
+    It 'exits 1 and names a violation the baseline does not list' {
+        $repository = New-StandardsRepository -Name 'unknown' -Baseline '@{ }' -Files 'Probe.ps1'
+
+        $run = Invoke-StandardsEntryPoint -Repository $repository
+
+        $run.ExitCode | Should -Be 1
+        $run.Output | Should -Match 'VIOLATION Probe\.ps1:'
+    }
+
+    It 'exits 1 and names a baseline entry that no longer occurs' {
+        $clean = "function Test-Probe {`n    `$probe = 1`n}`n"
+        $repository = New-StandardsRepository -Name 'stale' `
+            -Baseline "@{ 'Clean.ps1' = @('PSAvoidTrailingWhitespace') }" -Files @()
+        Set-Content -LiteralPath (Join-Path $repository 'Clean.ps1') -Value $clean -NoNewline
+        & git -C $repository add --all
+
+        $run = Invoke-StandardsEntryPoint -Repository $repository
+
+        $run.ExitCode | Should -Be 1
+        $run.Output | Should -Match 'STALE Clean\.ps1 PSAvoidTrailingWhitespace'
+    }
+
+    It 'exits 0 when the tree matches the baseline' {
+        $repository = New-StandardsRepository -Name 'clean' -Baseline '@{ }' -Files @()
+        Set-Content -LiteralPath (Join-Path $repository 'Clean.ps1') `
+            -Value "function Test-Probe {`n    `$probe = 1`n}`n" -NoNewline
+        & git -C $repository add --all
+
+        $run = Invoke-StandardsEntryPoint -Repository $repository
+
+        $run.ExitCode | Should -Be 0
+        $run.Output | Should -Match 'Standards: \d+ file\(s\) checked, 0 known violation\(s\), 0 new\.'
     }
 }

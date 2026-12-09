@@ -15,4 +15,10 @@
     'Scripts/System/Get-WMIActivityTrace.ps1' = @(
         'PSUseConsistentIndentation'
     )
+    # Invoke-Formatter mis-nested a pipeline continuation inside the FindOne script block here,
+    # producing indentation that no longer shows the real structure. The file keeps its original
+    # layout until that block is rewritten; reformatting it is a separate change.
+    'Tests/Unit/SecurityPosture.Tests.ps1'    = @(
+        'PSUseConsistentIndentation'
+    )
 }

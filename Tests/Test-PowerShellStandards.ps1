@@ -93,10 +93,21 @@ function Get-LayoutViolation {
     }
 
     $settings = Join-Path $RepositoryRoot 'PSScriptAnalyzerSettings.psd1'
+
+    # The analyzer walks the directory, so filter its findings to the tracked files: an untracked
+    # scratch script must not fail the gate, and a tracked one must not escape it.
+    $tracked = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($relative in Get-TrackedPowerShellFile -RepositoryRoot $RepositoryRoot) {
+        $null = $tracked.Add(($relative -replace '\\', '/'))
+    }
+
     $analyzer = @(Invoke-ScriptAnalyzer -Path $RepositoryRoot -Recurse -Settings $settings -IncludeRule $script:LayoutRules)
     foreach ($finding in $analyzer) {
-        $relative = $finding.ScriptPath.Substring($RepositoryRoot.Length).TrimStart('\', '/')
-        if ($relative -like 'Tests/Fixtures/*' -or $relative -like 'Tests\Fixtures\*') {
+        $relative = $finding.ScriptPath.Substring($RepositoryRoot.Length).TrimStart('\', '/') -replace '\\', '/'
+        if (-not $tracked.Contains($relative)) {
+            continue
+        }
+        if ($relative -like 'Tests/Fixtures/*') {
             continue
         }
         [pscustomobject]@{
@@ -130,12 +141,12 @@ function Get-WhitespaceViolation {
             $text = $text.Substring(1)
         }
 
-        if ($text -match "`r`n") {
+        if ($text.Contains([char]13)) {
             [pscustomobject]@{
                 Path    = ($relative -replace '\\', '/')
                 Line    = 0
                 Rule    = 'LineEnding'
-                Message = 'CRLF line ending; PowerShell files are stored with LF'
+                Message = 'CR line ending; PowerShell files are stored with LF only'
             }
         }
         if (-not $text.EndsWith("`n")) {
