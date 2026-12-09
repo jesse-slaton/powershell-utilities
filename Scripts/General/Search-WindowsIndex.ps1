@@ -28,6 +28,7 @@
     files in indexed locations. Uses the ADODB COM objects. No admin rights needed.
 #>
 
+# The comment-based help above describes this script, not the function below.
 Function Search-WindowsIndex {
     <#
     .SYNOPSIS

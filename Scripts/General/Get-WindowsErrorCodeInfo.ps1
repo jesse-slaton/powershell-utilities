@@ -26,6 +26,7 @@
     used. Works in Windows PowerShell 5.1 and PowerShell 7. No admin rights needed.
 #>
 
+# The comment-based help above describes this script, not the function below.
 Function Get-WindowsErrorCodeInfo {
     <#
 .SYNOPSIS

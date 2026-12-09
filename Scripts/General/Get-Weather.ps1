@@ -22,6 +22,7 @@
     PowerShell 7. No admin rights needed.
 #>
 
+# The comment-based help above describes this script, not the function below.
 Function Get-Weather {
     <#
     .SYNOPSIS

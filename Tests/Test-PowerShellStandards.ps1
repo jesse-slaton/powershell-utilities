@@ -68,14 +68,17 @@ function Get-TrackedPowerShellFile {
         [string] $RepositoryRoot
     )
 
-    $lines = & git -C $RepositoryRoot ls-files -z '*.ps1' '*.psm1' '*.psd1'
+    # :(icase) so a file saved as Foo.PS1 is tracked too; a plain *.ps1 pathspec is case-sensitive
+    # and would let such a file bypass every check. Tests/Encoding.Tests.ps1 uses the same form.
+    $lines = & git -C $RepositoryRoot ls-files -z ':(icase)*.ps1' ':(icase)*.psm1' ':(icase)*.psd1'
     if ($LASTEXITCODE -ne 0) {
         throw "git ls-files failed in $RepositoryRoot"
     }
 
+    # Fixtures are included: rule 12 (line endings, final newline) applies to them, and the
+    # callers exempt them from the rules they exist to violate.
     $lines -split "`0" |
         Where-Object { $_ } |
-        Where-Object { $_ -notlike 'Tests/Fixtures/*' } |
         ForEach-Object { $_ -replace '/', [System.IO.Path]::DirectorySeparatorChar }
 }
 
@@ -129,8 +132,13 @@ function Get-LayoutViolation {
 function Get-WhitespaceViolation {
     <#
     .SYNOPSIS
-        Reports the layout violations no stock analyzer rule covers: a CRLF line ending, a
+        Reports the layout violations no stock analyzer rule covers: a CR line ending, a
         missing final newline, and a run of more than one blank line.
+
+    .DESCRIPTION
+        A run of blank lines is a rule 10 violation, so Tests/Fixtures/ is exempt from it, since
+        a fixture exists to be flagged. The line-ending and final-newline checks are rule 12,
+        which STANDARDS.md applies to fixtures too, so those run on every tracked file.
     #>
     [CmdletBinding()]
     param(
@@ -146,9 +154,11 @@ function Get-WhitespaceViolation {
             $text = $text.Substring(1)
         }
 
+        $normalized = $relative -replace '\\', '/'
+
         if ($text.Contains([char]13)) {
             [pscustomobject]@{
-                Path    = ($relative -replace '\\', '/')
+                Path    = $normalized
                 Line    = 0
                 Rule    = 'LineEnding'
                 Message = 'CR line ending; PowerShell files are stored with LF only'
@@ -156,11 +166,16 @@ function Get-WhitespaceViolation {
         }
         if (-not $text.EndsWith("`n")) {
             [pscustomobject]@{
-                Path    = ($relative -replace '\\', '/')
+                Path    = $normalized
                 Line    = 0
                 Rule    = 'FinalNewline'
                 Message = 'no final newline'
             }
+        }
+
+        if ($normalized -like 'Tests/Fixtures/*') {
+            # Rule 12 only for fixtures; rule 10 is what they exist to violate.
+            continue
         }
 
         # A file that ends with a newline splits into a trailing empty field; that field is the
@@ -173,13 +188,26 @@ function Get-WhitespaceViolation {
 
         $lineNumber = 0
         $blankRun = 0
+        $inHereString = $false
         foreach ($current in $line) {
             $lineNumber++
+            if ($inHereString) {
+                if ($current -match '^\s*("|'')@') {
+                    $inHereString = $false
+                }
+                $blankRun = 0
+                continue
+            }
+            if ($current -match '@("|'')\s*$') {
+                $inHereString = $true
+                $blankRun = 0
+                continue
+            }
             if ([string]::IsNullOrWhiteSpace($current)) {
                 $blankRun++
                 if ($blankRun -eq 2) {
                     [pscustomobject]@{
-                        Path    = ($relative -replace '\\', '/')
+                        Path    = $normalized
                         Line    = $lineNumber
                         Rule    = 'BlankLineRun'
                         Message = 'more than one consecutive blank line'

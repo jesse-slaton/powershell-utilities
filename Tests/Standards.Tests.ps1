@@ -45,6 +45,44 @@ BeforeAll {
         }
     }
 
+    function Write-LfFile {
+        param(
+            [Parameter(Mandatory)]
+            [string] $Path,
+
+            [Parameter(Mandatory)]
+            [string] $Text
+        )
+
+        # LF explicitly: Set-Content uses the platform newline, and on a Windows runner that is
+        # CRLF, which the gate reports as a violation and would fail these tests for the wrong
+        # reason.
+        [System.IO.File]::WriteAllText($Path, $Text, (New-Object System.Text.UTF8Encoding($false)))
+    }
+
+    function New-StandardsRepository {
+        param(
+            [Parameter(Mandatory)]
+            [string] $Name,
+
+            [Parameter(Mandatory)]
+            [string] $Baseline,
+
+            [string[]] $Files = @()
+        )
+
+        $repository = Join-Path $TestDrive $Name
+        New-Item -ItemType Directory -Path $repository, (Join-Path $repository 'Tests') -Force | Out-Null
+        Copy-Item -LiteralPath (Join-Path $script:RepositoryRoot 'PSScriptAnalyzerSettings.psd1') -Destination $repository
+        Write-LfFile -Path (Join-Path $repository 'Tests/StandardsBaseline.psd1') -Text ($Baseline + "`n")
+        foreach ($file in $Files) {
+            Write-LfFile -Path (Join-Path $repository $file) -Text "function Test-Probe {`n  `$probe = 1`n}"
+        }
+        & git -C $repository init --quiet
+        & git -C $repository add --all
+        $repository
+    }
+
     function Get-StandardFixtureFinding {
         param(
             [Parameter(Mandatory)]
@@ -180,46 +218,6 @@ Describe 'PowerShell standards: line endings and final newline' {
 }
 
 Describe 'PowerShell standards: the entry point fails and says why' {
-    BeforeAll {
-        function Write-LfFile {
-            param(
-                [Parameter(Mandatory)]
-                [string] $Path,
-
-                [Parameter(Mandatory)]
-                [string] $Text
-            )
-
-            [System.IO.File]::WriteAllText($Path, $Text, (New-Object System.Text.UTF8Encoding($false)))
-        }
-
-        function New-StandardsRepository {
-            param(
-                [Parameter(Mandatory)]
-                [string] $Name,
-
-                [Parameter(Mandatory)]
-                [string] $Baseline,
-
-                [string[]] $Files = @()
-            )
-
-            $repository = Join-Path $TestDrive $Name
-            New-Item -ItemType Directory -Path $repository, (Join-Path $repository 'Tests') -Force | Out-Null
-            Copy-Item -LiteralPath (Join-Path $script:RepositoryRoot 'PSScriptAnalyzerSettings.psd1') -Destination $repository
-            # Write with LF explicitly: Set-Content uses the platform newline, and on a Windows
-            # runner that is CRLF, which the gate (correctly) reports as a violation and would
-            # make every one of these tests fail for the wrong reason.
-            Write-LfFile -Path (Join-Path $repository 'Tests/StandardsBaseline.psd1') -Text ($Baseline + "`n")
-            foreach ($file in $Files) {
-                Write-LfFile -Path (Join-Path $repository $file) -Text "function Test-Probe {`n  `$probe = 1`n}"
-            }
-            & git -C $repository init --quiet
-            & git -C $repository add --all
-            $repository
-        }
-    }
-
     It 'exits 1 and names a violation the baseline does not list' {
         $repository = New-StandardsRepository -Name 'unknown' -Baseline '@{ }' -Files 'Probe.ps1'
 
@@ -230,10 +228,9 @@ Describe 'PowerShell standards: the entry point fails and says why' {
     }
 
     It 'exits 1 and names a baseline entry that no longer occurs' {
-        $clean = "function Test-Probe {`n    `$probe = 1`n}`n"
         $repository = New-StandardsRepository -Name 'stale' `
             -Baseline "@{ 'Clean.ps1' = @{ 'PSAvoidTrailingWhitespace' = 1 } }" -Files @()
-        Write-LfFile -Path (Join-Path $repository 'Clean.ps1') -Text $clean
+        Write-LfFile -Path (Join-Path $repository 'Clean.ps1') -Text "function Test-Probe {`n    `$probe = 1`n}`n"
         & git -C $repository add --all
 
         $run = Invoke-StandardsEntryPoint -Repository $repository
@@ -251,5 +248,81 @@ Describe 'PowerShell standards: the entry point fails and says why' {
 
         $run.ExitCode | Should -Be 0
         $run.Output | Should -Match 'Standards: \d+ file\(s\) checked, 0 known violation\(s\), 0 new\.'
+    }
+}
+
+Describe 'PowerShell standards: the checks leave no escape route' {
+    It 'tracks a PowerShell file whose extension case differs' {
+        $repository = New-StandardsRepository -Name 'upper-extension' -Baseline '@{ }' -Files @()
+        Write-LfFile -Path (Join-Path $repository 'Probe.PS1') -Text "function Test-Probe {`n  `$probe = 1`n}"
+        & git -C $repository add --all
+
+        $run = Invoke-StandardsEntryPoint -Repository $repository
+
+        $run.ExitCode | Should -Be 1
+        $run.Output | Should -Match 'VIOLATION Probe\.PS1:'
+    }
+
+    It 'checks line endings inside a fixture, which rule 12 still applies to' {
+        $repository = Join-Path $TestDrive 'fixture-endings'
+        New-Item -ItemType Directory -Path (Join-Path $repository 'Tests/Fixtures') -Force | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $repository 'Tests/Fixtures/Sample.ps1'), "`$value = 1`r`n")
+        & git -C $repository init --quiet
+        & git -C $repository add --all
+
+        @(Get-WhitespaceViolation -RepositoryRoot $repository | ForEach-Object { $_.Rule }) | Should -Contain 'LineEnding'
+    }
+
+    It 'accepts blank lines inside a here-string, which are content rather than layout' {
+        $repository = Join-Path $TestDrive 'here-string'
+        New-Item -ItemType Directory -Path $repository -Force | Out-Null
+        $body = "`$text = @'`nline one`n`n`nline two`n'@`n`n`$text`n"
+        Write-LfFile -Path (Join-Path $repository 'Here.ps1') -Text $body
+        & git -C $repository init --quiet
+        & git -C $repository add --all
+
+        @(Get-WhitespaceViolation -RepositoryRoot $repository | ForEach-Object { $_.Rule }) | Should -Not -Contain 'BlankLineRun'
+    }
+}
+
+Describe 'PowerShell standards: script help stays on the script' {
+    BeforeAll {
+        $script:StandardsNote = '# The comment-based help above describes this script, not the function below.'
+
+        function Get-StandardsTrackedFile {
+            Get-TrackedPowerShellFile -RepositoryRoot $script:RepositoryRoot
+        }
+    }
+
+    It 'never separates a help block from a function with a blank line only' {
+        $offenders = foreach ($relative in Get-StandardsTrackedFile) {
+            if (($relative -replace '\\', '/') -like 'Tests/Fixtures/*') { continue }
+            $text = [System.IO.File]::ReadAllText((Join-Path $script:RepositoryRoot $relative))
+            if ($text -match '(?m)^#>\r?\n\r?\n(?:function|Function) ') { $relative -replace '\\', '/' }
+        }
+
+        $offenders | Should -BeNullOrEmpty -Because (
+            'a blank line alone makes PowerShell attach the help to the function, so the script loses it; ' +
+            'add the separator comment instead')
+    }
+
+    It 'keeps script-level help wherever the separator comment is used' {
+        $offenders = foreach ($relative in Get-StandardsTrackedFile) {
+            if (($relative -replace '\\', '/') -like 'Tests/Fixtures/*') { continue }
+            $full = Join-Path $script:RepositoryRoot $relative
+            $text = [System.IO.File]::ReadAllText($full)
+            if ($text -notmatch ('(?m)^' + [regex]::Escape($script:StandardsNote) + '$')) {
+                continue
+            }
+
+            $tokens = $null
+            $errors = $null
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile($full, [ref]$tokens, [ref]$errors)
+            if ($null -eq $ast.GetHelpContent()) {
+                $relative -replace '\\', '/'
+            }
+        }
+
+        $offenders | Should -BeNullOrEmpty -Because 'the separator comment exists to keep Get-Help on the script path working'
     }
 }
