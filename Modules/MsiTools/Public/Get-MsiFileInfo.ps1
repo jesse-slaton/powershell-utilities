@@ -139,14 +139,17 @@ function Get-MsiFileInfo {
                         if ($null -ne $View) {
                             $null = Invoke-MsiComMember -Target $View -Name Close
                         }
-                    } catch {
+                    }
+                    catch {
                         Write-Error -Message ("Failed to close the MSI view for {0}: {1}" -f $File, $_.Exception.Message) -TargetObject $File
-                    } finally {
+                    }
+                    finally {
                         foreach ($ComObject in $Record, $View, $MSIDatabase) { Close-MsiComObject -InputObject $ComObject }
                     }
                 }
             }
-        } catch {
+        }
+        catch {
             Close-MsiComObject -InputObject $WindowsInstaller
             $WindowsInstaller = $null
             throw

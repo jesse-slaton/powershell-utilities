@@ -44,7 +44,7 @@
     the WMI-Activity/Trace log.
 #>
 
-Install-Module -Name Join-Object -AcceptLicense  
+Install-Module -Name Join-Object -AcceptLicense
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
@@ -115,7 +115,7 @@ foreach ($beforeprocess in $beforeprocesses) {
             $ProcessHashTable.Add([string]$processbefore.id, $beforeprocessleaf )
         }
         Catch { }
-    }    
+    }
 }
 
 $WMITracingLog = 'Microsoft-Windows-WMI-Activity/Trace'
@@ -124,7 +124,7 @@ Write-Output y | wevtutil set-log "$WMITracingLog" /enabled:true /quiet:true #No
 
 # enable audit process tracking in the security event log
 $auditkey = 'hklm:\software\microsoft\windows\currentversion\policies\system\audit'
-Get-Item $auditkey | New-ItemProperty  -Name processcreationincludecmdline_enabled -Value 1 -PropertyType dword -Force | Out-Null
+Get-Item $auditkey | New-ItemProperty -Name processcreationincludecmdline_enabled -Value 1 -PropertyType dword -Force | Out-Null
 auditpol.exe /set /subcategory:"process creation" /success:enable
 auditpol.exe /set /subcategory:"process termination" /success:enable
 
@@ -143,7 +143,7 @@ foreach ($afterprocess in $afterprocesses) {
             $ProcessHashTable.Add([string]$afterprocess.id, $afterprocessleaf)
         }
         Catch { }
-    }    
+    }
 }
 
 $WMIEventLog = Get-WinEvent -FilterHashtable @{Logname = $WMITracingLog; ID = 11 } -Oldest #StartTime=$StartTime;
@@ -173,7 +173,7 @@ foreach ($event in $SecurityEventLog) {
             $ProcessHashTable.Add([string]$ProcessID, $ProcessName)
         }
         Catch { }
-    }    
+    }
     $SecurityObjects += $SecurityData
 }
 
@@ -213,7 +213,6 @@ $JoinParams = @{
     RightProperties   = "*"
     Prefix            = "sec_"
     Type              = 'AllInLeft'
-
 }
 
 $CombinedObject = $null
@@ -227,7 +226,6 @@ Try {
     }
 }
 Catch { }
-
 
 $CombinedObject | Select-Object -Property `
 @{Name = "Computer Name"; Expression = { $ComputerName } },
@@ -243,6 +241,5 @@ Operation,
 @{Name = "Command Line" ; Expression = { $_.sec_CommandLine } },
 @{Name = "Parent Process Name" ; Expression = { $_.sec_ParentProcessName } } `
 | Group-Object -Property Operation
-
 
 #Export-Csv -Path ("C:\DesktopSupportTools\WMIUsage-$env:COMPUTERNAME $LogStartTime.csv").Replace(" ", "_") -NoTypeInformation -Force

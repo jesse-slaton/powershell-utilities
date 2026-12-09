@@ -278,8 +278,8 @@ function Get-DeviceCoordinate {
 
     $Position = @($Position)
     $Valid = $Position.Count -eq 2 -and
-        -not [double]::IsNaN($Position[0]) -and -not [double]::IsNaN($Position[1]) -and
-        [math]::Abs($Position[0]) -le 90 -and [math]::Abs($Position[1]) -le 180
+    -not [double]::IsNaN($Position[0]) -and -not [double]::IsNaN($Position[1]) -and
+    [math]::Abs($Position[0]) -le 90 -and [math]::Abs($Position[1]) -le 180
     if (-not $Valid) {
         throw "Location is unavailable: the location service returned no valid coordinates ($($Position -join ', '))."
     }

@@ -85,11 +85,11 @@ Describe 'Initialize-GeolocatorInterop' {
         try {
             $Shell.Runspace = $Runspace
             $null = $Shell.AddScript({
-                param($Type)
-                $Apartment = [System.Threading.Thread]::CurrentThread.GetApartmentState().ToString()
-                try { @{ Apartment = $Apartment; Status = $Type::GetLocationStatus() } }
-                catch { @{ Apartment = $Apartment; Error = "$($_.Exception.InnerException.Message)" } }
-            }.ToString()).AddArgument(('PsuGeolocation.WinRtGeolocator' -as [type]))
+                    param($Type)
+                    $Apartment = [System.Threading.Thread]::CurrentThread.GetApartmentState().ToString()
+                    try { @{ Apartment = $Apartment; Status = $Type::GetLocationStatus() } }
+                    catch { @{ Apartment = $Apartment; Error = "$($_.Exception.InnerException.Message)" } }
+                }.ToString()).AddArgument(('PsuGeolocation.WinRtGeolocator' -as [type]))
             $Result = @($Shell.Invoke())[0]
         }
         finally {

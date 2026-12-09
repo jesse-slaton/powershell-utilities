@@ -339,113 +339,113 @@ Describe 'Get-BitLockerAdRecoveryInfo' {
             if ($this.Computer) {
                 $entry = [pscustomobject]@{ Path = 'LDAP://CN=PC01' } |
                     Add-Member -MemberType ScriptMethod -Name Dispose -Value { $script:fake.Disposed.Add('entry') } -PassThru
-                [pscustomobject]@{ Properties = $this.Project($this.Computer); Entry = $entry } |
-                    Add-Member -MemberType ScriptMethod -Name GetDirectoryEntry -Value { $this.Entry } -PassThru
+                    [pscustomobject]@{ Properties = $this.Project($this.Computer); Entry = $entry } |
+                        Add-Member -MemberType ScriptMethod -Name GetDirectoryEntry -Value { $this.Entry } -PassThru
+                    }
+                }
+                $script:fake | Add-Member -MemberType ScriptMethod -Name FindAll -Value {
+                    $this.Record('FindAll')
+                    $list = [System.Collections.ArrayList]::new()
+                    foreach ($e in $this.Entries) { $null = $list.Add([pscustomobject]@{ Properties = $this.Project($e) }) }
+                    Add-Member -InputObject $list -MemberType ScriptMethod -Name Dispose -Value { $script:fake.Disposed.Add('results') } -PassThru
+                }
+                $script:fake | Add-Member -MemberType ScriptMethod -Name Dispose -Value { $this.Disposed.Add('searcher') }
+                Mock New-Object -ModuleName SecurityPosture { $script:fake } -ParameterFilter { $TypeName -eq 'System.DirectoryServices.DirectorySearcher' }
+            }
+
+            It 'returns one object per recovery entry, with VolumeId and BackupDate' {
+                $result = @(InModuleScope SecurityPosture { Get-BitLockerAdRecoveryInfo -ComputerName 'PC01.corp.example' })
+                $result | Should -HaveCount 2
+                @($result[0].PSObject.Properties.Name) | Should -Be @('VolumeId', 'BackupDate')
+                $result[0].VolumeId | Should -Be ([guid]'0a0b0c0d-1111-2222-3333-444455556666')
+                $result[1].BackupDate | Should -Be ([DateTimeOffset]'2026-02-02T03:04:05-08:00').LocalDateTime
+            }
+
+            It 'names a non-empty list of non-confidential attributes before every search' {
+                $null = InModuleScope SecurityPosture { Get-BitLockerAdRecoveryInfo -ComputerName 'PC01' }
+                @($script:fake.Calls.Method) | Should -Be @('FindOne', 'FindAll')
+                foreach ($call in $script:fake.Calls) {
+                    $call.Properties | Should -Not -BeNullOrEmpty -Because "$($call.Method) $($call.Filter) must not load every attribute"
+                    foreach ($attribute in $call.Properties) {
+                        $attribute | Should -BeIn $script:allowedAttributes
+                        $attribute | Should -Not -Match 'password|keypackage|admpwd|laps|tpm'
+                    }
+                }
+                $script:fake.Calls[0].Properties | Should -Be @('distinguishedname')
+            }
+
+            It 'matches the computer on sAMAccountName and searches only below it, without paging' {
+                $null = InModuleScope SecurityPosture { Get-BitLockerAdRecoveryInfo -ComputerName 'PC01.corp.example' }
+                $script:fake.Calls[0].Filter | Should -Be '(&(objectCategory=computer)(sAMAccountName=PC01$))'
+                $script:fake.Calls[1].Filter | Should -Be '(objectClass=msFVE-RecoveryInformation)'
+                $script:fake.SearchRoot.Path | Should -Be 'LDAP://CN=PC01'
+                $script:fake.PageSize | Should -Be 0
+            }
+
+            It 'cuts a long name to the 15-character NetBIOS name that sAMAccountName holds' {
+                $null = InModuleScope SecurityPosture { Get-BitLockerAdRecoveryInfo -ComputerName 'ABCDEFGHIJKLMNOPQ.corp.example' }
+                $script:fake.Calls[0].Filter | Should -Be '(&(objectCategory=computer)(sAMAccountName=ABCDEFGHIJKLMNO$))'
+            }
+
+            It 'disposes the directory entry, the results and the searcher' {
+                $null = InModuleScope SecurityPosture { Get-BitLockerAdRecoveryInfo -ComputerName 'PC01' }
+                @($script:fake.Disposed | Sort-Object) | Should -Be @('entry', 'results', 'searcher')
+            }
+
+            It 'escapes LDAP filter characters, including NUL ([char]0), and throws when the computer is not found' {
+                $script:fake.Computer = $null
+                $name = 'a*b(c)\d' + [char]0 + 'e'
+                { InModuleScope SecurityPosture -Parameters @{ Name = $name } { param($Name) Get-BitLockerAdRecoveryInfo -ComputerName $Name } } | Should -Throw '*not found*'
+                $script:fake.Calls[0].Filter | Should -Be '(&(objectCategory=computer)(sAMAccountName=a\2ab\28c\29\5cd\00e$))'
+                @($script:fake.Disposed) | Should -Be @('searcher')
+            }
+
+            It 'skips the AD lookup with a clear error for the IP address <Address>' -ForEach @(@{ Address = '10.1.2.3' }, @{ Address = 'fe80::1' }) {
+                { InModuleScope SecurityPosture -Parameters @{ Address = $Address } { param($Address) Get-BitLockerAdRecoveryInfo -ComputerName $Address } } | Should -Throw '*IP address*'
+                Should -Invoke New-Object -ModuleName SecurityPosture -Times 0 -Exactly -ParameterFilter { $TypeName -eq 'System.DirectoryServices.DirectorySearcher' }
+            }
+
+            It 'still returns the volumes, with an IP address error, when Get-BitLockerVolumeStatus gets an IP address' {
+                Mock Get-BitLockerEncryptableVolume -ModuleName SecurityPosture {
+                    [pscustomobject]@{ DriveLetter = 'C:'; ProtectionStatus = [uint32]1; ConversionStatus = [uint32]1; PersistentVolumeID = '' }
+                }
+                $rows = @(Get-BitLockerVolumeStatus -ComputerName '10.1.2.3' -ErrorVariable errs -ErrorAction SilentlyContinue)
+                $rows | Should -HaveCount 1
+                "$($errs[-1])" | Should -Match 'IP address'
+                $script:fake.Calls | Should -BeNullOrEmpty
+            }
+
+            It 'names msFVE-RecoveryPassword in no code token under Modules/ or Scripts/' {
+                # The repository never reads BitLocker recovery passwords (#110, #122); a recovery
+                # information entry is itself the proof of escrow.
+                $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+                $files = Get-ChildItem -Path (Join-Path $repoRoot 'Modules'), (Join-Path $repoRoot 'Scripts') -Recurse -File -Include '*.ps1', '*.psm1', '*.psd1'
+                $files | Should -Not -BeNullOrEmpty
+                $offenders = foreach ($file in $files) {
+                    $tokens = $null
+                    $null = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$null)
+                    foreach ($token in @($tokens | Where-Object { $_.Kind -ne 'Comment' -and $_.Text -match 'msfve-recoverypassword' })) {
+                        '{0}:{1}' -f $file.Name, $token.Extent.StartLineNumber
+                    }
+                }
+                $offenders | Should -BeNullOrEmpty
             }
         }
-        $script:fake | Add-Member -MemberType ScriptMethod -Name FindAll -Value {
-            $this.Record('FindAll')
-            $list = [System.Collections.ArrayList]::new()
-            foreach ($e in $this.Entries) { $null = $list.Add([pscustomobject]@{ Properties = $this.Project($e) }) }
-            Add-Member -InputObject $list -MemberType ScriptMethod -Name Dispose -Value { $script:fake.Disposed.Add('results') } -PassThru
-        }
-        $script:fake | Add-Member -MemberType ScriptMethod -Name Dispose -Value { $this.Disposed.Add('searcher') }
-        Mock New-Object -ModuleName SecurityPosture { $script:fake } -ParameterFilter { $TypeName -eq 'System.DirectoryServices.DirectorySearcher' }
-    }
 
-    It 'returns one object per recovery entry, with VolumeId and BackupDate' {
-        $result = @(InModuleScope SecurityPosture { Get-BitLockerAdRecoveryInfo -ComputerName 'PC01.corp.example' })
-        $result | Should -HaveCount 2
-        @($result[0].PSObject.Properties.Name) | Should -Be @('VolumeId', 'BackupDate')
-        $result[0].VolumeId | Should -Be ([guid]'0a0b0c0d-1111-2222-3333-444455556666')
-        $result[1].BackupDate | Should -Be ([DateTimeOffset]'2026-02-02T03:04:05-08:00').LocalDateTime
-    }
+        Describe 'ConvertFrom-BitLockerRecoveryEntry' {
+            It 'parses the backup time from the name and the volume GUID from its bytes' {
+                $id = [guid]'0a0b0c0d-1111-2222-3333-444455556666'
+                $entry = InModuleScope SecurityPosture -Parameters @{ Bytes = $id.ToByteArray() } {
+                    param($Bytes)
+                    ConvertFrom-BitLockerRecoveryEntry -Name '2026-01-02T03:04:05-08:00{ABCD}' -VolumeGuid $Bytes
+                }
+                $entry.VolumeId | Should -Be $id
+                $entry.BackupDate | Should -Be ([DateTimeOffset]'2026-01-02T03:04:05-08:00').LocalDateTime
+            }
 
-    It 'names a non-empty list of non-confidential attributes before every search' {
-        $null = InModuleScope SecurityPosture { Get-BitLockerAdRecoveryInfo -ComputerName 'PC01' }
-        @($script:fake.Calls.Method) | Should -Be @('FindOne', 'FindAll')
-        foreach ($call in $script:fake.Calls) {
-            $call.Properties | Should -Not -BeNullOrEmpty -Because "$($call.Method) $($call.Filter) must not load every attribute"
-            foreach ($attribute in $call.Properties) {
-                $attribute | Should -BeIn $script:allowedAttributes
-                $attribute | Should -Not -Match 'password|keypackage|admpwd|laps|tpm'
+            It 'leaves BackupDate and VolumeId empty when they cannot be read' {
+                $entry = InModuleScope SecurityPosture { ConvertFrom-BitLockerRecoveryEntry -Name 'not-a-date{ABCD}' -VolumeGuid $null }
+                $entry.BackupDate | Should -BeNullOrEmpty
+                $entry.VolumeId | Should -BeNullOrEmpty
             }
         }
-        $script:fake.Calls[0].Properties | Should -Be @('distinguishedname')
-    }
-
-    It 'matches the computer on sAMAccountName and searches only below it, without paging' {
-        $null = InModuleScope SecurityPosture { Get-BitLockerAdRecoveryInfo -ComputerName 'PC01.corp.example' }
-        $script:fake.Calls[0].Filter | Should -Be '(&(objectCategory=computer)(sAMAccountName=PC01$))'
-        $script:fake.Calls[1].Filter | Should -Be '(objectClass=msFVE-RecoveryInformation)'
-        $script:fake.SearchRoot.Path | Should -Be 'LDAP://CN=PC01'
-        $script:fake.PageSize | Should -Be 0
-    }
-
-    It 'cuts a long name to the 15-character NetBIOS name that sAMAccountName holds' {
-        $null = InModuleScope SecurityPosture { Get-BitLockerAdRecoveryInfo -ComputerName 'ABCDEFGHIJKLMNOPQ.corp.example' }
-        $script:fake.Calls[0].Filter | Should -Be '(&(objectCategory=computer)(sAMAccountName=ABCDEFGHIJKLMNO$))'
-    }
-
-    It 'disposes the directory entry, the results and the searcher' {
-        $null = InModuleScope SecurityPosture { Get-BitLockerAdRecoveryInfo -ComputerName 'PC01' }
-        @($script:fake.Disposed | Sort-Object) | Should -Be @('entry', 'results', 'searcher')
-    }
-
-    It 'escapes LDAP filter characters, including NUL ([char]0), and throws when the computer is not found' {
-        $script:fake.Computer = $null
-        $name = 'a*b(c)\d' + [char]0 + 'e'
-        { InModuleScope SecurityPosture -Parameters @{ Name = $name } { param($Name) Get-BitLockerAdRecoveryInfo -ComputerName $Name } } | Should -Throw '*not found*'
-        $script:fake.Calls[0].Filter | Should -Be '(&(objectCategory=computer)(sAMAccountName=a\2ab\28c\29\5cd\00e$))'
-        @($script:fake.Disposed) | Should -Be @('searcher')
-    }
-
-    It 'skips the AD lookup with a clear error for the IP address <Address>' -ForEach @(@{ Address = '10.1.2.3' }, @{ Address = 'fe80::1' }) {
-        { InModuleScope SecurityPosture -Parameters @{ Address = $Address } { param($Address) Get-BitLockerAdRecoveryInfo -ComputerName $Address } } | Should -Throw '*IP address*'
-        Should -Invoke New-Object -ModuleName SecurityPosture -Times 0 -Exactly -ParameterFilter { $TypeName -eq 'System.DirectoryServices.DirectorySearcher' }
-    }
-
-    It 'still returns the volumes, with an IP address error, when Get-BitLockerVolumeStatus gets an IP address' {
-        Mock Get-BitLockerEncryptableVolume -ModuleName SecurityPosture {
-            [pscustomobject]@{ DriveLetter = 'C:'; ProtectionStatus = [uint32]1; ConversionStatus = [uint32]1; PersistentVolumeID = '' }
-        }
-        $rows = @(Get-BitLockerVolumeStatus -ComputerName '10.1.2.3' -ErrorVariable errs -ErrorAction SilentlyContinue)
-        $rows | Should -HaveCount 1
-        "$($errs[-1])" | Should -Match 'IP address'
-        $script:fake.Calls | Should -BeNullOrEmpty
-    }
-
-    It 'names msFVE-RecoveryPassword in no code token under Modules/ or Scripts/' {
-        # The repository never reads BitLocker recovery passwords (#110, #122); a recovery
-        # information entry is itself the proof of escrow.
-        $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-        $files = Get-ChildItem -Path (Join-Path $repoRoot 'Modules'), (Join-Path $repoRoot 'Scripts') -Recurse -File -Include '*.ps1', '*.psm1', '*.psd1'
-        $files | Should -Not -BeNullOrEmpty
-        $offenders = foreach ($file in $files) {
-            $tokens = $null
-            $null = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$null)
-            foreach ($token in @($tokens | Where-Object { $_.Kind -ne 'Comment' -and $_.Text -match 'msfve-recoverypassword' })) {
-                '{0}:{1}' -f $file.Name, $token.Extent.StartLineNumber
-            }
-        }
-        $offenders | Should -BeNullOrEmpty
-    }
-}
-
-Describe 'ConvertFrom-BitLockerRecoveryEntry' {
-    It 'parses the backup time from the name and the volume GUID from its bytes' {
-        $id = [guid]'0a0b0c0d-1111-2222-3333-444455556666'
-        $entry = InModuleScope SecurityPosture -Parameters @{ Bytes = $id.ToByteArray() } {
-            param($Bytes)
-            ConvertFrom-BitLockerRecoveryEntry -Name '2026-01-02T03:04:05-08:00{ABCD}' -VolumeGuid $Bytes
-        }
-        $entry.VolumeId | Should -Be $id
-        $entry.BackupDate | Should -Be ([DateTimeOffset]'2026-01-02T03:04:05-08:00').LocalDateTime
-    }
-
-    It 'leaves BackupDate and VolumeId empty when they cannot be read' {
-        $entry = InModuleScope SecurityPosture { ConvertFrom-BitLockerRecoveryEntry -Name 'not-a-date{ABCD}' -VolumeGuid $null }
-        $entry.BackupDate | Should -BeNullOrEmpty
-        $entry.VolumeId | Should -BeNullOrEmpty
-    }
-}

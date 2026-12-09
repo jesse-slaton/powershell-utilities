@@ -19,7 +19,6 @@
     rights or network access needed.
 #>
 
-
 function Set-ProperCase {
     <#
     .SYNOPSIS
@@ -44,12 +43,12 @@ function Set-ProperCase {
         Returns "Hello World".
     #>
     Param (
-        [parameter(Mandatory=$true,
-        ValueFromPipeline=$true)]
+        [parameter(Mandatory = $true,
+            ValueFromPipeline = $true)]
         $InputString
-        )
+    )
     Add-Type -AssemblyName Microsoft.VisualBasic
-    $OutputString = [Microsoft.VisualBasic.Strings]::StrConv($InputString,'ProperCase')
-    
+    $OutputString = [Microsoft.VisualBasic.Strings]::StrConv($InputString, 'ProperCase')
+
     return $OutputString
 }

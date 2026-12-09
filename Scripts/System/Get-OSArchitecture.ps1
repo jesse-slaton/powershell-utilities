@@ -29,18 +29,17 @@ script, not the PowerShell session; run with powershell.exe -File, the process
 exit code is 1.
 #>
 
-
 function Get-OSArchitecture {
     <#
     .SYNOPSIS
     Gets the Operating System architecture
-    
+
     .DESCRIPTION
     Query WMI to determine OS Architecture, returning a string value of AMD64 or x86
-    
+
     .EXAMPLE
     Get-OSArchitecture
-    
+
     .OUTPUTS
     [string]
 
@@ -48,7 +47,7 @@ function Get-OSArchitecture {
     Created on 2019-04-11 by Jesse S.
 
     #>
-    
+
     Process {
         Try {
             $Processor = Get-CimInstance -Namespace Root/cimv2 -ClassName Win32_Processor -ErrorAction Stop
@@ -61,10 +60,10 @@ function Get-OSArchitecture {
                     'x86'
                 }
                 default {
-                    'Unknown' 
+                    'Unknown'
                 }
             }
-        }    
+        }
         Catch {
             # Rethrow rather than [Environment]::Exit, which would end the whole
             # PowerShell process (and the caller's session) instead of this script.

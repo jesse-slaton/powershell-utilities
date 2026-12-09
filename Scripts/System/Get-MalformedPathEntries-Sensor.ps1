@@ -35,7 +35,8 @@ try {
         throw 'The script folder is unknown; run this sensor as a file, not as a script body.'
     }
     Import-Module (Join-Path $PSScriptRoot '../../Modules/PathRepair/PathRepair.psd1') -Force -ErrorAction Stop
-} catch {
+}
+catch {
     'PathRepair module not found|Sensor error|{0}' -f ($_.Exception.Message -replace '[\r\n|]+', ' ')
     exit 1
 }
@@ -43,7 +44,8 @@ try {
 # An empty PATH is reported as an error with no entries, which would also read as healthy.
 try {
     $entries = @(Get-MalformedPathEntry -ErrorAction Stop)
-} catch {
+}
+catch {
     'PATH could not be analyzed|Sensor error|{0}' -f ($_.Exception.Message -replace '[\r\n|]+', ' ')
     exit 1
 }

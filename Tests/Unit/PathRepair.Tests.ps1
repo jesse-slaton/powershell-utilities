@@ -152,7 +152,8 @@ Describe 'Get-MalformedPathEntry' {
             $result.Count | Should -Be 1
             $result[0].Entry | Should -BeExactly "Tools\%$varName%"
             $result[0].Issue | Should -Be 'REG_SZ PATH: %VAR% is not expanded by Windows, suggest REG_EXPAND_SZ'
-        } finally {
+        }
+        finally {
             [System.Environment]::SetEnvironmentVariable($varName, $null, 'Process')
         }
     }
@@ -172,7 +173,8 @@ Describe 'Get-MalformedPathEntry' {
             $result[0].SuggestedEntry | Should -BeExactly "%$varName%\tools"
             # Reported before, and without, the existence check.
             Should -Invoke Test-PathDirectory -ModuleName PathRepair -Times 0 -Exactly -ParameterFilter { $Path -eq "%$varName%\tools" }
-        } finally {
+        }
+        finally {
             [System.Environment]::SetEnvironmentVariable($varName, $null, 'Process')
         }
     }
@@ -188,7 +190,8 @@ Describe 'Get-MalformedPathEntry' {
             $result[0].SuggestedEntry | Should -BeExactly "%$varName%\tools"
             $result[1].Issue | Should -Be 'Duplicate entry'
             $result[1].SuggestedEntry | Should -Be 'Delete'
-        } finally {
+        }
+        finally {
             [System.Environment]::SetEnvironmentVariable($varName, $null, 'Process')
         }
     }
@@ -259,7 +262,8 @@ Describe 'Get-MalformedPathEntry, with real directory checks' {
             $result[0].Entry | Should -BeExactly $entry
             $result[0].Issue | Should -Be 'REG_SZ PATH: %VAR% is not expanded by Windows, suggest REG_EXPAND_SZ'
             $result[0].SuggestedEntry | Should -BeExactly $entry
-        } finally {
+        }
+        finally {
             Pop-Location
             [System.Environment]::SetEnvironmentVariable($varName, $null, 'Process')
         }
@@ -286,7 +290,8 @@ Describe 'Repair-PathEntry, with real directory checks' {
             "$warn" | Should -Match ([regex]::Escape("'$script:entry'"))
             "$warn" | Should -Match 'REG_SZ.*REG_EXPAND_SZ'
             "$warn" | Should -Not -Match 'does not exist'
-        } finally {
+        }
+        finally {
             [System.Environment]::SetEnvironmentVariable($varName, $null, 'Process')
         }
     }
@@ -438,7 +443,8 @@ Describe 'Repair-PathEntry' {
                 "$warn" | Should -Match 'REG_SZ.*REG_EXPAND_SZ'
             }
             $script:kinds['PATH'] | Should -BeExactly $Kind
-        } finally {
+        }
+        finally {
             [System.Environment]::SetEnvironmentVariable($varName, $null, 'Process')
         }
     }
@@ -452,7 +458,8 @@ Describe 'Repair-PathEntry' {
             }
             Mock Test-PathDirectory -ModuleName PathRepair { $true }
             @((Repair-PathEntry -FixTypes Duplicates -Confirm:$false).Changes).Count | Should -Be 0
-        } finally {
+        }
+        finally {
             [System.Environment]::SetEnvironmentVariable($varName, $null, 'Process')
         }
     }
@@ -797,7 +804,8 @@ try {
             try {
                 $null = Repair-PathEntry -FixTypes NonExistentPaths -Prompt:$Prompt -ErrorAction Stop
                 'NO-PROMPT'
-            } catch {
+            }
+            catch {
                 "PROMPTED: $($_.Exception.Message)"
             }
         }
@@ -806,7 +814,8 @@ try {
             try {
                 $output = @($ps.AddScript("$run").AddArgument($manifest).AddArgument($case.Prompt).Invoke())
                 $output[-1] | Should -Match $case.Expected
-            } finally {
+            }
+            finally {
                 $ps.Dispose()
             }
         }
@@ -887,11 +896,14 @@ Describe 'Select-ApprovedPathChange' {
 
     It 'keeps the parts a declined span would have supplied when a later span repeats them: <Path>' -ForEach @(
         @{ Path = '"C:\A;C:\B";"C:\A;C:\B"'; Answers = @($false, $true); NewPath = '"C:\A;C:\B";C:\A;C:\B'; Written = 'C:\A;C:\B'
-            Second = "Replace entry '`"C:\A;C:\B`"' with 'C:\A;C:\B' (Quoted span holds several entries)" }
+            Second = "Replace entry '`"C:\A;C:\B`"' with 'C:\A;C:\B' (Quoted span holds several entries)"
+        }
         @{ Path = '"C:\A;C:\B";"C:\B;C:\C"'; Answers = @($false, $true); NewPath = '"C:\A;C:\B";C:\B;C:\C'; Written = 'C:\B;C:\C'
-            Second = "Replace entry '`"C:\B;C:\C`"' with 'C:\B;C:\C' (Quoted span holds several entries)" }
+            Second = "Replace entry '`"C:\B;C:\C`"' with 'C:\B;C:\C' (Quoted span holds several entries)"
+        }
         @{ Path = '"C:\A;C:\B";"C:\B;C:\C"'; Answers = @($true, $true); NewPath = 'C:\A;C:\B;C:\C'; Written = 'C:\A;C:\B|C:\C'
-            Second = "Replace entry '`"C:\B;C:\C`"' with 'C:\C' (Quoted span holds several entries, duplicates dropped)" }
+            Second = "Replace entry '`"C:\B;C:\C`"' with 'C:\C' (Quoted span holds several entries, duplicates dropped)"
+        }
     ) {
         $fake = New-FakeCmdlet -Answers $Answers
         $result = InModuleScope PathRepair -Parameters @{ Fake = $fake; Path = $Path } {
@@ -935,61 +947,86 @@ Describe 'Select-ApprovedPathRepair' {
         $diffRows = @(
             # The three cases a declined join used to hide from the other checks.
             @{ Name = 'gap 1, declined'; Path = 'C:\;Tools;Tools'; Exists = @('C:\Tools', 'Tools'); Joins = @($false); PostJoin = 'C:\;Tools;Tools'
-                Answers = @($true); Final = 'C:\;Tools' }
+                Answers = @($true); Final = 'C:\;Tools'
+            }
             @{ Name = 'gap 1, approved'; Path = 'C:\;Tools;Tools'; Exists = @('C:\Tools', 'Tools'); Joins = @($true); PostJoin = 'C:\Tools;Tools'
-                Answers = @(); Final = 'C:\Tools;Tools' }
+                Answers = @(); Final = 'C:\Tools;Tools'
+            }
             @{ Name = 'gap 2, both declined'; Path = 'C:\;Tools;C:\;Tools'; Exists = @('C:\Tools', 'Tools'); Joins = @($false, $false)
-                PostJoin = 'C:\;Tools;C:\;Tools'; Answers = @($true, $true); Final = 'C:\;Tools' }
+                PostJoin = 'C:\;Tools;C:\;Tools'; Answers = @($true, $true); Final = 'C:\;Tools'
+            }
             @{ Name = 'gap 2, both approved'; Path = 'C:\;Tools;C:\;Tools'; Exists = @('C:\Tools', 'Tools'); Joins = @($true, $true)
-                PostJoin = 'C:\Tools;C:\Tools'; Answers = @($true); Final = 'C:\Tools' }
+                PostJoin = 'C:\Tools;C:\Tools'; Answers = @($true); Final = 'C:\Tools'
+            }
             @{ Name = 'gap 2, second declined'; Path = 'C:\;Tools;C:\;Tools'; Exists = @('C:\Tools', 'Tools'); Joins = @($true, $false)
-                PostJoin = 'C:\Tools;C:\;Tools'; Answers = @(); Final = 'C:\Tools;C:\;Tools' }
+                PostJoin = 'C:\Tools;C:\;Tools'; Answers = @(); Final = 'C:\Tools;C:\;Tools'
+            }
             @{ Name = 'gap 3, declined'; Path = 'C:\;Nosuch'; Exists = @('C:\Nosuch'); Joins = @($false); PostJoin = 'C:\;Nosuch'
-                Answers = @($true); Final = 'C:\' }
+                Answers = @($true); Final = 'C:\'
+            }
             @{ Name = 'gap 3, approved'; Path = 'C:\;Nosuch'; Exists = @('C:\Nosuch'); Joins = @($true); PostJoin = 'C:\Nosuch'
-                Answers = @(); Final = 'C:\Nosuch' }
+                Answers = @(); Final = 'C:\Nosuch'
+            }
             # F1: a later copy of a join, or a join that repeats an entry kept by a declined fix.
             @{ Name = 'F1 two joins and a copy'; Path = 'C:\;Tools;C:\;Tools;C:\Tools'; Exists = @('C:\Tools'); Joins = @($false, $true)
-                PostJoin = 'C:\;Tools;C:\Tools;C:\Tools'; Answers = @($true, $true); Final = 'C:\;C:\Tools' }
+                PostJoin = 'C:\;Tools;C:\Tools;C:\Tools'; Answers = @($true, $true); Final = 'C:\;C:\Tools'
+            }
             @{ Name = 'F1 quote declined'; Path = 'C:\Tools";C:\;Tools;C:\Tools'; Exists = @('C:\Tools'); Joins = @($true)
-                PostJoin = 'C:\Tools";C:\Tools;C:\Tools'; Answers = @($false); Final = 'C:\Tools";C:\Tools;C:\Tools' }
+                PostJoin = 'C:\Tools";C:\Tools;C:\Tools'; Answers = @($false); Final = 'C:\Tools";C:\Tools;C:\Tools'
+            }
             @{ Name = 'F1 quote approved'; Path = 'C:\Tools";C:\;Tools;C:\Tools'; Exists = @('C:\Tools'); Joins = @($true)
-                PostJoin = 'C:\Tools";C:\Tools;C:\Tools'; Answers = @($true, $true, $true); Final = 'C:\Tools' }
+                PostJoin = 'C:\Tools";C:\Tools;C:\Tools'; Answers = @($true, $true, $true); Final = 'C:\Tools'
+            }
             @{ Name = 'F1 span, join declined'; Path = '"C:\A;C:\Tools";C:\;Tools;C:\Tools'; Exists = @('C:\A', 'C:\Tools'); Joins = @($false)
-                PostJoin = '"C:\A;C:\Tools";C:\;Tools;C:\Tools'; Answers = @($false, $true); Final = '"C:\A;C:\Tools";C:\;C:\Tools' }
+                PostJoin = '"C:\A;C:\Tools";C:\;Tools;C:\Tools'; Answers = @($false, $true); Final = '"C:\A;C:\Tools";C:\;C:\Tools'
+            }
             @{ Name = 'F1 span, join approved'; Path = '"C:\A;C:\Tools";C:\;Tools;C:\Tools;C:\A'; Exists = @('C:\A', 'C:\Tools'); Joins = @($true)
-                PostJoin = '"C:\A;C:\Tools";C:\Tools;C:\Tools;C:\A'; Answers = @($false); Final = '"C:\A;C:\Tools";C:\Tools;C:\Tools;C:\A' }
+                PostJoin = '"C:\A;C:\Tools";C:\Tools;C:\Tools;C:\A'; Answers = @($false); Final = '"C:\A;C:\Tools";C:\Tools;C:\Tools;C:\A'
+            }
             @{ Name = 'F1 copy before the join'; Path = 'C:\Tools";C:\Tools;C:\;Tools'; Exists = @('C:\Tools'); Joins = @($true)
-                PostJoin = 'C:\Tools";C:\Tools;C:\Tools'; Answers = @($false); Final = 'C:\Tools";C:\Tools;C:\Tools' }
+                PostJoin = 'C:\Tools";C:\Tools;C:\Tools'; Answers = @($false); Final = 'C:\Tools";C:\Tools;C:\Tools'
+            }
             @{ Name = 'F1 three joins'; Path = 'C:\;Tools;C:\;Tools;C:\;Tools'; Exists = @('C:\Tools'); Joins = @($false, $true, $true)
-                PostJoin = 'C:\;Tools;C:\Tools;C:\Tools'; Answers = @($true, $true); Final = 'C:\;C:\Tools' }
+                PostJoin = 'C:\;Tools;C:\Tools;C:\Tools'; Answers = @($true, $true); Final = 'C:\;C:\Tools'
+            }
             # F2: a half of a declined join that repeats an earlier entry.
             @{ Name = 'F2 relative half, approved'; Path = 'Tools;C:\;Tools'; Exists = @('C:\Tools', 'Tools'); Joins = @($true)
-                PostJoin = 'Tools;C:\Tools'; Answers = @(); Final = 'Tools;C:\Tools' }
+                PostJoin = 'Tools;C:\Tools'; Answers = @(); Final = 'Tools;C:\Tools'
+            }
             @{ Name = 'F2 relative half, declined'; Path = 'Tools;C:\;Tools'; Exists = @('C:\Tools', 'Tools'); Joins = @($false)
-                PostJoin = 'Tools;C:\;Tools'; Answers = @($true); Final = 'Tools;C:\' }
+                PostJoin = 'Tools;C:\;Tools'; Answers = @($true); Final = 'Tools;C:\'
+            }
             @{ Name = 'F2 root half, approved'; Path = 'C:\;C:\;Tools'; Exists = @('C:\Tools'); Joins = @($true)
-                PostJoin = 'C:\;C:\Tools'; Answers = @(); Final = 'C:\;C:\Tools' }
+                PostJoin = 'C:\;C:\Tools'; Answers = @(); Final = 'C:\;C:\Tools'
+            }
             @{ Name = 'F2 root half, declined'; Path = 'C:\;C:\;Tools'; Exists = @('C:\Tools'); Joins = @($false)
-                PostJoin = 'C:\;C:\;Tools'; Answers = @($true, $false); Final = 'C:\;Tools' }
+                PostJoin = 'C:\;C:\;Tools'; Answers = @($true, $false); Final = 'C:\;Tools'
+            }
             # IncorrectSemicolons alone leaves the duplicate the join makes.
             @{ Name = 'IncorrectSemicolons only'; Path = 'C:\Tools;C:\;Tools'; Exists = @('C:\Tools'); FixTypes = @('IncorrectSemicolons'); Joins = @($true)
-                PostJoin = 'C:\Tools;C:\Tools'; Answers = @(); Final = 'C:\Tools;C:\Tools' }
+                PostJoin = 'C:\Tools;C:\Tools'; Answers = @(); Final = 'C:\Tools;C:\Tools'
+            }
             # %VAR%: never joined in a REG_SZ PATH (kept, with a warning), joined in REG_EXPAND_SZ.
             @{ Name = 'REG_SZ %VAR%'; Path = "C:\;Tools\$v"; Exists = @("C:\Tools\$v", 'C:\Tools\Good'); Joins = @()
-                PostJoin = "C:\;Tools\$v"; Answers = @(); Final = "C:\;Tools\$v" }
+                PostJoin = "C:\;Tools\$v"; Answers = @(); Final = "C:\;Tools\$v"
+            }
             @{ Name = 'REG_SZ %VAR% beside a join'; Path = "C:\;Tools;C:\Bin\$v"; Exists = @('C:\Tools'); Joins = @($true)
-                PostJoin = "C:\Tools;C:\Bin\$v"; Answers = @(); Final = "C:\Tools;C:\Bin\$v" }
+                PostJoin = "C:\Tools;C:\Bin\$v"; Answers = @(); Final = "C:\Tools;C:\Bin\$v"
+            }
             @{ Name = 'REG_EXPAND_SZ %VAR%'; Path = "C:\;Tools\$v;C:\Tools\Good"; Kind = 'ExpandString'; Exists = @('C:\Tools\Good'); Joins = @($true)
-                PostJoin = "C:\Tools\$v;C:\Tools\Good"; Answers = @(); Final = "C:\Tools\$v;C:\Tools\Good" }
+                PostJoin = "C:\Tools\$v;C:\Tools\Good"; Answers = @(); Final = "C:\Tools\$v;C:\Tools\Good"
+            }
             # A UNC entry, kept remotely (SkipUnc) and removed here.
             @{ Name = 'UNC'; Path = 'C:\;Tools;\\srv\share;C:\Tools'; Exists = @('C:\Tools'); Joins = @($true)
-                PostJoin = 'C:\Tools;\\srv\share;C:\Tools'; Answers = @($true, $true); Final = 'C:\Tools'; RemoteFinal = 'C:\Tools;\\srv\share' }
+                PostJoin = 'C:\Tools;\\srv\share;C:\Tools'; Answers = @($true, $true); Final = 'C:\Tools'; RemoteFinal = 'C:\Tools;\\srv\share'
+            }
             # A quoted span whose part the join supplies, or does not.
             @{ Name = 'span, approved'; Path = 'C:\;Tools;"C:\Tools;C:\B"'; Exists = @('C:\Tools', 'C:\B'); Joins = @($true)
-                PostJoin = 'C:\Tools;"C:\Tools;C:\B"'; Answers = @($true); Final = 'C:\Tools;C:\B' }
+                PostJoin = 'C:\Tools;"C:\Tools;C:\B"'; Answers = @($true); Final = 'C:\Tools;C:\B'
+            }
             @{ Name = 'span, declined'; Path = 'C:\;Tools;"C:\Tools;C:\B"'; Exists = @('C:\Tools', 'C:\B'); Joins = @($false)
-                PostJoin = 'C:\;Tools;"C:\Tools;C:\B"'; Answers = @($true, $true); Final = 'C:\;C:\Tools;C:\B' }
+                PostJoin = 'C:\;Tools;"C:\Tools;C:\B"'; Answers = @($true, $true); Final = 'C:\;C:\Tools;C:\B'
+            }
         )
         $diffCases = foreach ($mode in 'local', 'remote') {
             foreach ($row in $diffRows) { $row + @{ Mode = $mode; VarName = $diffVar } }
@@ -1018,7 +1055,8 @@ Describe 'Select-ApprovedPathRepair' {
             $kind = $row.Kind
             if (-not $kind) { $kind = 'String' }
             $params = @{ Path = $row.Path; PostJoin = $row.PostJoin; Kind = $kind; Exists = $row.Exists; FixTypes = $fixTypes; Remote = ($mode -eq 'remote')
-                Actual = (New-FakeCmdlet -Answers (@($row.Joins) + @($row.Answers))); Oracle = (New-FakeCmdlet -Answers $row.Answers) }
+                Actual = (New-FakeCmdlet -Answers (@($row.Joins) + @($row.Answers))); Oracle = (New-FakeCmdlet -Answers $row.Answers)
+            }
             $outcome = InModuleScope PathRepair -Parameters $params {
                 param($Path, $PostJoin, $Kind, $Exists, $FixTypes, $Remote, $Actual, $Oracle)
                 $script:diffPath = $Path
@@ -1057,7 +1095,8 @@ function Test-PathDirectory { param([string]$Path, [switch]$Literal) $t = $Path.
                 $oracle = Select-ApprovedPathChange -Cmdlet $Oracle -Target 'User PATH' -Plan $plan
                 [pscustomobject]@{ JoinCount = @($selection.Preview.Joins).Count; RemoteCalls = $remoteCalls; Selection = $selection; Oracle = $oracle; Plan = $plan
                     ActualWarnings = @($actualWarnings | ForEach-Object { "$_" })
-                    OracleWarnings = @($oracleWarnings | ForEach-Object { "$_" }) }
+                    OracleWarnings = @($oracleWarnings | ForEach-Object { "$_" })
+                }
             }
             $because = "row '$($row.Name)' ($mode)"
             $outcome.JoinCount | Should -Be @($row.Joins).Count -Because $because
@@ -1077,7 +1116,8 @@ function Test-PathDirectory { param([string]$Path, [switch]$Literal) $t = $Path.
             @($outcome.ActualWarnings) | Should -Be @($outcome.OracleWarnings) -Because $because
             @($outcome.Selection.Plan.Changes | ForEach-Object { "$($_.Entry)>$($_.NewEntry)>$($_.Reason)" }) |
                 Should -Be @($outcome.Plan.Changes | ForEach-Object { "$($_.Entry)>$($_.NewEntry)>$($_.Reason)" }) -Because $because
-        } finally {
+        }
+        finally {
             [System.Environment]::SetEnvironmentVariable($row.VarName, $null, 'Process')
         }
     }
@@ -1108,7 +1148,7 @@ Describe 'Repair-PathEntry -ComputerName' {
         }
         Should -Invoke Invoke-Command -ModuleName PathRepair -Times 1 -Exactly -ParameterFilter {
             $ArgumentList[0] -eq $true -and $ArgumentList[2] -eq 'C:\Missing;C:\Good' -and $ArgumentList[3] -eq 'C:\Good' -and
-                $ArgumentList[4] -ceq 'ExpandString'
+            $ArgumentList[4] -ceq 'ExpandString'
         }
     }
 
@@ -1152,12 +1192,14 @@ Describe 'Repair-PathEntry -ComputerName' {
             # Off Windows there is no User scope, so the core's registry read throws.
             if ($failure) {
                 $failure.Message | Should -Match 'exists only on Windows'
-            } else {
+            }
+            else {
                 @($ps.Streams.Error) | Should -BeNullOrEmpty
                 $output.Count | Should -Be 1
                 $output[0].Applied | Should -BeFalse
             }
-        } finally {
+        }
+        finally {
             $ps.Dispose()
         }
     }
@@ -1178,7 +1220,8 @@ Describe 'Repair-PathEntry -ComputerName' {
             $output[0].OriginalPath | Should -BeExactly 'A;A'
             $output[0].OriginalKind | Should -BeExactly 'ExpandString'
             $output[0].NewPath | Should -BeExactly 'A'
-        } finally {
+        }
+        finally {
             $ps.Dispose()
         }
     }
@@ -1254,7 +1297,8 @@ Describe 'Invoke-PathRepairCore' {
                     Should -BeExactly "C:\Good;%$VarName%\bin;\\server\share"
                 (Invoke-PathRepairCore -FixTypes NonExistentPaths).NewPath | Should -BeExactly 'C:\Good'
             }
-        } finally {
+        }
+        finally {
             [System.Environment]::SetEnvironmentVariable($varName, $null, 'Process')
         }
     }
@@ -1280,13 +1324,15 @@ Describe 'Invoke-PathRepairCore' {
                 if ($Kept) {
                     $result.NewPath | Should -BeExactly "C:\Good;%$VarName%"
                     @($result.Changes).Count | Should -Be 0
-                } else {
+                }
+                else {
                     $result.NewPath | Should -BeExactly 'C:\Good'
                     @($result.Changes)[0].Entry | Should -BeExactly "%$VarName%"
                     @($result.Changes)[0].Reason | Should -Be 'Non-existent directory'
                 }
             }
-        } finally {
+        }
+        finally {
             [System.Environment]::SetEnvironmentVariable($varName, $null, 'Process')
         }
     }
@@ -1345,13 +1391,15 @@ Describe 'Invoke-PathRepairCore' {
                 if ($Joined) {
                     @($plan.Joins)[0].NewEntry | Should -BeExactly "C:\Tools\%$VarName%"
                     $warnings | Should -BeNullOrEmpty
-                } else {
+                }
+                else {
                     @($plan.Joins).Count | Should -Be 0
                     @($warnings).Count | Should -Be 1
                     "$($warnings[0])" | Should -BeLike "*'Tools\%$VarName%' kept*"
                 }
             }
-        } finally {
+        }
+        finally {
             [System.Environment]::SetEnvironmentVariable($varName, $null, 'Process')
         }
     }
@@ -1379,7 +1427,8 @@ Describe 'Invoke-PathRepairCore' {
                 @(Get-PathJoinCandidate -Entries 'C:\', "Tools\%$VarName%" -Literal $false).Count | Should -Be 0
                 Should -Invoke Test-PathDirectory -Times 0 -Exactly
             }
-        } finally {
+        }
+        finally {
             [System.Environment]::SetEnvironmentVariable($varName, $null, 'Process')
         }
     }
@@ -1395,7 +1444,8 @@ Describe 'Invoke-PathRepairCore' {
                 $joins.Count | Should -Be 1
                 $joins[0].NewEntry | Should -BeExactly "C:\Tools\%$VarName%"
             }
-        } finally {
+        }
+        finally {
             [System.Environment]::SetEnvironmentVariable($varName, $null, 'Process')
         }
     }
@@ -1548,7 +1598,8 @@ Describe 'Private helpers' {
                 Read-EnvironmentVariable -Name $name | Should -Be 'value'
                 [System.Environment]::SetEnvironmentVariable($name, $null, 'Process')
                 Read-EnvironmentVariable -Name $name | Should -BeNullOrEmpty
-            } finally {
+            }
+            finally {
                 [System.Environment]::SetEnvironmentVariable($name, $null, 'Process')
             }
         }
@@ -1565,7 +1616,8 @@ Describe 'Private helpers' {
                 Test-PathDirectory -Path ('"%{0}%{1}missing"' -f $Name, [System.IO.Path]::DirectorySeparatorChar) | Should -BeFalse
                 Test-PathDirectory -Path ('%{0}%{1}bin' -f $Name, [System.IO.Path]::DirectorySeparatorChar) -Literal | Should -BeFalse
             }
-        } finally {
+        }
+        finally {
             [System.Environment]::SetEnvironmentVariable($name, $null, 'Process')
         }
     }
@@ -1666,7 +1718,8 @@ Describe 'Private helpers' {
             }
             Import-Module (Join-Path $repoRoot 'Modules/PathRepair/PathRepair.psd1') -Force
             { InModuleScope PathRepair { Send-EnvironmentChange -WarningAction SilentlyContinue } } | Should -Not -Throw
-        } finally {
+        }
+        finally {
             $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
             $key.DeleteValue($name, $false)
             $key.Dispose()

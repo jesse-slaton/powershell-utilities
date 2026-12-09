@@ -137,9 +137,11 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
                     $current -is [System.Management.Automation.Language.ArrayExpressionAst]) {
                     $statements = @($current.SubExpression.Statements)
                     if ($statements.Count -eq 1) { $inner = $statements[0] }
-                } elseif ($current -is [System.Management.Automation.Language.PipelineAst]) {
+                }
+                elseif ($current -is [System.Management.Automation.Language.PipelineAst]) {
                     if ($current.PipelineElements.Count -eq 1) { $inner = $current.PipelineElements[0] }
-                } elseif ($current -is [System.Management.Automation.Language.CommandExpressionAst]) { $inner = $current.Expression }
+                }
+                elseif ($current -is [System.Management.Automation.Language.CommandExpressionAst]) { $inner = $current.Expression }
                 elseif ($current -is [System.Management.Automation.Language.ConvertExpressionAst]) { $inner = $current.Child }
                 if ($null -eq $inner) { return $current }
                 $current = $inner
@@ -729,7 +731,8 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
                                 if ($key -eq 'Name' -or $key -eq 'FullyQualifiedName') { $candidates.Add($pair.Item2) }
                             }
                         }
-                    } else { $candidates.Add($source) }
+                    }
+                    else { $candidates.Add($source) }
                 }
             }
             # '.\x' | Import-Module: the module name arrives as pipeline input.

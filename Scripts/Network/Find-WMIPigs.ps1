@@ -42,7 +42,6 @@
     name. Join-Object is third-party code (see its own help for the source).
 #>
 
-
 function Join-Object {
     <#
     .SYNOPSIS
@@ -63,7 +62,7 @@ function Join-Object {
 
         The objects in this collection should be consistent.
         We look at the properties on the first object for a baseline.
-    
+
     .PARAMETER Right
         'Right' collection of objects to join.
 
@@ -85,7 +84,7 @@ function Join-Object {
             - Be a hashtable like @{Name="Product Name";Expression={$_.Name}}.
                  Name is the output property name
                  Expression is the property value ($_ as the current object)
-                
+
                  Alternatively, use the Suffix or Prefix parameter to avoid collisions
                  Each property using this hashtable syntax will be excluded from suffixes and prefixes
 
@@ -98,7 +97,7 @@ function Join-Object {
             - Be a hashtable like @{Name="Product Name";Expression={$_.Name}}.
                  Name is the output property name
                  Expression is the property value ($_ as the current object)
-                
+
                  Alternatively, use the Suffix or Prefix parameter to avoid collisions
                  Each property using this hashtable syntax will be excluded from suffixes and prefixes
 
@@ -127,13 +126,13 @@ function Join-Object {
           SQL equivalent: outer left join (or simply left join)
 
         AllInRight is similar to AllInLeft.
-        
+
         OnlyIfInBoth will cause all elements from Left to be placed in the output, only if there is at least one
           match in Right.
           SQL equivalent: inner join (or simply join)
-         
+
         AllInBoth will have all entries in right and left in the output. Specifically, it will have all entries
-          in right with at least one match in left, followed by all entries in Right with no matches in left, 
+          in right with at least one match in left, followed by all entries in Right with no matches in left,
           followed by all entries in Left with no matches in Right.
           SQL equivalent: full join
 
@@ -159,13 +158,12 @@ function Join-Object {
         #We have a name and Birthday for each manager, how do we find their department, using an inner join?
         Join-Object -Left $l -Right $r -LeftJoinProperty Name -RightJoinProperty Manager -Type OnlyIfInBoth -RightProperties Department
 
-
-            # Name    Birthday             Department  
-            # ----    --------             ----------  
+            # Name    Birthday             Department
+            # ----    --------             ----------
             # jsmith4 4/14/2015 3:27:22 PM Department 4
             # jsmith5 4/14/2015 3:27:22 PM Department 5
 
-    .EXAMPLE  
+    .EXAMPLE
         #
         #Define some input data.
 
@@ -189,16 +187,16 @@ function Join-Object {
 
             # Name    Birthday             j_Department j_Name       j_Manager
             # ----    --------             ------------ ------       ---------
-            # jsmith1 4/14/2015 3:27:22 PM                                    
-            # jsmith2 4/14/2015 3:27:22 PM                                    
-            # jsmith3 4/14/2015 3:27:22 PM                                    
-            # jsmith4 4/14/2015 3:27:22 PM Department 4 Department 4 jsmith4  
-            # jsmith5 4/14/2015 3:27:22 PM Department 5 Department 5 jsmith5  
+            # jsmith1 4/14/2015 3:27:22 PM
+            # jsmith2 4/14/2015 3:27:22 PM
+            # jsmith3 4/14/2015 3:27:22 PM
+            # jsmith4 4/14/2015 3:27:22 PM Department 4 Department 4 jsmith4
+            # jsmith5 4/14/2015 3:27:22 PM Department 5 Department 5 jsmith5
 
     .EXAMPLE
         #
         #Hey!  You know how to script right?  Can you merge these two CSVs, where Path1's IP is equal to Path2's IP_ADDRESS?
-        
+
         #Get CSV data
         $s1 = Import-CSV $Path1
         $s2 = Import-CSV $Path2
@@ -211,8 +209,8 @@ function Join-Object {
         #
         # "Hey Warren, we need to match up SSNs to Active Directory users, and check if they are enabled or not.
         #  I'll e-mail you an unencrypted CSV with all the SSNs from gmail, what could go wrong?"
-        
-        # Import some SSNs. 
+
+        # Import some SSNs.
         $SSNs = Import-CSV -Path D:\SSNs.csv
 
         #Get AD users, and match up by a common value, samaccountname in this case:
@@ -278,11 +276,11 @@ function Join-Object {
             foreach ($property in $properties) {
                 $propertyHash = $property -as [hashtable]
                 if ($null -ne $propertyHash) {
-                    $hashName = $propertyHash["name"] -as [string]         
+                    $hashName = $propertyHash["name"] -as [string]
                     $expression = $propertyHash["expression"] -as [scriptblock]
 
                     $expressionValue = $expression.Invoke($item)[0]
-            
+
                     $hash[$hashName] = $expressionValue
                 }
                 else {
@@ -305,7 +303,7 @@ function Join-Object {
             foreach ($Prop in $Properties) {
                 $propertyHash = $Prop -as [hashtable]
                 if ($null -ne $propertyHash) {
-                    $hashName = $propertyHash["name"] -as [string]         
+                    $hashName = $propertyHash["name"] -as [string]
                     $expression = $propertyHash["expression"] -as [scriptblock]
 
                     $ScriptString = $expression.tostring()
@@ -313,7 +311,7 @@ function Join-Object {
                         Write-Verbose "Property '$HashName'`: Adding param(`$_) to scriptblock '$ScriptString'"
                         $Expression = [ScriptBlock]::Create("param(`$_)`n $ScriptString")
                     }
-                
+
                     $Output = @{Name = $HashName; Expression = $Expression }
                     Write-Verbose "Found $Side property hash with name $($Output.Name), expression:`n$($Output.Expression | out-string)"
                     $Output
@@ -352,17 +350,16 @@ function Join-Object {
                     Throw "Property is missing a name`n. This should be in calculated property format, with a Name and an Expression:`n@{Name='Something';Expression={`$_.Something}}`nAffected property:`n$($Prop | out-string)"
                 }
 
-
                 if (-not $Prop.ContainsKey('Expression') ) {
                     if ($Prop.ContainsKey('E') ) {
                         $Prop.Add('Expression', $Prop['E'])
                     }
                 }
-            
+
                 if (-not $Prop.ContainsKey('Expression') -or $Prop['Expression'] -like $null ) {
                     Throw "Property is missing an expression`n. This should be in calculated property format, with a Name and an Expression:`n@{Name='Something';Expression={`$_.Something}}`nAffected property:`n$($Prop | out-string)"
                 }
-            }        
+            }
         }
 
         $leftHash = @{ }
@@ -370,7 +367,7 @@ function Join-Object {
 
         # Hashtable keys can't be null; we'll use any old object reference as a placeholder if needed.
         $nullKey = New-Object psobject
-        
+
         $bound = $PSBoundParameters.keys -contains "InputObject"
         if (-not $bound) {
             [System.Collections.ArrayList]$LeftData = @()
@@ -497,7 +494,7 @@ Write-Output y | wevtutil set-log "$WMITracingLog" /enabled:true /quiet:true #No
 
 #enable audit process tracking in the security event log
 $auditkey = 'hklm:\software\microsoft\windows\currentversion\policies\system\audit'
-Get-Item $auditkey | New-ItemProperty  -Name processcreationincludecmdline_enabled -Value 1 -PropertyType dword -Force
+Get-Item $auditkey | New-ItemProperty -Name processcreationincludecmdline_enabled -Value 1 -PropertyType dword -Force
 auditpol.exe /set /subcategory:"process creation" /success:enable
 auditpol.exe /set /subcategory:"process termination" /success:enable
 
@@ -507,8 +504,8 @@ wevtutil set-log "$WMITracingLog" /enabled:false
 auditpol.exe /set /subcategory:"process creation" /success:disable
 auditpol.exe /set /subcategory:"process termination" /success:disable
 
-$WMIEventLog = Get-WinEvent -FilterHashtable @{Logname = $WMITracingLog; StartTime=$StartTime.Addhours(-2); ID = 11 } -Oldest
-$SecurityEventLog = Get-WinEvent -FilterHashtable @{Logname = 'Security'; StartTime = $StartTime.AddHours(-2); ID = 4688, 4689 } -Oldest 
+$WMIEventLog = Get-WinEvent -FilterHashtable @{Logname = $WMITracingLog; StartTime = $StartTime.Addhours(-2); ID = 11 } -Oldest
+$SecurityEventLog = Get-WinEvent -FilterHashtable @{Logname = 'Security'; StartTime = $StartTime.AddHours(-2); ID = 4688, 4689 } -Oldest
 
 $WMIObjects = @()
 foreach ($entry in $WMIEventLog) {
@@ -565,15 +562,14 @@ $JoinParams = @{
     RightProperties   = "*"
     Prefix            = "sec_"
     Type              = 'AllInLeft'
-
 }
 
 $CombinedObject = Join-Object @JoinParams
 
 $CombinedObject | Select-Object -Property `
 @{Name = "Time Created"; Expression = { $_.sec_TimeCreated.ToString() } },
-@{Name = "Process ID"; Expression = { $_.ProcessID } }, 
-@{Name = "Process Name"; Expression = { If ($_.Sec_ProcessName.Length -ge 1) { $_.Sec_ProcessName } Else { $_.ProcessName } } }, 
+@{Name = "Process ID"; Expression = { $_.ProcessID } },
+@{Name = "Process Name"; Expression = { If ($_.Sec_ProcessName.Length -ge 1) { $_.Sec_ProcessName } Else { $_.ProcessName } } },
 Operation,
 @{Name = "WMI Namespace"; Expression = { $_.Namespace } },
 @{Name = "WMI Query"; Expression = { $_.Query } },
@@ -586,8 +582,8 @@ Operation,
 
 $CombinedObject | Select-Object -Property `
 @{Name = "Time Created"; Expression = { $_.sec_TimeCreated.ToString() } },
-@{Name = "Process ID"; Expression = { $_.ProcessID } }, 
-@{Name = "Process Name"; Expression = { If ($_.Sec_ProcessName.Length -ge 1) { $_.Sec_ProcessName } Else { $_.ProcessName } } }, 
+@{Name = "Process ID"; Expression = { $_.ProcessID } },
+@{Name = "Process Name"; Expression = { If ($_.Sec_ProcessName.Length -ge 1) { $_.Sec_ProcessName } Else { $_.ProcessName } } },
 Operation,
 @{Name = "WMI Namespace"; Expression = { $_.Namespace } },
 @{Name = "WMI Query"; Expression = { $_.Query } },

@@ -22,7 +22,6 @@
 # Get all monitor instances
 $monitors = Get-CimInstance -Namespace root\CIMV2 -ClassName Win32_PnPEntity | Where-Object { $_.Service -eq "monitor" }
 
-
 foreach ($monitor in $monitors) {
     # Get the monitor's device ID
     $deviceId = $monitor.DeviceID

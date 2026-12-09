@@ -77,7 +77,8 @@ function Invoke-PathRepairCore {
 
     if ($PSBoundParameters.ContainsKey('Value')) {
         $pathValue = [pscustomobject]@{ Value = $Value; Kind = $Kind }
-    } else {
+    }
+    else {
         $pathValue = Read-UserEnvironmentValue -Name 'PATH'
     }
     $pathRaw = $pathValue.Value
@@ -121,7 +122,8 @@ function Invoke-PathRepairCore {
             if (Test-PathDirectory -Path $corrected) {
                 $suggested = $corrected
                 $reason = 'Incorrect semicolon after drive letter'
-            } else {
+            }
+            else {
                 $remove = $true
                 $reason = 'Incorrect semicolon after drive letter, no valid path found'
             }
@@ -154,7 +156,8 @@ function Invoke-PathRepairCore {
                             break
                         }
                     }
-                } else {
+                }
+                else {
                     # SkipUnc keeps an entry that is UNC as written or once its %VAR% is expanded.
                     $isUnc = $suggested.Trim('"').StartsWith('\\') -or $expanded.Trim('"').StartsWith('\\')
                     $missing = -not ($SkipUnc -and $isUnc) -and -not (Test-PathDirectory -Path $suggested)
@@ -174,16 +177,16 @@ function Invoke-PathRepairCore {
                     # change stays, because that change can still be declined.
                     $spanSeen = @{}
                     $unique = @($parts | Where-Object {
-                        $isDuplicate = $spanSeen.ContainsKey($_) -or $stablePaths.ContainsKey($_)
-                        $spanSeen[$_] = $true
-                        -not $isDuplicate
-                    })
+                            $isDuplicate = $spanSeen.ContainsKey($_) -or $stablePaths.ContainsKey($_)
+                            $spanSeen[$_] = $true
+                            -not $isDuplicate
+                        })
                     # A part kept from an earlier span is dropped too, but that span's change
                     # can be declined, so the change carries the replacement to use instead.
                     $crossSpan = @($unique | Where-Object { -not $spanParts.ContainsKey($_) })
                     if ($crossSpan.Count -lt $unique.Count) {
                         $dependsOn = @($unique | Where-Object { $spanParts.ContainsKey($_) } |
-                            ForEach-Object { $spanParts[$_] } | Select-Object -Unique)
+                                ForEach-Object { $spanParts[$_] } | Select-Object -Unique)
                         $fallbackEntry = $unique -join ';'
                     }
                     if ($crossSpan.Count -lt $parts.Count) {
@@ -194,7 +197,8 @@ function Invoke-PathRepairCore {
                 if ($parts.Count -eq 0) {
                     $remove = $true
                     $reason = 'Quoted span holds only duplicate entries'
-                } else {
+                }
+                else {
                     $suggested = $parts -join ';'
                 }
             }
@@ -202,12 +206,14 @@ function Invoke-PathRepairCore {
 
         if ($remove) {
             $changes.Add([pscustomobject]@{ Index = $index; Entry = $entry; NewEntry = $null; Reason = $reason; DuplicateOf = $duplicateOf
-                DependsOn = $dependsOn; FallbackEntry = $fallbackEntry })
+                    DependsOn = $dependsOn; FallbackEntry = $fallbackEntry
+                })
             continue
         }
         if ($suggested -cne $entry) {
             $changes.Add([pscustomobject]@{ Index = $index; Entry = $entry; NewEntry = $suggested; Reason = $reason; DuplicateOf = $null
-                DependsOn = $dependsOn; FallbackEntry = $fallbackEntry })
+                    DependsOn = $dependsOn; FallbackEntry = $fallbackEntry
+                })
         }
         if ($unexpanded) {
             Write-Warning ("User PATH entry '$suggested' kept: the User PATH is REG_SZ, so Windows does not expand " +
@@ -216,7 +222,8 @@ function Invoke-PathRepairCore {
         $seenPaths[$suggested] = $index
         if ($suggested -ceq $entry) {
             $stablePaths[$suggested] = $true
-        } elseif ($reason -like 'Quoted span holds several entries*') {
+        }
+        elseif ($reason -like 'Quoted span holds several entries*') {
             # Each part of an unquoted span is an entry of its own from here on, so a later
             # copy of a part is a duplicate of this span, skipped if the span is declined.
             foreach ($part in $suggested -split ';') {
@@ -293,7 +300,8 @@ function Get-PathJoinCandidate {
         }
         if ($joined -and -not ($Literal -and $joined -match '%[^%;]+%') -and (Test-PathDirectory -Path $joined -Literal:$Literal)) {
             [pscustomobject]@{ Index = $index; Entry = "$($Entries[$index]);$($Entries[$index + 1])"; NewEntry = $joined
-                Reason = 'Incorrect semicolon after drive letter'; DuplicateOf = $null }
+                Reason = 'Incorrect semicolon after drive letter'; DuplicateOf = $null
+            }
         }
     }
 }
@@ -424,16 +432,19 @@ function Select-ApprovedPathChange {
         }
         if (@($change.DependsOn | Where-Object { $declined.ContainsKey([int]$_) }).Count -gt 0 -and -not $WhatIfPreference) {
             $change = [pscustomobject]@{ Index = $change.Index; Entry = $change.Entry; NewEntry = $change.FallbackEntry
-                Reason = 'Quoted span holds several entries'; DuplicateOf = $null; DependsOn = @(); FallbackEntry = $null }
+                Reason = 'Quoted span holds several entries'; DuplicateOf = $null; DependsOn = @(); FallbackEntry = $null
+            }
         }
         if ($null -eq $change.NewEntry) {
             $action = "Remove entry '$($change.Entry)' ($($change.Reason))"
-        } else {
+        }
+        else {
             $action = "Replace entry '$($change.Entry)' with '$($change.NewEntry)' ($($change.Reason))"
         }
         if ($Cmdlet.ShouldProcess($Target, $action)) {
             $approved[[int]$change.Index] = $change
-        } else {
+        }
+        else {
             $declined[[int]$change.Index] = $true
         }
     }
@@ -443,7 +454,8 @@ function Select-ApprovedPathChange {
     for ($index = 0; $index -lt $entries.Count; $index++) {
         if (-not $approved.ContainsKey($index)) {
             $kept.Add($entries[$index])
-        } elseif ($null -ne $approved[$index].NewEntry) {
+        }
+        elseif ($null -ne $approved[$index].NewEntry) {
             $kept.Add($approved[$index].NewEntry)
         }
     }
@@ -516,7 +528,8 @@ function Select-ApprovedPathRepair {
     # Warnings come back in the output (3>&1), to be shown only for the plan that is used.
     try {
         $output = @(Invoke-PathRepairTarget @TargetParams 3>&1)
-    } catch {
+    }
+    catch {
         Write-Error "An error occurred while processing the $Target`: $($_.Exception.Message)"
         return
     }
@@ -532,7 +545,8 @@ function Select-ApprovedPathRepair {
         if ($Cmdlet.ShouldProcess($Target, $action)) {
             $confirmed[[int]$join.Index] = $true
             $approved[[int]$join.Index] = $join
-        } elseif ($WhatIfPreference) {
+        }
+        elseif ($WhatIfPreference) {
             $approved[[int]$join.Index] = $join
         }
     }
@@ -545,13 +559,15 @@ function Select-ApprovedPathRepair {
             if ($approved.ContainsKey($index)) {
                 $joined.Add($approved[$index].NewEntry)
                 $index++
-            } else {
+            }
+            else {
                 $joined.Add($entries[$index])
             }
         }
         try {
             $output = @(Invoke-PathRepairTarget @TargetParams -Value ($joined.ToArray() -join ';') -Kind $preview.OriginalKind 3>&1)
-        } catch {
+        }
+        catch {
             Write-Error "An error occurred while processing the $Target`: $($_.Exception.Message)"
             return
         }
@@ -600,14 +616,14 @@ function Get-PathRepairRemoteScriptBlock {
     param ()
 
     $names = 'Read-UserEnvironmentValue', 'Write-UserEnvironmentValue', 'Send-EnvironmentChange', 'Test-PathDirectory',
-        'Join-SplitDriveRoot', 'Get-PathJoinCandidate', 'Split-PathValue', 'Invoke-PathRepairCore', 'Write-RepairedPath'
+    'Join-SplitDriveRoot', 'Get-PathJoinCandidate', 'Split-PathValue', 'Invoke-PathRepairCore', 'Write-RepairedPath'
     $parts = foreach ($name in $names) {
         "function $name {`n$((Get-Command -Name $name -CommandType Function).ScriptBlock)`n}"
     }
     $head = 'param([bool]$Apply, [string[]]$FixTypes, [string]$OriginalPath, [string]$NewPath, [string]$OriginalKind)'
     $tail = 'if ($Apply) { Write-RepairedPath -OriginalPath $OriginalPath -OriginalKind $OriginalKind -NewPath $NewPath } ' +
-        'elseif ($NewPath) { Invoke-PathRepairCore -FixTypes $FixTypes -SkipUnc $true -Value $NewPath -Kind $OriginalKind } ' +
-        'else { Invoke-PathRepairCore -FixTypes $FixTypes -SkipUnc $true }'
+    'elseif ($NewPath) { Invoke-PathRepairCore -FixTypes $FixTypes -SkipUnc $true -Value $NewPath -Kind $OriginalKind } ' +
+    'else { Invoke-PathRepairCore -FixTypes $FixTypes -SkipUnc $true }'
     [scriptblock]::Create((@($head) + @($parts) + $tail) -join "`n")
 }
 

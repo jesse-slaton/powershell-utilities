@@ -63,8 +63,8 @@ How it is checked:
 
 - File name (Verb-Noun, approved verb, allowed suffixes only): `Tests/Repository.Tests.ps1`
   (planned, #155).
-- Function names: PSScriptAnalyzer `PSUseApprovedVerbs` at Error (planned, #152, which extends
-  the existing `PSScriptAnalyzerSettings.psd1`).
+- Function names: PSScriptAnalyzer `PSUseApprovedVerbs`, run by `Tests/Test-PowerShellStandards.ps1`
+  (#152).
 
 ## 2. Indentation
 
@@ -80,8 +80,8 @@ Why: one indentation width keeps diffs small and the code readable in every edit
 at different widths. The continuation indent shows which lines belong to one statement.
 
 How it is checked: PSScriptAnalyzer `PSUseConsistentIndentation` with spaces and size 4, which
-also flags tab-indented lines (planned, #152). `.editorconfig` sets the same width in editors
-(planned, #152).
+also flags tab-indented lines, run by `Tests/Test-PowerShellStandards.ps1` (#152).
+`.editorconfig` sets the same width in editors.
 
 ## 3. Output streams
 
@@ -340,11 +340,12 @@ runs of blank lines are pure noise.
 
 How it is checked:
 
-- PSScriptAnalyzer `PSPlaceOpenBrace`, `PSPlaceCloseBrace` and `PSUseConsistentWhitespace` at
-  Error (planned, #152).
-- PSScriptAnalyzer `PSAvoidTrailingWhitespace` at Error, for trailing whitespace (planned, #152).
-- Custom check for more than one blank line in a row (planned, #152).
-- `.editorconfig` mirrors the whitespace rules (planned, #152).
+- PSScriptAnalyzer `PSPlaceOpenBrace`, `PSPlaceCloseBrace` and `PSUseConsistentWhitespace`, run by
+  `Tests/Test-PowerShellStandards.ps1`.
+- PSScriptAnalyzer `PSAvoidTrailingWhitespace`, for trailing whitespace.
+- A custom check in the same script for more than one blank line in a row: no stock analyzer rule
+  covers it.
+- `.editorconfig` mirrors the whitespace rules.
 
 ## 11. Casing
 
@@ -392,9 +393,9 @@ ending and a final newline keep diffs clean across Windows and Unix.
 How it is checked:
 
 - Valid UTF-8, no UTF-16, BOM when non-ASCII: `Tests/Encoding.Tests.ps1` runs today (#108, #126).
-- LF line endings and final newline: an end-of-line test in `Tests/Repository.Tests.ps1` (planned,
-  #152).
-- `.gitattributes` and `.editorconfig` entries (planned, #152).
+- LF line endings and final newline: `Tests/Test-PowerShellStandards.ps1` reads the raw bytes, so
+  a CRLF file fails even on a Windows checkout.
+- `.gitattributes` (`text eol=lf` for `*.ps1`, `*.psm1` and `*.psd1`) and `.editorconfig` entries.
 
 ## 13. Branching (switch vs if)
 
@@ -449,8 +450,7 @@ non-empty `# switch-fallthrough:` comment is present), and duplicate constant la
 ## 14. Enforcement
 
 Every rule above is an error for new and changed code. Violations that already exist are recorded in
-a checked-in baseline with one entry per file and per rule (planned: `Tests/StandardsBaseline.psd1`,
-#152).
+a checked-in baseline with one entry per file and per rule (`Tests/StandardsBaseline.psd1`, #152).
 
 - CI fails on a violation that is not in the baseline.
 - CI also fails when a baselined violation has been fixed but its entry is still listed. So the
@@ -461,9 +461,9 @@ a checked-in baseline with one entry per file and per rule (planned: `Tests/Stan
 Why: a baseline lets the standard go live without a repo-wide rewrite, and the shrink-only check
 keeps the old debt from growing or being forgotten.
 
-How it is checked: the CI analyzer step moves from informational (#128) to failing, using the
-extended `PSScriptAnalyzerSettings.psd1` and the baseline (planned, #152). It must fail on both
-Windows PowerShell 5.1 and PowerShell 7.
+How it is checked: `Tests/Test-PowerShellStandards.ps1` runs in the Pester suite, which is a required
+check on Windows PowerShell 5.1 and PowerShell 7, and again in the CI analyzer job where it fails
+the step. It uses the extended `PSScriptAnalyzerSettings.psd1` and the baseline.
 
 ## Existing checks
 
@@ -471,6 +471,8 @@ These already run and enforce part of this standard:
 
 - `Tests/Encoding.Tests.ps1`: tracked `.ps1`, `.psm1` and `.psd1` files are valid UTF-8, never
   UTF-16 (rule 12).
+- `Tests/Test-PowerShellStandards.ps1`: the layout rules (2 and 10) and the line-ending rules (12),
+  with `Tests/StandardsBaseline.psd1` holding the violations that predate them (#152).
 - `Tests/Repository.Tests.ps1`: no script loads a dependency from a working-directory-relative
   path (a related load-safety rule, #120, not one of the 14 numbered rules).
 - `Tests/Modules.Tests.ps1`: the module layout standard (#40).

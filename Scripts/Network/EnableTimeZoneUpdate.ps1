@@ -29,7 +29,7 @@
 if ((Get-Service -Name tzautoupdate).StartType -ne 'Automatic') {
     # Configure tzautoupdate service to start automatically
     Set-Service -Name tzautoupdate -StartupType Automatic
-    
+
     # Enable location
     $RegPath = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location\"
     $LocationSetting = (Get-ItemProperty -Path $RegPath -Name Value).Value

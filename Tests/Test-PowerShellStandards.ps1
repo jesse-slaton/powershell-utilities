@@ -1,0 +1,235 @@
+#Requires -Version 5.1
+
+<#
+.SYNOPSIS
+    Reports violations of the layout half of STANDARDS.md.
+
+.DESCRIPTION
+    Checks every tracked PowerShell file against the layout rules (STANDARDS.md rules 2,
+    10 and 12):
+
+    - PSAvoidTrailingWhitespace, PSUseConsistentIndentation, PSUseConsistentWhitespace,
+      PSPlaceOpenBrace, PSPlaceCloseBrace and PSUseApprovedVerbs, run through the pinned
+      PSScriptAnalyzer with PSScriptAnalyzerSettings.psd1;
+    - a run of more than one blank line, which no stock analyzer rule covers;
+    - a CRLF line ending, and a missing final newline.
+
+    Tests/Fixtures/ is exempt: a fixture exists to be flagged.
+
+    Violations already present in Tests/StandardsBaseline.psd1 are reported as known, and the
+    script fails on a violation the baseline does not list and on a listed entry that no
+    longer occurs, so the baseline can only shrink.
+
+    The Pester suite (Tests/Standards.Tests.ps1) and the CI analyzer job both call this script,
+    so there is one implementation of the standard.
+
+.PARAMETER Path
+    Repository root. Defaults to the parent directory of this script.
+
+.PARAMETER Known
+    Report the known (baselined) violations too. Off by default: they are expected.
+
+.EXAMPLE
+    ./Tests/Test-PowerShellStandards.ps1
+
+    Exits 1 when the tree violates the standard, listing the violations that are not in the
+    baseline.
+
+.OUTPUTS
+    PSCustomObject per violation, with the path, rule name, line and message. The exit code is
+    1 when any violation is not in the baseline, and 0 otherwise.
+
+.NOTES
+    Added by #152. Part of #151.
+#>
+[CmdletBinding()]
+param(
+    [string] $Path = (Split-Path -Parent $PSScriptRoot),
+
+    [switch] $Known
+)
+
+Set-StrictMode -Version 3.0
+$ErrorActionPreference = 'Stop'
+
+$script:LayoutRules = @(
+    'PSAvoidTrailingWhitespace'
+    'PSUseConsistentIndentation'
+    'PSUseConsistentWhitespace'
+    'PSPlaceOpenBrace'
+    'PSPlaceCloseBrace'
+    'PSUseApprovedVerbs'
+)
+
+function Get-TrackedPowerShellFile {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string] $RepositoryRoot
+    )
+
+    $lines = & git -C $RepositoryRoot ls-files -z '*.ps1' '*.psm1' '*.psd1'
+    if ($LASTEXITCODE -ne 0) {
+        throw "git ls-files failed in $RepositoryRoot"
+    }
+
+    $lines -split "`0" |
+        Where-Object { $_ } |
+        Where-Object { $_ -notlike 'Tests/Fixtures/*' } |
+        ForEach-Object { $_ -replace '/', [System.IO.Path]::DirectorySeparatorChar }
+}
+
+function Get-LayoutViolation {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string] $RepositoryRoot
+    )
+
+    # Re-importing a module that the suite already loaded fails on duplicate type data, so
+    # import it only when absent. CI installs the pinned 1.23.0 and loads nothing before this.
+    if (-not (Get-Module -Name PSScriptAnalyzer)) {
+        Import-Module PSScriptAnalyzer -RequiredVersion 1.23.0 -ErrorAction Stop
+    }
+
+    $settings = Join-Path $RepositoryRoot 'PSScriptAnalyzerSettings.psd1'
+    $analyzer = @(Invoke-ScriptAnalyzer -Path $RepositoryRoot -Recurse -Settings $settings -IncludeRule $script:LayoutRules)
+    foreach ($finding in $analyzer) {
+        $relative = $finding.ScriptPath.Substring($RepositoryRoot.Length).TrimStart('\', '/')
+        if ($relative -like 'Tests/Fixtures/*' -or $relative -like 'Tests\Fixtures\*') {
+            continue
+        }
+        [pscustomobject]@{
+            Path    = $relative -replace '\\', '/'
+            Line    = $finding.Line
+            Rule    = $finding.RuleName
+            Message = $finding.Message
+        }
+    }
+
+    Get-WhitespaceViolation -RepositoryRoot $RepositoryRoot
+}
+
+function Get-WhitespaceViolation {
+    <#
+    .SYNOPSIS
+        Reports the layout violations no stock analyzer rule covers: a CRLF line ending, a
+        missing final newline, and a run of more than one blank line.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string] $RepositoryRoot
+    )
+
+    foreach ($relative in Get-TrackedPowerShellFile -RepositoryRoot $RepositoryRoot) {
+        $full = Join-Path $RepositoryRoot $relative
+        $bytes = [System.IO.File]::ReadAllBytes($full)
+        $text = [System.Text.Encoding]::UTF8.GetString($bytes)
+        if ($text.StartsWith([char]0xFEFF)) {
+            $text = $text.Substring(1)
+        }
+
+        if ($text -match "`r`n") {
+            [pscustomobject]@{
+                Path    = ($relative -replace '\\', '/')
+                Line    = 0
+                Rule    = 'LineEnding'
+                Message = 'CRLF line ending; PowerShell files are stored with LF'
+            }
+        }
+        if (-not $text.EndsWith("`n")) {
+            [pscustomobject]@{
+                Path    = ($relative -replace '\\', '/')
+                Line    = 0
+                Rule    = 'FinalNewline'
+                Message = 'no final newline'
+            }
+        }
+
+        $lineNumber = 0
+        $blankRun = 0
+        foreach ($line in $text -split "`n") {
+            $lineNumber++
+            if ([string]::IsNullOrWhiteSpace($line)) {
+                $blankRun++
+                if ($blankRun -eq 2) {
+                    [pscustomobject]@{
+                        Path    = ($relative -replace '\\', '/')
+                        Line    = $lineNumber
+                        Rule    = 'BlankLineRun'
+                        Message = 'more than one consecutive blank line'
+                    }
+                }
+            }
+            else {
+                $blankRun = 0
+            }
+        }
+    }
+}
+
+function Get-StandardsBaseline {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string] $RepositoryRoot
+    )
+
+    $file = Join-Path $RepositoryRoot 'Tests/StandardsBaseline.psd1'
+    if (-not (Test-Path -LiteralPath $file)) {
+        throw "Baseline not found: $file"
+    }
+
+    Import-PowerShellDataFile -LiteralPath $file
+}
+
+$repositoryRoot = (Resolve-Path -LiteralPath $Path).ProviderPath.TrimEnd('\', '/')
+
+if ($MyInvocation.InvocationName -ne '.') {
+    $violation = @(Get-LayoutViolation -RepositoryRoot $repositoryRoot)
+    $baseline = Get-StandardsBaseline -RepositoryRoot $repositoryRoot
+
+    $unknown = @()
+    $knownFinding = @()
+    foreach ($finding in $violation) {
+        $listed = $baseline.ContainsKey($finding.Path) -and ($baseline[$finding.Path] -contains $finding.Rule)
+        if ($listed) {
+            $knownFinding += $finding
+        }
+        else {
+            $unknown += $finding
+        }
+    }
+
+    $stale = foreach ($file in $baseline.Keys) {
+        foreach ($rule in $baseline[$file]) {
+            $still = $violation | Where-Object { $_.Path -eq $file -and $_.Rule -eq $rule }
+            if (-not $still) {
+                "$file $rule"
+            }
+        }
+    }
+
+    if ($Known) {
+        $knownFinding | ForEach-Object { '{0}:{1} {2}: {3}' -f $_.Path, $_.Line, $_.Rule, $_.Message }
+    }
+
+    if ($unknown.Count -gt 0) {
+        $unknown | ForEach-Object { 'VIOLATION {0}:{1} {2}: {3}' -f $_.Path, $_.Line, $_.Rule, $_.Message }
+        Write-Error ("$($unknown.Count) violation(s) not in Tests/StandardsBaseline.psd1. " +
+            'Fix them, or add the file and rule to the baseline with a reason in the pull request.')
+        exit 1
+    }
+
+    if (@($stale).Count -gt 0) {
+        @($stale) | ForEach-Object { "STALE $($_)" }
+        Write-Error ('Tests/StandardsBaseline.psd1 lists violations that no longer occur. ' +
+            'Remove those entries: the baseline only shrinks.')
+        exit 1
+    }
+
+    $checked = @(Get-TrackedPowerShellFile -RepositoryRoot $repositoryRoot).Count
+    "Standards: {0} file(s) checked, {1} known violation(s), 0 new." -f $checked, $knownFinding.Count
+    exit 0
+}

@@ -36,7 +36,7 @@ $DLOClientEXE = 'DLOClientu.exe'
 $DLOService = Get-Service -Name DLOChangeJournalSvc
 $DLOServiceEXE = 'DLOChangeLogSvcu.exe'
 $DLOClient = Get-Item "$env:Systemdrive\Program Files*\*\*DLO\DLO\DloClientu.exe" | `
-    Sort-Object VersionInfo -Descending | Select-Object -First 1
+        Sort-Object VersionInfo -Descending | Select-Object -First 1
 $DLOClientArguments = '-u'
 
 Function EXTERMINATE {

@@ -30,7 +30,6 @@
     None.
 #>
 
-
 function Get-PowerShellType {
     <#
     .SYNOPSIS

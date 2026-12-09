@@ -111,6 +111,11 @@ jobs:
             Format-Table -AutoSize ScriptName, Line, RuleName, Message |
             Out-String -Width 400
 
+      - name: PowerShell standards (layout rules)
+        # Failing on purpose: the same script runs in the Pester suite, which is the required
+        # check, and here so a layout violation names its file and rule in the analyzer job too.
+        run: ./Tests/Test-PowerShellStandards.ps1
+
       - name: PSScriptAnalyzer compatibility (informational)
         continue-on-error: true
         run: |

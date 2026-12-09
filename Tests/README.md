@@ -65,6 +65,9 @@ informational step; the comment at the top of the settings file shows the local 
 | `Repository.Tests.ps1` | Fails when a `Tests/Unit/<Name>.Tests.ps1` has no matching script or module, or when a file in `Tests/` is missing from this table. |
 | `Modules.Tests.ps1` | For every `Modules/<Name>/`: follows the module layout standard in the root README, passes `Test-ModuleManifest`, imports, and exports exactly what its manifest declares. |
 | `Encoding.Tests.ps1` | Every tracked `.ps1`, `.psm1` and `.psd1` is valid UTF-8 (never UTF-16), with a BOM when it holds non-ASCII text, and has no stray control characters. Reads bytes only. |
+| `Standards.Tests.ps1` | Runs the layout rules over the tree and proves each rule still flags a bad fixture and accepts a clean one. Calls `Test-PowerShellStandards.ps1`. |
+| `Test-PowerShellStandards.ps1` | The layout gate (STANDARDS rules 2, 10 and 12): the PSScriptAnalyzer rules plus the blank-line-run, CRLF and final-newline checks, compared with `StandardsBaseline.psd1` in both directions. Also run by the CI analyzer job. |
+| `StandardsBaseline.psd1` | The layout violations that predate the gate, one entry per file and rule. The gate fails on an unlisted violation and on a stale entry, so it only shrinks. |
 | `Analyze-HelpCoverage.Tests.ps1` | Tests for the root `Analyze-HelpCoverage.ps1` help-coverage report, against fixture scripts written to `$TestDrive` and only parsed. |
 | `Install-TestDependencies.ps1` | Installs and imports the pinned Pester and PSScriptAnalyzer versions (see Running). |
 | `Install-TestDependencies.Tests.ps1` | Tests for the installer, with the install commands mocked. |

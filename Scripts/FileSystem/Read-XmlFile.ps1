@@ -20,7 +20,6 @@
     None.
 #>
 
-
 function Read-XmlFile {
     <#
     .SYNOPSIS
@@ -62,7 +61,6 @@ function Read-XmlFile {
         catch {
             Write-Warning "$Path is not a valid XML file."
         }
-        
     }
     else {
         Write-Warning "$Path not found"

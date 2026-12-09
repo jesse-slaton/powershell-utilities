@@ -29,7 +29,6 @@
     the service.
 #>
 
-
 function Test-SoapData {
     <#
     .SYNOPSIS

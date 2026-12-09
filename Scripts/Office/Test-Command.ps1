@@ -26,7 +26,6 @@
     None.
 #>
 
-
 function Test-Command {
     <#
     .SYNOPSIS

@@ -28,7 +28,6 @@
     files in indexed locations. Uses the ADODB COM objects. No admin rights needed.
 #>
 
-
 Function Search-WindowsIndex {
     <#
     .SYNOPSIS
@@ -60,13 +59,13 @@ Function Search-WindowsIndex {
 
         Lists indexed files whose names start with "report" under that folder.
     #>
-param (  
-    [Parameter(ValueFromPipeline = $true)][string]$Path,
-    [Parameter(Mandatory=$true)][string]$Pattern)  
+    param (
+        [Parameter(ValueFromPipeline = $true)][string]$Path,
+        [Parameter(Mandatory = $true)][string]$Pattern)
 
-    if($Path -eq ""){$Path = $PWD;} 
+    if ($Path -eq "") { $Path = $PWD; }
 
-    $pattern = $pattern -replace "\*", "%"  
+    $pattern = $pattern -replace "\*", "%"
     $path = $path + "\%"
 
     $con = New-Object -ComObject ADODB.Connection
@@ -75,7 +74,7 @@ param (
     $con.Open("Provider=Search.CollatorDSO;Extended Properties='Application=Windows';")
     $rs.Open("SELECT System.ItemPathDisplay FROM SYSTEMINDEX WHERE System.FileName LIKE '" + $pattern + "' AND System.ItemPathDisplay LIKE '" + $path + "'" , $con)
 
-    While(-Not $rs.EOF){
+    While (-Not $rs.EOF) {
         $rs.Fields.Item("System.ItemPathDisplay").Value
         $rs.MoveNext()
     }

@@ -70,7 +70,8 @@ function Restore-PathFromBackup {
     if ($fixDate) {
         Write-UserEnvironmentValue -Name 'PATH_FIX_DATE' -Value $null
         Write-Verbose 'PATH_FIX_DATE has been successfully deleted.'
-    } else {
+    }
+    else {
         Write-Verbose 'PATH_FIX_DATE does not exist or has already been deleted.'
     }
     Send-EnvironmentChange
