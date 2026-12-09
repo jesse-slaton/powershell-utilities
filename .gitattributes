@@ -1,0 +1,8 @@
+# Line endings (STANDARDS.md rule 12).
+#
+# PowerShell files are stored and checked out with LF. CI runs on Windows, where git would
+# otherwise convert them to CRLF on checkout, so the repository rules are pinned here rather
+# than left to core.autocrlf.
+*.ps1  text eol=lf
+*.psm1 text eol=lf
+*.psd1 text eol=lf

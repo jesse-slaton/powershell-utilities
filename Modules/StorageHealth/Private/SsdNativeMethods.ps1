@@ -210,8 +210,7 @@ namespace Util
             {
                 string message = GetErrorMessage(Marshal.GetLastWin32Error());
                 throw new System.Exception(message);
-            }
-            else
+            } else
             {
                 return query_seek_penalty_desc.IncursSeekPenalty;
             }
@@ -272,8 +271,7 @@ namespace Util
             {
                 string message = GetErrorMessage(Marshal.GetLastWin32Error());
                 throw new System.Exception(message);
-            }
-            else
+            } else
             {
                 // Word index of nominal media rotation rate
                 // (1 means non-rotate device)
@@ -282,8 +280,7 @@ namespace Util
                 if (id_query.data[kNominalMediaRotRateWordIndex] == 1)
                 {
                     return false;
-                }
-                else
+                } else
                 {
                     return true;
                 }
@@ -360,8 +357,7 @@ function Invoke-SsdNativeCheck {
 
     if ($Check -eq 'HasSeekPenalty') {
         [Util.DetectSSD]::HasSeekPenalty($DriveString)
-    }
-    else {
+    } else {
         [Util.DetectSSD]::HasNominalMediaRotationRate($DriveString)
     }
 }
@@ -382,8 +378,7 @@ function Get-SsdFailureMessage {
         The error record caught from Invoke-SsdNativeCheck.
 
     .EXAMPLE
-        try { Invoke-SsdNativeCheck -Check HasSeekPenalty -DriveString '\\.\PhysicalDrive9' }
-        catch { Get-SsdFailureMessage -ErrorRecord $_ }
+        try { Invoke-SsdNativeCheck -Check HasSeekPenalty -DriveString '\\.\PhysicalDrive9' } catch { Get-SsdFailureMessage -ErrorRecord $_ }
 
         Returns the reason the seek-penalty check failed for disk 9.
 

@@ -30,7 +30,7 @@
     None.
 #>
 
-
+# The comment-based help above describes this script, not the function below.
 function Get-PowerShellType {
     <#
     .SYNOPSIS
@@ -62,8 +62,7 @@ function Get-PowerShellType {
         # Windows PowerShell desktop version 2.0 or 4.0 found
         Write-Verbose "Desktop $($PsVersionTable.PSVersion.tostring()) Windows"
         $PowerShellType = 'DesktopWindows'
-    }
-    else {
+    } else {
         switch ($PSVersionTable.PSEdition) {
             'Desktop' {
                 # Windows PowerShell desktop version found

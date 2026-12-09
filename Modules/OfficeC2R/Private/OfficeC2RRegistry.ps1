@@ -51,12 +51,10 @@ function Get-OfficeC2RConfigurationValue {
                 $values[$valueName] = $key.GetValue($valueName)
             }
             $values
-        }
-        finally {
+        } finally {
             $key.Close()
         }
-    }
-    finally {
+    } finally {
         $baseKey.Close()
     }
 }
@@ -101,12 +99,10 @@ function Write-OfficeC2RConfigurationValue {
         $key = $baseKey.CreateSubKey('SOFTWARE\Microsoft\Office\ClickToRun\Configuration')
         try {
             $key.SetValue($Name, $Value, [Microsoft.Win32.RegistryValueKind]::String)
-        }
-        finally {
+        } finally {
             $key.Close()
         }
-    }
-    finally {
+    } finally {
         $baseKey.Close()
     }
 }

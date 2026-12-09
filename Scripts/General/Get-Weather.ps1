@@ -22,7 +22,7 @@
     PowerShell 7. No admin rights needed.
 #>
 
-
+# The comment-based help above describes this script, not the function below.
 Function Get-Weather {
     <#
     .SYNOPSIS
@@ -62,13 +62,13 @@ Function Get-Weather {
     param (
         [Parameter(Mandatory = $true)] [ValidateNotNullOrEmpty()] [string] $ZipCode
         , [Parameter(Mandatory = $true)] [ValidateNotNullOrEmpty()] [string] $Country
-        , [Parameter(Mandatory = $false)] [ValidateSet('metric','imperial')] [string] $units
-        )
-   
+        , [Parameter(Mandatory = $false)] [ValidateSet('metric', 'imperial')] [string] $units
+    )
+
     $Country = $country.ToLower()
     $ApiToken = "$env:WEATHER_API_TOKEN"
     $Direction = "N", "NE", "E", "SE", "S", "SW", "W", "NW", "N"
-    If (!($units)) {$units = 'imperial'}
+    If (!($units)) { $units = 'imperial' }
     $url = "https://api.openweathermap.org/data/2.5/weather?zip=$($ZipCode),$($Country)&appid=$($ApiToken)&units=$($units)"
 
     Try {
@@ -92,13 +92,11 @@ Function Get-Weather {
             }
 
             return $Weatherobject
-        }
-        else {
+        } else {
             Write-Verbose "HTTP CODE : $($Webrequest.StatusCode)"
             return $Null
         }
-    }
-    Catch {
+    } Catch {
         Write-Verbose "ERROR: $($_)"
         return $NULL
     }

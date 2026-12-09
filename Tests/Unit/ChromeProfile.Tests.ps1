@@ -84,8 +84,7 @@ BeforeAll {
                 $writer = New-Object System.IO.StreamWriter(($archive.CreateEntry('ChromeProfileBackup' + $Separator + $name)).Open())
                 try { $writer.Write('old') } finally { $writer.Dispose() }
             }
-        }
-        finally {
+        } finally {
             $archive.Dispose()
         }
     }
@@ -165,8 +164,7 @@ Describe 'Backup-ChromeProfile' {
         Push-Location $root
         try {
             $result = Backup-ChromeProfile -Destination 'rel-backup' -ProfilePath 'User Data/Default' -ErrorAction Stop
-        }
-        finally { Pop-Location }
+        } finally { Pop-Location }
 
         $result.FullName | Should -Be (Join-Path (Get-Item -LiteralPath $root).FullName 'rel-backup/ChromeProfileBackup.zip')
     }
@@ -403,8 +401,7 @@ Describe 'Restore-ChromeProfile' {
                 $writer = New-Object System.IO.StreamWriter(($archive.CreateEntry($name)).Open())
                 try { $writer.Write('x') } finally { $writer.Dispose() }
             }
-        }
-        finally { $archive.Dispose() }
+        } finally { $archive.Dispose() }
 
         $result = Restore-ChromeProfile -Path $backup -ProfilePath $chromeProfile -ErrorVariable err -ErrorAction SilentlyContinue
 
@@ -425,8 +422,7 @@ Describe 'Restore-ChromeProfile' {
         Push-Location $root
         try {
             $result = Restore-ChromeProfile -Path 'backup' -ProfilePath 'User Data/Default' -ErrorAction Stop
-        }
-        finally { Pop-Location }
+        } finally { Pop-Location }
 
         $result.FullName | Should -Be (Get-Item -LiteralPath $chromeProfile).FullName
         Get-Content -LiteralPath (Join-Path $chromeProfile 'Bookmarks') | Should -Be 'relative'
@@ -482,8 +478,7 @@ Describe 'Restore-ChromeProfile' {
                 try { $writer.Write('sep') } finally { $writer.Dispose() }
             }
             $null = $archive.CreateEntry('Empty Folder' + $Separator)
-        }
-        finally { $archive.Dispose() }
+        } finally { $archive.Dispose() }
 
         $result = Restore-ChromeProfile -Path $backup -ProfilePath $chromeProfile -ErrorVariable err -ErrorAction SilentlyContinue
 
@@ -620,8 +615,7 @@ Describe 'Expand-ChromeBackupZip' {
             try {
                 $writer = New-Object System.IO.StreamWriter(($archive.CreateEntry('../dest-evil/x')).Open())
                 try { $writer.Write('x') } finally { $writer.Dispose() }
-            }
-            finally { $archive.Dispose() }
+            } finally { $archive.Dispose() }
 
             { Expand-ChromeBackupZip -ZipPath $zipPath -DestinationPath $destination } | Should -Throw '*outside the destination folder*'
 
@@ -860,8 +854,7 @@ Describe 'Get-ChromeExtension' {
 
             $result.Count | Should -Be 1
             $result[0].User | Should -Be 'dave'
-        }
-        finally {
+        } finally {
             $env:SystemDrive = $saved
         }
     }
@@ -876,8 +869,7 @@ Describe 'ChromeProfile default locations' {
                 $env:USERPROFILE = Join-Path $TestDrive 'Home'
                 Get-ChromeDefaultProfilePath | Should -Be ([System.IO.Path]::Combine($env:LOCALAPPDATA, 'Google', 'Chrome', 'User Data', 'Default'))
                 Get-ChromeDefaultBackupFolder | Should -Be (Join-Path $env:USERPROFILE 'ChromeBackup')
-            }
-            finally {
+            } finally {
                 $env:LOCALAPPDATA, $env:USERPROFILE = $saved
             }
         }

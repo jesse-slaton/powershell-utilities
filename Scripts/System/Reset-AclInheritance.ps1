@@ -63,8 +63,7 @@ Function Reset-AclInheritance {
         $result = $security_descriptor.RemoveAccessRule($ace)
         if (-not $result) {
             Write-Error -Message "Failed to remove non-inherited ACE at '$Path' - $ace_string"
-        }
-        else {
+        } else {
             $changed = $true
         }
     }
@@ -73,12 +72,10 @@ Function Reset-AclInheritance {
         if ($PSCmdlet.ShouldProcess($Path, "Persisting new security descriptor that has been reset")) {
             Write-Verbose -Message "Setting new security descriptor for item at '$Path'"
             Set-Acl -LiteralPath $Path -AclObject $security_descriptor
-        }
-        else {
+        } else {
             Write-Verbose -Message "What if: Setting new security descriptor for item at '$Path'"
         }
-    }
-    else {
+    } else {
         Write-Verbose -Message "No changes required to the security descriptor for item at '$Path'"
     }
 

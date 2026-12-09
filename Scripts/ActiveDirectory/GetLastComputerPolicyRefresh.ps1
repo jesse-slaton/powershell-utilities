@@ -30,6 +30,7 @@
     administrator rights.
 #>
 
+# The comment-based help above describes this script, not the function below.
 function Get-LocalMachineRegistryValue {
     <#
     .SYNOPSIS
@@ -58,10 +59,8 @@ function Get-LocalMachineRegistryValue {
     try {
         $Key = $BaseKey.OpenSubKey($SubKey)
         if ($null -eq $Key) { return $null }
-        try { $Key.GetValue($Name) }
-        finally { $Key.Dispose() }
-    }
-    finally {
+        try { $Key.GetValue($Name) } finally { $Key.Dispose() }
+    } finally {
         $BaseKey.Dispose()
     }
 }
@@ -88,8 +87,7 @@ function Get-LastComputerPolicyRefresh {
         # top bit set does not sign-extend over the high half.
         $FileTime = ([Int64]$EndTimeHi -shl 32) -bor ([Int64]$EndTimeLo -band [Int64]4294967295)
         $Diff = New-TimeSpan -Start ([datetime]::FromFileTime($FileTime)) -End $Now
-    }
-    catch {
+    } catch {
         return $Failure
     }
 

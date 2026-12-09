@@ -63,8 +63,7 @@ function Restore-ChromeProfile {
     try {
         $Path = Resolve-ChromeFileSystemPath -Path $Path -Cmdlet $PSCmdlet
         $ProfilePath = Resolve-ChromeFileSystemPath -Path $ProfilePath -Cmdlet $PSCmdlet
-    }
-    catch {
+    } catch {
         Write-Error -Message "Error restoring Chrome profile: $($_.Exception.Message)" -Category InvalidArgument
         return
     }
@@ -97,8 +96,7 @@ function Restore-ChromeProfile {
             Expand-ChromeBackupZip -ZipPath (Resolve-Path -LiteralPath $zipFile).ProviderPath -DestinationPath $stagingPath
             [System.IO.Directory]::Move($stagingPath, $ProfilePath)
         }
-    }
-    catch {
+    } catch {
         # Only the staging folder is this call's own; drop it so a re-run can retry.
         if (Test-Path -LiteralPath $stagingPath) { Remove-Item -LiteralPath $stagingPath -Recurse -Force -ErrorAction SilentlyContinue }
         Write-Error -Message ("Error restoring Chrome profile {0} from {1}: {2}" -f $ProfilePath, $zipFile, $_.Exception.Message) -TargetObject $zipFile

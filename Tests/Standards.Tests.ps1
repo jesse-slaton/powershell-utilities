@@ -1,0 +1,351 @@
+#Requires -Version 5.1
+Set-StrictMode -Version 3.0
+
+<#
+.SYNOPSIS
+    Enforces the layout half of STANDARDS.md (rules 2, 10 and 12).
+
+.DESCRIPTION
+    The tree check and the fixture checks call Tests/Test-PowerShellStandards.ps1, which is also
+    the script the CI analyzer job runs, so the standard has one implementation. The fixtures
+    under Tests/Fixtures/Standards are exempt from the tree check and exist to prove each rule
+    still flags what it should and does not flag clean code.
+#>
+
+BeforeAll {
+    $script:RepositoryRoot = Split-Path -Parent $PSScriptRoot
+    $script:FixturePath = Join-Path $PSScriptRoot 'Fixtures/Standards'
+    . (Join-Path $PSScriptRoot 'Test-PowerShellStandards.ps1')
+
+    $script:HostExecutable = (Get-Process -Id $PID).Path
+
+    function Invoke-StandardsEntryPoint {
+        param(
+            [Parameter(Mandatory)]
+            [string] $Repository
+        )
+
+        $script = Join-Path $script:RepositoryRoot 'Tests/Test-PowerShellStandards.ps1'
+
+        # Windows PowerShell 5.1 turns a native command's merged stderr into an ErrorRecord, and
+        # Pester runs tests with ErrorActionPreference Stop, so the child's own Write-Error would
+        # abort the test before its exit code is read. Capture with the preference relaxed.
+        $previous = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            $output = & $script:HostExecutable -NoProfile -File $script -Path $Repository 2>&1
+            $exitCode = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $previous
+        }
+
+        [pscustomobject]@{
+            ExitCode = $exitCode
+            Output   = ($output | Out-String)
+        }
+    }
+
+    function Write-LfFile {
+        param(
+            [Parameter(Mandatory)]
+            [string] $Path,
+
+            [Parameter(Mandatory)]
+            [string] $Text
+        )
+
+        # LF explicitly: Set-Content uses the platform newline, and on a Windows runner that is
+        # CRLF, which the gate reports as a violation and would fail these tests for the wrong
+        # reason.
+        [System.IO.File]::WriteAllText($Path, $Text, (New-Object System.Text.UTF8Encoding($false)))
+    }
+
+    function New-StandardsRepository {
+        param(
+            [Parameter(Mandatory)]
+            [string] $Name,
+
+            [Parameter(Mandatory)]
+            [string] $Baseline,
+
+            [string[]] $Files = @()
+        )
+
+        $repository = Join-Path $TestDrive $Name
+        New-Item -ItemType Directory -Path $repository, (Join-Path $repository 'Tests') -Force | Out-Null
+        Copy-Item -LiteralPath (Join-Path $script:RepositoryRoot 'PSScriptAnalyzerSettings.psd1') -Destination $repository
+        Write-LfFile -Path (Join-Path $repository 'Tests/StandardsBaseline.psd1') -Text ($Baseline + "`n")
+        foreach ($file in $Files) {
+            Write-LfFile -Path (Join-Path $repository $file) -Text "function Test-Probe {`n  `$probe = 1`n}"
+        }
+        & git -C $repository init --quiet
+        & git -C $repository add --all
+        $repository
+    }
+
+    function Get-StandardFixtureFinding {
+        param(
+            [Parameter(Mandatory)]
+            [string] $File,
+
+            [Parameter(Mandatory)]
+            [string[]] $Rule
+        )
+
+        $settings = Join-Path $script:RepositoryRoot 'PSScriptAnalyzerSettings.psd1'
+        Invoke-ScriptAnalyzer -Path (Join-Path $script:FixturePath $File) -Settings $settings -IncludeRule $Rule
+    }
+}
+
+Describe 'PowerShell standards: the tree' {
+    It 'passes, with no violation outside the baseline' {
+        $run = Invoke-StandardsEntryPoint -Repository $script:RepositoryRoot
+
+        $run.ExitCode | Should -Be 0
+        $run.Output | Should -Match '0 new\.'
+        $run.Output | Should -Not -Match '(?m)^(VIOLATION|STALE) '
+    }
+}
+
+Describe 'PowerShell standards: fixtures are flagged' {
+    It 'flags indentation in <File>' -ForEach @(
+        @{ File = 'Indentation.Bad.ps1' }
+    ) {
+        (Get-StandardFixtureFinding -File $File -Rule 'PSUseConsistentIndentation').RuleName |
+            Should -Contain 'PSUseConsistentIndentation'
+    }
+
+    It 'flags brace placement in <File>' -ForEach @(
+        @{ File = 'Brace.Bad.ps1' }
+    ) {
+        (Get-StandardFixtureFinding -File $File -Rule 'PSPlaceOpenBrace').RuleName |
+            Should -Contain 'PSPlaceOpenBrace'
+    }
+
+    It 'flags closing brace placement in <File>' -ForEach @(
+        @{ File = 'CloseBrace.Bad.ps1' }
+    ) {
+        (Get-StandardFixtureFinding -File $File -Rule 'PSPlaceCloseBrace').RuleName |
+            Should -Contain 'PSPlaceCloseBrace'
+    }
+
+    It 'flags operator spacing in <File>' -ForEach @(
+        @{ File = 'Whitespace.Bad.ps1' }
+    ) {
+        (Get-StandardFixtureFinding -File $File -Rule 'PSUseConsistentWhitespace').RuleName |
+            Should -Contain 'PSUseConsistentWhitespace'
+    }
+
+    It 'flags an unapproved verb in <File>' -ForEach @(
+        @{ File = 'ApprovedVerb.Bad.ps1' }
+    ) {
+        (Get-StandardFixtureFinding -File $File -Rule 'PSUseApprovedVerbs').RuleName |
+            Should -Contain 'PSUseApprovedVerbs'
+    }
+
+    It 'flags trailing whitespace in <File>' -ForEach @(
+        @{ File = 'TrailingWhitespace.Bad.ps1' }
+    ) {
+        (Get-StandardFixtureFinding -File $File -Rule 'PSAvoidTrailingWhitespace').RuleName |
+            Should -Contain 'PSAvoidTrailingWhitespace'
+    }
+
+    It 'flags a blank-line run in <File>' -ForEach @(
+        @{ File = 'BlankLineRun.Bad.ps1' }
+    ) {
+        $repository = Join-Path $TestDrive 'blank-run'
+        New-Item -ItemType Directory -Path $repository -Force | Out-Null
+        Copy-Item -LiteralPath (Join-Path $script:FixturePath $File) -Destination $repository
+        & git -C $repository init --quiet
+        & git -C $repository add --all
+
+        $finding = @(Get-WhitespaceViolation -RepositoryRoot $repository)
+        $finding.Rule | Should -Contain 'BlankLineRun'
+    }
+}
+
+Describe 'PowerShell standards: clean fixtures are not flagged' {
+    It 'accepts <File>' -ForEach @(
+        @{ File = 'Indentation.Good.ps1' }
+        @{ File = 'Brace.Good.ps1' }
+        @{ File = 'CloseBrace.Good.ps1' }
+        @{ File = 'Whitespace.Good.ps1' }
+        @{ File = 'TrailingWhitespace.Good.ps1' }
+    ) {
+        $settings = Join-Path $script:RepositoryRoot 'PSScriptAnalyzerSettings.psd1'
+        $rules = 'PSAvoidTrailingWhitespace', 'PSUseConsistentIndentation', 'PSUseConsistentWhitespace',
+        'PSPlaceOpenBrace', 'PSPlaceCloseBrace', 'PSUseApprovedVerbs'
+        @(Invoke-ScriptAnalyzer -Path (Join-Path $script:FixturePath $File) -Settings $settings -IncludeRule $rules) |
+            Should -BeNullOrEmpty
+    }
+
+    It 'accepts <File>' -ForEach @(
+        @{ File = 'BlankLineRun.Good.ps1' }
+    ) {
+        $repository = Join-Path $TestDrive 'blank-run-good'
+        New-Item -ItemType Directory -Path $repository -Force | Out-Null
+        Copy-Item -LiteralPath (Join-Path $script:FixturePath $File) -Destination $repository
+        & git -C $repository init --quiet
+        & git -C $repository add --all
+
+        @(Get-WhitespaceViolation -RepositoryRoot $repository) | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'PowerShell standards: line endings and final newline' {
+    It 'rejects CRLF and a missing final newline' {
+        $repository = Join-Path $TestDrive 'endings'
+        New-Item -ItemType Directory -Path $repository -Force | Out-Null
+        $bad = Join-Path $repository 'Bad.ps1'
+        [System.IO.File]::WriteAllText($bad, "`$value = 1`r`n`$value")
+        & git -C $repository init --quiet
+        & git -C $repository add --all
+
+        $rules = @(Get-WhitespaceViolation -RepositoryRoot $repository).Rule
+        $rules | Should -Contain 'LineEnding'
+        $rules | Should -Contain 'FinalNewline'
+    }
+
+    It 'accepts LF with a final newline' {
+        $repository = Join-Path $TestDrive 'endings-good'
+        New-Item -ItemType Directory -Path $repository -Force | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $repository 'Good.ps1'), "`$value = 1`n")
+        & git -C $repository init --quiet
+        & git -C $repository add --all
+
+        @(Get-WhitespaceViolation -RepositoryRoot $repository) | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'PowerShell standards: the entry point fails and says why' {
+    It 'exits 1 and names a violation the baseline does not list' {
+        $repository = New-StandardsRepository -Name 'unknown' -Baseline '@{ }' -Files 'Probe.ps1'
+
+        $run = Invoke-StandardsEntryPoint -Repository $repository
+
+        $run.ExitCode | Should -Be 1
+        $run.Output | Should -Match 'VIOLATION Probe\.ps1:'
+    }
+
+    It 'exits 1 and names a baseline entry that no longer occurs' {
+        $repository = New-StandardsRepository -Name 'stale' `
+            -Baseline "@{ 'Clean.ps1' = @{ 'PSAvoidTrailingWhitespace' = 1 } }" -Files @()
+        Write-LfFile -Path (Join-Path $repository 'Clean.ps1') -Text "function Test-Probe {`n    `$probe = 1`n}`n"
+        & git -C $repository add --all
+
+        $run = Invoke-StandardsEntryPoint -Repository $repository
+
+        $run.ExitCode | Should -Be 1
+        $run.Output | Should -Match 'STALE Clean\.ps1 PSAvoidTrailingWhitespace'
+    }
+
+    It 'exits 0 when the tree matches the baseline' {
+        $repository = New-StandardsRepository -Name 'clean' -Baseline '@{ }' -Files @()
+        Write-LfFile -Path (Join-Path $repository 'Clean.ps1') -Text "function Test-Probe {`n    `$probe = 1`n}`n"
+        & git -C $repository add --all
+
+        $run = Invoke-StandardsEntryPoint -Repository $repository
+
+        $run.ExitCode | Should -Be 0
+        $run.Output | Should -Match 'Standards: \d+ file\(s\) checked, 0 known violation\(s\), 0 new\.'
+    }
+}
+
+Describe 'PowerShell standards: the checks leave no escape route' {
+    It 'tracks a PowerShell file whose extension case differs' {
+        $repository = New-StandardsRepository -Name 'upper-extension' -Baseline '@{ }' -Files @()
+        Write-LfFile -Path (Join-Path $repository 'Probe.PS1') -Text "function Test-Probe {`n  `$probe = 1`n}"
+        & git -C $repository add --all
+
+        $run = Invoke-StandardsEntryPoint -Repository $repository
+
+        $run.ExitCode | Should -Be 1
+        $run.Output | Should -Match 'VIOLATION Probe\.PS1:'
+    }
+
+    It 'checks line endings inside a fixture, which rule 12 still applies to' {
+        $repository = Join-Path $TestDrive 'fixture-endings'
+        New-Item -ItemType Directory -Path (Join-Path $repository 'Tests/Fixtures') -Force | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $repository 'Tests/Fixtures/Sample.ps1'), "`$value = 1`r`n")
+        & git -C $repository init --quiet
+        & git -C $repository add --all
+
+        @(Get-WhitespaceViolation -RepositoryRoot $repository | ForEach-Object { $_.Rule }) | Should -Contain 'LineEnding'
+    }
+
+    It 'does not mistake a comment ending in a here-string opener for a here-string' {
+        $repository = Join-Path $TestDrive 'comment-opener'
+        New-Item -ItemType Directory -Path $repository -Force | Out-Null
+        Write-LfFile -Path (Join-Path $repository 'Comment.ps1') -Text "# sample @'`n`n`n`$value = 1`n"
+        & git -C $repository init --quiet
+        & git -C $repository add --all
+
+        @(Get-WhitespaceViolation -RepositoryRoot $repository | ForEach-Object { $_.Rule }) |
+            Should -Contain 'BlankLineRun'
+    }
+
+    It 'does not end a single-quoted here-string at a content line that looks like a delimiter' {
+        $repository = Join-Path $TestDrive 'here-string-lookalike'
+        New-Item -ItemType Directory -Path $repository -Force | Out-Null
+        $body = "`$text = @'`nline`n`"@`n`n`nline two`n'@`n`n`$text`n"
+        Write-LfFile -Path (Join-Path $repository 'Lookalike.ps1') -Text $body
+        & git -C $repository init --quiet
+        & git -C $repository add --all
+
+        @(Get-WhitespaceViolation -RepositoryRoot $repository | ForEach-Object { $_.Rule }) |
+            Should -Not -Contain 'BlankLineRun'
+    }
+
+    It 'accepts blank lines inside a here-string, which are content rather than layout' {
+        $repository = Join-Path $TestDrive 'here-string'
+        New-Item -ItemType Directory -Path $repository -Force | Out-Null
+        $body = "`$text = @'`nline one`n`n`nline two`n'@`n`n`$text`n"
+        Write-LfFile -Path (Join-Path $repository 'Here.ps1') -Text $body
+        & git -C $repository init --quiet
+        & git -C $repository add --all
+
+        @(Get-WhitespaceViolation -RepositoryRoot $repository | ForEach-Object { $_.Rule }) | Should -Not -Contain 'BlankLineRun'
+    }
+}
+
+Describe 'PowerShell standards: script help stays on the script' {
+    BeforeAll {
+        $script:StandardsNote = '# The comment-based help above describes this script, not the function below.'
+
+        function Get-StandardsTrackedFile {
+            Get-TrackedPowerShellFile -RepositoryRoot $script:RepositoryRoot
+        }
+    }
+
+    It 'never separates a help block from a function with a blank line only' {
+        $offenders = foreach ($relative in Get-StandardsTrackedFile) {
+            if (($relative -replace '\\', '/') -like 'Tests/Fixtures/*') { continue }
+            $text = [System.IO.File]::ReadAllText((Join-Path $script:RepositoryRoot $relative))
+            if ($text -match '(?m)^#>\r?\n\r?\n(?:function|Function) ') { $relative -replace '\\', '/' }
+        }
+
+        $offenders | Should -BeNullOrEmpty -Because (
+            'a blank line alone makes PowerShell attach the help to the function, so the script loses it; ' +
+            'add the separator comment instead')
+    }
+
+    It 'keeps script-level help wherever the separator comment is used' {
+        $offenders = foreach ($relative in Get-StandardsTrackedFile) {
+            if (($relative -replace '\\', '/') -like 'Tests/Fixtures/*') { continue }
+            $full = Join-Path $script:RepositoryRoot $relative
+            $text = [System.IO.File]::ReadAllText($full)
+            if ($text -notmatch ('(?m)^' + [regex]::Escape($script:StandardsNote) + '$')) {
+                continue
+            }
+
+            $tokens = $null
+            $errors = $null
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile($full, [ref]$tokens, [ref]$errors)
+            if ($null -eq $ast.GetHelpContent()) {
+                $relative -replace '\\', '/'
+            }
+        }
+
+        $offenders | Should -BeNullOrEmpty -Because 'the separator comment exists to keep Get-Help on the script path working'
+    }
+}

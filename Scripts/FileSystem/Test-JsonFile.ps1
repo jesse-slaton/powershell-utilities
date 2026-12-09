@@ -50,13 +50,11 @@ function Test-JsonFile {
                         Write-Verbose "$File is a valid json file"
                         Write-Output $true
                     }
-                }
-                catch {
+                } catch {
                     Write-Verbose "$File is not a valid json file"
                     Write-Output $false
                 }
-            }
-            else {
+            } else {
                 Write-Warning "$File does not exist"
             }
         }

@@ -70,8 +70,7 @@ function Test-SSD {
         if ($PSCmdlet.ShouldProcess("Physical Disk $PhysicalDiskId", 'Read Nominal Media Rotation Rate Property')) {
             try {
                 $hasRotationRate = Invoke-SsdNativeCheck -Check HasNominalMediaRotationRate -DriveString $driveString
-            }
-            catch {
+            } catch {
                 $rotationError = (Get-SsdFailureMessage -ErrorRecord $_)
                 Write-Verbose -Message "HasNominalMediaRotationRate detection failed: $rotationError"
                 $hasRotationRate = $true
@@ -81,8 +80,7 @@ function Test-SSD {
         if ($PSCmdlet.ShouldProcess("Physical Disk $PhysicalDiskId", 'Read Seek Penalty Property')) {
             try {
                 $hasSeekPenalty = Invoke-SsdNativeCheck -Check HasSeekPenalty -DriveString $driveString
-            }
-            catch {
+            } catch {
                 $seekError = (Get-SsdFailureMessage -ErrorRecord $_)
                 Write-Verbose -Message "HasSeekPenalty detection failed: $seekError"
                 $hasSeekPenalty = $true

@@ -63,8 +63,7 @@ function Get-OfficeC2RVersion {
 
     try {
         $config = Get-OfficeC2RConfigurationValue -Name 'VersionToReport' -ErrorAction Stop
-    }
-    catch {
+    } catch {
         $PSCmdlet.WriteError($_)
         return
     }

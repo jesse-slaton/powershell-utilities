@@ -62,8 +62,7 @@ function Backup-ChromeBookmark {
     try {
         $null = New-Item -ItemType Directory -Path $Destination -Force -ErrorAction Stop
         Copy-Item -LiteralPath $bookmarks -Destination $copy -Force -PassThru -ErrorAction Stop
-    }
-    catch {
+    } catch {
         Write-Error -Message ("Error copying Chrome bookmarks {0} to {1}: {2}" -f $bookmarks, $copy, $_.Exception.Message) -TargetObject $bookmarks
     }
 }

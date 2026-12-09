@@ -173,8 +173,7 @@ $items = foreach ($file in $files) {
             $result = Get-HelpGrade -Help $function.GetHelpContent() -ParameterNames (Get-FunctionParameterName $function)
             [pscustomobject]@{ File = $relative; Function = $function.Name; Grade = $result.Grade; Missing = $result.Missing }
         }
-    }
-    else {
+    } else {
         $scriptHelp = $ast.GetHelpContent()
         $functions = @()
         if (-not $scriptHelp -and (Test-FunctionLibrary $ast)) {
@@ -188,8 +187,7 @@ $items = foreach ($file in $files) {
                 $result = Get-HelpGrade -Help $function.GetHelpContent() -ParameterNames (Get-FunctionParameterName $function)
                 [pscustomobject]@{ File = $relative; Function = $function.Name; Grade = $result.Grade; Missing = $result.Missing }
             }
-        }
-        else {
+        } else {
             $params = if ($ast.ParamBlock) { $ast.ParamBlock.Parameters } else { @() }
             $result = Get-HelpGrade -Help $scriptHelp -ParameterNames (Get-ParameterName $params)
             $scriptMissing = @($result.Missing)

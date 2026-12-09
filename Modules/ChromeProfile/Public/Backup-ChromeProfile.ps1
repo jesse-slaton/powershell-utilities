@@ -69,8 +69,7 @@ function Backup-ChromeProfile {
     try {
         $Destination = Resolve-ChromeFileSystemPath -Path $Destination -Cmdlet $PSCmdlet
         $ProfilePath = Resolve-ChromeFileSystemPath -Path $ProfilePath -Cmdlet $PSCmdlet
-    }
-    catch {
+    } catch {
         Write-Error -Message "Error backing up Chrome profile: $($_.Exception.Message)" -Category InvalidArgument
         return
     }
@@ -106,8 +105,7 @@ function Backup-ChromeProfile {
         }
         Move-Item -LiteralPath $tempZip -Destination $zipFile -Force -ErrorAction Stop
         Get-Item -LiteralPath $zipFile
-    }
-    catch {
+    } catch {
         if (Test-Path -LiteralPath $tempZip) { Remove-Item -LiteralPath $tempZip -Force -ErrorAction SilentlyContinue }
         Write-Error -Message ("Error backing up Chrome profile {0} to {1}: {2}" -f $ProfilePath, $zipFile, $_.Exception.Message) -TargetObject $ProfilePath
     }

@@ -63,8 +63,7 @@ function Get-ChromeExtension {
                     $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
                     $manifest | Add-Member -NotePropertyName User -NotePropertyValue $user.Name -Force -PassThru |
                         Add-Member -NotePropertyName Path -NotePropertyValue $manifestPath -Force -PassThru
-                }
-                catch {
+                } catch {
                     Write-Error -Message ("Error reading Chrome extension manifest {0}: {1}" -f $manifestPath, $_.Exception.Message) -TargetObject $manifestPath
                 }
             }

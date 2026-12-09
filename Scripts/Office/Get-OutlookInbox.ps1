@@ -32,7 +32,7 @@
     for Windows PowerShell 5.1.
 #>
 
-
+# The comment-based help above describes this script, not the function below.
 function Search-Office2016 {
     <#
     .SYNOPSIS
@@ -89,30 +89,30 @@ function Search-Office2016 {
     $count = $adapter.Fill($ds)
     Write-Verbose "Found $count results"
 
-    if($adapter.Fill($ds) -gt 0) {
+    if ($adapter.Fill($ds) -gt 0) {
         $ds.Tables[0] | Select-Object @{
             Name = 'Store'
-            Expression = {$_.'System.Search.Store'}
+            Expression = { $_.'System.Search.Store' }
         },
         @{
             Name = 'DateReceived'
-            Expression = {$_.'System.Message.DateReceived'}
+            Expression = { $_.'System.Message.DateReceived' }
         },
         @{
             Name = 'Subject'
-            Expression = {$_.'System.ItemName'}
+            Expression = { $_.'System.ItemName' }
         },
         @{
             Name="FromAddress"
-            Expression = {[string]$_.'System.Message.FromAddress'}
+            Expression = { [string]$_.'System.Message.FromAddress' }
         },
         @{
             Name="FromName"
-            Expression = {[string]$_.'System.Message.FromName'}
+            Expression = { [string]$_.'System.Message.FromName' }
         },
         @{
             Name="Content"
-            Expression = {$_.'System.Search.Autosummary'}
+            Expression = { $_.'System.Search.Autosummary' }
         }
-    }   
+    }
 }

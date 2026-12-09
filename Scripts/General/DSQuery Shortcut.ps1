@@ -39,12 +39,12 @@ $ShortcutName = "Manage Distribution Lists"
 ###DO NOT MODIFY!###
 $PubDesktop = "$env:PUBLIC" + "\Desktop"
 $StartMenuPath = "$env:ProgramData" + "\Microsoft\Windows\Start Menu\Programs"
-$OldIcons = @("$PubDesktop\$ShortcutName.lnk","$StartMenuPath\$ShortcutName.lnk",`
-    "$StartMenuPath\DSQuery.lnk", "$PubDesktop\DSQuery.lnk")
+$OldIcons = @("$PubDesktop\$ShortcutName.lnk", "$StartMenuPath\$ShortcutName.lnk", `
+        "$StartMenuPath\DSQuery.lnk", "$PubDesktop\DSQuery.lnk")
 
 #Remove Existing Icons
 ForEach ($OldIcon in $OldIcons) { Remove-Item -Force -Path $OldIcon -EA SilentlyContinue }
-    
+
 $WshShell = New-Object -comObject WScript.Shell
 
 #Create All User Desktop Shortcut
@@ -53,7 +53,7 @@ $DShortcut.TargetPath = "$Program"
 $DShortcut.Arguments = "$Arguments"
 $DShortcut.IconLocation = "$Icon"
 Try { $DShortcut.Save() }
-Catch {$_}
+Catch { $_ }
 
 #Create All User Start Menu Shortcut
 $SShortcut = $WshShell.CreateShortcut("$StartMenuPath\$ShortcutName.lnk")
@@ -61,4 +61,4 @@ $SShortcut.TargetPath = "$Program"
 $SShortcut.Arguments = "$Arguments"
 $SShortcut.IconLocation = "$Icon"
 Try { $SShortcut.Save() }
-Catch {$_}
+Catch { $_ }

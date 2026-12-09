@@ -58,8 +58,7 @@ Describe 'Initialize-GeolocatorInterop' {
         $Type = 'PsuGeolocation.WinRtGeolocator' -as [type]
         try {
             $Status = $Type::GetLocationStatus()
-        }
-        catch {
+        } catch {
             if ("$($_.Exception.InnerException.Message)" -match '0x80040154') {
                 Set-ItResult -Skipped -Because 'the Geolocator class is not registered on this Windows edition (REGDB_E_CLASSNOTREG)'
                 return
@@ -85,14 +84,12 @@ Describe 'Initialize-GeolocatorInterop' {
         try {
             $Shell.Runspace = $Runspace
             $null = $Shell.AddScript({
-                param($Type)
-                $Apartment = [System.Threading.Thread]::CurrentThread.GetApartmentState().ToString()
-                try { @{ Apartment = $Apartment; Status = $Type::GetLocationStatus() } }
-                catch { @{ Apartment = $Apartment; Error = "$($_.Exception.InnerException.Message)" } }
-            }.ToString()).AddArgument(('PsuGeolocation.WinRtGeolocator' -as [type]))
+                    param($Type)
+                    $Apartment = [System.Threading.Thread]::CurrentThread.GetApartmentState().ToString()
+                    try { @{ Apartment = $Apartment; Status = $Type::GetLocationStatus() } } catch { @{ Apartment = $Apartment; Error = "$($_.Exception.InnerException.Message)" } }
+                }.ToString()).AddArgument(('PsuGeolocation.WinRtGeolocator' -as [type]))
             $Result = @($Shell.Invoke())[0]
-        }
-        finally {
+        } finally {
             $Shell.Dispose()
             $Runspace.Dispose()
         }
@@ -182,8 +179,7 @@ Describe 'Get-DeviceLocationReport' {
                 return
             }
             $Line = Get-DeviceLocationReport
-        }
-        finally {
+        } finally {
             $Thread.CurrentCulture = $Saved
         }
         $Line | Should -BeExactly 'Pine Street|Seattle|Washington|us|47.61|-122.33|203.0.113.7'

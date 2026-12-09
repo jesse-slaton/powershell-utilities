@@ -26,7 +26,7 @@
     None.
 #>
 
-
+# The comment-based help above describes this script, not the function below.
 function Test-Command {
     <#
     .SYNOPSIS
@@ -62,8 +62,7 @@ function Test-Command {
         if ($CommandExists) {
             Write-Output $true
         }
-    }
-    catch {
+    } catch {
         Write-Warning "Unable to find command $Name"
         Write-Output $false
     }

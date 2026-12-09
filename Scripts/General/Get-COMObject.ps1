@@ -27,9 +27,9 @@
     users). Works in Windows PowerShell 5.1 and PowerShell 7.
 #>
 
-
+# The comment-based help above describes this script, not the function below.
 function Get-ComObject {
- 
+
     <#
     .SYNOPSIS
         Lists COM ProgIDs registered under HKLM:\Software\Classes.
@@ -58,21 +58,21 @@ function Get-ComObject {
         Lists ProgIDs that start with "Shell.".
     #>
     param(
-        [Parameter(Mandatory=$true,
-        ParameterSetName='FilterByName')]
+        [Parameter(Mandatory = $true,
+            ParameterSetName = 'FilterByName')]
         [string]$Filter,
- 
-        [Parameter(Mandatory=$true,
-        ParameterSetName='ListAllComObjects')]
+
+        [Parameter(Mandatory = $true,
+            ParameterSetName = 'ListAllComObjects')]
         [switch]$ListAll
     )
- 
+
     $ListofObjects = Get-ChildItem HKLM:\Software\Classes -ErrorAction SilentlyContinue | Where-Object {
         $_.PSChildName -match '^\w+\.\w+$' -and (Test-Path -Path "$($_.PSPath)\CLSID")
     } | Select-Object -ExpandProperty PSChildName
- 
+
     if ($Filter) {
-        $ListofObjects | Where-Object {$_ -like $Filter}
+        $ListofObjects | Where-Object { $_ -like $Filter }
     } else {
         $ListofObjects
     }

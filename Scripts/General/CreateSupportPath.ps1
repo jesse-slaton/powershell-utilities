@@ -22,7 +22,7 @@ Function CreateLogsPath {
     Param (
         [string]$SupportPath
     )
-    
+
     # Initialize variables
     $LogsPath = "$SupportPath\Logs"
     $WQL = "Select * from Win32_Directory WHERE Name = '$LogsPath'"
@@ -31,7 +31,7 @@ Function CreateLogsPath {
     $Null = New-Item -ItemType Directory -Path $LogsPath
 
     # Compress the Logs directory
-    $EscapedWQL = $WQL.Replace('\','\\')
+    $EscapedWQL = $WQL.Replace('\', '\\')
     $Null = Invoke-CimMethod -Query $EscapedWQL -Namespace root/CIMV2 -MethodName Compress
 }
 

@@ -26,13 +26,13 @@
     optionally followed by ' /modify'; any quotes or other arguments in it become part
     of the path passed to Start-Process.
 #>
-[String]$ParamString  = [System.Uri]::UnescapeDataString($args[0])
-$UninstallString = $ParamString.Replace(' /modify','')
+[String]$ParamString = [System.Uri]::UnescapeDataString($args[0])
+$UninstallString = $ParamString.Replace(' /modify', '')
 $Arguments = "/uninstall /quiet"
 
 $Uninstaller = start-process -FilePath $UninstallString -ArgumentList $Arguments -WindowStyle Hidden -Wait -ErrorAction SilentlyContinue -PassThru
 switch ($Uninstaller.ExitCode) {
-    {0,1605,3010} {
+    { 0, 1605, 3010 } {
         write-host "Removed Tableau Desktop"
     }
     default {

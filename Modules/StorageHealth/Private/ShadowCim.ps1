@@ -60,8 +60,7 @@ function Invoke-Wow64CimQuery {
     try {
         # Enumerate before the session is closed.
         @($session.QueryInstances('root/cimv2', 'WQL', "SELECT * FROM $ClassName", $options))
-    }
-    finally {
+    } finally {
         Remove-CimSession -CimSession $session -ErrorAction SilentlyContinue
     }
 }
@@ -98,8 +97,7 @@ function Get-ShadowCimInstance {
 
     if (Test-Wow64Process) {
         Invoke-Wow64CimQuery -ClassName $ClassName -ErrorAction Stop
-    }
-    else {
+    } else {
         Get-CimInstance -ClassName $ClassName -ErrorAction Stop
     }
 }

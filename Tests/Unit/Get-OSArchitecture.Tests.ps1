@@ -36,8 +36,7 @@ Describe 'Get-OSArchitecture' {
             try {
                 Get-OSArchitecture
                 'no error'
-            }
-            catch {
+            } catch {
                 "caught: $($_.Exception.Message)"
             }
             'process still running'
@@ -45,8 +44,7 @@ Describe 'Get-OSArchitecture' {
         try {
             $null = Wait-Job -Job $job -Timeout 120
             $output = @(Receive-Job -Job $job -ErrorAction SilentlyContinue)
-        }
-        finally {
+        } finally {
             Remove-Job -Job $job -Force
         }
         $output | Should -Contain 'caught: CIM is unavailable'

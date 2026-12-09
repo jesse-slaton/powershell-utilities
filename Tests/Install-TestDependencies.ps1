@@ -50,11 +50,9 @@ param(
 function Get-TestDependencyInstaller {
     if (Get-Command -Name Install-PSResource -ErrorAction SilentlyContinue) {
         'Install-PSResource'
-    }
-    elseif ($PSVersionTable.PSEdition -eq 'Desktop' -and (Get-Command -Name Install-Module -ErrorAction SilentlyContinue)) {
+    } elseif ($PSVersionTable.PSEdition -eq 'Desktop' -and (Get-Command -Name Install-Module -ErrorAction SilentlyContinue)) {
         'Install-Module'
-    }
-    else {
+    } else {
         throw "Install-PSResource is not available in PowerShell $($PSVersionTable.PSVersion). Install the Microsoft.PowerShell.PSResourceGet module or upgrade to PowerShell 7.4 or later."
     }
 }
@@ -78,8 +76,7 @@ foreach ($module in @(
         # An exact -Version installs that version only. PSResourceGet has no publisher check,
         # so the old, differently signed Pester 3.4 in Windows PowerShell 5.1 does not block it.
         Install-PSResource -Name $module.Name -Version $module.Version.ToString() -Repository PSGallery -Scope CurrentUser -TrustRepository -AcceptLicense -Quiet -ErrorAction Stop
-    }
-    else {
+    } else {
         # -SkipPublisherCheck: Windows PowerShell 5.1 ships an old, differently signed Pester 3.4.
         Install-Module -Name $module.Name -RequiredVersion $module.Version -Repository PSGallery -Scope CurrentUser -Force -SkipPublisherCheck -AllowClobber -ErrorAction Stop
     }

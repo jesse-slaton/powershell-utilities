@@ -49,13 +49,11 @@ function Test-XmlFile {
                 if ($XmlFile) {
                     Write-Verbose "$File is a valid xml file"
                     Write-Output $true
-                }
-                else {
+                } else {
                     Write-Verbose "$File is not a valid xml file"
                     Write-Output $false
                 }
-            }
-            else {
+            } else {
                 Write-Warning "$File does not exist"
             }
         }

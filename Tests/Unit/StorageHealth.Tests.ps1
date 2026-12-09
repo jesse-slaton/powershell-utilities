@@ -147,8 +147,8 @@ Describe 'StorageHealth from 32-bit Windows PowerShell' {
         $manifest = Join-Path $repoRoot 'Modules/StorageHealth/StorageHealth.psd1'
         $wow64 = Join-Path $env:WINDIR 'SysWOW64\WindowsPowerShell\v1.0\powershell.exe'
         $command = "`$ErrorActionPreference = 'Stop'; Import-Module '$manifest'; " +
-            "if ([Environment]::Is64BitProcess) { throw 'not a 32-bit process' }; " +
-            "'has=' + (Test-ShadowCopy); 'last=' + (Get-LastShadowCopyDate)"
+        "if ([Environment]::Is64BitProcess) { throw 'not a 32-bit process' }; " +
+        "'has=' + (Test-ShadowCopy); 'last=' + (Get-LastShadowCopyDate)"
         $output = @(& $wow64 -NoProfile -NonInteractive -Command $command 2>&1)
         $LASTEXITCODE | Should -Be 0 -Because ($output -join ' ')
         $output[0] | Should -Match '^has=(True|False)$'
@@ -160,8 +160,8 @@ Describe 'StorageHealth from 32-bit Windows PowerShell' {
         $manifest = Join-Path $repoRoot 'Modules/StorageHealth/StorageHealth.psd1'
         $wow64 = Join-Path $env:WINDIR 'SysWOW64\WindowsPowerShell\v1.0\powershell.exe'
         $command = "Import-Module '$manifest' -ErrorAction Stop; " +
-            "if ([Environment]::Is64BitProcess) { throw 'not a 32-bit process' }; " +
-            "try { `$m = Get-ShadowStorageMaxSize; 'max=ok ' + `$m.MaxSpaceGB } catch { 'max=' + `$_.Exception.Message }"
+        "if ([Environment]::Is64BitProcess) { throw 'not a 32-bit process' }; " +
+        "try { `$m = Get-ShadowStorageMaxSize; 'max=ok ' + `$m.MaxSpaceGB } catch { 'max=' + `$_.Exception.Message }"
         $output = @(& $wow64 -NoProfile -NonInteractive -Command $command 2>&1)
         $LASTEXITCODE | Should -Be 0 -Because ($output -join ' ')
         $output[0] | Should -Match '^max=(ok \d|Could not determine the shadow storage maximum size: no shadow storage association)'
@@ -179,8 +179,7 @@ Describe 'Enable-SystemDriveRestore from 32-bit PowerShell' {
             { Enable-SystemDriveRestore -Confirm:$false } | Should -Throw '*must run in 64-bit PowerShell*'
             Should -Invoke Invoke-CimMethod -ModuleName StorageHealth -Times 0 -Exactly
             Should -Invoke Invoke-VssAdmin -ModuleName StorageHealth -Times 0 -Exactly
-        }
-        finally {
+        } finally {
             $env:SystemDrive = $savedSystemDrive
         }
     }
@@ -642,7 +641,7 @@ Describe 'Test-SSD' {
                 "Exception calling `"$Check`" with `"1`" argument(s): `"Incorrect function.`"", $inner)
         }
         $errs = @(Test-SSD -PhysicalDiskId 4 -Confirm:$false 2>&1 |
-            Where-Object { $_ -is [System.Management.Automation.ErrorRecord] })
+                Where-Object { $_ -is [System.Management.Automation.ErrorRecord] })
         $errs.Count | Should -Be 1
         $errs[0].Exception.Message | Should -BeExactly ('Cannot determine whether physical disk 4 is an SSD: both checks failed. ' +
             'HasNominalMediaRotationRate: Incorrect function.; HasSeekPenalty: Incorrect function.')

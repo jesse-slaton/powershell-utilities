@@ -52,8 +52,7 @@ function Get-OfficeC2RChannel {
 
     try {
         $config = Get-OfficeC2RConfigurationValue -Name 'CDNBaseUrl' -ErrorAction Stop
-    }
-    catch {
+    } catch {
         $PSCmdlet.WriteError($_)
         return
     }
@@ -70,8 +69,7 @@ function Get-OfficeC2RChannel {
 
     if ($url -match '^https?://officecdn\.microsoft\.com/pr/(?<id>[0-9a-fA-F-]{36})/?$' -and $channels.ContainsKey($Matches['id'])) {
         $channels[$Matches['id']]
-    }
-    else {
+    } else {
         "Unknown Channel - CDNBaseUrl: $url"
     }
 }

@@ -1,0 +1,21 @@
+# Editor defaults for this repository. The same layout rules are enforced by
+# Tests/Standards.Tests.ps1 and PSScriptAnalyzerSettings.psd1, so an editor that honours
+# this file produces code the gate accepts (STANDARDS.md rules 2, 10 and 12).
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{ps1,psm1,psd1}]
+# Windows PowerShell 5.1 misreads BOM-less non-ASCII UTF-8, so new files carry a BOM
+# (Tests/Encoding.Tests.ps1 enforces it; a BOM on pure ASCII text is allowed).
+charset = utf-8-bom
+indent_style = space
+indent_size = 4
+
+[*.md]
+# Markdown keeps trailing spaces meaningful (hard line break).
+trim_trailing_whitespace = false

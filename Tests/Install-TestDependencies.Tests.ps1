@@ -110,8 +110,7 @@ Describe 'Install-TestDependencies.ps1' {
                 Should -Invoke Install-PSResource -Times 0 -Exactly
                 Should -Invoke Install-Module -Times 0 -Exactly
                 Should -Invoke Import-Module -Times 2 -Exactly
-            }
-            finally {
+            } finally {
                 $script:PinnedVersionsInstalled = $false
             }
         }

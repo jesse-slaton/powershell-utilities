@@ -26,10 +26,9 @@
     used. Works in Windows PowerShell 5.1 and PowerShell 7. No admin rights needed.
 #>
 
-
-Function Get-WindowsErrorCodeInfo
-{
-<#
+# The comment-based help above describes this script, not the function below.
+Function Get-WindowsErrorCodeInfo {
+    <#
 .SYNOPSIS
     Looks up Windows error (exit) codes in a JSON list downloaded from a GitHub gist.
 
@@ -65,51 +64,37 @@ Function Get-WindowsErrorCodeInfo
     Reads .\ErrorCodes.json from the current folder and returns any entries whose
     exitCode is 1603.
 #>
-[cmdletbinding()]
-Param(
+    [cmdletbinding()]
+    Param(
         [Parameter(ValueFromPipeline = $true)][String]$ExitCode,
         [String]$LocalJSONFilePath,
         [String]$GithubJSONUrl = "https://gist.githubusercontent.com/PrateekKumarSingh/72e5deda930831f0bb41a3518d2464e1/raw/ce98cc4120066b53ae738abf7d38668980cbaafd/WindowsErrorCode.JSON"
-)
+    )
 
-Begin
-{
-    Try
-    {
+    Begin {
+        Try {
 
-        If($LocalJSONFilePath)
-        {
-            $JSON = Get-Content .\ErrorCodes.json -Raw |ConvertFrom-Json
-        }
-        ElseIf($GithubJSONUrl)
-        {
-            $JSON = (Invoke-WebRequest -Uri $GithubJSONUrl).content | ConvertFrom-Json
-        }
-    }
-    Catch
-    {
-        "Something went wrong! please try running the script again."
-    }
-}
-
-Process
-{
-    Foreach($Item in $ExitCode)
-    {
-        If($Item)
-	    {
-			$JSON.PSObject.BaseObject | Where{$_.exitCode -eq $ExitCode}
-	    }
-        else
-        {
-            $JSON.PSObject.BaseObject 
-            break;
+            If ($LocalJSONFilePath) {
+                $JSON = Get-Content .\ErrorCodes.json -Raw | ConvertFrom-Json
+            } ElseIf ($GithubJSONUrl) {
+                $JSON = (Invoke-WebRequest -Uri $GithubJSONUrl).content | ConvertFrom-Json
+            }
+        } Catch {
+            "Something went wrong! please try running the script again."
         }
     }
 
-}
+    Process {
+        Foreach ($Item in $ExitCode) {
+            If ($Item) {
+                $JSON.PSObject.BaseObject | Where { $_.exitCode -eq $ExitCode }
+            } else {
+                $JSON.PSObject.BaseObject
+                break;
+            }
+        }
+    }
 
-End
-{}
-
+    End
+    {}
 }

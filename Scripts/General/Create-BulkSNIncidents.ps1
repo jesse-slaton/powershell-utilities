@@ -42,11 +42,11 @@ param(
     [string]$ServiceNowUrl = 'contoso.service-now.com'
 )
 
-function Get-UserCredentials{
+function Get-UserCredentials {
     $counter = 0
     $more = $true
-    while($more){
-        if($counter -ge 3){
+    while ($more) {
+        if ($counter -ge 3) {
             Write-Warning -Message ('Take a deep breath and perhaps a break.  You have entered your password {0} times incorrectly' -f $counter)
             Write-Warning -Message ('Please wait until {0} to try again to avoid risking locking yourself out.' -f $((Get-Date).AddMinutes(+15).ToShortTimeString()))
             Start-Sleep -Seconds 30
@@ -55,9 +55,9 @@ function Get-UserCredentials{
         # Collect the username and password and store in credential object.
         $Script:userName = Read-Host -Prompt 'Please enter your domain\username'
         $Script:password = Read-Host -AsSecureString -Prompt 'Please enter your password'
-         
-        try{
-            $credential = New-Object System.Management.Automation.PSCredential $userName,$password
+
+        try {
+            $credential = New-Object System.Management.Automation.PSCredential $userName, $password
 
             # Build the current domain
             $currentDomain = 'LDAP://{0}' -f $credential.GetNetworkCredential().Domain
@@ -67,25 +67,22 @@ function Get-UserCredentials{
             $Script:userName = $credential.GetNetworkCredential().UserName
 
             $password2 = $credential.GetNetworkCredential().Password
-
-        }
-        catch{
+        } catch {
             Write-Warning -Message ('There was a problem with what you entered: {0}' -f $_.exception.message)
             continue
         }
 
         # Do a quick query against the domain to authenticate the user.
-        $dom = New-Object System.DirectoryServices.DirectoryEntry($currentDomain,$userName,$password2)
+        $dom = New-Object System.DirectoryServices.DirectoryEntry($currentDomain, $userName, $password2)
         # If we get a result back with a name property then we're good to go and we can store the credential.
-        if($dom.name){
+        if ($dom.name) {
             Write-Output $credential
             $more = $false
             Remove-Variable password2 -Force
-        }
-        else{
+        } else {
             $counter++
 
-            Write-Warning -Message ('The password you entered for {0} was incorrect.  Attempts {1}. Please try again.' -f $userName,$counter)
+            Write-Warning -Message ('The password you entered for {0} was incorrect.  Attempts {1}. Please try again.' -f $userName, $counter)
         }
     }
 } #end Function Get-UserCredentials
