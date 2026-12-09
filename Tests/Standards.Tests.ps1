@@ -169,6 +169,18 @@ Describe 'PowerShell standards: line endings and final newline' {
 
 Describe 'PowerShell standards: the entry point fails and says why' {
     BeforeAll {
+        function Write-LfFile {
+            param(
+                [Parameter(Mandatory)]
+                [string] $Path,
+
+                [Parameter(Mandatory)]
+                [string] $Text
+            )
+
+            [System.IO.File]::WriteAllText($Path, $Text, (New-Object System.Text.UTF8Encoding($false)))
+        }
+
         function New-StandardsRepository {
             param(
                 [Parameter(Mandatory)]
@@ -183,9 +195,12 @@ Describe 'PowerShell standards: the entry point fails and says why' {
             $repository = Join-Path $TestDrive $Name
             New-Item -ItemType Directory -Path $repository, (Join-Path $repository 'Tests') -Force | Out-Null
             Copy-Item -LiteralPath (Join-Path $script:RepositoryRoot 'PSScriptAnalyzerSettings.psd1') -Destination $repository
-            Set-Content -LiteralPath (Join-Path $repository 'Tests/StandardsBaseline.psd1') -Value $Baseline
+            # Write with LF explicitly: Set-Content uses the platform newline, and on a Windows
+            # runner that is CRLF, which the gate (correctly) reports as a violation and would
+            # make every one of these tests fail for the wrong reason.
+            Write-LfFile -Path (Join-Path $repository 'Tests/StandardsBaseline.psd1') -Text ($Baseline + "`n")
             foreach ($file in $Files) {
-                Set-Content -LiteralPath (Join-Path $repository $file) -Value "function Test-Probe {`n  `$probe = 1`n}"
+                Write-LfFile -Path (Join-Path $repository $file) -Text "function Test-Probe {`n  `$probe = 1`n}"
             }
             & git -C $repository init --quiet
             & git -C $repository add --all
@@ -206,7 +221,7 @@ Describe 'PowerShell standards: the entry point fails and says why' {
         $clean = "function Test-Probe {`n    `$probe = 1`n}`n"
         $repository = New-StandardsRepository -Name 'stale' `
             -Baseline "@{ 'Clean.ps1' = @{ 'PSAvoidTrailingWhitespace' = 1 } }" -Files @()
-        Set-Content -LiteralPath (Join-Path $repository 'Clean.ps1') -Value $clean -NoNewline
+        Write-LfFile -Path (Join-Path $repository 'Clean.ps1') -Text $clean
         & git -C $repository add --all
 
         $run = Invoke-StandardsEntryPoint -Repository $repository
@@ -217,8 +232,7 @@ Describe 'PowerShell standards: the entry point fails and says why' {
 
     It 'exits 0 when the tree matches the baseline' {
         $repository = New-StandardsRepository -Name 'clean' -Baseline '@{ }' -Files @()
-        Set-Content -LiteralPath (Join-Path $repository 'Clean.ps1') `
-            -Value "function Test-Probe {`n    `$probe = 1`n}`n" -NoNewline
+        Write-LfFile -Path (Join-Path $repository 'Clean.ps1') -Text "function Test-Probe {`n    `$probe = 1`n}`n"
         & git -C $repository add --all
 
         $run = Invoke-StandardsEntryPoint -Repository $repository
