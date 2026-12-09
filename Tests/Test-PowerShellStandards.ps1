@@ -202,14 +202,13 @@ function Get-WhitespaceViolation {
                 continue
             }
             # Windows PowerShell 5.1 starts a here-string at an @-quote at the end of a comment
-            # line, which PowerShell 7 does not. The token alone cannot tell them apart, so
-            # reject an opener whose line prefix is a comment.
+            # line, which PowerShell 7 does not. A comment line cannot open one, so skip a token
+            # whose opener line is a comment; a real opener may follow an assignment.
             if ($token.Extent.StartLineNumber -gt $line.Count) {
                 continue
             }
             $openLine = $line[$token.Extent.StartLineNumber - 1]
-            $prefix = $openLine.Substring(0, [Math]::Min($token.Extent.StartColumnNumber - 1, $openLine.Length))
-            if ($prefix -match '#') {
+            if ($openLine.TrimStart().StartsWith('#')) {
                 continue
             }
             for ($lineNo = $token.Extent.StartLineNumber; $lineNo -le $token.Extent.EndLineNumber; $lineNo++) {
