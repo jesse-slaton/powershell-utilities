@@ -442,6 +442,30 @@ Describe 'PowerShell standards: output, aliases, errors and headers' {
         Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Not -Contain 'SilentPreference'
     }
 
+    It 'does not treat New-Object or Start-Sleep as a state change in <Fixture>' -ForEach @(
+        @{ Fixture = 'StateChange.Exception.Good.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Not -Contain 'ScriptShouldProcess'
+    }
+
+    It 'counts a positional argument after a switch in <Fixture>' -ForEach @(
+        @{ Fixture = 'Positional.Switch.Bad.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Contain 'PositionalArgument'
+    }
+
+    It 'does not count a splat as positional in <Fixture>' -ForEach @(
+        @{ Fixture = 'Positional.Splat.Good.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Not -Contain 'PositionalArgument'
+    }
+
+    It 'rejects a version other than 5.1 in <Fixture>' -ForEach @(
+        @{ Fixture = 'WrongRequires.Bad.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-HeaderViolation' | Should -Contain 'MissingRequires'
+    }
+
     It 'flags <Fixture> without a top-level exit' -ForEach @(
         @{ Fixture = 'NoExit-Sensor.ps1' }
     ) {

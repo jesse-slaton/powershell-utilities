@@ -269,6 +269,26 @@ function Get-AstViolation {
     $silentParameter = '^(ea|erroraction|wa|warningaction|infa|informationaction|proga|progressaction)'
     $silentValue = '^(SilentlyContinue|Ignore|0)$'
     $stateChanging = '^(Remove|Set|Stop|New|Restart|Disable|Enable|Update|Install|Uninstall|Start|Clear|Add|Move|Copy|Rename|Reset|Repair|Register|Unregister)-'
+    # Verbs that usually change state have exceptions that create an object or wait in-process.
+    $notStateChanging = '^(New-Object|New-TimeSpan|New-Guid|Add-Member|Add-Type|Update-FormatData|Update-TypeData|Start-Sleep)$'
+
+    # Whether a named parameter is a switch decides if the element after it is its value or a
+    # positional argument. The AST alone cannot tell; the command metadata can.
+    $switchCache = @{}
+    $isSwitchParameter = {
+        param([string] $CommandName, [string] $ParameterName)
+
+        $key = "$CommandName/$ParameterName"
+        if (-not $switchCache.ContainsKey($key)) {
+            $switch = $false
+            $metadata = Get-Command -Name $CommandName -ErrorAction SilentlyContinue
+            if ($metadata -and $metadata.Parameters.ContainsKey($ParameterName)) {
+                $switch = [bool]$metadata.Parameters[$ParameterName].SwitchParameter
+            }
+            $switchCache[$key] = $switch
+        }
+        $switchCache[$key]
+    }
 
     foreach ($relative in Get-TrackedPowerShellFile -RepositoryRoot $RepositoryRoot) {
         $normalized = $relative -replace '\\', '/'
@@ -307,10 +327,11 @@ function Get-AstViolation {
                 $candidate = $elements[$index]
                 if ($candidate -is [System.Management.Automation.Language.CommandParameterAst]) {
                     # A named parameter's value is the next element unless the -Name:value form
-                    # attached it; either way it is not positional.
+                    # attached it. A switch takes no value, so the next element stays positional.
                     $value = $candidate.Argument
                     if (-not $value -and $index + 1 -lt $elements.Count -and
-                        $elements[$index + 1] -isnot [System.Management.Automation.Language.CommandParameterAst]) {
+                        $elements[$index + 1] -isnot [System.Management.Automation.Language.CommandParameterAst] -and
+                        -not (& $isSwitchParameter $node.GetCommandName() $candidate.ParameterName)) {
                         $value = $elements[$index + 1]
                         $index++
                     }
@@ -326,6 +347,11 @@ function Get-AstViolation {
                             }
                         }
                     }
+                    continue
+                }
+
+                if ($candidate -is [System.Management.Automation.Language.VariableExpressionAst] -and $candidate.Splatted) {
+                    # A splat binds a named parameter, not a positional argument.
                     continue
                 }
 
@@ -441,7 +467,8 @@ function Get-AstViolation {
                     }
                     @($_.FindAll({ param($inner)
                                 $inner -is [System.Management.Automation.Language.CommandAst] -and
-                                $inner.GetCommandName() -match $stateChanging
+                                $inner.GetCommandName() -match $stateChanging -and
+                                $inner.GetCommandName() -notmatch $notStateChanging
                             }, $true)).Count -gt 0
                 } | Select-Object -First 1
                 if ($changesState) {
@@ -484,7 +511,7 @@ function Get-HeaderViolation {
         $errors = $null
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($full, [ref]$tokens, [ref]$errors)
 
-        if (-not ($tokens | Where-Object { $_.Kind.ToString() -eq 'Comment' -and $_.Text -match '^#Requires\s+-Version' })) {
+        if (-not ($tokens | Where-Object { $_.Kind.ToString() -eq 'Comment' -and $_.Text -match '^#Requires\s+-Version\s+5\.1(\s|$)' })) {
             [pscustomobject]@{
                 Path    = $normalized
                 Line    = 1

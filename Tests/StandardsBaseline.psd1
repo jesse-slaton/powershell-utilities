@@ -9,7 +9,7 @@
 @{
     'Analyze-HelpCoverage.ps1' = @{
         'MissingRequires' = 1
-        'PositionalArgument' = 2
+        'PositionalArgument' = 3
         'PSAvoidUsingWriteHost' = 8
         'ScriptShouldProcess' = 1
     }
@@ -330,7 +330,6 @@
     'Scripts/Network/Get-CrestronAPIData.ps1' = @{
         'MissingParamBlock' = 1
         'MissingRequires' = 1
-        'ScriptShouldProcess' = 1
     }
     'Scripts/Network/GetLocation.ps1' = @{
         'MissingRequires' = 1
@@ -367,8 +366,8 @@
     }
     'Scripts/System/Get-LoadAvg.ps1' = @{
         'MissingParamBlock' = 1
+        'MissingRequires' = 1
         'PositionalArgument' = 1
-        'ScriptShouldProcess' = 1
     }
     'Scripts/System/Get-MalformedPathEntries-Sensor.ps1' = @{
         'MissingExit' = 1
@@ -412,6 +411,7 @@
     'Scripts/System/UpdatePSModules.ps1' = @{
         'MissingParamBlock' = 1
         'MissingRequires' = 1
+        'PositionalArgument' = 1
         'PSAvoidUsingWriteHost' = 11
         'PSUseShouldProcessForStateChangingFunctions' = 1
         'SilentPreference' = 1
@@ -431,6 +431,7 @@
     }
     'Tests/Install-TestDependencies.ps1' = @{
         'MissingRequires' = 1
+        'PositionalArgument' = 2
         'PSAvoidUsingWriteHost' = 2
         'ScriptShouldProcess' = 1
         'SilentPreference' = 2
@@ -466,6 +467,7 @@
     'Tests/Test-PowerShellStandards.ps1' = @{
         'PositionalArgument' = 5
         'ScriptShouldProcess' = 1
+        'SilentPreference' = 1
     }
     'Tests/TestHelpers.psm1' = @{
         'PositionalArgument' = 3
@@ -486,7 +488,7 @@
     }
     'Tests/Unit/ChromeProfile.Tests.ps1' = @{
         'MissingParamBlock' = 1
-        'PositionalArgument' = 143
+        'PositionalArgument' = 145
         'PSUseShouldProcessForStateChangingFunctions' = 1
         'ScriptShouldProcess' = 1
         'SilentPreference' = 27
@@ -543,7 +545,7 @@
     }
     'Tests/Unit/StorageHealth.Tests.ps1' = @{
         'MissingParamBlock' = 1
-        'PositionalArgument' = 8
+        'PositionalArgument' = 10
         'PSUseShouldProcessForStateChangingFunctions' = 1
         'ScriptShouldProcess' = 1
         'SilentPreference' = 6

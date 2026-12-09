@@ -306,7 +306,11 @@ How it is checked:
 - `SupportsShouldProcess` on functions: PSScriptAnalyzer
   `PSUseShouldProcessForStateChangingFunctions`. The stock rule checks functions only, not scripts.
 - `SupportsShouldProcess` on scripts: a custom check that a script whose top level (outside any
-  function) calls a state-changing cmdlet declares `[CmdletBinding(SupportsShouldProcess)]`.
+  function) calls a state-changing cmdlet declares `[CmdletBinding(SupportsShouldProcess)]`. The
+  verbs are Remove, Set, Stop, New, Restart, Disable, Enable, Update, Install, Uninstall, Start,
+  Clear, Add, Move, Copy, Rename, Reset, Repair, Register and Unregister, minus the commands that
+  create an object or wait in-process: New-Object, New-TimeSpan, New-Guid, Add-Member, Add-Type,
+  Update-FormatData, Update-TypeData and Start-Sleep.
 - Help grade: `Analyze-HelpCoverage.ps1` grades every file today; a failing check is tracked in #156
   (CI fails below Complete, behind the #152 baseline).
 
