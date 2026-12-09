@@ -273,6 +273,29 @@ Describe 'PowerShell standards: the checks leave no escape route' {
         @(Get-WhitespaceViolation -RepositoryRoot $repository | ForEach-Object { $_.Rule }) | Should -Contain 'LineEnding'
     }
 
+    It 'does not mistake a comment ending in a here-string opener for a here-string' {
+        $repository = Join-Path $TestDrive 'comment-opener'
+        New-Item -ItemType Directory -Path $repository -Force | Out-Null
+        Write-LfFile -Path (Join-Path $repository 'Comment.ps1') -Text "# sample @'`n`n`n`$value = 1`n"
+        & git -C $repository init --quiet
+        & git -C $repository add --all
+
+        @(Get-WhitespaceViolation -RepositoryRoot $repository | ForEach-Object { $_.Rule }) |
+            Should -Contain 'BlankLineRun'
+    }
+
+    It 'does not end a single-quoted here-string at a content line that looks like a delimiter' {
+        $repository = Join-Path $TestDrive 'here-string-lookalike'
+        New-Item -ItemType Directory -Path $repository -Force | Out-Null
+        $body = "`$text = @'`nline`n`"@`n`n`nline two`n'@`n`n`$text`n"
+        Write-LfFile -Path (Join-Path $repository 'Lookalike.ps1') -Text $body
+        & git -C $repository init --quiet
+        & git -C $repository add --all
+
+        @(Get-WhitespaceViolation -RepositoryRoot $repository | ForEach-Object { $_.Rule }) |
+            Should -Not -Contain 'BlankLineRun'
+    }
+
     It 'accepts blank lines inside a here-string, which are content rather than layout' {
         $repository = Join-Path $TestDrive 'here-string'
         New-Item -ItemType Directory -Path $repository -Force | Out-Null

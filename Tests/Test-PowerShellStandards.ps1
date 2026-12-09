@@ -186,21 +186,31 @@ function Get-WhitespaceViolation {
             $line = @($line[0..($line.Count - 2)])
         }
 
-        $lineNumber = 0
-        $blankRun = 0
-        $inHereString = $false
-        foreach ($current in $line) {
-            $lineNumber++
-            if ($inHereString) {
-                if ($current -match '^\s*("|'')@') {
-                    $inHereString = $false
-                }
-                $blankRun = 0
+        # Here-string lines are string content, not layout, so they are excluded from the
+        # blank-line check. The parser decides where a here-string starts and ends: a line
+        # pattern cannot tell a comment that ends in @' from a real opener, or a content line
+        # that looks like a closing delimiter from the real one.
+        $tokens = $null
+        $parseErrors = $null
+        $null = [System.Management.Automation.Language.Parser]::ParseInput($text, [ref]$tokens, [ref]$parseErrors)
+        $stringLine = [System.Collections.Generic.HashSet[int]]::new()
+        foreach ($token in $tokens) {
+            if ($token.Kind.ToString() -notin 'HereStringLiteral', 'HereStringExpandable') {
                 continue
             }
-            if ($current -match '@("|'')\s*$') {
-                $inHereString = $true
-                $blankRun = 0
+            if ($token.Text -notmatch '^@("|'')') {
+                continue
+            }
+            for ($lineNo = $token.Extent.StartLineNumber; $lineNo -le $token.Extent.EndLineNumber; $lineNo++) {
+                $null = $stringLine.Add($lineNo)
+            }
+        }
+
+        $lineNumber = 0
+        $blankRun = 0
+        foreach ($current in $line) {
+            $lineNumber++
+            if ($stringLine.Contains($lineNumber)) {
                 continue
             }
             if ([string]::IsNullOrWhiteSpace($current)) {
