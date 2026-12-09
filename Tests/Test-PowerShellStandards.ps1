@@ -150,7 +150,10 @@ function Get-WhitespaceViolation {
         $full = Join-Path $RepositoryRoot $relative
         $bytes = [System.IO.File]::ReadAllBytes($full)
         $text = [System.Text.Encoding]::UTF8.GetString($bytes)
-        if ($text.StartsWith([char]0xFEFF)) {
+        # Compare the character, not with StartsWith([char]0xFEFF): on Windows PowerShell 5.1
+        # that overload compares culture-sensitively, U+FEFF is ignorable, and every string
+        # "starts with" it, which silently dropped the first character of every file.
+        if ($text.Length -gt 0 -and $text[0] -eq [char]0xFEFF) {
             $text = $text.Substring(1)
         }
 
