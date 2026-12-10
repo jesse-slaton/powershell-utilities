@@ -10,9 +10,9 @@
     'Analyze-HelpCoverage.ps1' = @{
         'FileName' = 1
         'KeywordCase' = 4
+        'LocalCasing' = 2
         'MissingRequires' = 1
         'MissingStrictMode' = 1
-        'ParameterShadow' = 1
         'PositionalArgument' = 3
         'PSAvoidUsingWriteHost' = 8
         'ScriptShouldProcess' = 1
@@ -37,12 +37,14 @@
         'PositionalArgument' = 1
     }
     'Modules/ChromeProfile/Public/Backup-ChromeBookmark.ps1' = @{
+        'LocalCasing' = 1
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
         'PositionalArgument' = 2
     }
     'Modules/ChromeProfile/Public/Backup-ChromeProfile.ps1' = @{
+        'LocalCasing' = 4
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
@@ -50,6 +52,7 @@
         'SilentPreference' = 1
     }
     'Modules/ChromeProfile/Public/Get-ChromeExtension.ps1' = @{
+        'LocalCasing' = 1
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
@@ -57,12 +60,14 @@
         'SilentPreference' = 2
     }
     'Modules/ChromeProfile/Public/Restore-ChromeBookmark.ps1' = @{
+        'LocalCasing' = 1
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
         'PositionalArgument' = 2
     }
     'Modules/ChromeProfile/Public/Restore-ChromeProfile.ps1' = @{
+        'LocalCasing' = 5
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
@@ -89,7 +94,7 @@
     }
     'Modules/MsiTools/Public/Get-MsiFileInfo.ps1' = @{
         'KeywordCase' = 3
-        'LocalCasing' = 22
+        'LocalCasing' = 26
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
@@ -143,17 +148,16 @@
     }
     'Modules/PathRepair/Private/PathHelpers.ps1' = @{
         'FileName' = 1
+        'LocalCasing' = 3
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
-        'ParameterShadow' = 2
     }
     'Modules/PathRepair/Private/PathRepairCore.ps1' = @{
         'FileName' = 1
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
-        'ParameterShadow' = 5
     }
     'Modules/PathRepair/Public/Get-MalformedPathEntry.ps1' = @{
         'MissingParamBlock' = 1
@@ -185,6 +189,7 @@
         'MissingStrictMode' = 1
     }
     'Modules/SecurityPosture/Public/Get-BitLockerVolumeStatus.ps1' = @{
+        'LocalCasing' = 1
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
@@ -232,7 +237,6 @@
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
-        'ParameterShadow' = 3
         'SilentPreference' = 2
     }
     'Modules/StorageHealth/Public/Get-LastShadowCopyDate.ps1' = @{
@@ -268,7 +272,7 @@
     }
     'Scripts/ActiveDirectory/Get-AllWorkstationsOUs.ps1' = @{
         'KeywordCase' = 1
-        'LocalCasing' = 3
+        'LocalCasing' = 4
         'MissingCmdletBinding' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
@@ -286,7 +290,7 @@
     }
     'Scripts/ActiveDirectory/GetLastComputerPolicyRefresh.ps1' = @{
         'FileName' = 1
-        'LocalCasing' = 7
+        'LocalCasing' = 8
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
@@ -324,20 +328,20 @@
         'MissingStrictMode' = 1
     }
     'Scripts/FileSystem/Test-JsonFile.ps1' = @{
-        'LocalCasing' = 1
+        'LocalCasing' = 2
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
     }
     'Scripts/FileSystem/Test-XmlFile.ps1' = @{
-        'LocalCasing' = 1
+        'LocalCasing' = 2
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
     }
     'Scripts/General/Create-BulkSNIncidents.ps1' = @{
         'FileName' = 1
-        'LocalCasing' = 2
+        'LocalCasing' = 5
         'MissingCmdletBinding' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
@@ -347,7 +351,7 @@
     'Scripts/General/CreateSupportPath.ps1' = @{
         'FileName' = 1
         'KeywordCase' = 4
-        'LocalCasing' = 6
+        'LocalCasing' = 7
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
@@ -356,7 +360,7 @@
     'Scripts/General/DSQuery Shortcut.ps1' = @{
         'FileName' = 1
         'KeywordCase' = 5
-        'LocalCasing' = 10
+        'LocalCasing' = 11
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
@@ -370,8 +374,9 @@
         'SilentPreference' = 1
     }
     'Scripts/General/get-indexedItem.ps1' = @{
+        'FileName' = 1
         'KeywordCase' = 6
-        'LocalCasing' = 23
+        'LocalCasing' = 26
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
@@ -381,7 +386,7 @@
     }
     'Scripts/General/Get-Weather.ps1' = @{
         'KeywordCase' = 4
-        'LocalCasing' = 4
+        'LocalCasing' = 5
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
@@ -389,7 +394,7 @@
     }
     'Scripts/General/Get-WindowsErrorCodeInfo.ps1' = @{
         'KeywordCase' = 11
-        'LocalCasing' = 2
+        'LocalCasing' = 3
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
@@ -414,6 +419,7 @@
     }
     'Scripts/General/Search-WindowsIndex.ps1' = @{
         'KeywordCase' = 2
+        'LocalCasing' = 1
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
@@ -429,7 +435,7 @@
     }
     'Scripts/General/Test-VPNConnection.ps1' = @{
         'KeywordCase' = 35
-        'LocalCasing' = 7
+        'LocalCasing' = 13
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
@@ -437,7 +443,7 @@
     }
     'Scripts/Network/CheckDomainTrust.ps1' = @{
         'FileName' = 1
-        'LocalCasing' = 6
+        'LocalCasing' = 7
         'MissingRequires' = 1
         'MissingStrictMode' = 1
         'SilentPreference' = 1
@@ -467,11 +473,10 @@
     }
     'Scripts/Network/Find-WMIPigs.ps1' = @{
         'KeywordCase' = 19
-        'LocalCasing' = 23
+        'LocalCasing' = 31
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
-        'ParameterShadow' = 1
         'PSAvoidUsingEmptyCatchBlock' = 1
         'PSAvoidUsingPositionalParameters' = 5
         'PSUseConsistentIndentation' = 2
@@ -605,7 +610,7 @@
     'Scripts/System/UpdatePSModules.ps1' = @{
         'FileName' = 1
         'KeywordCase' = 1
-        'LocalCasing' = 11
+        'LocalCasing' = 14
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
@@ -624,11 +629,12 @@
     }
     'Tests/Analyze-HelpCoverage.Tests.ps1' = @{
         'KeywordCase' = 9
-        'LocalCasing' = 1
+        'LocalCasing' = 5
         'MissingStrictMode' = 1
         'PositionalArgument' = 16
     }
     'Tests/Encoding.Tests.ps1' = @{
+        'LocalCasing' = 2
         'MissingStrictMode' = 1
         'PositionalArgument' = 2
     }
@@ -646,36 +652,38 @@
         'SwitchNoDefault' = 2
     }
     'Tests/Modules.Tests.ps1' = @{
+        'LocalCasing' = 1
         'MissingStrictMode' = 1
         'PositionalArgument' = 11
         'SilentPreference' = 6
     }
     'Tests/Repository.Tests.ps1' = @{
+        'LocalCasing' = 33
         'MissingStrictMode' = 1
-        'ParameterShadow' = 14
         'PositionalArgument' = 12
         'SilentPreference' = 2
     }
     'Tests/Smoke.Tests.ps1' = @{
+        'LocalCasing' = 2
         'MissingStrictMode' = 1
         'PositionalArgument' = 1
     }
     'Tests/Standards.Tests.ps1' = @{
-        'ParameterShadow' = 22
         'PositionalArgument' = 30
     }
     'Tests/Test-PowerShellStandards.ps1' = @{
-        'ParameterShadow' = 2
         'PositionalArgument' = 1
         'SilentPreference' = 1
     }
     'Tests/TestHelpers.psm1' = @{
+        'LocalCasing' = 1
         'MissingStrictMode' = 1
         'PositionalArgument' = 3
         'SilentPreference' = 3
     }
     'Tests/TestHelpers.Tests.ps1' = @{
         'KeywordCase' = 1
+        'LocalCasing' = 1
         'MissingStrictMode' = 1
         'PositionalArgument' = 10
         'SilentPreference' = 2
@@ -686,8 +694,8 @@
         'SilentPreference' = 2
     }
     'Tests/Unit/ChromeProfile.Tests.ps1' = @{
+        'LocalCasing' = 2
         'MissingStrictMode' = 1
-        'ParameterShadow' = 4
         'PositionalArgument' = 145
         'SilentPreference' = 27
     }
@@ -696,7 +704,7 @@
         'SilentPreference' = 1
     }
     'Tests/Unit/GetLastComputerPolicyRefresh.Tests.ps1' = @{
-        'LocalCasing' = 6
+        'LocalCasing' = 7
         'MissingStrictMode' = 1
     }
     'Tests/Unit/GetLocation.Tests.ps1' = @{
@@ -705,31 +713,32 @@
     }
     'Tests/Unit/MsiTools.Tests.ps1' = @{
         'KeywordCase' = 3
+        'LocalCasing' = 2
         'MissingStrictMode' = 1
-        'ParameterShadow' = 1
         'PositionalArgument' = 20
         'PSAvoidUsingPositionalParameters' = 3
         'SilentPreference' = 9
     }
     'Tests/Unit/OfficeC2R.Tests.ps1' = @{
+        'LocalCasing' = 2
         'MissingStrictMode' = 1
         'PositionalArgument' = 2
         'SilentPreference' = 14
     }
     'Tests/Unit/PathRepair.Tests.ps1' = @{
-        'LocalCasing' = 1
+        'LocalCasing' = 20
         'MissingStrictMode' = 1
-        'ParameterShadow' = 7
         'PositionalArgument' = 19
         'SilentPreference' = 23
     }
     'Tests/Unit/PSWindowsUpdateModule-Package.Tests.ps1' = @{
-        'LocalCasing' = 8
+        'LocalCasing' = 9
         'MissingStrictMode' = 1
         'TlsAssignment' = 4
     }
     'Tests/Unit/SecurityPosture.Tests.ps1' = @{
         'KeywordCase' = 8
+        'LocalCasing' = 4
         'MissingStrictMode' = 1
         'PositionalArgument' = 4
         'PSUseConsistentIndentation' = 99
@@ -737,6 +746,7 @@
     }
     'Tests/Unit/StorageHealth.Tests.ps1' = @{
         'KeywordCase' = 1
+        'LocalCasing' = 4
         'MissingStrictMode' = 1
         'PositionalArgument' = 10
         'SilentPreference' = 6

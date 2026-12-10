@@ -1174,6 +1174,10 @@ function Get-NamingViolation {
     $keyword = 'if', 'else', 'elseif', 'foreach', 'for', 'while', 'do', 'until', 'switch',
     'function', 'filter', 'param', 'return', 'try', 'catch', 'finally', 'throw', 'break',
     'continue', 'in', 'begin', 'process', 'end', 'trap', 'class', 'enum', 'using', 'workflow'
+    $automatic = 'ErrorActionPreference', 'WarningPreference', 'InformationPreference',
+    'ProgressPreference', 'PSVersionTable', 'PSScriptRoot', 'PSCmdlet', 'MyInvocation',
+    'ExecutionContext', 'StackTrace', 'Matches', 'LASTEXITCODE', 'Host', 'PID', 'Pwd',
+    'Home', 'Profile', 'ShellId', 'Args', 'Input', 'NestedPromptLevel', 'Error'
 
     foreach ($relative in Get-TrackedPowerShellFile -RepositoryRoot $RepositoryRoot) {
         $normalized = $relative -replace '\\', '/'
@@ -1191,8 +1195,9 @@ function Get-NamingViolation {
         if ($normalized -like '*.ps1' -and $normalized -notlike 'Tests/*') {
             $name = [System.IO.Path]::GetFileNameWithoutExtension($normalized)
             $base = $name -replace '-(Sensor|Package)$', ''
+            $shape = '^[A-Z][a-zA-Z0-9]*-[A-Z][a-zA-Z0-9]*$'
             $verb = if ($base -match '^([^-]+)-') { $Matches[1] } else { $null }
-            if (-not $verb) {
+            if ($base -cnotmatch $shape) {
                 [pscustomobject]@{
                     Path    = $normalized
                     Line    = 1
@@ -1209,14 +1214,6 @@ function Get-NamingViolation {
                         Rule    = 'FileName'
                         Message = "file name '$name' does not start with an approved verb"
                     }
-                }
-            }
-            if ($verb -and $name -notmatch '-(Sensor|Package)$' -and $name -notmatch '^[A-Z][a-zA-Z0-9]*-[A-Z][a-zA-Z0-9]*$') {
-                [pscustomobject]@{
-                    Path    = $normalized
-                    Line    = 1
-                    Rule    = 'FileName'
-                    Message = "file name '$name' is not Verb-Noun with a single noun"
                 }
             }
         }
@@ -1252,15 +1249,35 @@ function Get-NamingViolation {
             }
         }
 
-        # Rule 11: PascalCase parameters, camelCase locals, and no local shadowing a parameter.
-        $parameters = @{}
-        $paramBlocks = @($ast.ParamBlock)
-        $paramBlocks += @($ast.FindAll({ param($node)
-                    $node -is [System.Management.Automation.Language.FunctionDefinitionAst]
-                }, $true) | ForEach-Object { $_.Body.ParamBlock })
-        # Scriptblock parameters are usually short and lower-case (a FindAll predicate), so they
-        # are not held to PascalCase; they still count as names that are not locals.
+        # Rule 11: parameters belong to their own function (or to the script), so shadowing is
+        # decided within a scope. Scriptblock parameters are usually short predicates and are
+        # not held to PascalCase, but they are still not locals.
+        $functionOf = {
+            param($Node)
+
+            $parent = $Node.Parent
+            while ($parent) {
+                if ($parent -is [System.Management.Automation.Language.FunctionDefinitionAst]) {
+                    return $parent
+                }
+                $parent = $parent.Parent
+            }
+            $null
+        }
+
+        $parameterScope = @{}
         $blockParameter = @{}
+        $scriptBlockParameter = @($ast.ParamBlock)
+        if ($ast.ParamBlock) {
+            $parameterScope['__script__'] = @($ast.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath })
+        }
+        foreach ($function in $ast.FindAll({ param($node)
+                    $node -is [System.Management.Automation.Language.FunctionDefinitionAst]
+                }, $true)) {
+            if ($function.Body.ParamBlock) {
+                $parameterScope[$function.Extent.StartOffset] = @($function.Body.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath })
+            }
+        }
         foreach ($block in $ast.FindAll({ param($node)
                     $node -is [System.Management.Automation.Language.ScriptBlockExpressionAst]
                 }, $true)) {
@@ -1270,14 +1287,16 @@ function Get-NamingViolation {
                 }
             }
         }
-        foreach ($block in $paramBlocks) {
+
+        foreach ($block in @($scriptBlockParameter) + @($ast.FindAll({ param($node)
+                        $node -is [System.Management.Automation.Language.FunctionDefinitionAst]
+                    }, $true) | ForEach-Object { $_.Body.ParamBlock })) {
             if (-not $block) {
                 continue
             }
             foreach ($parameter in $block.Parameters) {
                 $name = $parameter.Name.VariablePath.UserPath
-                $parameters[$name] = $true
-                if ($name -cnotmatch '^[A-Z]') {
+                if ($name -cnotmatch '^[A-Z][A-Za-z0-9]*$') {
                     [pscustomobject]@{
                         Path    = $normalized
                         Line    = $parameter.Extent.StartLineNumber
@@ -1288,33 +1307,58 @@ function Get-NamingViolation {
             }
         }
 
-        foreach ($assignment in $ast.FindAll({ param($node)
-                    $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and
-                    $node.Left -is [System.Management.Automation.Language.VariableExpressionAst]
-                }, $true)) {
-            $name = $assignment.Left.VariablePath.UserPath
-            if ($name -match ':') {
+        $binding = @()
+        $binding += $ast.FindAll({ param($node)
+                $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and
+                $node.Left -is [System.Management.Automation.Language.VariableExpressionAst]
+            }, $true) | ForEach-Object { @{ Node = $_; Name = $_.Left.VariablePath.UserPath } }
+        $binding += $ast.FindAll({ param($node)
+                $node -is [System.Management.Automation.Language.ForEachStatementAst]
+            }, $true) | ForEach-Object { @{ Node = $_; Name = $_.Variable.VariablePath.UserPath } }
+
+        foreach ($entry in $binding) {
+            $name = $entry.Name
+            $node = $entry.Node
+            $isScope = $false
+            if ($name -match '^(script|global|module):(.+)$') {
+                $isScope = $true
+                $name = $Matches[2]
+            }
+            if ($automatic -contains $name -or $name -match '^PS[A-Z]' -or $blockParameter.ContainsKey($name)) {
                 continue
             }
-            foreach ($parameter in $parameters.Keys) {
+
+            $owner = & $functionOf $node
+            $scopeKey = if ($owner) { $owner.Extent.StartOffset } else { '__script__' }
+            $scopeParameters = @()
+            if ($parameterScope.ContainsKey($scopeKey)) {
+                $scopeParameters = $parameterScope[$scopeKey]
+            }
+
+            foreach ($parameter in $scopeParameters) {
                 if ($parameter -cne $name -and $parameter -ieq $name) {
                     [pscustomobject]@{
                         Path    = $normalized
-                        Line    = $assignment.Extent.StartLineNumber
+                        Line    = $node.Extent.StartLineNumber
                         Rule    = 'ParameterShadow'
                         Message = "`$$name reuses parameter `$$parameter in another case"
                     }
                 }
             }
-            $automatic = 'ErrorActionPreference', 'WarningPreference', 'InformationPreference',
-            'ProgressPreference', 'PSVersionTable', 'PSScriptRoot', 'PSCmdlet', 'MyInvocation',
-            'ExecutionContext', 'StackTrace', 'Matches', 'LASTEXITCODE', 'Host', 'PID', 'Pwd',
-            'Home', 'Profile', 'ShellId', 'Args', 'Input', 'NestedPromptLevel', 'Error'
-            $isParameter = $parameters.ContainsKey($name) -or $blockParameter.ContainsKey($name)
-            if ($name -cmatch '^[A-Z]' -and -not $isParameter -and $automatic -notcontains $name -and $name -notmatch '^PS[A-Z]') {
+
+            if ($isScope) {
+                if ($name -cnotmatch '^[A-Z]') {
+                    [pscustomobject]@{
+                        Path    = $normalized
+                        Line    = $node.Extent.StartLineNumber
+                        Rule    = 'LocalCasing'
+                        Message = "script-scope variable `$$name is not PascalCase"
+                    }
+                }
+            } elseif ($name -cmatch '^[A-Z]') {
                 [pscustomobject]@{
                     Path    = $normalized
-                    Line    = $assignment.Extent.StartLineNumber
+                    Line    = $node.Extent.StartLineNumber
                     Rule    = 'LocalCasing'
                     Message = "local `$$name is not camelCase"
                 }
