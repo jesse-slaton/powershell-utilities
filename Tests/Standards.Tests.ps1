@@ -740,6 +740,20 @@ Describe 'PowerShell standards: output, aliases, errors and headers' {
         { Get-RuleFromFixture -Fixture 'DynamicMember.Good.ps1' -Check 'Get-LegacyViolation' } | Should -Not -Throw
     }
 
+    It 'accepts <Fixture>' -ForEach @(
+        @{ Fixture = 'Tls.DoubleParen.Good.ps1'; Rule = 'TlsAssignment'; Check = 'Get-LegacyViolation' }
+        @{ Fixture = 'Fallthrough.FirstCase.Good.ps1'; Rule = 'SwitchCaseFallthrough'; Check = 'Get-BranchingViolation' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check $Check | Should -Not -Contain $Rule
+    }
+
+    It 'flags <Fixture> with <Rule>' -ForEach @(
+        @{ Fixture = 'Tls.WrongReceiver.Bad.ps1'; Rule = 'TlsAssignment'; Check = 'Get-LegacyViolation' }
+        @{ Fixture = 'Fallthrough.LastCase.Bad.ps1'; Rule = 'SwitchCaseFallthrough'; Check = 'Get-BranchingViolation' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check $Check | Should -Contain $Rule
+    }
+
     It 'flags <Fixture> without a top-level exit' -ForEach @(
         @{ Fixture = 'NoExit-Sensor.ps1' }
     ) {

@@ -721,14 +721,20 @@ function Get-LegacyViolation {
     $isDesktopCondition = {
         param($Condition)
 
-        # Unwrap parentheses, then accept only `$PSVersionTable.PSEdition -eq 'Desktop'`.
-        while ($Condition -is [System.Management.Automation.Language.ParenExpressionAst]) {
-            $Condition = $Condition.Pipeline
-        }
-        if ($Condition -is [System.Management.Automation.Language.PipelineAst] -and
-            $Condition.PipelineElements.Count -eq 1 -and
-            $Condition.PipelineElements[0] -is [System.Management.Automation.Language.CommandExpressionAst]) {
-            $Condition = $Condition.PipelineElements[0].Expression
+        # Unwrap parentheses and pipelines until the comparison itself is reached; nested
+        # parentheses expose each other in turn.
+        while ($true) {
+            if ($Condition -is [System.Management.Automation.Language.ParenExpressionAst]) {
+                $Condition = $Condition.Pipeline
+                continue
+            }
+            if ($Condition -is [System.Management.Automation.Language.PipelineAst] -and
+                $Condition.PipelineElements.Count -eq 1 -and
+                $Condition.PipelineElements[0] -is [System.Management.Automation.Language.CommandExpressionAst]) {
+                $Condition = $Condition.PipelineElements[0].Expression
+                continue
+            }
+            break
         }
         if ($Condition -isnot [System.Management.Automation.Language.BinaryExpressionAst] -or
             $Condition.Operator.ToString() -ne 'Ieq') {
@@ -737,7 +743,11 @@ function Get-LegacyViolation {
         $left = $Condition.Left
         $right = $Condition.Right
         $isEdition = $false
-        if ($left -is [System.Management.Automation.Language.MemberExpressionAst] -and $left.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $left.Member.Value -eq 'PSEdition') {
+        if ($left -is [System.Management.Automation.Language.MemberExpressionAst] -and
+            $left.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
+            $left.Member.Value -eq 'PSEdition' -and
+            $left.Expression -is [System.Management.Automation.Language.VariableExpressionAst] -and
+            $left.Expression.VariablePath.UserPath -eq 'PSVersionTable') {
             $isEdition = $true
         }
         $isDesktop = $false
@@ -1069,12 +1079,13 @@ function Get-BranchingViolation {
             }
 
             foreach ($clause in $clauses) {
-                if ($null -eq (& $clauseItem $clause)) {
+                $labelItem = & $clauseItem $clause
+                if ($null -eq $labelItem) {
                     continue
                 }
                 $block = & $clauseBody $clause
                 $body = @($block.Statements)
-                $clauseLine = $item.Extent.StartLineNumber
+                $clauseLine = $labelItem.Extent.StartLineNumber
                 $last = $body | Select-Object -Last 1
                 $ends = $false
                 if ($last -is [System.Management.Automation.Language.BreakStatementAst] -or $last -is [System.Management.Automation.Language.ContinueStatementAst]) {
