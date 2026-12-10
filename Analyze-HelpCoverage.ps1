@@ -1,3 +1,5 @@
+#Requires -Version 5.1
+
 <#
 .SYNOPSIS
     Grades comment-based help in Scripts/ and Modules/ against the repository help standard.
@@ -12,10 +14,10 @@
     - at least one .EXAMPLE, or two when the script or function takes parameters
     - .NOTES (prerequisites such as admin rights, a vendor agent, or required modules)
 
-    A .ps1 file is graded once, on its script-level help, except a function library: a
-    .ps1 with no script-level help whose top-level statements are all function definitions
-    (no param() block, no begin/process blocks, no other top-level code) is graded per
-    function, since the standard allows help as the first thing inside a function body.
+    A .ps1 file is graded once, on its script-level help, except a function library: a file
+    with no script-level help whose top-level statements are all function definitions (no
+    param() block, no begin/process blocks, no other top-level code) is graded per function,
+    since the standard allows help as the first thing inside a function body.
     Libraries include module function files such as Modules/<Name>/Public/*.ps1 and
     Private/*.ps1; Private helpers are graded too, because the standard covers every .ps1
     under Modules/. A .ps1 that also runs code at top level is graded at script level,
@@ -27,7 +29,8 @@
     the module has no Export-ModuleMember call.
 
     Each item is Complete (meets every rule), Partial (has a .SYNOPSIS but misses at
-    least one rule), or None (no .SYNOPSIS). Tests/ is exempt and never scanned.
+    least one rule), or None (no .SYNOPSIS). Tests/ is exempt and never scanned. The
+    standards gate fails on any item outside Tests/ that is not Complete (#156).
 
 .PARAMETER RepoRoot
     Repository root that contains Scripts/ and Modules/. Defaults to the folder this
@@ -54,8 +57,10 @@
 .NOTES
     Requires PowerShell 5.1 or later. Reads files only; makes no changes outside
     OutputPath.
-#>
 
+    Tests/Test-PowerShellStandards.ps1 dot-sources this file and calls Get-HelpCoverage, so the
+    grading rules have one implementation and the gate fails on a grade below Complete (#156).
+#>
 [CmdletBinding()]
 param(
     [string]$RepoRoot = $PSScriptRoot,
@@ -66,11 +71,8 @@ param(
     [switch]$FailOnIncomplete
 )
 
-$RepoRoot = (Resolve-Path -LiteralPath $RepoRoot -ErrorAction Stop).ProviderPath.TrimEnd('\', '/')
-
-if (-not $PSBoundParameters.ContainsKey('OutputPath')) {
-    $OutputPath = Join-Path $RepoRoot 'help-coverage-report.json'
-}
+Set-StrictMode -Version 3.0
+$ErrorActionPreference = 'Stop'
 
 function Get-HelpGrade {
     <#
@@ -82,18 +84,22 @@ function Get-HelpGrade {
         [string[]]$ParameterNames
     )
 
+    # A caller that passes an empty array can arrive with $null: a function that emits nothing
+    # returns nothing, and an empty array unrolls to nothing on the way in. @($null) is a
+    # one-element array holding $null, so filter the empty entries out too.
+    $names = @($ParameterNames | Where-Object { $_ })
     $missing = New-Object System.Collections.Generic.List[string]
     $hasSynopsis = $Help -and -not [string]::IsNullOrWhiteSpace($Help.Synopsis)
     if (-not $hasSynopsis) { $missing.Add('SYNOPSIS') }
     if (-not $Help -or [string]::IsNullOrWhiteSpace($Help.Description)) { $missing.Add('DESCRIPTION') }
 
     $documented = if ($Help) { @($Help.Parameters.Keys | ForEach-Object { $_.ToUpperInvariant() }) } else { @() }
-    foreach ($name in $ParameterNames) {
+    foreach ($name in $names) {
         if ($documented -notcontains $name.ToUpperInvariant()) { $missing.Add("PARAMETER $name") }
     }
 
-    $requiredExamples = if ($ParameterNames.Count -gt 0) { 2 } else { 1 }
-    $exampleCount = if ($Help) { $Help.Examples.Count } else { 0 }
+    $requiredExamples = if ($names.Count -gt 0) { 2 } else { 1 }
+    $exampleCount = if ($Help -and $Help.Examples) { $Help.Examples.Count } else { 0 }
     if ($exampleCount -lt $requiredExamples) {
         $missing.Add("EXAMPLE (have $exampleCount, need $requiredExamples)")
     }
@@ -130,110 +136,154 @@ function Test-FunctionLibrary {
     $true
 }
 
-$scanRoots = @('Scripts', 'Modules') | ForEach-Object { Join-Path $RepoRoot $_ } | Where-Object { Test-Path $_ }
-$files = @(Get-ChildItem -Path $scanRoots -Recurse -File -Include '*.ps1', '*.psm1' | Sort-Object FullName)
+function Get-HelpCoverage {
+    <#
+    .SYNOPSIS
+        Grades the comment-based help of every file the standard covers.
 
-$items = foreach ($file in $files) {
-    $relative = $file.FullName.Substring($RepoRoot.Length + 1) -replace '\\', '/'
-    $tokens = $null
-    $parseErrors = $null
-    $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$parseErrors)
+    .DESCRIPTION
+        Returns the grade of every script, function library function and exported module
+        function under Scripts/ and Modules/, with the rules each one misses. The scan reads
+        files and never executes them. Tests/ is exempt and is never scanned.
 
-    if ($parseErrors.Count -gt 0) {
-        [pscustomobject]@{ File = $relative; Function = $null; Grade = 'None'; Missing = @("parse error: $($parseErrors[0].Message)") }
-        continue
+    .PARAMETER RepoRoot
+        Repository root that contains Scripts/ and Modules/.
+
+    .OUTPUTS
+        An object with FilesScanned and Items. Each item has File, Function, Grade and
+        Missing.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string] $RepoRoot
+    )
+
+    $root = (Resolve-Path -LiteralPath $RepoRoot -ErrorAction Stop).ProviderPath.TrimEnd('\', '/')
+    $scanRoots = @('Scripts', 'Modules') | ForEach-Object { Join-Path $root $_ } | Where-Object { Test-Path $_ }
+    if (@($scanRoots).Count -eq 0) {
+        return [pscustomobject]@{ FilesScanned = 0; Items = @() }
     }
 
-    if ($file.Extension -eq '.psm1') {
-        $functions = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false))
+    $files = @(Get-ChildItem -Path $scanRoots -Recurse -File -Include '*.ps1', '*.psm1' | Sort-Object FullName)
 
-        $exportCalls = @($ast.FindAll({
-                    param($n)
-                    $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Export-ModuleMember'
-                }, $true))
-        if ($exportCalls.Count -gt 0) {
-            $exported = foreach ($call in $exportCalls) {
-                $call.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.StringConstantExpressionAst] -or $_ -is [System.Management.Automation.Language.ArrayLiteralAst] } |
-                    ForEach-Object { $_.SafeGetValue() }
-            }
-            $exported = @($exported | ForEach-Object { $_ } | Where-Object { $_ -is [string] -and $_ -ne 'Export-ModuleMember' })
-            # Names passed in variables cannot be resolved statically; grade every function then.
-            if ($exported.Count -gt 0 -and $exported -notcontains '*') {
-                $functions = @($functions | Where-Object { $exported -contains $_.Name })
-            }
-        }
+    $items = foreach ($file in $files) {
+        $relative = $file.FullName.Substring($root.Length + 1) -replace '\\', '/'
+        $tokens = $null
+        $parseErrors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$parseErrors)
 
-        if ($functions.Count -eq 0) {
-            # The standard applies per exported function; a module that defines none has nothing to grade.
-            Write-Verbose "$relative defines no functions to grade; skipped."
+        if ($null -ne $parseErrors -and $parseErrors.Count -gt 0) {
+            [pscustomobject]@{ File = $relative; Function = $null; Grade = 'None'; Missing = @("parse error: $($parseErrors[0].Message)") }
             continue
         }
 
-        foreach ($function in $functions) {
-            $result = Get-HelpGrade -Help $function.GetHelpContent() -ParameterNames (Get-FunctionParameterName $function)
-            [pscustomobject]@{ File = $relative; Function = $function.Name; Grade = $result.Grade; Missing = $result.Missing }
-        }
-    } else {
-        $scriptHelp = $ast.GetHelpContent()
-        $functions = @()
-        if (-not $scriptHelp -and (Test-FunctionLibrary $ast)) {
-            # A function library: nothing but function definitions. The standard allows help as
-            # the first thing inside each function body, so grade the functions.
-            $functions = @($ast.EndBlock.Statements)
-        }
+        if ($file.Extension -eq '.psm1') {
+            $functions = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false))
 
-        if ($functions.Count -gt 0) {
+            $exportCalls = @($ast.FindAll({
+                        param($n)
+                        $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Export-ModuleMember'
+                    }, $true))
+            if ($exportCalls.Count -gt 0) {
+                $exported = foreach ($call in $exportCalls) {
+                    $call.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.StringConstantExpressionAst] -or $_ -is [System.Management.Automation.Language.ArrayLiteralAst] } |
+                        ForEach-Object { $_.SafeGetValue() }
+                }
+                $exported = @($exported | ForEach-Object { $_ } | Where-Object { $_ -is [string] -and $_ -ne 'Export-ModuleMember' })
+                # Names passed in variables cannot be resolved statically; grade every function then.
+                if ($exported.Count -gt 0 -and $exported -notcontains '*') {
+                    $functions = @($functions | Where-Object { $exported -contains $_.Name })
+                }
+            }
+
+            if ($functions.Count -eq 0) {
+                # The standard applies per exported function; a module that defines none has nothing to grade.
+                Write-Verbose "$relative defines no functions to grade; skipped."
+                continue
+            }
+
             foreach ($function in $functions) {
                 $result = Get-HelpGrade -Help $function.GetHelpContent() -ParameterNames (Get-FunctionParameterName $function)
                 [pscustomobject]@{ File = $relative; Function = $function.Name; Grade = $result.Grade; Missing = $result.Missing }
             }
         } else {
-            $params = if ($ast.ParamBlock) { $ast.ParamBlock.Parameters } else { @() }
-            $result = Get-HelpGrade -Help $scriptHelp -ParameterNames (Get-ParameterName $params)
-            $scriptMissing = @($result.Missing)
-            $definesFunctions = $ast.EndBlock -and @($ast.EndBlock.Statements | Where-Object {
-                    $_ -is [System.Management.Automation.Language.FunctionDefinitionAst] }).Count -gt 0
-            if (-not $scriptHelp -and $definesFunctions) {
-                # Say why any function help in the file was not counted, so the report does not
-                # read as if the file had no help at all.
-                $scriptMissing = @('top-level code outside functions; graded at script level') + $scriptMissing
+            $scriptHelp = $ast.GetHelpContent()
+            $functions = @()
+            if (-not $scriptHelp -and (Test-FunctionLibrary $ast)) {
+                # A function library: nothing but function definitions. The standard allows help as
+                # the first thing inside each function body, so grade the functions.
+                $functions = @($ast.EndBlock.Statements)
             }
-            [pscustomobject]@{ File = $relative; Function = $null; Grade = $result.Grade; Missing = $scriptMissing }
+
+            if ($functions.Count -gt 0) {
+                foreach ($function in $functions) {
+                    $result = Get-HelpGrade -Help $function.GetHelpContent() -ParameterNames (Get-FunctionParameterName $function)
+                    [pscustomobject]@{ File = $relative; Function = $function.Name; Grade = $result.Grade; Missing = $result.Missing }
+                }
+            } else {
+                $params = if ($ast.ParamBlock) { $ast.ParamBlock.Parameters } else { @() }
+                $result = Get-HelpGrade -Help $scriptHelp -ParameterNames (Get-ParameterName $params)
+                $scriptMissing = @($result.Missing)
+                $definesFunctions = $ast.EndBlock -and @($ast.EndBlock.Statements | Where-Object {
+                        $_ -is [System.Management.Automation.Language.FunctionDefinitionAst] }).Count -gt 0
+                if (-not $scriptHelp -and $definesFunctions) {
+                    # Say why any function help in the file was not counted, so the report does not
+                    # read as if the file had no help at all.
+                    $scriptMissing = @('top-level code outside functions; graded at script level') + $scriptMissing
+                }
+                [pscustomobject]@{ File = $relative; Function = $null; Grade = $result.Grade; Missing = $scriptMissing }
+            }
         }
     }
-}
-$items = @($items)
 
-$total = $items.Count
-$byGrade = @{}
-foreach ($grade in 'Complete', 'Partial', 'None') { $byGrade[$grade] = @($items | Where-Object Grade -EQ $grade) }
-
-function Format-Percent([int]$Count) { if ($total) { [math]::Round($Count / $total * 100, 1) } else { 0 } }
-
-Write-Host "`n=== Comment-based help coverage (Scripts/ and Modules/) ===" -ForegroundColor Cyan
-Write-Host "Files scanned: $($files.Count)   Items graded: $total (one per .ps1 or .ps1 library function, one per exported .psm1 function)"
-Write-Host "Complete: $($byGrade.Complete.Count) ($(Format-Percent $byGrade.Complete.Count)%)" -ForegroundColor Green
-Write-Host "Partial:  $($byGrade.Partial.Count) ($(Format-Percent $byGrade.Partial.Count)%)" -ForegroundColor Yellow
-Write-Host "None:     $($byGrade.None.Count) ($(Format-Percent $byGrade.None.Count)%)" -ForegroundColor Red
-
-Write-Host "`n=== Items without help, by folder ===" -ForegroundColor Yellow
-$byGrade.None | Group-Object { ($_.File -split '/')[0..1] -join '/' } | Sort-Object Count -Descending |
-    ForEach-Object { Write-Host ("{0}: {1}" -f $_.Name, $_.Count) -ForegroundColor Yellow }
-
-if ($OutputPath) {
-    [ordered]@{
-        Standard     = 'README.md#comment-based-help-standard'
-        FilesScanned = $files.Count
-        ItemsGraded  = $total
-        Complete     = $byGrade.Complete.Count
-        Partial      = $byGrade.Partial.Count
-        None         = $byGrade.None.Count
-        Items        = $items
-    } | ConvertTo-Json -Depth 4 | Set-Content -Path $OutputPath -Encoding UTF8
-    Write-Host "`nReport written to: $OutputPath" -ForegroundColor Green
+    [pscustomobject]@{ FilesScanned = $files.Count; Items = @($items) }
 }
 
-if ($FailOnIncomplete -and ($byGrade.Partial.Count + $byGrade.None.Count) -gt 0) {
-    Write-Error "$($byGrade.Partial.Count + $byGrade.None.Count) item(s) do not meet the help standard."
-    exit 1
+# Run the report only when this file is invoked directly. The standards gate dot-sources the
+# file to reuse Get-HelpCoverage, and a dot-source must not scan the tree or exit.
+if ($MyInvocation.InvocationName -ne '.') {
+    $repositoryRoot = (Resolve-Path -LiteralPath $RepoRoot -ErrorAction Stop).ProviderPath.TrimEnd('\', '/')
+
+    if (-not $PSBoundParameters.ContainsKey('OutputPath')) {
+        $OutputPath = Join-Path $repositoryRoot 'help-coverage-report.json'
+    }
+
+    $coverage = Get-HelpCoverage -RepoRoot $repositoryRoot
+    $filesScanned = $coverage.FilesScanned
+    $items = @($coverage.Items)
+
+    $total = $items.Count
+    $byGrade = @{}
+    foreach ($grade in 'Complete', 'Partial', 'None') { $byGrade[$grade] = @($items | Where-Object Grade -EQ $grade) }
+
+    function Format-Percent([int]$Count) { if ($total) { [math]::Round($Count / $total * 100, 1) } else { 0 } }
+
+    Write-Host "`n=== Comment-based help coverage (Scripts/ and Modules/) ===" -ForegroundColor Cyan
+    Write-Host "Files scanned: $($filesScanned)   Items graded: $total (one per .ps1 or .ps1 library function, one per exported .psm1 function)"
+    Write-Host "Complete: $($byGrade.Complete.Count) ($(Format-Percent $byGrade.Complete.Count)%)" -ForegroundColor Green
+    Write-Host "Partial:  $($byGrade.Partial.Count) ($(Format-Percent $byGrade.Partial.Count)%)" -ForegroundColor Yellow
+    Write-Host "None:     $($byGrade.None.Count) ($(Format-Percent $byGrade.None.Count)%)" -ForegroundColor Red
+
+    Write-Host "`n=== Items without help, by folder ===" -ForegroundColor Yellow
+    $byGrade.None | Group-Object { ($_.File -split '/')[0..1] -join '/' } | Sort-Object Count -Descending |
+        ForEach-Object { Write-Host ("{0}: {1}" -f $_.Name, $_.Count) -ForegroundColor Yellow }
+
+    if ($OutputPath) {
+        [ordered]@{
+            Standard     = 'README.md#comment-based-help-standard'
+            FilesScanned = $filesScanned
+            ItemsGraded  = $total
+            Complete     = $byGrade.Complete.Count
+            Partial      = $byGrade.Partial.Count
+            None         = $byGrade.None.Count
+            Items        = $items
+        } | ConvertTo-Json -Depth 4 | Set-Content -Path $OutputPath -Encoding UTF8
+        Write-Host "`nReport written to: $OutputPath" -ForegroundColor Green
+    }
+
+    if ($FailOnIncomplete -and ($byGrade.Partial.Count + $byGrade.None.Count) -gt 0) {
+        Write-Error "$($byGrade.Partial.Count + $byGrade.None.Count) item(s) do not meet the help standard."
+        exit 1
+    }
 }

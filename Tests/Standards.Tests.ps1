@@ -874,3 +874,149 @@ Describe 'PowerShell standards: output, aliases, errors and headers' {
         @(Get-RuleFromFixture -Fixture $Fixture -Check 'Get-HeaderViolation') | Should -BeNullOrEmpty
     }
 }
+
+Describe 'PowerShell standards: comment-based help' {
+    BeforeAll {
+        function New-HelpRepository {
+            param(
+                [Parameter(Mandatory)]
+                [string] $Name,
+
+                [Parameter(Mandatory)]
+                [string] $RelativePath,
+
+                [Parameter(Mandatory)]
+                [string] $Text
+            )
+
+            $repository = Join-Path -Path $TestDrive -ChildPath $Name
+            $target = Join-Path -Path $repository -ChildPath $RelativePath
+            New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
+            Write-LfFile -Path $target -Text $Text
+            & git -C $repository init --quiet
+            & git -C $repository add --all
+            $repository
+        }
+
+        # No parameters, so one example is enough; this is the clean case the grade must accept.
+        $script:CompleteScriptHelp = @'
+#Requires -Version 5.1
+
+<#
+.SYNOPSIS
+    Writes a probe value.
+
+.DESCRIPTION
+    Writes a probe value to the pipeline and changes nothing.
+
+.EXAMPLE
+    ./Get-Probe.ps1
+
+.NOTES
+    None
+#>
+[CmdletBinding()]
+param()
+
+Set-StrictMode -Version 3.0
+
+'probe'
+'@
+
+        # One parameter needs two examples, so one example grades Partial.
+        $script:PartialScriptHelp = @'
+#Requires -Version 5.1
+
+<#
+.SYNOPSIS
+    Writes a probe value.
+
+.DESCRIPTION
+    Writes a probe value to the pipeline and changes nothing.
+
+.PARAMETER Value
+    The value to write.
+
+.EXAMPLE
+    ./Get-Probe.ps1 -Value 1
+
+.NOTES
+    None
+#>
+[CmdletBinding()]
+param(
+    [int] $Value
+)
+
+Set-StrictMode -Version 3.0
+
+$Value
+'@
+
+        $script:PartialModule = @'
+function Get-Probe {
+    <#
+    .SYNOPSIS
+        Returns a probe value.
+
+    .DESCRIPTION
+        Returns the value it was given and changes nothing.
+
+    .PARAMETER Value
+        The value to return.
+
+    .EXAMPLE
+        Get-Probe -Value 1
+
+    .NOTES
+        None
+    #>
+    param(
+        [int] $Value
+    )
+
+    $Value
+}
+
+Export-ModuleMember -Function Get-Probe
+'@
+    }
+
+    It 'flags a script graded below Complete' {
+        $repository = New-HelpRepository -Name 'help-partial' -RelativePath 'Scripts/Get-Probe.ps1' -Text $script:PartialScriptHelp
+
+        $finding = @(Get-HelpViolation -RepositoryRoot $repository)
+
+        $finding.Rule | Should -Contain 'HelpGrade'
+        $finding[0].Message | Should -Match 'script help graded Partial'
+        $finding[0].Message | Should -Match 'EXAMPLE'
+    }
+
+    It 'accepts a script graded Complete' {
+        $repository = New-HelpRepository -Name 'help-complete' -RelativePath 'Scripts/Get-Probe.ps1' -Text $script:CompleteScriptHelp
+
+        @(Get-HelpViolation -RepositoryRoot $repository) | Should -BeNullOrEmpty
+    }
+
+    It 'flags an exported module function graded below Complete' {
+        $repository = New-HelpRepository -Name 'help-module' -RelativePath 'Modules/Probe/Probe.psm1' -Text $script:PartialModule
+
+        $finding = @(Get-HelpViolation -RepositoryRoot $repository)
+
+        $finding.Rule | Should -Contain 'HelpGrade'
+        $finding[0].Message | Should -Match 'function Get-Probe'
+    }
+
+    It 'exempts Tests/ from the help standard' {
+        $repository = New-HelpRepository -Name 'help-tests' -RelativePath 'Tests/Sample.Tests.ps1' -Text "'x'`n"
+
+        @(Get-HelpViolation -RepositoryRoot $repository) | Should -BeNullOrEmpty
+    }
+
+    It 'does not grade a script that is not tracked' {
+        $repository = New-HelpRepository -Name 'help-untracked' -RelativePath 'Scripts/Get-Probe.ps1' -Text $script:PartialScriptHelp
+        & git -C $repository rm --cached --quiet 'Scripts/Get-Probe.ps1'
+
+        @(Get-HelpViolation -RepositoryRoot $repository) | Should -BeNullOrEmpty
+    }
+}
