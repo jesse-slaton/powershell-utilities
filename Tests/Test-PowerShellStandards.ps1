@@ -1173,7 +1173,8 @@ function Get-NamingViolation {
 
     $keyword = 'if', 'else', 'elseif', 'foreach', 'for', 'while', 'do', 'until', 'switch',
     'function', 'filter', 'param', 'return', 'try', 'catch', 'finally', 'throw', 'break',
-    'continue', 'in', 'begin', 'process', 'end', 'trap', 'class', 'enum', 'using', 'workflow'
+    'continue', 'in', 'begin', 'process', 'end', 'trap', 'class', 'enum', 'using', 'workflow',
+    'exit'
     $automatic = 'ErrorActionPreference', 'WarningPreference', 'InformationPreference',
     'ProgressPreference', 'PSVersionTable', 'PSScriptRoot', 'PSCmdlet', 'MyInvocation',
     'ExecutionContext', 'StackTrace', 'Matches', 'LASTEXITCODE', 'Host', 'PID', 'Pwd',
@@ -1194,7 +1195,7 @@ function Get-NamingViolation {
         # Rule 1: Verb-Noun, approved verb, -Sensor or -Package suffix only. Tests/ is exempt.
         if ($normalized -like '*.ps1' -and $normalized -notlike 'Tests/*') {
             $name = [System.IO.Path]::GetFileNameWithoutExtension($normalized)
-            $base = $name -replace '-(Sensor|Package)$', ''
+            $base = $name -creplace '-(Sensor|Package)$', ''
             $shape = '^[A-Z][a-zA-Z0-9]*-[A-Z][a-zA-Z0-9]*$'
             $verb = if ($base -match '^([^-]+)-') { $Matches[1] } else { $null }
             if ($base -cnotmatch $shape) {
@@ -1266,7 +1267,7 @@ function Get-NamingViolation {
         }
 
         $parameterScope = @{}
-        $blockParameter = @{}
+        $blockParameter = @()
         $scriptBlockParameter = @($ast.ParamBlock)
         if ($ast.ParamBlock) {
             $parameterScope['__script__'] = @($ast.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath })
@@ -1282,8 +1283,10 @@ function Get-NamingViolation {
                     $node -is [System.Management.Automation.Language.ScriptBlockExpressionAst]
                 }, $true)) {
             if ($block.ScriptBlock.ParamBlock) {
-                foreach ($parameter in $block.ScriptBlock.ParamBlock.Parameters) {
-                    $blockParameter[$parameter.Name.VariablePath.UserPath] = $true
+                $blockParameter += @{
+                    Start = $block.Extent.StartOffset
+                    End   = $block.Extent.EndOffset
+                    Name  = @($block.ScriptBlock.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath })
                 }
             }
         }
@@ -1324,7 +1327,18 @@ function Get-NamingViolation {
                 $isScope = $true
                 $name = $Matches[2]
             }
-            if ($automatic -contains $name -or $name -match '^PS[A-Z]' -or $blockParameter.ContainsKey($name)) {
+            if ($automatic -contains $name -or $name -match '^PS[A-Z]') {
+                continue
+            }
+            $inBlockParameter = $false
+            foreach ($block in $blockParameter) {
+                if ($node.Extent.StartOffset -ge $block.Start -and $node.Extent.EndOffset -le $block.End) {
+                    if ($block.Name -contains $name) {
+                        $inBlockParameter = $true
+                    }
+                }
+            }
+            if ($inBlockParameter) {
                 continue
             }
 
@@ -1335,19 +1349,21 @@ function Get-NamingViolation {
                 $scopeParameters = $parameterScope[$scopeKey]
             }
 
-            foreach ($parameter in $scopeParameters) {
-                if ($parameter -cne $name -and $parameter -ieq $name) {
-                    [pscustomobject]@{
-                        Path    = $normalized
-                        Line    = $node.Extent.StartLineNumber
-                        Rule    = 'ParameterShadow'
-                        Message = "`$$name reuses parameter `$$parameter in another case"
+            if (-not $isScope) {
+                foreach ($parameter in $scopeParameters) {
+                    if ($parameter -cne $name -and $parameter -ieq $name) {
+                        [pscustomobject]@{
+                            Path    = $normalized
+                            Line    = $node.Extent.StartLineNumber
+                            Rule    = 'ParameterShadow'
+                            Message = "`$$name reuses parameter `$$parameter in another case"
+                        }
                     }
                 }
             }
 
             if ($isScope) {
-                if ($name -cnotmatch '^[A-Z]') {
+                if ($name -cnotmatch '^[A-Z][A-Za-z0-9]*$') {
                     [pscustomobject]@{
                         Path    = $normalized
                         Line    = $node.Extent.StartLineNumber
@@ -1355,7 +1371,7 @@ function Get-NamingViolation {
                         Message = "script-scope variable `$$name is not PascalCase"
                     }
                 }
-            } elseif ($name -cmatch '^[A-Z]') {
+            } elseif ($name -cnotmatch '^[a-z][A-Za-z0-9]*$') {
                 [pscustomobject]@{
                     Path    = $normalized
                     Line    = $node.Extent.StartLineNumber

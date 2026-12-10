@@ -797,6 +797,22 @@ Describe 'PowerShell standards: output, aliases, errors and headers' {
         Get-RuleFromFixture -Fixture 'Get-SampleStrict.ps1' -Check 'Get-NamingViolation' | Should -Not -Contain $Rule
     }
 
+    It 'flags <Fixture> with <Rule>' -ForEach @(
+        @{ Fixture = 'Keyword.Exit.Bad.ps1'; Rule = 'KeywordCase' }
+        @{ Fixture = 'Get-Foo-sensor.ps1'; Rule = 'FileName' }
+        @{ Fixture = 'BlockParamScope.Bad.ps1'; Rule = 'LocalCasing' }
+        @{ Fixture = 'ScriptScopeFull.Bad.ps1'; Rule = 'LocalCasing' }
+        @{ Fixture = 'LocalFull.Bad.ps1'; Rule = 'LocalCasing' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-NamingViolation' | Should -Contain $Rule
+    }
+
+    It 'accepts a scoped variable beside a parameter of the same name in <Fixture>' -ForEach @(
+        @{ Fixture = 'ScopedShadow.Good.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-NamingViolation' | Should -Not -Contain 'ParameterShadow'
+    }
+
     It 'flags <Fixture> without a top-level exit' -ForEach @(
         @{ Fixture = 'NoExit-Sensor.ps1' }
     ) {

@@ -504,6 +504,7 @@
     }
     'Scripts/Network/multipleips.ps1' = @{
         'FileName' = 1
+        'LocalCasing' = 7
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
@@ -595,6 +596,7 @@
     }
     'Scripts/System/Reset-AclInheritance.ps1' = @{
         'KeywordCase' = 1
+        'LocalCasing' = 2
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
@@ -672,6 +674,7 @@
         'PositionalArgument' = 30
     }
     'Tests/Test-PowerShellStandards.ps1' = @{
+        'KeywordCase' = 2
         'PositionalArgument' = 1
         'SilentPreference' = 1
     }
@@ -694,7 +697,7 @@
         'SilentPreference' = 2
     }
     'Tests/Unit/ChromeProfile.Tests.ps1' = @{
-        'LocalCasing' = 2
+        'LocalCasing' = 6
         'MissingStrictMode' = 1
         'PositionalArgument' = 145
         'SilentPreference' = 27
@@ -708,7 +711,7 @@
         'MissingStrictMode' = 1
     }
     'Tests/Unit/GetLocation.Tests.ps1' = @{
-        'LocalCasing' = 17
+        'LocalCasing' = 19
         'MissingStrictMode' = 1
     }
     'Tests/Unit/MsiTools.Tests.ps1' = @{
@@ -726,7 +729,7 @@
         'SilentPreference' = 14
     }
     'Tests/Unit/PathRepair.Tests.ps1' = @{
-        'LocalCasing' = 20
+        'LocalCasing' = 23
         'MissingStrictMode' = 1
         'PositionalArgument' = 19
         'SilentPreference' = 23
@@ -746,7 +749,7 @@
     }
     'Tests/Unit/StorageHealth.Tests.ps1' = @{
         'KeywordCase' = 1
-        'LocalCasing' = 4
+        'LocalCasing' = 14
         'MissingStrictMode' = 1
         'PositionalArgument' = 10
         'SilentPreference' = 6
