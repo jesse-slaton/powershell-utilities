@@ -402,6 +402,10 @@ function Get-AstViolation {
             $localSwitch[$function.Name] = $switchParameter
         }
 
+        # The cache is keyed by command and parameter only; a switch declared in one file must
+        # not decide the meaning of a call in another.
+        $switchCache.Clear()
+
         $commentLine = [System.Collections.Generic.HashSet[int]]::new()
         foreach ($token in $tokens) {
             if ($token.Kind.ToString() -eq 'Comment') {
@@ -458,9 +462,9 @@ function Get-AstViolation {
                                 $inner -is [System.Management.Automation.Language.AssignmentStatementAst] -and
                                 $inner.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and
                                 $inner.Left.VariablePath.UserPath -eq $candidate.VariablePath.UserPath -and
-                                $inner.Extent.StartLineNumber -lt $candidate.Extent.StartLineNumber
+                                $inner.Extent.EndOffset -le $candidate.Extent.StartOffset
                             }, $true) | Where-Object { (& $scopeOf $_) -eq $splatScope } |
-                            Sort-Object { $_.Extent.StartLineNumber })
+                            Sort-Object { $_.Extent.StartOffset })
                     $last = $assigned | Select-Object -Last 1
                     if ($last) {
                         $array = if ($last.Right -is [System.Management.Automation.Language.CommandExpressionAst]) { $last.Right.Expression } else { $last.Right }
@@ -470,10 +474,14 @@ function Get-AstViolation {
                             # @('a', 'b') parses as one statement whose pipeline is the literal.
                             $statements = @($array.SubExpression.Statements)
                             $count = $statements.Count
-                            if ($count -eq 1 -and $statements[0].PipelineElements.Count -eq 1) {
-                                $literal = $statements[0].PipelineElements[0].Expression
-                                if ($literal -is [System.Management.Automation.Language.ArrayLiteralAst]) {
-                                    $count = @($literal.Elements).Count
+                            if ($count -eq 1 -and $statements[0] -is [System.Management.Automation.Language.PipelineAst]) {
+                                $pipeline = $statements[0]
+                                if ($pipeline.PipelineElements.Count -eq 1 -and
+                                    $pipeline.PipelineElements[0] -is [System.Management.Automation.Language.CommandExpressionAst]) {
+                                    $literal = $pipeline.PipelineElements[0].Expression
+                                    if ($literal -is [System.Management.Automation.Language.ArrayLiteralAst]) {
+                                        $count = @($literal.Elements).Count
+                                    }
                                 }
                             }
                             $positional += $count
@@ -504,7 +512,7 @@ function Get-AstViolation {
                         $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and
                         $node.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and
                         $node.Left.VariablePath.UserPath -eq $name -and
-                        $node.Extent.StartLineNumber -lt $splat.Extent.StartLineNumber
+                        $node.Extent.EndOffset -le $splat.Extent.StartOffset
                     }, $true) | Where-Object { (& $scopeOf $_) -eq $splatScope } |
                     Sort-Object { $_.Extent.StartLineNumber })
             $node = $assigned | Select-Object -Last 1
@@ -518,7 +526,7 @@ function Get-AstViolation {
             }
             foreach ($pair in $table.KeyValuePairs) {
                 $key = $pair.Item1.Extent.Text.Trim("'", '"')
-                if ($key -notmatch $silentParameter) {
+                if (-not (& $isSilentParameter $key)) {
                     continue
                 }
                 $value = $pair.Item2.Extent.Text.Trim("'", '"')
@@ -566,7 +574,8 @@ function Get-AstViolation {
             }
             foreach ($pair in $table.KeyValuePairs) {
                 $key = $pair.Item1.Extent.Text.Trim("'", '"')
-                if ($key -match (':(' + $silentParameter.TrimStart('^') + ')$')) {
+                $suffix = if ($key -match ':(.*)$') { $Matches[1] } else { $key }
+                if ((& $isSilentParameter $suffix)) {
                     $value = $pair.Item2.Extent.Text.Trim("'", '"')
                     if ($value.Trim('(', ')', ' ', "'", '"') -match ($silentValue -join '|') -and -not (& $hasComment $pair.Item1.Extent.StartLineNumber)) {
                         [pscustomobject]@{
@@ -583,7 +592,7 @@ function Get-AstViolation {
         $assignment = $ast.FindAll({ param($node)
                 $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and
                 $node.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and
-                $node.Left.VariablePath.UserPath -match '^(Error|Warning|Information|Progress)ActionPreference$'
+                $node.Left.VariablePath.UserPath -match '^(ErrorAction|Warning|Information|Progress)Preference$'
             }, $true)
         foreach ($node in $assignment) {
             $value = $node.Right.Extent.Text.Trim("'", '"')
@@ -618,7 +627,7 @@ function Get-AstViolation {
             }
         }
 
-        if ($normalized -match '\.ps1$') {
+        if ($normalized -match '\.ps1$' -and $normalized -notlike 'Tests/*') {
             $supports = $false
             if ($ast.ParamBlock) {
                 $supports = @($ast.ParamBlock.Attributes | Where-Object {

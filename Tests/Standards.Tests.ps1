@@ -597,6 +597,65 @@ Describe 'PowerShell standards: output, aliases, errors and headers' {
         Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Contain 'SilentPreference'
     }
 
+    It 'handles a command inside an array subexpression in <Fixture>' -ForEach @(
+        @{ Fixture = 'ArraySubexpression.Good.ps1' }
+    ) {
+        { Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' } | Should -Not -Throw
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Not -Contain 'PositionalArgument'
+    }
+
+    It 'handles a statement inside an array subexpression in <Fixture>' -ForEach @(
+        @{ Fixture = 'IfSubexpression.Good.ps1' }
+    ) {
+        { Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' } | Should -Not -Throw
+    }
+
+    It 'counts a same-line array splat in <Fixture>' -ForEach @(
+        @{ Fixture = 'SameLineSplat.Bad.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Contain 'PositionalArgument'
+    }
+
+    It 'flags a same-line splatted suppression in <Fixture>' -ForEach @(
+        @{ Fixture = 'SameLineSilent.Bad.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Contain 'SilentPreference'
+    }
+
+    It 'flags a prefixed key in a splatted hashtable in <Fixture>' -ForEach @(
+        @{ Fixture = 'SplatPrefix.Bad.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Contain 'SilentPreference'
+    }
+
+    It 'flags a WarningPreference assignment in <Fixture>' -ForEach @(
+        @{ Fixture = 'WarningPreference.Bad.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Contain 'SilentPreference'
+    }
+
+    It 'exempts Tests/ from the ShouldProcess check' {
+        $repository = Join-Path $TestDrive 'tests-shouldprocess'
+        New-Item -ItemType Directory -Path (Join-Path $repository 'Tests') -Force | Out-Null
+        Write-LfFile -Path (Join-Path $repository 'Tests/Sample.Tests.ps1') -Text "Remove-Item -LiteralPath 'x'`n"
+        & git -C $repository init --quiet
+        & git -C $repository add --all
+
+        @(Get-AstViolation -RepositoryRoot $repository | ForEach-Object { $_.Rule }) | Should -Not -Contain 'ScriptShouldProcess'
+    }
+
+    It 'does not carry a switch from one file into another' {
+        $repository = Join-Path $TestDrive 'switch-cache'
+        New-Item -ItemType Directory -Path $repository -Force | Out-Null
+        Write-LfFile -Path (Join-Path $repository 'A.ps1') -Text "function Copy-Probe {`n    param([switch] `$Force)`n}`n"
+        Write-LfFile -Path (Join-Path $repository 'B.ps1') -Text "Copy-Probe -Force 'a' 'b'`n"
+        & git -C $repository init --quiet
+        & git -C $repository add --all
+
+        $finding = @(Get-AstViolation -RepositoryRoot $repository | Where-Object { $_.Path -eq 'B.ps1' })
+        $finding.Rule | Should -Not -Contain 'PositionalArgument'
+    }
+
     It 'flags <Fixture> without a top-level exit' -ForEach @(
         @{ Fixture = 'NoExit-Sensor.ps1' }
     ) {

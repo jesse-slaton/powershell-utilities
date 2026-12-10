@@ -422,7 +422,6 @@
     }
     'Tests/Analyze-HelpCoverage.Tests.ps1' = @{
         'PositionalArgument' = 16
-        'ScriptShouldProcess' = 1
     }
     'Tests/Encoding.Tests.ps1' = @{
         'PositionalArgument' = 2
@@ -430,34 +429,28 @@
     'Tests/Install-TestDependencies.ps1' = @{
         'PositionalArgument' = 2
         'PSAvoidUsingWriteHost' = 2
-        'ScriptShouldProcess' = 1
         'SilentPreference' = 2
     }
     'Tests/Install-TestDependencies.Tests.ps1' = @{
         'PositionalArgument' = 1
-        'ScriptShouldProcess' = 1
     }
     'Tests/Modules.Tests.ps1' = @{
         'PositionalArgument' = 11
-        'ScriptShouldProcess' = 1
         'SilentPreference' = 6
     }
     'Tests/Repository.Tests.ps1' = @{
         'PositionalArgument' = 12
-        'ScriptShouldProcess' = 1
         'SilentPreference' = 2
     }
     'Tests/Smoke.Tests.ps1' = @{
         'PositionalArgument' = 1
     }
     'Tests/Standards.Tests.ps1' = @{
-        'PositionalArgument' = 24
+        'PositionalArgument' = 30
         'PSUseShouldProcessForStateChangingFunctions' = 1
-        'ScriptShouldProcess' = 1
     }
     'Tests/Test-PowerShellStandards.ps1' = @{
         'PositionalArgument' = 5
-        'ScriptShouldProcess' = 1
         'SilentPreference' = 1
     }
     'Tests/TestHelpers.psm1' = @{
@@ -467,61 +460,45 @@
     }
     'Tests/TestHelpers.Tests.ps1' = @{
         'PositionalArgument' = 10
-        'ScriptShouldProcess' = 1
         'SilentPreference' = 2
     }
     'Tests/Unit/CheckDomainTrust.Tests.ps1' = @{
-        'ScriptShouldProcess' = 1
         'SilentPreference' = 2
     }
     'Tests/Unit/ChromeProfile.Tests.ps1' = @{
         'PositionalArgument' = 145
         'PSUseShouldProcessForStateChangingFunctions' = 1
-        'ScriptShouldProcess' = 1
         'SilentPreference' = 27
     }
     'Tests/Unit/Get-OSArchitecture.Tests.ps1' = @{
-        'ScriptShouldProcess' = 1
         'SilentPreference' = 1
     }
     'Tests/Unit/GetLastComputerPolicyRefresh.Tests.ps1' = @{
         'PSUseShouldProcessForStateChangingFunctions' = 1
-        'ScriptShouldProcess' = 1
-    }
-    'Tests/Unit/GetLocation.Tests.ps1' = @{
-        'ScriptShouldProcess' = 1
     }
     'Tests/Unit/MsiTools.Tests.ps1' = @{
         'PositionalArgument' = 20
         'PSAvoidUsingPositionalParameters' = 3
         'PSUseShouldProcessForStateChangingFunctions' = 1
-        'ScriptShouldProcess' = 1
         'SilentPreference' = 9
     }
     'Tests/Unit/OfficeC2R.Tests.ps1' = @{
         'PositionalArgument' = 2
-        'ScriptShouldProcess' = 1
         'SilentPreference' = 14
     }
     'Tests/Unit/PathRepair.Tests.ps1' = @{
         'PositionalArgument' = 19
         'PSUseShouldProcessForStateChangingFunctions' = 3
-        'ScriptShouldProcess' = 1
         'SilentPreference' = 23
-    }
-    'Tests/Unit/PSWindowsUpdateModule-Package.Tests.ps1' = @{
-        'ScriptShouldProcess' = 1
     }
     'Tests/Unit/SecurityPosture.Tests.ps1' = @{
         'PositionalArgument' = 4
         'PSUseConsistentIndentation' = 99
-        'ScriptShouldProcess' = 1
         'SilentPreference' = 11
     }
     'Tests/Unit/StorageHealth.Tests.ps1' = @{
         'PositionalArgument' = 10
         'PSUseShouldProcessForStateChangingFunctions' = 1
-        'ScriptShouldProcess' = 1
         'SilentPreference' = 6
     }
 }
