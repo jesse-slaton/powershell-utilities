@@ -1,0 +1,1 @@
+[pscustomobject]@{ X = 1 }

@@ -66,6 +66,8 @@ $script:AnalyzerRules = @(
     'PSAvoidUsingPositionalParameters'
     'PSAvoidUsingEmptyCatchBlock'
     'PSUseShouldProcessForStateChangingFunctions'
+    # Legacy APIs (rule 4, #154).
+    'PSAvoidUsingInvokeExpression'
 )
 
 function Get-TrackedPowerShellFile {
@@ -141,6 +143,8 @@ function Get-LayoutViolation {
     Get-WhitespaceViolation -RepositoryRoot $RepositoryRoot
     Get-HeaderViolation -RepositoryRoot $RepositoryRoot
     Get-AstViolation -RepositoryRoot $RepositoryRoot
+    Get-LegacyViolation -RepositoryRoot $RepositoryRoot
+    Get-BranchingViolation -RepositoryRoot $RepositoryRoot
 }
 
 function Get-WhitespaceViolation {
@@ -161,7 +165,7 @@ function Get-WhitespaceViolation {
     )
 
     foreach ($relative in Get-TrackedPowerShellFile -RepositoryRoot $RepositoryRoot) {
-        $full = Join-Path $RepositoryRoot $relative
+        $full = Join-Path -Path $RepositoryRoot -ChildPath $relative
         $bytes = [System.IO.File]::ReadAllBytes($full)
         $text = [System.Text.Encoding]::UTF8.GetString($bytes)
         # Compare the character, not with StartsWith([char]0xFEFF): on Windows PowerShell 5.1
@@ -389,7 +393,7 @@ function Get-AstViolation {
             continue
         }
 
-        $full = Join-Path $RepositoryRoot $relative
+        $full = Join-Path -Path $RepositoryRoot -ChildPath $relative
         $tokens = $null
         $errors = $null
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($full, [ref]$tokens, [ref]$errors)
@@ -690,6 +694,467 @@ function Get-AstViolation {
     }
 }
 
+function Get-LegacyViolation {
+    <#
+    .SYNOPSIS
+        Reports the rule 4 and rule 5 violations a parser can see: banned legacy APIs, an
+        Invoke-Expression without a justification, PowerShellGet v2 outside the Desktop guard,
+        and a service-point TLS assignment outside it.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string] $RepositoryRoot
+    )
+
+    $replacement = @{
+        'Get-WmiObject'      = 'Get-CimInstance'
+        'Remove-WmiObject'   = 'Remove-CimInstance'
+        'Set-WmiInstance'    = 'Set-CimInstance'
+        'Invoke-WmiMethod'   = 'Invoke-CimMethod'
+        'Register-WmiEvent'  = 'Register-CimIndicationEvent'
+        'wmic'               = 'Get-CimInstance'
+        'reg.exe'            = 'Get-ItemProperty or Set-ItemProperty'
+        'net.exe'            = 'Get-SmbShare and related cmdlets'
+    }
+
+    $isDesktopCondition = {
+        param($Condition)
+
+        # Unwrap parentheses and pipelines until the comparison itself is reached; nested
+        # parentheses expose each other in turn.
+        while ($true) {
+            if ($Condition -is [System.Management.Automation.Language.ParenExpressionAst]) {
+                $Condition = $Condition.Pipeline
+                continue
+            }
+            if ($Condition -is [System.Management.Automation.Language.PipelineAst] -and
+                $Condition.PipelineElements.Count -eq 1 -and
+                $Condition.PipelineElements[0] -is [System.Management.Automation.Language.CommandExpressionAst]) {
+                $Condition = $Condition.PipelineElements[0].Expression
+                continue
+            }
+            break
+        }
+        if ($Condition -isnot [System.Management.Automation.Language.BinaryExpressionAst] -or
+            $Condition.Operator.ToString() -ne 'Ieq') {
+            return $false
+        }
+        $left = $Condition.Left
+        $right = $Condition.Right
+        $isEdition = $false
+        if ($left -is [System.Management.Automation.Language.MemberExpressionAst] -and
+            $left.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
+            $left.Member.Value -eq 'PSEdition' -and
+            $left.Expression -is [System.Management.Automation.Language.VariableExpressionAst] -and
+            $left.Expression.VariablePath.UserPath -eq 'PSVersionTable') {
+            $isEdition = $true
+        }
+        $isDesktop = $false
+        if ($right -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $right.Value -eq 'Desktop') {
+            $isDesktop = $true
+        }
+        ($isEdition -and $isDesktop)
+    }
+
+    $insideDesktopGuard = {
+        param($Node)
+
+        $child = $Node
+        $parent = $Node.Parent
+        while ($parent) {
+            if ($parent -is [System.Management.Automation.Language.IfStatementAst]) {
+                # Only the branch whose own condition tests Desktop is guarded; an else branch
+                # is not, even when a sibling branch tests it.
+                foreach ($clause in $parent.Clauses) {
+                    $inside = $false
+                    if ($child.Extent.StartOffset -ge $clause.Item2.Extent.StartOffset -and $child.Extent.EndOffset -le $clause.Item2.Extent.EndOffset) {
+                        $inside = $true
+                    }
+                    if ($inside -and (& $isDesktopCondition $clause.Item1)) {
+                        return $true
+                    }
+                }
+            }
+            $child = $parent
+            $parent = $parent.Parent
+        }
+        $false
+    }
+
+    foreach ($relative in Get-TrackedPowerShellFile -RepositoryRoot $RepositoryRoot) {
+        $normalized = $relative -replace '\\', '/'
+        if ($normalized -like 'Tests/Fixtures/*') {
+            continue
+        }
+
+        $full = Join-Path -Path $RepositoryRoot -ChildPath $relative
+        $tokens = $null
+        $errors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($full, [ref]$tokens, [ref]$errors)
+
+        $commentLine = [System.Collections.Generic.HashSet[int]]::new()
+        foreach ($token in $tokens) {
+            if ($token.Kind.ToString() -eq 'Comment') {
+                $null = $commentLine.Add($token.Extent.EndLineNumber)
+            }
+        }
+
+        foreach ($command in $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+            $name = $command.GetCommandName()
+            if (-not $name) {
+                continue
+            }
+            $name = if ($name -match '\\') { ($name -split '\\')[-1] } else { $name }
+
+            if ($replacement.ContainsKey($name)) {
+                [pscustomobject]@{
+                    Path    = $normalized
+                    Line    = $command.Extent.StartLineNumber
+                    Rule    = 'LegacyApi'
+                    Message = "$name is banned; use $($replacement[$name])"
+                }
+            }
+
+            if ($name -eq 'New-Object') {
+                $typeName = $null
+                for ($index = 1; $index -lt $command.CommandElements.Count; $index++) {
+                    $element = $command.CommandElements[$index]
+                    if ($element -is [System.Management.Automation.Language.CommandParameterAst] -and
+                        $element.ParameterName -match '^(TypeName|Type)$') {
+                        if ($element.Argument) {
+                            $typeName = $element.Argument.Extent.Text.Trim("'", '"')
+                        } elseif ($index + 1 -lt $command.CommandElements.Count) {
+                            $typeName = $command.CommandElements[$index + 1].Extent.Text.Trim("'", '"')
+                        }
+                    }
+                }
+                if (-not $typeName -and $command.CommandElements.Count -gt 1) {
+                    $typeName = $command.CommandElements[1].Extent.Text.Trim("'", '"')
+                }
+                if ($typeName -match 'WebClient|HttpWebRequest') {
+                    [pscustomobject]@{
+                        Path    = $normalized
+                        Line    = $command.Extent.StartLineNumber
+                        Rule    = 'LegacyApi'
+                        Message = "New-Object $typeName is superseded; use Invoke-RestMethod or Invoke-WebRequest"
+                    }
+                }
+                $pipeline = $command.Parent
+                $addsMember = $false
+                if ($pipeline -is [System.Management.Automation.Language.PipelineAst]) {
+                    $addsMember = @($pipeline.PipelineElements | Where-Object {
+                            $_ -is [System.Management.Automation.Language.CommandAst] -and
+                            $_.GetCommandName() -eq 'Add-Member'
+                        }).Count -gt 0
+                }
+                if ($typeName -match '^PSObject$|^PSCustomObject$' -and $addsMember) {
+                    [pscustomobject]@{
+                        Path    = $normalized
+                        Line    = $command.Extent.StartLineNumber
+                        Rule    = 'LegacyApi'
+                        Message = 'New-Object PSObject with Add-Member is banned; use a [pscustomobject] literal'
+                    }
+                }
+            }
+
+            if ($name -eq 'Invoke-Expression' -and -not (Test-InvokeExpressionJustified -Node $command)) {
+                [pscustomobject]@{
+                    Path    = $normalized
+                    Line    = $command.Extent.StartLineNumber
+                    Rule    = 'LegacyApi'
+                    Message = 'Invoke-Expression needs a SuppressMessage attribute with a non-empty Justification'
+                }
+            }
+
+            if ($name -match '^(Install-Module|Find-Module|Update-Module)$') {
+                if (-not (& $insideDesktopGuard $command)) {
+                    [pscustomobject]@{
+                        Path    = $normalized
+                        Line    = $command.Extent.StartLineNumber
+                        Rule    = 'PowerShellGetV2'
+                        Message = "$name is PowerShellGet v2; use Install-PSResource unless this is the Desktop fallback"
+                    }
+                }
+            }
+
+            if ($name -match '^(Install-PackageProvider|Register-PSRepository)$') {
+                [pscustomobject]@{
+                    Path    = $normalized
+                    Line    = $command.Extent.StartLineNumber
+                    Rule    = 'PowerShellGetV2'
+                    Message = "$name bootstraps package management and is banned"
+                }
+            }
+        }
+
+        foreach ($type in $ast.FindAll({ param($node)
+                    $node -is [System.Management.Automation.Language.TypeExpressionAst] -or
+                    $node -is [System.Management.Automation.Language.TypeConstraintAst]
+                }, $true)) {
+            $typeName = $type.TypeName.Name
+            if ($typeName -match '^(wmi|wmiclass|wmisearcher)$') {
+                [pscustomobject]@{
+                    Path    = $normalized
+                    Line    = $type.Extent.StartLineNumber
+                    Rule    = 'LegacyApi'
+                    Message = "[$typeName] is banned; use the CIM cmdlets"
+                }
+            }
+            if ($typeName -match '^(System\.Net\.WebClient|Net\.WebClient|System\.Net\.HttpWebRequest|Net\.HttpWebRequest)$') {
+                [pscustomobject]@{
+                    Path    = $normalized
+                    Line    = $type.Extent.StartLineNumber
+                    Rule    = 'LegacyApi'
+                    Message = "[$typeName] is superseded; use Invoke-RestMethod or Invoke-WebRequest"
+                }
+            }
+        }
+
+        foreach ($node in $ast.FindAll({ param($inner)
+                    $inner -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
+                    $inner.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $inner.Member.Value -eq 'LoadWithPartialName'
+                }, $true)) {
+            [pscustomobject]@{
+                Path    = $normalized
+                Line    = $node.Extent.StartLineNumber
+                Rule    = 'LegacyApi'
+                Message = '[Reflection.Assembly]::LoadWithPartialName is banned; use Add-Type -AssemblyName'
+            }
+        }
+
+        foreach ($node in $ast.FindAll({ param($inner)
+                    $inner -is [System.Management.Automation.Language.AssignmentStatementAst] -and
+                    $inner.Left -is [System.Management.Automation.Language.MemberExpressionAst] -and
+                    $inner.Left.Expression -is [System.Management.Automation.Language.TypeExpressionAst] -and
+                    $inner.Left.Expression.TypeName.Name -match 'ServicePointManager' -and
+                    $inner.Left.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $inner.Left.Member.Value -eq 'SecurityProtocol'
+                }, $true)) {
+            if (-not (& $insideDesktopGuard $node)) {
+                [pscustomobject]@{
+                    Path    = $normalized
+                    Line    = $node.Extent.StartLineNumber
+                    Rule    = 'TlsAssignment'
+                    Message = 'a process-wide TLS change outside the Desktop fallback branch'
+                }
+            }
+        }
+    }
+}
+
+function Get-BranchingViolation {
+    <#
+    .SYNOPSIS
+        Reports the rule 13 violations: an if/elseif chain of three or more -eq tests on one
+        variable, a switch without default, a missing break or continue in an overlapping
+        switch case, and duplicate constant labels.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string] $RepositoryRoot
+    )
+
+    foreach ($relative in Get-TrackedPowerShellFile -RepositoryRoot $RepositoryRoot) {
+        $normalized = $relative -replace '\\', '/'
+        if ($normalized -like 'Tests/Fixtures/*') {
+            continue
+        }
+
+        $full = Join-Path -Path $RepositoryRoot -ChildPath $relative
+        $tokens = $null
+        $errors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($full, [ref]$tokens, [ref]$errors)
+
+        $fallthrough = [System.Collections.Generic.HashSet[int]]::new()
+        foreach ($token in $tokens) {
+            if ($token.Kind.ToString() -eq 'Comment' -and $token.Text -match '#\s*switch-fallthrough:\s*\S') {
+                $null = $fallthrough.Add($token.Extent.EndLineNumber)
+            }
+        }
+
+        foreach ($statement in $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.IfStatementAst] }, $true)) {
+            if ($statement.Parent -is [System.Management.Automation.Language.IfStatementAst]) {
+                continue
+            }
+
+            # An if/elseif chain is one IfStatementAst whose Clauses hold every branch condition.
+            # A condition that combines several comparisons with -and/-or is not a chain.
+            $comparison = @{}
+            foreach ($clause in $statement.Clauses) {
+                $condition = $clause.Item1
+                if ($condition -is [System.Management.Automation.Language.PipelineAst] -and
+                    $condition.PipelineElements.Count -eq 1 -and
+                    $condition.PipelineElements[0] -is [System.Management.Automation.Language.CommandExpressionAst]) {
+                    $condition = $condition.PipelineElements[0].Expression
+                }
+                if ($condition -isnot [System.Management.Automation.Language.BinaryExpressionAst] -or
+                    $condition.Operator.ToString() -ne 'Ieq' -or
+                    $condition.Left -isnot [System.Management.Automation.Language.VariableExpressionAst]) {
+                    continue
+                }
+                if ($condition.Right -isnot [System.Management.Automation.Language.StringConstantExpressionAst] -and
+                    $condition.Right -isnot [System.Management.Automation.Language.ConstantExpressionAst]) {
+                    continue
+                }
+                $name = $condition.Left.VariablePath.UserPath
+                if (-not $comparison.ContainsKey($name)) {
+                    $comparison[$name] = 0
+                }
+                $comparison[$name]++
+            }
+
+            foreach ($name in $comparison.Keys) {
+                if ($comparison[$name] -ge 3) {
+                    [pscustomobject]@{
+                        Path    = $normalized
+                        Line    = $statement.Extent.StartLineNumber
+                        Rule    = 'IfChain'
+                        Message = "three or more -eq tests on `$$name; use switch"
+                    }
+                }
+            }
+        }
+
+        $clauseItem = {
+            param($Clause)
+            if ($Clause.PSObject.Properties.Name -contains 'Item1') { $Clause.Item1 } else { $Clause.Item }
+        }
+        $clauseBody = {
+            param($Clause)
+            if ($Clause.PSObject.Properties.Name -contains 'Item2') { $Clause.Item2 } else { $Clause.Body }
+        }
+
+        foreach ($statement in $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.SwitchStatementAst] }, $true)) {
+            $clauses = @($statement.Clauses)
+
+            # PowerShell 7 names it Default; Windows PowerShell 5.1 named it DefaultClause.
+            $defaultProperty = $statement.PSObject.Properties['Default']
+            if (-not $defaultProperty) {
+                $defaultProperty = $statement.PSObject.Properties['DefaultClause']
+            }
+            $hasDefault = $defaultProperty -and $null -ne $defaultProperty.Value
+            if (-not $hasDefault) {
+                [pscustomobject]@{
+                    Path    = $normalized
+                    Line    = $statement.Extent.StartLineNumber
+                    Rule    = 'SwitchNoDefault'
+                    Message = 'switch without a default clause'
+                }
+            }
+
+            $labels = [System.Collections.Generic.List[string]]::new()
+            foreach ($clause in $clauses) {
+                $item = & $clauseItem $clause
+                if ($null -eq $item) {
+                    continue
+                }
+                if ($item -is [System.Management.Automation.Language.StringConstantExpressionAst] -or
+                    $item -is [System.Management.Automation.Language.ConstantExpressionAst]) {
+                    # The switch compares by value, case-insensitively unless -CaseSensitive.
+                    $label = [string]$item.Value
+                    if ($statement.Flags.ToString() -notmatch 'CaseSensitive|Regex|Wildcard') {
+                        $label = $label.ToLowerInvariant()
+                    }
+                    if ($labels -ccontains $label) {
+                        [pscustomobject]@{
+                            Path    = $normalized
+                            Line    = $item.Extent.StartLineNumber
+                            Rule    = 'SwitchDuplicateLabel'
+                            Message = "duplicate case label $label"
+                        }
+                    }
+                    $labels.Add($label)
+                }
+            }
+
+            $overlapping = $statement.Flags.ToString() -match 'Regex|Wildcard'
+            if (-not $overlapping) {
+                $overlapping = @($clauses | Where-Object {
+                        (& $clauseItem $_) -is [System.Management.Automation.Language.ScriptBlockExpressionAst]
+                    }).Count -gt 0
+            }
+            if (-not $overlapping) {
+                continue
+            }
+
+            foreach ($clause in $clauses) {
+                $labelItem = & $clauseItem $clause
+                if ($null -eq $labelItem) {
+                    continue
+                }
+                $block = & $clauseBody $clause
+                $body = @($block.Statements)
+                $clauseLine = $labelItem.Extent.StartLineNumber
+                $last = $body | Select-Object -Last 1
+                $ends = $false
+                if ($last -is [System.Management.Automation.Language.BreakStatementAst] -or $last -is [System.Management.Automation.Language.ContinueStatementAst]) {
+                    $ends = $true
+                }
+                $commented = $fallthrough.Contains($clauseLine) -or $fallthrough.Contains($clauseLine - 1)
+                if (-not $ends -and -not $commented) {
+                    [pscustomobject]@{
+                        Path    = $normalized
+                        Line    = $clauseLine
+                        Rule    = 'SwitchCaseFallthrough'
+                        Message = 'an overlapping switch case must end with break or continue, or carry a # switch-fallthrough reason'
+                    }
+                }
+            }
+        }
+    }
+}
+
+function Test-InvokeExpressionJustified {
+    <#
+    .SYNOPSIS
+        Reports whether the enclosing function or script carries a SuppressMessage attribute
+        with a non-empty Justification.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        $Node
+    )
+
+    $parent = $Node.Parent
+    while ($parent) {
+        if ($parent -is [System.Management.Automation.Language.FunctionDefinitionAst] -or
+            $parent -is [System.Management.Automation.Language.ScriptBlockAst]) {
+            $attributes = @()
+            if ($parent -is [System.Management.Automation.Language.FunctionDefinitionAst]) {
+                # A function carries its param block on the body, not on the definition node.
+                if ($parent.Body.ParamBlock) {
+                    $attributes += $parent.Body.ParamBlock.Attributes
+                }
+            } elseif ($parent.ParamBlock) {
+                $attributes += $parent.ParamBlock.Attributes
+            }
+            foreach ($attribute in $attributes) {
+                if ($attribute.TypeName.Name -notmatch 'SuppressMessageAttribute$') {
+                    continue
+                }
+                $ruleName = @($attribute.PositionalArguments | Select-Object -First 1)
+                $namesInvokeExpression = $false
+                if ($ruleName.Count -gt 0 -and $ruleName[0] -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $ruleName[0].Value -eq 'PSAvoidUsingInvokeExpression') {
+                    $namesInvokeExpression = $true
+                }
+                if (-not $namesInvokeExpression) {
+                    continue
+                }
+                $justification = @($attribute.NamedArguments | Where-Object { $_.ArgumentName -eq 'Justification' })
+                if ($justification.Count -gt 0 -and
+                    $justification[0].Argument -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
+                    $justification[0].Argument.Value.Trim().Length -gt 0) {
+                    return $true
+                }
+            }
+        }
+        $parent = $parent.Parent
+    }
+    $false
+}
+
 function Get-HeaderViolation {
     <#
     .SYNOPSIS
@@ -713,7 +1178,7 @@ function Get-HeaderViolation {
             continue
         }
 
-        $full = Join-Path $RepositoryRoot $relative
+        $full = Join-Path -Path $RepositoryRoot -ChildPath $relative
         $tokens = $null
         $errors = $null
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($full, [ref]$tokens, [ref]$errors)
@@ -771,7 +1236,7 @@ function Get-StandardsBaseline {
         [string] $RepositoryRoot
     )
 
-    $file = Join-Path $RepositoryRoot 'Tests/StandardsBaseline.psd1'
+    $file = Join-Path -Path $RepositoryRoot -ChildPath 'Tests/StandardsBaseline.psd1'
     if (-not (Test-Path -LiteralPath $file)) {
         throw "Baseline not found: $file"
     }

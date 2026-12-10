@@ -87,5 +87,11 @@
         PSUseApprovedVerbs         = @{
             Enable = $true
         }
+        # Reported at Warning by the rule itself; the gate fails on any finding from the rules it
+        # runs, so it is an error there even though PSScriptAnalyzer settings cannot promote a
+        # rule's severity.
+        PSAvoidUsingInvokeExpression = @{
+            Enable = $true
+        }
     }
 }

@@ -212,6 +212,7 @@
     'Scripts/ActiveDirectory/GetLastComputerPolicyRefresh.ps1' = @{
         'MissingParamBlock' = 1
         'MissingRequires' = 1
+        'SwitchCaseFallthrough' = 2
     }
     'Scripts/Application/RemoveTableauDesktop.ps1' = @{
         'MissingParamBlock' = 1
@@ -219,6 +220,7 @@
         'PSAvoidUsingWriteHost' = 1
         'ScriptShouldProcess' = 1
         'SilentPreference' = 1
+        'SwitchCaseFallthrough' = 1
     }
     'Scripts/Development/Test-Threatpulse.ps1' = @{
         'MissingParamBlock' = 1
@@ -355,6 +357,7 @@
     'Scripts/Office/Get-PowerShellType.ps1' = @{
         'MissingParamBlock' = 1
         'MissingRequires' = 1
+        'SwitchNoDefault' = 1
     }
     'Scripts/Office/Test-Command.ps1' = @{
         'MissingParamBlock' = 1
@@ -381,6 +384,7 @@
     'Scripts/System/Get-WMIActivityTrace.ps1' = @{
         'MissingParamBlock' = 1
         'MissingRequires' = 1
+        'PowerShellGetV2' = 1
         'PSAvoidUsingEmptyCatchBlock' = 5
         'PSUseConsistentIndentation' = 1
         'ScriptShouldProcess' = 1
@@ -389,8 +393,10 @@
         'MissingExit' = 1
         'MissingParamBlock' = 1
         'MissingRequires' = 1
+        'PowerShellGetV2' = 1
         'ScriptShouldProcess' = 1
         'SilentPreference' = 2
+        'TlsAssignment' = 1
     }
     'Scripts/System/RemoveWSUSSettings.ps1' = @{
         'MissingParamBlock' = 1
@@ -412,6 +418,7 @@
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'PositionalArgument' = 1
+        'PowerShellGetV2' = 2
         'PSAvoidUsingWriteHost' = 11
         'PSUseShouldProcessForStateChangingFunctions' = 1
         'SilentPreference' = 1
@@ -428,11 +435,13 @@
     }
     'Tests/Install-TestDependencies.ps1' = @{
         'PositionalArgument' = 2
+        'PowerShellGetV2' = 1
         'PSAvoidUsingWriteHost' = 2
         'SilentPreference' = 2
     }
     'Tests/Install-TestDependencies.Tests.ps1' = @{
         'PositionalArgument' = 1
+        'SwitchNoDefault' = 2
     }
     'Tests/Modules.Tests.ps1' = @{
         'PositionalArgument' = 11
@@ -449,7 +458,7 @@
         'PositionalArgument' = 30
     }
     'Tests/Test-PowerShellStandards.ps1' = @{
-        'PositionalArgument' = 5
+        'PositionalArgument' = 1
         'SilentPreference' = 1
     }
     'Tests/TestHelpers.psm1' = @{
@@ -482,6 +491,9 @@
     'Tests/Unit/PathRepair.Tests.ps1' = @{
         'PositionalArgument' = 19
         'SilentPreference' = 23
+    }
+    'Tests/Unit/PSWindowsUpdateModule-Package.Tests.ps1' = @{
+        'TlsAssignment' = 4
     }
     'Tests/Unit/SecurityPosture.Tests.ps1' = @{
         'PositionalArgument' = 4

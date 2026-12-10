@@ -146,9 +146,11 @@ loads whichever assembly version it finds first.
 
 How it is checked:
 
-- Custom AST rule that names the replacement (planned, #154).
-- `Invoke-Expression`: PSScriptAnalyzer `PSAvoidUsingInvokeExpression` at Error (planned, #154),
-  plus the custom #154 rule that rejects a suppression with an empty or missing `Justification`.
+- A custom AST rule that names the replacement, run by `Tests/Test-PowerShellStandards.ps1`
+  (#154). It covers the WMI cmdlets, the `[wmi]`, `[wmiclass]` and `[wmisearcher]` accelerators,
+  `WebClient` and `HttpWebRequest`, and `LoadWithPartialName`.
+- `Invoke-Expression`: PSScriptAnalyzer `PSAvoidUsingInvokeExpression`, plus a custom rule that
+  accepts it only with a `SuppressMessage` attribute carrying a non-empty `Justification`.
 
 ## 5. Module management
 
@@ -186,10 +188,10 @@ Why: PSResourceGet is the maintained successor to PowerShellGet v2 and ships wit
 PowerShell. The v2 bootstraps change machine-wide package and repository state, and a global TLS
 change affects every other script in the session.
 
-How it is checked: custom AST rule flagging a PowerShellGet v2 call outside a `PSEdition -eq
-'Desktop'` guard, the NuGet and `Register-PSRepository` bootstraps, and a
-`[Net.ServicePointManager]::SecurityProtocol` assignment outside the `Desktop` fallback branch
-(planned, #154).
+How it is checked: custom AST rules in `Tests/Test-PowerShellStandards.ps1` (#154) flag a
+PowerShellGet v2 call outside a `PSEdition -eq 'Desktop'` guard, the NuGet and
+`Register-PSRepository` bootstraps, and a `[Net.ServicePointManager]::SecurityProtocol`
+assignment outside the `Desktop` fallback branch.
 
 ## 6. Aliases and positional parameters
 
@@ -450,10 +452,10 @@ Why: a `switch` states "one value, many cases" directly, and the required `defau
 mistyped value from falling through without any effect. The `break`/`continue` rules exist because
 overlapping cases otherwise run together, which is rarely intended.
 
-How it is checked: custom AST rules for an `if` chain of 3 or more `-eq` tests on one variable, a
-`switch` with no `default`, a missing `break` or `continue` in an overlapping switch (unless the
-non-empty `# switch-fallthrough:` comment is present), and duplicate constant labels (planned,
-#154).
+How it is checked: custom AST rules in `Tests/Test-PowerShellStandards.ps1` (#154) for an `if`
+chain of 3 or more `-eq` tests on one variable, a `switch` with no `default`, a missing `break`
+or `continue` in an overlapping switch (unless the non-empty `# switch-fallthrough:` comment is
+present), and duplicate constant labels.
 
 ## 14. Enforcement
 
@@ -480,8 +482,9 @@ These already run and enforce part of this standard:
 - `Tests/Encoding.Tests.ps1`: tracked `.ps1`, `.psm1` and `.psd1` files are valid UTF-8, never
   UTF-16 (rule 12).
 - `Tests/Test-PowerShellStandards.ps1`: the layout rules (2 and 10), the line-ending rules (12),
-  and the output, alias, error, ShouldProcess and header rules (3, 6, 7 and 8), with
-  `Tests/StandardsBaseline.psd1` holding the violations that predate them (#152, #153).
+  the output, alias, error, ShouldProcess and header rules (3, 6, 7 and 8), and the legacy API,
+  module management and branching rules (4, 5 and 13), with `Tests/StandardsBaseline.psd1`
+  holding the violations that predate them (#152, #153, #154).
 - `Tests/Repository.Tests.ps1`: no script loads a dependency from a working-directory-relative
   path (a related load-safety rule, #120, not one of the 14 numbered rules).
 - `Tests/Modules.Tests.ps1`: the module layout standard (#40).
