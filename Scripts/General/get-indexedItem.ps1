@@ -228,7 +228,7 @@ Function Get-IndexedItem {
 
     #Finally we get to run the query: result comes back in a dataSet with 1 or more Datatables. Process each dataRow in the first (only) table
     write-debug $sql
-    $adapter = new-object system.data.oledb.oleDBDataadapter -argumentlist $sql, "Provider=Search.CollatorDSO;Extended Properties=’Application=Windows’;"
+    $adapter = new-object system.data.oledb.oleDBDataadapter -argumentlist $sql, "Provider=Search.CollatorDSO;Extended Properties='Application=Windows';"
     $ds = new-object system.data.dataset
     if ($adapter.Fill($ds)) {
         foreach ($row in $ds.Tables[0]) {
