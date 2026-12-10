@@ -1,0 +1,210 @@
+#Requires -Version 5.1
+Set-StrictMode -Version 3.0
+# Behavior tests for Modules/SearchableLog. The module is imported (it only defines functions and
+# holds no state until Initialize-LogSession), and every file write goes to $TestDrive.
+
+BeforeAll {
+    $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+    Import-Module (Join-Path -Path $repoRoot -ChildPath 'Modules/SearchableLog/SearchableLog.psd1') -Force
+
+    function New-LogTestDirectory {
+        $directory = Join-Path -Path $TestDrive -ChildPath ([guid]::NewGuid().ToString('N'))
+        $null = New-Item -ItemType Directory -Path $directory
+        $directory
+    }
+}
+
+AfterAll {
+    Close-LogSession
+    # A failed earlier import leaves nothing to remove; that is not an error here.
+    Remove-Module -Name SearchableLog -Force -ErrorAction SilentlyContinue
+}
+
+Describe 'Format-LogText' {
+    It 'keeps ASCII text unchanged' {
+        Format-LogText -Text 'plain ASCII 123 - ok' | Should -Be 'plain ASCII 123 - ok'
+    }
+
+    It 'maps <Name> to <Expected>' -ForEach @(
+        @{ Name = 'a right single quote'; Text = "don$([char]0x2019)t"; Expected = "don't" }
+        @{ Name = 'a left single quote'; Text = "$([char]0x2018)quoted$([char]0x2019)"; Expected = "'quoted'" }
+        @{ Name = 'a left double quote'; Text = "$([char]0x201C)x"; Expected = '"x' }
+        @{ Name = 'a right double quote'; Text = "x$([char]0x201D)"; Expected = 'x"' }
+        @{ Name = 'an en dash'; Text = "1$([char]0x2013)2"; Expected = '1-2' }
+        @{ Name = 'an em dash'; Text = "a$([char]0x2014)b"; Expected = 'a-b' }
+        @{ Name = 'a no-break space'; Text = "a$([char]0x00A0)b"; Expected = 'a b' }
+        @{ Name = 'a zero-width space'; Text = "a$([char]0x200B)b"; Expected = 'ab' }
+        @{ Name = 'a zero-width joiner'; Text = "a$([char]0x200D)b"; Expected = 'ab' }
+        @{ Name = 'a word joiner'; Text = "a$([char]0x2060)b"; Expected = 'ab' }
+        @{ Name = 'a right-to-left override'; Text = "a$([char]0x202E)b"; Expected = 'ab' }
+        @{ Name = 'a left-to-right isolate'; Text = "a$([char]0x2066)b"; Expected = 'ab' }
+        @{ Name = 'a byte-order mark'; Text = "a$([char]0xFEFF)b"; Expected = 'ab' }
+        @{ Name = 'a tab'; Text = "a`tb"; Expected = "a`tb" }
+    ) {
+        Format-LogText -Text $Text | Should -Be $Expected
+    }
+
+    It 'escapes a non-ASCII character as \uXXXX' {
+        Format-LogText -Text ('cafe' + [char]0x00E9) | Should -Be 'cafe\u00E9'
+    }
+
+    It 'escapes an emoji as \UXXXXXXXX' {
+        Format-LogText -Text ('a ' + [char]::ConvertFromUtf32(0x1F600) + ' b') | Should -Be 'a \U0001F600 b'
+    }
+
+    It 'escapes a control character so the result stays one line' {
+        Format-LogText -Text "a`r`nb" | Should -Be 'a\u000D\u000Ab'
+    }
+
+    It 'returns an empty string for empty input' {
+        Format-LogText -Text '' | Should -Be ''
+    }
+
+    It 'returns only ASCII for a mixed message' {
+        $mixed = "It$([char]0x2019)s $([char]::ConvertFromUtf32(0x1F600)) and $([char]0x00E9)"
+        Format-LogText -Text $mixed | Should -Match '^[\x00-\x7F]*$'
+    }
+}
+
+Describe 'Format-StatusMark' {
+    It 'returns the ASCII word with -Ascii for <Status>' -ForEach @(
+        @{ Status = 'Ok'; Expected = '[OK]' }
+        @{ Status = 'Fail'; Expected = '[FAIL]' }
+        @{ Status = 'Warn'; Expected = '[WARN]' }
+    ) {
+        Format-StatusMark -Status $Status -Ascii | Should -Be $Expected
+    }
+
+    It 'returns the glyph with -Glyph for <Status>' -ForEach @(
+        @{ Status = 'Ok'; Expected = [string][char]0x2713 }
+        @{ Status = 'Fail'; Expected = [string][char]0x2717 }
+        @{ Status = 'Warn'; Expected = '!' }
+    ) {
+        Format-StatusMark -Status $Status -Glyph | Should -Be $Expected
+    }
+
+    It 'uses the ASCII word when NO_GLYPHS is set' {
+        $previous = $env:NO_GLYPHS
+        try {
+            $env:NO_GLYPHS = '1'
+            Format-StatusMark -Status Ok | Should -Be '[OK]'
+        } finally {
+            $env:NO_GLYPHS = $previous
+        }
+    }
+}
+
+Describe 'Write-Log and the session' {
+    AfterEach {
+        Close-LogSession
+    }
+
+    It 'throws when no session has started' {
+        Close-LogSession
+        { Write-Log -Message 'orphan' } | Should -Throw '*Initialize-LogSession*'
+    }
+
+    It 'writes one entry in the documented layout' {
+        $directory = New-LogTestDirectory
+        $session = Initialize-LogSession -Source 'Get-Probe' -Directory $directory
+
+        Write-Log -Message 'started' -Level Info
+
+        $lines = @(Get-Content -LiteralPath $session.Path)
+        $lines.Count | Should -Be 1
+        $lines[0] | Should -Match '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} \[INFO\] Get-Probe started$'
+    }
+
+    It 'splits a multi-line message into one entry per line and skips blank lines' {
+        $directory = New-LogTestDirectory
+        $session = Initialize-LogSession -Source 'Get-Probe' -Directory $directory
+
+        Write-Log -Message "first`n`nsecond" -Level Info
+
+        $lines = @(Get-Content -LiteralPath $session.Path)
+        $lines.Count | Should -Be 2
+        $lines[0] | Should -Match ' first$'
+        $lines[1] | Should -Match ' second$'
+    }
+
+    It 'sanitizes the message in the file' {
+        $directory = New-LogTestDirectory
+        $session = Initialize-LogSession -Source 'Get-Probe' -Directory $directory
+
+        Write-Log -Message ("don$([char]0x2019)t " + [char]::ConvertFromUtf32(0x1F600)) -Level Info
+
+        (Get-Content -LiteralPath $session.Path) | Should -Match "don't \\U0001F600"
+    }
+
+    It 'drops a level below the session minimum' {
+        $directory = New-LogTestDirectory
+        $session = Initialize-LogSession -Source 'Get-Probe' -Directory $directory -MinimumLevel Info
+
+        Write-Log -Message 'debug detail' -Level Debug
+        Write-Log -Message 'warning detail' -Level Warn
+
+        $lines = @(Get-Content -LiteralPath $session.Path)
+        $lines.Count | Should -Be 1
+        $lines[0] | Should -Match '\[WARN\]'
+    }
+
+    It 'writes pure ASCII with no byte order mark' {
+        $directory = New-LogTestDirectory
+        $session = Initialize-LogSession -Source 'Get-Probe' -Directory $directory
+
+        Write-Log -Message ("cafe" + [char]0x00E9) -Level Info
+
+        $bytes = [System.IO.File]::ReadAllBytes($session.Path)
+        @($bytes | Where-Object { $_ -gt 0x7F }) | Should -BeNullOrEmpty
+        ($bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) | Should -BeFalse
+    }
+
+    It 'defaults to a Logs folder under the given directory' {
+        $directory = New-LogTestDirectory
+        $session = Initialize-LogSession -Source 'Get-Probe' -Directory $directory
+
+        $session.Path | Should -Be (Join-Path -Path (Join-Path -Path $directory -ChildPath 'Logs') -ChildPath 'Get-Probe.log')
+    }
+
+    It 'rotates to a single backup at the size cap' {
+        $directory = New-LogTestDirectory
+        $session = Initialize-LogSession -Source 'Get-Probe' -Directory $directory -MaxBytes 100
+
+        foreach ($index in 1..6) {
+            Write-Log -Message ('entry number {0} with some padding to reach the cap' -f $index) -Level Info
+        }
+
+        Test-Path -LiteralPath ('{0}.1' -f $session.Path) -PathType Leaf | Should -BeTrue
+        @(Get-Content -LiteralPath $session.Path).Count | Should -BeGreaterThan 0
+    }
+
+    It 'warns once and keeps running when the log cannot be written' {
+        $directory = New-LogTestDirectory
+        $blocked = Join-Path -Path $directory -ChildPath 'blocked'
+        $null = New-Item -ItemType Directory -Path $blocked
+        $session = Initialize-LogSession -Source 'Get-Probe' -Path $blocked
+
+        $warnings = @()
+        $warnings += Write-Log -Message 'first' -Level Info 3>&1
+        $warnings += Write-Log -Message 'second' -Level Info 3>&1
+
+        @($warnings | Where-Object { $_ -is [System.Management.Automation.WarningRecord] }).Count | Should -Be 1
+    }
+
+    It 'writes a warning entry to the warning stream' {
+        $directory = New-LogTestDirectory
+        $null = Initialize-LogSession -Source 'Get-Probe' -Directory $directory
+
+        $warnings = @(Write-Log -Message 'disk low' -Level Warn 3>&1)
+
+        @($warnings | Where-Object { $_ -is [System.Management.Automation.WarningRecord] }).Count | Should -Be 1
+    }
+
+    It 'clears the session on Close-LogSession' {
+        $directory = New-LogTestDirectory
+        $null = Initialize-LogSession -Source 'Get-Probe' -Directory $directory
+        Close-LogSession
+
+        { Write-Log -Message 'after stop' } | Should -Throw '*Initialize-LogSession*'
+    }
+}

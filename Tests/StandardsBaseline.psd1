@@ -180,6 +180,31 @@
         'MissingRequires' = 1
         'MissingStrictMode' = 1
     }
+    'Modules/SearchableLog/Private/LogState.ps1' = @{
+        'FileName' = 1
+        'MissingParamBlock' = 1
+        'MissingStrictMode' = 1
+    }
+    'Modules/SearchableLog/Public/Close-LogSession.ps1' = @{
+        'MissingParamBlock' = 1
+        'MissingStrictMode' = 1
+    }
+    'Modules/SearchableLog/Public/Format-LogText.ps1' = @{
+        'MissingParamBlock' = 1
+        'MissingStrictMode' = 1
+    }
+    'Modules/SearchableLog/Public/Format-StatusMark.ps1' = @{
+        'MissingParamBlock' = 1
+        'MissingStrictMode' = 1
+    }
+    'Modules/SearchableLog/Public/Initialize-LogSession.ps1' = @{
+        'MissingParamBlock' = 1
+        'MissingStrictMode' = 1
+    }
+    'Modules/SearchableLog/Public/Write-Log.ps1' = @{
+        'MissingParamBlock' = 1
+        'MissingStrictMode' = 1
+    }
     'Modules/SecurityPosture/Private/BitLockerHelpers.ps1' = @{
         'FileName' = 1
         'HelpGrade' = 3

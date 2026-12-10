@@ -90,6 +90,9 @@ Rule: `Write-Host` is banned.
 - Diagnostics go to `Write-Verbose`.
 - Problems go to `Write-Warning` or `Write-Error`.
 - Long runs report with `Write-Progress`.
+- Logs go through `Modules/SearchableLog`: `Initialize-LogSession` then `Write-Log`. It writes one
+  plain-ASCII line per entry to a file and the matching stream. `Start-Transcript` is allowed only
+  for interactive troubleshooting, because a transcript copies console text unfiltered.
 
 ```powershell
 Write-Host "Found $count disks"                      # bad
@@ -102,7 +105,9 @@ output, and a script that prints instead of returning objects cannot be composed
 commands. Separate streams let the caller choose what to see.
 
 How it is checked: PSScriptAnalyzer `PSAvoidUsingWriteHost`, run by
-`Tests/Test-PowerShellStandards.ps1` (#153).
+`Tests/Test-PowerShellStandards.ps1` (#153). For log content, `Tests/TextCharacters.Tests.ps1`
+rejects non-ASCII in tracked files, and `Tests/Unit/SearchableLog.Tests.ps1` pins the entry layout,
+the sanitizer, the stream mapping and the rotation (#193, #194).
 
 ## 4. Legacy APIs
 
