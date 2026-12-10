@@ -207,7 +207,7 @@
         'MissingRequires' = 1
         'PositionalArgument' = 1
         'PSAvoidUsingCmdletAliases' = 7
-        'SilentPreference' = 6
+        'SilentPreference' = 12
     }
     'Scripts/ActiveDirectory/GetLastComputerPolicyRefresh.ps1' = @{
         'MissingParamBlock' = 1

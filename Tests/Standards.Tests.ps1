@@ -466,6 +466,30 @@ Describe 'PowerShell standards: output, aliases, errors and headers' {
         Get-RuleFromFixture -Fixture $Fixture -Check 'Get-HeaderViolation' | Should -Contain 'MissingRequires'
     }
 
+    It 'resolves a switch prefix before counting positionals in <Fixture>' -ForEach @(
+        @{ Fixture = 'Positional.AliasPrefix.Bad.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Contain 'PositionalArgument'
+    }
+
+    It 'counts positionals for an alias in <Fixture>' -ForEach @(
+        @{ Fixture = 'Positional.Alias.Bad.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Contain 'PositionalArgument'
+    }
+
+    It 'flags a whole-variable defaults hashtable in <Fixture>' -ForEach @(
+        @{ Fixture = 'SilentDefault.Hashtable.Bad.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Contain 'SilentPreference'
+    }
+
+    It 'ignores a state change inside a nested function in <Fixture>' -ForEach @(
+        @{ Fixture = 'NestedFunction.Good.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Not -Contain 'ScriptShouldProcess'
+    }
+
     It 'flags <Fixture> without a top-level exit' -ForEach @(
         @{ Fixture = 'NoExit-Sensor.ps1' }
     ) {

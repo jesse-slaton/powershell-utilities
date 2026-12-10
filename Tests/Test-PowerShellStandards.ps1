@@ -274,16 +274,61 @@ function Get-AstViolation {
 
     # Whether a named parameter is a switch decides if the element after it is its value or a
     # positional argument. The AST alone cannot tell; the command metadata can.
+    $commandCache = @{}
     $switchCache = @{}
+    $getCommandMetadata = {
+        param([string] $CommandName)
+
+        if ([string]::IsNullOrWhiteSpace($CommandName)) {
+            return $null
+        }
+        if (-not $commandCache.ContainsKey($CommandName)) {
+            $commandCache[$CommandName] = Get-Command -Name $CommandName -ErrorAction SilentlyContinue
+        }
+        $commandCache[$CommandName]
+    }
+
+    $isPowerShellCommand = {
+        param([string] $CommandName)
+
+        # The Pester DSL takes positional arguments that cannot be named.
+        if ($CommandName -in 'Describe', 'Context', 'It', 'BeforeAll', 'AfterAll', 'BeforeEach', 'AfterEach', 'InModuleScope', 'Mock') {
+            return $false
+        }
+
+        $metadata = & $getCommandMetadata $CommandName
+        if ($metadata) {
+            # An application is a native tool (git -C dir add); everything else is PowerShell.
+            return ($metadata.CommandType.ToString() -ne 'Application')
+        }
+
+        # Not loaded in this session: a script-local function is conventionally Verb-Noun.
+        return ($CommandName -match '-')
+    }
+
     $isSwitchParameter = {
         param([string] $CommandName, [string] $ParameterName)
 
         $key = "$CommandName/$ParameterName"
         if (-not $switchCache.ContainsKey($key)) {
             $switch = $false
-            $metadata = Get-Command -Name $CommandName -ErrorAction SilentlyContinue
-            if ($metadata -and $metadata.Parameters.ContainsKey($ParameterName)) {
-                $switch = [bool]$metadata.Parameters[$ParameterName].SwitchParameter
+            $metadata = & $getCommandMetadata $CommandName
+            if ($metadata) {
+                $parameter = $null
+                if ($metadata.Parameters.ContainsKey($ParameterName)) {
+                    $parameter = $metadata.Parameters[$ParameterName]
+                } else {
+                    # The script may use an alias (-fo) or an unambiguous prefix (-ForceA).
+                    $candidate = @($metadata.Parameters.Values | Where-Object {
+                            $_.Aliases -contains $ParameterName -or $_.Name -like "$ParameterName*"
+                        })
+                    if ($candidate.Count -eq 1) {
+                        $parameter = $candidate[0]
+                    }
+                }
+                if ($parameter) {
+                    $switch = [bool]$parameter.SwitchParameter
+                }
             }
             $switchCache[$key] = $switch
         }
@@ -317,7 +362,7 @@ function Get-AstViolation {
         foreach ($node in $command) {
             # Only PowerShell commands: a native tool (git -C dir add) and the Pester DSL
             # (Describe 'name' { }) take positional arguments that cannot be named.
-            if ($node.GetCommandName() -notmatch '-') {
+            if (-not (& $isPowerShellCommand $node.GetCommandName())) {
                 continue
             }
 
@@ -420,6 +465,31 @@ function Get-AstViolation {
             }
         }
 
+        foreach ($node in $ast.FindAll({ param($inner)
+                    $inner -is [System.Management.Automation.Language.AssignmentStatementAst] -and
+                    $inner.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and
+                    $inner.Left.VariablePath.UserPath -eq 'PSDefaultParameterValues'
+                }, $true)) {
+            $table = if ($node.Right -is [System.Management.Automation.Language.CommandExpressionAst]) { $node.Right.Expression } else { $node.Right }
+            if ($table -isnot [System.Management.Automation.Language.HashtableAst]) {
+                continue
+            }
+            foreach ($pair in $table.KeyValuePairs) {
+                $key = $pair.Item1.Extent.Text.Trim("'", '"')
+                if ($key -match (':(' + $silentParameter.TrimStart('^') + ')$')) {
+                    $value = $pair.Item2.Extent.Text.Trim("'", '"')
+                    if ($value -match $silentValue -and -not (& $hasComment $node.Extent.StartLineNumber)) {
+                        [pscustomobject]@{
+                            Path    = $normalized
+                            Line    = $node.Extent.StartLineNumber
+                            Rule    = 'SilentPreference'
+                            Message = "PSDefaultParameterValues sets $key $value without a comment on the same or previous line"
+                        }
+                    }
+                }
+            }
+        }
+
         $assignment = $ast.FindAll({ param($node)
                 $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and
                 $node.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and
@@ -461,6 +531,19 @@ function Get-AstViolation {
                     }).Count -gt 0
             }
             if (-not $supports) {
+                $inFunction = {
+                    param($Node)
+
+                    $parent = $Node.Parent
+                    while ($parent) {
+                        if ($parent -is [System.Management.Automation.Language.FunctionDefinitionAst]) {
+                            return $true
+                        }
+                        $parent = $parent.Parent
+                    }
+                    $false
+                }
+
                 $changesState = $ast.EndBlock.Statements | Where-Object {
                     if ($_ -is [System.Management.Automation.Language.FunctionDefinitionAst]) {
                         return $false
@@ -468,7 +551,8 @@ function Get-AstViolation {
                     @($_.FindAll({ param($inner)
                                 $inner -is [System.Management.Automation.Language.CommandAst] -and
                                 $inner.GetCommandName() -match $stateChanging -and
-                                $inner.GetCommandName() -notmatch $notStateChanging
+                                $inner.GetCommandName() -notmatch $notStateChanging -and
+                                -not (& $inFunction $inner)
                             }, $true)).Count -gt 0
                 } | Select-Object -First 1
                 if ($changesState) {
