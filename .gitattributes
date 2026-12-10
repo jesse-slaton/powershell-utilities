@@ -2,7 +2,11 @@
 #
 # PowerShell files are stored and checked out with LF. CI runs on Windows, where git would
 # otherwise convert them to CRLF on checkout, so the repository rules are pinned here rather
-# than left to core.autocrlf.
+# than left to core.autocrlf. Everything else is auto-detected as text and normalized to LF in
+# the repository; a .reg export keeps its UTF-16LE working-tree form and is stored as UTF-8 so
+# gitleaks, credscan and grep can read it.
+* text=auto
 *.ps1  text eol=lf
 *.psm1 text eol=lf
 *.psd1 text eol=lf
+*.reg  working-tree-encoding=UTF-16LE-BOM eol=crlf
