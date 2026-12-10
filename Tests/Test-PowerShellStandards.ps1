@@ -721,15 +721,23 @@ function Get-LegacyViolation {
     $insideDesktopGuard = {
         param($Node)
 
+        $child = $Node
         $parent = $Node.Parent
         while ($parent) {
             if ($parent -is [System.Management.Automation.Language.IfStatementAst]) {
+                # Only the branch whose own condition tests Desktop is guarded; an else branch
+                # is not, even when a sibling branch tests it.
                 foreach ($clause in $parent.Clauses) {
-                    if ($clause.Item1.Extent.Text -match 'PSEdition\s+-eq\s+[''"]Desktop[''"]') {
+                    $inside = $false
+                    if ($child.Extent.StartOffset -ge $clause.Item2.Extent.StartOffset -and $child.Extent.EndOffset -le $clause.Item2.Extent.EndOffset) {
+                        $inside = $true
+                    }
+                    if ($inside -and $clause.Item1.Extent.Text -match 'PSEdition\s+-eq\s+[''"]Desktop[''"]') {
                         return $true
                     }
                 }
             }
+            $child = $parent
             $parent = $parent.Parent
         }
         $false
@@ -766,6 +774,36 @@ function Get-LegacyViolation {
                     Line    = $command.Extent.StartLineNumber
                     Rule    = 'LegacyApi'
                     Message = "$name is banned; use $($replacement[$name])"
+                }
+            }
+
+            if ($name -eq 'New-Object') {
+                $typeName = $null
+                for ($index = 1; $index -lt $command.CommandElements.Count; $index++) {
+                    $element = $command.CommandElements[$index]
+                    if ($element -is [System.Management.Automation.Language.CommandParameterAst] -and
+                        $element.ParameterName -match '^(TypeName|Type)$') {
+                        $typeName = $command.CommandElements[$index + 1].Extent.Text.Trim("'", '"')
+                    }
+                }
+                if (-not $typeName -and $command.CommandElements.Count -gt 1) {
+                    $typeName = $command.CommandElements[1].Extent.Text.Trim("'", '"')
+                }
+                $pipeline = $command.Parent
+                $addsMember = $false
+                if ($pipeline -is [System.Management.Automation.Language.PipelineAst]) {
+                    $addsMember = @($pipeline.PipelineElements | Where-Object {
+                            $_ -is [System.Management.Automation.Language.CommandAst] -and
+                            $_.GetCommandName() -eq 'Add-Member'
+                        }).Count -gt 0
+                }
+                if ($typeName -match '^PSObject$|^PSCustomObject$' -and $addsMember) {
+                    [pscustomobject]@{
+                        Path    = $normalized
+                        Line    = $command.Extent.StartLineNumber
+                        Rule    = 'LegacyApi'
+                        Message = 'New-Object PSObject with Add-Member is banned; use a [pscustomobject] literal'
+                    }
                 }
             }
 
@@ -889,19 +927,25 @@ function Get-BranchingViolation {
             }
 
             # An if/elseif chain is one IfStatementAst whose Clauses hold every branch condition.
+            # A condition that combines several comparisons with -and/-or is not a chain.
             $comparison = @{}
             foreach ($clause in $statement.Clauses) {
-                foreach ($binary in $clause.Item1.FindAll({ param($node)
-                            $node -is [System.Management.Automation.Language.BinaryExpressionAst] -and
-                            $node.Operator.ToString() -eq 'Ieq' -and
-                            $node.Left -is [System.Management.Automation.Language.VariableExpressionAst]
-                        }, $true)) {
-                    $name = $binary.Left.VariablePath.UserPath
-                    if (-not $comparison.ContainsKey($name)) {
-                        $comparison[$name] = 0
-                    }
-                    $comparison[$name]++
+                $condition = $clause.Item1
+                if ($condition -is [System.Management.Automation.Language.PipelineAst] -and
+                    $condition.PipelineElements.Count -eq 1 -and
+                    $condition.PipelineElements[0] -is [System.Management.Automation.Language.CommandExpressionAst]) {
+                    $condition = $condition.PipelineElements[0].Expression
                 }
+                if ($condition -isnot [System.Management.Automation.Language.BinaryExpressionAst] -or
+                    $condition.Operator.ToString() -ne 'Ieq' -or
+                    $condition.Left -isnot [System.Management.Automation.Language.VariableExpressionAst]) {
+                    continue
+                }
+                $name = $condition.Left.VariablePath.UserPath
+                if (-not $comparison.ContainsKey($name)) {
+                    $comparison[$name] = 0
+                }
+                $comparison[$name]++
             }
 
             foreach ($name in $comparison.Keys) {
@@ -943,7 +987,7 @@ function Get-BranchingViolation {
                 }
             }
 
-            $labels = @{}
+            $labels = [System.Collections.Generic.List[string]]::new()
             foreach ($clause in $clauses) {
                 $item = & $clauseItem $clause
                 if ($null -eq $item) {
@@ -951,8 +995,12 @@ function Get-BranchingViolation {
                 }
                 if ($item -is [System.Management.Automation.Language.StringConstantExpressionAst] -or
                     $item -is [System.Management.Automation.Language.ConstantExpressionAst]) {
-                    $label = $item.Extent.Text
-                    if ($labels.ContainsKey($label)) {
+                    # The switch compares by value, case-insensitively unless -CaseSensitive.
+                    $label = [string]$item.Value
+                    if ($statement.Flags.ToString() -notmatch 'CaseSensitive') {
+                        $label = $label.ToLowerInvariant()
+                    }
+                    if ($labels -ccontains $label) {
                         [pscustomobject]@{
                             Path    = $normalized
                             Line    = $item.Extent.StartLineNumber
@@ -960,7 +1008,7 @@ function Get-BranchingViolation {
                             Message = "duplicate case label $label"
                         }
                     }
-                    $labels[$label] = $true
+                    $labels.Add($label)
                 }
             }
 
@@ -1017,11 +1065,13 @@ function Test-InvokeExpressionJustified {
         if ($parent -is [System.Management.Automation.Language.FunctionDefinitionAst] -or
             $parent -is [System.Management.Automation.Language.ScriptBlockAst]) {
             $attributes = @()
-            if ($parent.ParamBlock) {
-                $attributes += $parent.ParamBlock.Attributes
-            }
             if ($parent -is [System.Management.Automation.Language.FunctionDefinitionAst]) {
-                $attributes += $parent.Body.ParamBlock.Attributes | Where-Object { $_ }
+                # A function carries its param block on the body, not on the definition node.
+                if ($parent.Body.ParamBlock) {
+                    $attributes += $parent.Body.ParamBlock.Attributes
+                }
+            } elseif ($parent.ParamBlock) {
+                $attributes += $parent.ParamBlock.Attributes
             }
             foreach ($attribute in $attributes) {
                 if ($attribute.TypeName.Name -notmatch 'SuppressMessageAttribute$') {

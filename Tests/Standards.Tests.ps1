@@ -698,6 +698,23 @@ Describe 'PowerShell standards: output, aliases, errors and headers' {
         Get-RuleFromFixture -Fixture $Fixture -Check $Check | Should -Not -Contain $Rule
     }
 
+    It 'flags <Fixture> with <Rule>' -ForEach @(
+        @{ Fixture = 'InvokeExpression.Function.Bad.ps1'; Rule = 'LegacyApi'; Check = 'Get-LegacyViolation' }
+        @{ Fixture = 'PSObject.Bad.ps1'; Rule = 'LegacyApi'; Check = 'Get-LegacyViolation' }
+        @{ Fixture = 'Tls.Else.Bad.ps1'; Rule = 'TlsAssignment'; Check = 'Get-LegacyViolation' }
+        @{ Fixture = 'SwitchDuplicate.Case.Bad.ps1'; Rule = 'SwitchDuplicateLabel'; Check = 'Get-BranchingViolation' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check $Check | Should -Contain $Rule
+    }
+
+    It 'accepts <Fixture>' -ForEach @(
+        @{ Fixture = 'PSObject.Good.ps1'; Rule = 'LegacyApi'; Check = 'Get-LegacyViolation' }
+        @{ Fixture = 'IfChain.Or.Good.ps1'; Rule = 'IfChain'; Check = 'Get-BranchingViolation' }
+        @{ Fixture = 'SwitchCaseSensitive.Good.ps1'; Rule = 'SwitchDuplicateLabel'; Check = 'Get-BranchingViolation' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check $Check | Should -Not -Contain $Rule
+    }
+
     It 'flags <Fixture> without a top-level exit' -ForEach @(
         @{ Fixture = 'NoExit-Sensor.ps1' }
     ) {
