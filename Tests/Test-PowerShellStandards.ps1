@@ -1220,13 +1220,16 @@ function Get-NamingViolation {
         }
 
         # Rule 9: a top-level Set-StrictMode -Version 3.0.
-        $strict = $ast.EndBlock.Statements | Where-Object {
-            $_ -is [System.Management.Automation.Language.PipelineAst] -and
-            @($_.PipelineElements | Where-Object {
-                    $_ -is [System.Management.Automation.Language.CommandAst] -and
-                    $_.GetCommandName() -eq 'Set-StrictMode' -and
-                    $_.Extent.Text -match '-Version\s+3\.0'
-                }).Count -gt 0
+        $strict = @()
+        if ($ast.EndBlock) {
+            $strict = $ast.EndBlock.Statements | Where-Object {
+                $_ -is [System.Management.Automation.Language.PipelineAst] -and
+                @($_.PipelineElements | Where-Object {
+                        $_ -is [System.Management.Automation.Language.CommandAst] -and
+                        $_.GetCommandName() -eq 'Set-StrictMode' -and
+                        $_.Extent.Text -match '-Version\s+3\.0'
+                    }).Count -gt 0
+            }
         }
         if (-not $strict) {
             [pscustomobject]@{
@@ -1238,9 +1241,14 @@ function Get-NamingViolation {
         }
 
         # Rule 11: lower-case keywords.
+        $keywordKind = 'If', 'Else', 'ElseIf', 'Foreach', 'For', 'While', 'Do', 'Until',
+        'Switch', 'Function', 'Filter', 'Param', 'Return', 'Try', 'Catch', 'Finally',
+        'Throw', 'Break', 'Continue', 'In', 'Begin', 'Process', 'End', 'Trap', 'Class',
+        'Enum', 'Using', 'Exit'
         foreach ($token in $tokens) {
             $text = $token.Text
-            if ($keyword -contains $text.ToLowerInvariant() -and $text -cne $text.ToLowerInvariant()) {
+            $kind = $token.Kind.ToString()
+            if ($keywordKind -contains $kind -and $keyword -contains $text.ToLowerInvariant() -and $text -cne $text.ToLowerInvariant()) {
                 [pscustomobject]@{
                     Path    = $normalized
                     Line    = $token.Extent.StartLineNumber
@@ -1326,6 +1334,9 @@ function Get-NamingViolation {
             if ($name -match '^(script|global|module):(.+)$') {
                 $isScope = $true
                 $name = $Matches[2]
+            } elseif ($name -match '^[a-zA-Z]+:') {
+                # env:, function:, variable: and other providers are not local variables.
+                continue
             }
             if ($automatic -contains $name -or $name -match '^PS[A-Z]') {
                 continue

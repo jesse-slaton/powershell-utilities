@@ -9,7 +9,6 @@
 @{
     'Analyze-HelpCoverage.ps1' = @{
         'FileName' = 1
-        'KeywordCase' = 4
         'LocalCasing' = 2
         'MissingRequires' = 1
         'MissingStrictMode' = 1
@@ -177,7 +176,6 @@
     }
     'Modules/SecurityPosture/Private/BitLockerHelpers.ps1' = @{
         'FileName' = 1
-        'KeywordCase' = 2
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
@@ -260,7 +258,6 @@
         'MissingStrictMode' = 1
     }
     'Modules/StorageHealth/Public/Test-SSD.ps1' = @{
-        'KeywordCase' = 1
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
@@ -375,7 +372,7 @@
     }
     'Scripts/General/get-indexedItem.ps1' = @{
         'FileName' = 1
-        'KeywordCase' = 6
+        'KeywordCase' = 3
         'LocalCasing' = 26
         'MissingParamBlock' = 1
         'MissingRequires' = 1
@@ -630,7 +627,6 @@
         'MissingStrictMode' = 1
     }
     'Tests/Analyze-HelpCoverage.Tests.ps1' = @{
-        'KeywordCase' = 9
         'LocalCasing' = 5
         'MissingStrictMode' = 1
         'PositionalArgument' = 16
@@ -674,7 +670,6 @@
         'PositionalArgument' = 30
     }
     'Tests/Test-PowerShellStandards.ps1' = @{
-        'KeywordCase' = 2
         'PositionalArgument' = 1
         'SilentPreference' = 1
     }
@@ -685,7 +680,6 @@
         'SilentPreference' = 3
     }
     'Tests/TestHelpers.Tests.ps1' = @{
-        'KeywordCase' = 1
         'LocalCasing' = 1
         'MissingStrictMode' = 1
         'PositionalArgument' = 10
@@ -697,7 +691,7 @@
         'SilentPreference' = 2
     }
     'Tests/Unit/ChromeProfile.Tests.ps1' = @{
-        'LocalCasing' = 6
+        'LocalCasing' = 2
         'MissingStrictMode' = 1
         'PositionalArgument' = 145
         'SilentPreference' = 27
@@ -715,7 +709,6 @@
         'MissingStrictMode' = 1
     }
     'Tests/Unit/MsiTools.Tests.ps1' = @{
-        'KeywordCase' = 3
         'LocalCasing' = 2
         'MissingStrictMode' = 1
         'PositionalArgument' = 20
@@ -740,7 +733,6 @@
         'TlsAssignment' = 4
     }
     'Tests/Unit/SecurityPosture.Tests.ps1' = @{
-        'KeywordCase' = 8
         'LocalCasing' = 4
         'MissingStrictMode' = 1
         'PositionalArgument' = 4
@@ -748,8 +740,7 @@
         'SilentPreference' = 11
     }
     'Tests/Unit/StorageHealth.Tests.ps1' = @{
-        'KeywordCase' = 1
-        'LocalCasing' = 14
+        'LocalCasing' = 4
         'MissingStrictMode' = 1
         'PositionalArgument' = 10
         'SilentPreference' = 6

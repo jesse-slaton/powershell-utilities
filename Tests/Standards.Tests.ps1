@@ -813,6 +813,24 @@ Describe 'PowerShell standards: output, aliases, errors and headers' {
         Get-RuleFromFixture -Fixture $Fixture -Check 'Get-NamingViolation' | Should -Not -Contain 'ParameterShadow'
     }
 
+    It 'does not treat an identifier as a keyword in <Fixture>' -ForEach @(
+        @{ Fixture = 'Keyword.Identifier.Good.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-NamingViolation' | Should -Not -Contain 'KeywordCase'
+    }
+
+    It 'ignores a provider-qualified assignment in <Fixture>' -ForEach @(
+        @{ Fixture = 'Provider.Good.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-NamingViolation' | Should -Not -Contain 'LocalCasing'
+    }
+
+    It 'does not throw on a script without an end block in <Fixture>' -ForEach @(
+        @{ Fixture = 'BeginOnly-Sensor.ps1' }
+    ) {
+        { Get-RuleFromFixture -Fixture $Fixture -Check 'Get-NamingViolation' } | Should -Not -Throw
+    }
+
     It 'flags <Fixture> without a top-level exit' -ForEach @(
         @{ Fixture = 'NoExit-Sensor.ps1' }
     ) {
