@@ -125,6 +125,11 @@ function Get-LayoutViolation {
         if ($relative -like 'Tests/Fixtures/*') {
             continue
         }
+        # STANDARDS.md exempts all of Tests/** from rule 8, which covers the ShouldProcess and
+        # header checks; the analyzer rule for functions is part of rule 8 too.
+        if ($relative -like 'Tests/*' -and $finding.RuleName -eq 'PSUseShouldProcessForStateChangingFunctions') {
+            continue
+        }
         [pscustomobject]@{
             Path    = $relative -replace '\\', '/'
             Line    = $finding.Line

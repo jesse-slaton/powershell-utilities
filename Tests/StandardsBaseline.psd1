@@ -447,7 +447,6 @@
     }
     'Tests/Standards.Tests.ps1' = @{
         'PositionalArgument' = 30
-        'PSUseShouldProcessForStateChangingFunctions' = 1
     }
     'Tests/Test-PowerShellStandards.ps1' = @{
         'PositionalArgument' = 5
@@ -455,7 +454,6 @@
     }
     'Tests/TestHelpers.psm1' = @{
         'PositionalArgument' = 3
-        'PSUseShouldProcessForStateChangingFunctions' = 1
         'SilentPreference' = 3
     }
     'Tests/TestHelpers.Tests.ps1' = @{
@@ -467,19 +465,14 @@
     }
     'Tests/Unit/ChromeProfile.Tests.ps1' = @{
         'PositionalArgument' = 145
-        'PSUseShouldProcessForStateChangingFunctions' = 1
         'SilentPreference' = 27
     }
     'Tests/Unit/Get-OSArchitecture.Tests.ps1' = @{
         'SilentPreference' = 1
     }
-    'Tests/Unit/GetLastComputerPolicyRefresh.Tests.ps1' = @{
-        'PSUseShouldProcessForStateChangingFunctions' = 1
-    }
     'Tests/Unit/MsiTools.Tests.ps1' = @{
         'PositionalArgument' = 20
         'PSAvoidUsingPositionalParameters' = 3
-        'PSUseShouldProcessForStateChangingFunctions' = 1
         'SilentPreference' = 9
     }
     'Tests/Unit/OfficeC2R.Tests.ps1' = @{
@@ -488,7 +481,6 @@
     }
     'Tests/Unit/PathRepair.Tests.ps1' = @{
         'PositionalArgument' = 19
-        'PSUseShouldProcessForStateChangingFunctions' = 3
         'SilentPreference' = 23
     }
     'Tests/Unit/SecurityPosture.Tests.ps1' = @{
@@ -498,7 +490,6 @@
     }
     'Tests/Unit/StorageHealth.Tests.ps1' = @{
         'PositionalArgument' = 10
-        'PSUseShouldProcessForStateChangingFunctions' = 1
         'SilentPreference' = 6
     }
 }

@@ -634,6 +634,21 @@ Describe 'PowerShell standards: output, aliases, errors and headers' {
         Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Contain 'SilentPreference'
     }
 
+    It 'exempts Tests/ from the ShouldProcess analyzer rule' {
+        $repository = Join-Path -Path $TestDrive -ChildPath 'tests-analyzer'
+        New-Item -ItemType Directory -Path (Join-Path -Path $repository -ChildPath 'Tests') -Force | Out-Null
+        Copy-Item -LiteralPath (Join-Path -Path $script:RepositoryRoot -ChildPath 'PSScriptAnalyzerSettings.psd1') -Destination $repository
+        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Tests/Sample.Tests.ps1') -Text "function Remove-Sample {`n    param()`n    Remove-Item -LiteralPath 'x'`n}`n"
+        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Tests/StandardsBaseline.psd1') -Text "@{ }`n"
+        & git -C $repository init --quiet
+        & git -C $repository add --all
+
+        # A fresh process, because the analyzer rule is only visible through the entry point.
+        $run = Invoke-StandardsEntryPoint -Repository $repository
+
+        $run.ExitCode | Should -Be 0 -Because $run.Output
+    }
+
     It 'exempts Tests/ from the ShouldProcess check' {
         $repository = Join-Path $TestDrive 'tests-shouldprocess'
         New-Item -ItemType Directory -Path (Join-Path $repository 'Tests') -Force | Out-Null
