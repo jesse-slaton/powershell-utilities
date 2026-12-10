@@ -68,10 +68,12 @@ informational step; the comment at the top of the settings file shows the local 
 | `Standards.Tests.ps1` | Runs the layout rules over the tree and proves each rule still flags a bad fixture and accepts a clean one. Calls `Test-PowerShellStandards.ps1`. |
 | `Test-PowerShellStandards.ps1` | The layout gate (STANDARDS rules 2, 10 and 12): the PSScriptAnalyzer rules plus the blank-line-run, CRLF and final-newline checks, compared with `StandardsBaseline.psd1` in both directions. Also run by the CI analyzer job. |
 | `StandardsBaseline.psd1` | The layout violations that predate the gate, one entry per file and rule. The gate fails on an unlisted violation and on a stale entry, so it only shrinks. |
+| `TextCharacters.Tests.ps1` | Every tracked text file is free of emoji, zero-width and bidirectional controls, no-break spaces, stray byte-order marks, and typographic quotes or dashes outside Markdown prose. Emoji ranges come from `EmojiData.psd1`; `.emoji-allow.toml` lists vendored exceptions. |
+| `EmojiData.psd1` | Unicode emoji ranges vendored from `emoji-data.txt` 17.0, with the source URL and version. Data only. |
 | `Analyze-HelpCoverage.Tests.ps1` | Tests for the root `Analyze-HelpCoverage.ps1` help-coverage report, against fixture scripts written to `$TestDrive` and only parsed. |
 | `Install-TestDependencies.ps1` | Installs and imports the pinned Pester and PSScriptAnalyzer versions (see Running). |
 | `Install-TestDependencies.Tests.ps1` | Tests for the installer, with the install commands mocked. |
-| `TestHelpers.psm1` | Shared helpers: `Resolve-ScriptUnderTest`, `Get-ScriptFunctionDefinition`, `Register-CommandStub`, `Remove-CommandStub`, `Get-TrackedScript`. |
+| `TestHelpers.psm1` | Shared helpers: `Resolve-ScriptUnderTest`, `Get-ScriptFunctionDefinition`, `Register-CommandStub`, `Remove-CommandStub`, `Get-TrackedScript`, `Get-PowerShellEncodingProblem`, `Get-RejectedTextCharacter`. |
 | `TestHelpers.Tests.ps1` | Self-tests for the helpers, including proof that coverage of AST-loaded functions maps to the original file and lines. |
 | `Fixtures/` | Sample scripts the self-tests load. Never run them. |
 | `Unit/<Name>.Tests.ps1` | Behavior tests for one script or module, named after it (`Unit/MsiTools.Tests.ps1` covers `Modules/MsiTools`). |

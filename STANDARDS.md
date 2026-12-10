@@ -496,3 +496,6 @@ These already run and enforce part of this standard:
 - `Tests/Modules.Tests.ps1`: the module layout standard (#40).
 - `Analyze-HelpCoverage.ps1`: grades comment-based help (rule 8, #54); the gate calls it and fails
   on a grade below Complete (#156).
+- `Tests/TextCharacters.Tests.ps1`: no emoji, zero-width or bidirectional control character,
+  no-break space, stray byte-order mark, or typographic quote or dash outside Markdown prose in
+  any tracked text file, so every file stays findable with Ctrl+F, grep and findstr (#193).
