@@ -269,19 +269,19 @@ Describe 'PowerShell standards: the entry point fails and says why' {
 
     It 'exits 1 and names a baseline entry that no longer occurs' {
         $repository = New-StandardsRepository -Name 'stale' `
-            -Baseline "@{ 'Clean.ps1' = @{ 'PSAvoidTrailingWhitespace' = 1 } }" -Files @()
-        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Clean.ps1') -Text "#Requires -Version 5.1`n`n[CmdletBinding()]`nparam()`n`nfunction Test-Probe {`n    `$probe = 1`n}`n"
+            -Baseline "@{ 'Get-CleanProbe.ps1' = @{ 'PSAvoidTrailingWhitespace' = 1 } }" -Files @()
+        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Get-CleanProbe.ps1') -Text "#Requires -Version 5.1`n`n[CmdletBinding()]`nparam()`n`nSet-StrictMode -Version 3.0`n`nfunction Test-Probe {`n    `$probe = 1`n}`n"
         & git -C $repository add --all
 
         $run = Invoke-StandardsEntryPoint -Repository $repository
 
         $run.ExitCode | Should -Be 1
-        $run.Output | Should -Match 'STALE Clean\.ps1 PSAvoidTrailingWhitespace'
+        $run.Output | Should -Match 'STALE Get-CleanProbe\.ps1 PSAvoidTrailingWhitespace'
     }
 
     It 'exits 0 when the tree matches the baseline' {
         $repository = New-StandardsRepository -Name 'clean' -Baseline '@{ }' -Files @()
-        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Clean.ps1') -Text "#Requires -Version 5.1`n`n[CmdletBinding()]`nparam()`n`nfunction Test-Probe {`n    `$probe = 1`n}`n"
+        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Get-CleanProbe.ps1') -Text "#Requires -Version 5.1`n`n[CmdletBinding()]`nparam()`n`nSet-StrictMode -Version 3.0`n`nfunction Test-Probe {`n    `$probe = 1`n}`n"
         & git -C $repository add --all
 
         $run = Invoke-StandardsEntryPoint -Repository $repository
@@ -638,7 +638,7 @@ Describe 'PowerShell standards: output, aliases, errors and headers' {
         $repository = Join-Path -Path $TestDrive -ChildPath 'tests-analyzer'
         New-Item -ItemType Directory -Path (Join-Path -Path $repository -ChildPath 'Tests') -Force | Out-Null
         Copy-Item -LiteralPath (Join-Path -Path $script:RepositoryRoot -ChildPath 'PSScriptAnalyzerSettings.psd1') -Destination $repository
-        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Tests/Sample.Tests.ps1') -Text "function Remove-Sample {`n    param()`n    Remove-Item -LiteralPath 'x'`n}`n"
+        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Tests/Sample.Tests.ps1') -Text "Set-StrictMode -Version 3.0`nfunction Remove-Sample {`n    param()`n    Remove-Item -LiteralPath 'x'`n}`n"
         Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Tests/StandardsBaseline.psd1') -Text "@{ }`n"
         & git -C $repository init --quiet
         & git -C $repository add --all
@@ -752,6 +752,90 @@ Describe 'PowerShell standards: output, aliases, errors and headers' {
         @{ Fixture = 'Fallthrough.LastCase.Bad.ps1'; Rule = 'SwitchCaseFallthrough'; Check = 'Get-BranchingViolation' }
     ) {
         Get-RuleFromFixture -Fixture $Fixture -Check $Check | Should -Contain $Rule
+    }
+
+    It 'flags <Fixture> with <Rule>' -ForEach @(
+        @{ Fixture = 'Badname.ps1'; Rule = 'FileName' }
+        @{ Fixture = 'NoStrict.ps1'; Rule = 'MissingStrictMode' }
+        @{ Fixture = 'Keyword.Bad.ps1'; Rule = 'KeywordCase' }
+        @{ Fixture = 'Param.Bad.ps1'; Rule = 'ParameterCasing' }
+        @{ Fixture = 'Local.Bad.ps1'; Rule = 'LocalCasing' }
+        @{ Fixture = 'Shadow.Bad.ps1'; Rule = 'ParameterShadow' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-NamingViolation' | Should -Contain $Rule
+    }
+
+    It 'accepts <Fixture>' -ForEach @(
+        @{ Fixture = 'Get-SampleName.ps1'; Rule = 'FileName' }
+        @{ Fixture = 'Get-SampleStrict.ps1'; Rule = 'MissingStrictMode' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-NamingViolation' | Should -Not -Contain $Rule
+    }
+
+    It 'flags <Fixture> with <Rule>' -ForEach @(
+        @{ Fixture = 'Get--Sensor.ps1'; Rule = 'FileName' }
+        @{ Fixture = 'Get-foo-Sensor.ps1'; Rule = 'FileName' }
+        @{ Fixture = 'ParamFull.Bad.ps1'; Rule = 'ParameterCasing' }
+        @{ Fixture = 'ForeachCase.Bad.ps1'; Rule = 'LocalCasing' }
+        @{ Fixture = 'ScriptScope.Bad.ps1'; Rule = 'LocalCasing' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-NamingViolation' | Should -Contain $Rule
+    }
+
+    It 'accepts a shadow in another function in <Fixture>' -ForEach @(
+        @{ Fixture = 'ShadowScope.Good.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-NamingViolation' | Should -Not -Contain 'ParameterShadow'
+    }
+
+    It 'reports no casing finding in the clean fixture' -ForEach @(
+        @{ Rule = 'KeywordCase' }
+        @{ Rule = 'ParameterCasing' }
+        @{ Rule = 'LocalCasing' }
+        @{ Rule = 'ParameterShadow' }
+    ) {
+        Get-RuleFromFixture -Fixture 'Get-SampleStrict.ps1' -Check 'Get-NamingViolation' | Should -Not -Contain $Rule
+    }
+
+    It 'flags <Fixture> with <Rule>' -ForEach @(
+        @{ Fixture = 'Keyword.Exit.Bad.ps1'; Rule = 'KeywordCase' }
+        @{ Fixture = 'Get-Foo-sensor.ps1'; Rule = 'FileName' }
+        @{ Fixture = 'BlockParamScope.Bad.ps1'; Rule = 'LocalCasing' }
+        @{ Fixture = 'ScriptScopeFull.Bad.ps1'; Rule = 'LocalCasing' }
+        @{ Fixture = 'LocalFull.Bad.ps1'; Rule = 'LocalCasing' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-NamingViolation' | Should -Contain $Rule
+    }
+
+    It 'accepts a scoped variable beside a parameter of the same name in <Fixture>' -ForEach @(
+        @{ Fixture = 'ScopedShadow.Good.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-NamingViolation' | Should -Not -Contain 'ParameterShadow'
+    }
+
+    It 'does not treat an identifier as a keyword in <Fixture>' -ForEach @(
+        @{ Fixture = 'Keyword.Identifier.Good.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-NamingViolation' | Should -Not -Contain 'KeywordCase'
+    }
+
+    It 'ignores a provider-qualified assignment in <Fixture>' -ForEach @(
+        @{ Fixture = 'Provider.Good.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-NamingViolation' | Should -Not -Contain 'LocalCasing'
+    }
+
+    It 'does not throw on a script without an end block in <Fixture>' -ForEach @(
+        @{ Fixture = 'BeginOnly-Sensor.ps1' }
+    ) {
+        { Get-RuleFromFixture -Fixture $Fixture -Check 'Get-NamingViolation' } | Should -Not -Throw
+    }
+
+    It 'flags <Fixture> with <Rule>' -ForEach @(
+        @{ Fixture = 'ShadowLocal.Bad.ps1'; Rule = 'ParameterShadow' }
+        @{ Fixture = 'LocalScope.Bad.ps1'; Rule = 'LocalCasing' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-NamingViolation' | Should -Contain $Rule
     }
 
     It 'flags <Fixture> without a top-level exit' -ForEach @(

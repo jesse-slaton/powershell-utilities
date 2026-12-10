@@ -68,6 +68,8 @@ $script:AnalyzerRules = @(
     'PSUseShouldProcessForStateChangingFunctions'
     # Legacy APIs (rule 4, #154).
     'PSAvoidUsingInvokeExpression'
+    # Casing (rule 11, #155).
+    'PSUseCorrectCasing'
 )
 
 function Get-TrackedPowerShellFile {
@@ -145,6 +147,7 @@ function Get-LayoutViolation {
     Get-AstViolation -RepositoryRoot $RepositoryRoot
     Get-LegacyViolation -RepositoryRoot $RepositoryRoot
     Get-BranchingViolation -RepositoryRoot $RepositoryRoot
+    Get-NamingViolation -RepositoryRoot $RepositoryRoot
 }
 
 function Get-WhitespaceViolation {
@@ -291,7 +294,7 @@ function Get-AstViolation {
     '\.(SilentlyContinue|Ignore)$'
     $stateChanging = '^(Remove|Set|Stop|New|Restart|Disable|Enable|Update|Install|Uninstall|Start|Clear|Add|Move|Copy|Rename|Reset|Repair|Register|Unregister)-'
     # Verbs that usually change state have exceptions that create an object or wait in-process.
-    $notStateChanging = '^(New-Object|New-TimeSpan|New-Guid|Add-Member|Add-Type|Update-FormatData|Update-TypeData|Start-Sleep)$'
+    $notStateChanging = '^(New-Object|New-TimeSpan|New-Guid|Add-Member|Add-Type|Update-FormatData|Update-TypeData|Start-Sleep|Set-StrictMode|Set-PSDebug)$'
 
     # Whether a named parameter is a switch decides if the element after it is its value or a
     # positional argument. The AST alone cannot tell; the command metadata can.
@@ -1153,6 +1156,245 @@ function Test-InvokeExpressionJustified {
         $parent = $parent.Parent
     }
     $false
+}
+
+function Get-NamingViolation {
+    <#
+    .SYNOPSIS
+        Reports the rule 1, 1a, 9 and 11 violations a parser can see: a file name that is not
+        Verb-Noun with an approved verb, a missing top-level strict mode, keyword case, parameter
+        and local casing, and a local that shadows a parameter in another case.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string] $RepositoryRoot
+    )
+
+    $keyword = 'if', 'else', 'elseif', 'foreach', 'for', 'while', 'do', 'until', 'switch',
+    'function', 'filter', 'param', 'return', 'try', 'catch', 'finally', 'throw', 'break',
+    'continue', 'in', 'begin', 'process', 'end', 'trap', 'class', 'enum', 'using', 'workflow',
+    'exit'
+    $automatic = 'ErrorActionPreference', 'WarningPreference', 'InformationPreference',
+    'ProgressPreference', 'PSVersionTable', 'PSScriptRoot', 'PSCmdlet', 'MyInvocation',
+    'ExecutionContext', 'StackTrace', 'Matches', 'LASTEXITCODE', 'Host', 'PID', 'Pwd',
+    'Home', 'Profile', 'ShellId', 'Args', 'Input', 'NestedPromptLevel', 'Error'
+
+    foreach ($relative in Get-TrackedPowerShellFile -RepositoryRoot $RepositoryRoot) {
+        $normalized = $relative -replace '\\', '/'
+        if ($normalized -like 'Tests/Fixtures/*' -or $normalized -like '*.psd1') {
+            # A psd1 is data, not a script: file-name, strict-mode and casing rules do not apply.
+            continue
+        }
+
+        $full = Join-Path -Path $RepositoryRoot -ChildPath $relative
+        $tokens = $null
+        $errors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($full, [ref]$tokens, [ref]$errors)
+
+        # Rule 1: Verb-Noun, approved verb, -Sensor or -Package suffix only. Tests/ is exempt.
+        if ($normalized -like '*.ps1' -and $normalized -notlike 'Tests/*') {
+            $name = [System.IO.Path]::GetFileNameWithoutExtension($normalized)
+            $base = $name -creplace '-(Sensor|Package)$', ''
+            $shape = '^[A-Z][a-zA-Z0-9]*-[A-Z][a-zA-Z0-9]*$'
+            $verb = if ($base -match '^([^-]+)-') { $Matches[1] } else { $null }
+            if ($base -cnotmatch $shape) {
+                [pscustomobject]@{
+                    Path    = $normalized
+                    Line    = 1
+                    Rule    = 'FileName'
+                    Message = "file name '$name' is not Verb-Noun"
+                }
+            } else {
+                # An unknown verb is not an error, it is the finding.
+                $approved = Get-Verb -Verb $verb -ErrorAction SilentlyContinue
+                if (-not $approved) {
+                    [pscustomobject]@{
+                        Path    = $normalized
+                        Line    = 1
+                        Rule    = 'FileName'
+                        Message = "file name '$name' does not start with an approved verb"
+                    }
+                }
+            }
+        }
+
+        # Rule 9: a top-level Set-StrictMode -Version 3.0.
+        $strict = @()
+        if ($ast.EndBlock) {
+            $strict = $ast.EndBlock.Statements | Where-Object {
+                $_ -is [System.Management.Automation.Language.PipelineAst] -and
+                @($_.PipelineElements | Where-Object {
+                        $_ -is [System.Management.Automation.Language.CommandAst] -and
+                        $_.GetCommandName() -eq 'Set-StrictMode' -and
+                        $_.Extent.Text -match '-Version\s+3\.0'
+                    }).Count -gt 0
+            }
+        }
+        if (-not $strict) {
+            [pscustomobject]@{
+                Path    = $normalized
+                Line    = 1
+                Rule    = 'MissingStrictMode'
+                Message = 'no top-level Set-StrictMode -Version 3.0'
+            }
+        }
+
+        # Rule 11: lower-case keywords.
+        $keywordKind = 'If', 'Else', 'ElseIf', 'Foreach', 'For', 'While', 'Do', 'Until',
+        'Switch', 'Function', 'Filter', 'Param', 'Return', 'Try', 'Catch', 'Finally',
+        'Throw', 'Break', 'Continue', 'In', 'Begin', 'Process', 'End', 'Trap', 'Class',
+        'Enum', 'Using', 'Exit'
+        foreach ($token in $tokens) {
+            $text = $token.Text
+            $kind = $token.Kind.ToString()
+            if ($keywordKind -contains $kind -and $keyword -contains $text.ToLowerInvariant() -and $text -cne $text.ToLowerInvariant()) {
+                [pscustomobject]@{
+                    Path    = $normalized
+                    Line    = $token.Extent.StartLineNumber
+                    Rule    = 'KeywordCase'
+                    Message = "keyword '$text' is not lower-case"
+                }
+            }
+        }
+
+        # Rule 11: parameters belong to their own function (or to the script), so shadowing is
+        # decided within a scope. Scriptblock parameters are usually short predicates and are
+        # not held to PascalCase, but they are still not locals.
+        $functionOf = {
+            param($Node)
+
+            $parent = $Node.Parent
+            while ($parent) {
+                if ($parent -is [System.Management.Automation.Language.FunctionDefinitionAst]) {
+                    return $parent
+                }
+                $parent = $parent.Parent
+            }
+            $null
+        }
+
+        $parameterScope = @{}
+        $blockParameter = @()
+        $scriptBlockParameter = @($ast.ParamBlock)
+        if ($ast.ParamBlock) {
+            $parameterScope['__script__'] = @($ast.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath })
+        }
+        foreach ($function in $ast.FindAll({ param($node)
+                    $node -is [System.Management.Automation.Language.FunctionDefinitionAst]
+                }, $true)) {
+            if ($function.Body.ParamBlock) {
+                $parameterScope[$function.Extent.StartOffset] = @($function.Body.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath })
+            }
+        }
+        foreach ($block in $ast.FindAll({ param($node)
+                    $node -is [System.Management.Automation.Language.ScriptBlockExpressionAst]
+                }, $true)) {
+            if ($block.ScriptBlock.ParamBlock) {
+                $blockParameter += @{
+                    Start = $block.Extent.StartOffset
+                    End   = $block.Extent.EndOffset
+                    Name  = @($block.ScriptBlock.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath })
+                }
+            }
+        }
+
+        foreach ($block in @($scriptBlockParameter) + @($ast.FindAll({ param($node)
+                        $node -is [System.Management.Automation.Language.FunctionDefinitionAst]
+                    }, $true) | ForEach-Object { $_.Body.ParamBlock })) {
+            if (-not $block) {
+                continue
+            }
+            foreach ($parameter in $block.Parameters) {
+                $name = $parameter.Name.VariablePath.UserPath
+                if ($name -cnotmatch '^[A-Z][A-Za-z0-9]*$') {
+                    [pscustomobject]@{
+                        Path    = $normalized
+                        Line    = $parameter.Extent.StartLineNumber
+                        Rule    = 'ParameterCasing'
+                        Message = "parameter `$$name is not PascalCase"
+                    }
+                }
+            }
+        }
+
+        $binding = @()
+        $binding += $ast.FindAll({ param($node)
+                $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and
+                $node.Left -is [System.Management.Automation.Language.VariableExpressionAst]
+            }, $true) | ForEach-Object { @{ Node = $_; Name = $_.Left.VariablePath.UserPath } }
+        $binding += $ast.FindAll({ param($node)
+                $node -is [System.Management.Automation.Language.ForEachStatementAst]
+            }, $true) | ForEach-Object { @{ Node = $_; Name = $_.Variable.VariablePath.UserPath } }
+
+        foreach ($entry in $binding) {
+            $name = $entry.Name
+            $node = $entry.Node
+            $isScope = $false
+            if ($name -match '^(script|global|module):(.+)$') {
+                $isScope = $true
+                $name = $Matches[2]
+            } elseif ($name -match '^(local|private):(.+)$') {
+                # local: and private: are scope qualifiers, not providers: still a local.
+                $name = $Matches[2]
+            } elseif ($name -match '^[a-zA-Z]+:') {
+                # env:, function:, variable: and other providers are not local variables.
+                continue
+            }
+            if ($automatic -contains $name -or $name -match '^PS[A-Z]') {
+                continue
+            }
+            $inBlockParameter = $false
+            foreach ($block in $blockParameter) {
+                if ($node.Extent.StartOffset -ge $block.Start -and $node.Extent.EndOffset -le $block.End) {
+                    if ($block.Name -contains $name) {
+                        $inBlockParameter = $true
+                    }
+                }
+            }
+            if ($inBlockParameter) {
+                continue
+            }
+
+            $owner = & $functionOf $node
+            $scopeKey = if ($owner) { $owner.Extent.StartOffset } else { '__script__' }
+            $scopeParameters = @()
+            if ($parameterScope.ContainsKey($scopeKey)) {
+                $scopeParameters = $parameterScope[$scopeKey]
+            }
+
+            if (-not $isScope) {
+                foreach ($parameter in $scopeParameters) {
+                    if ($parameter -cne $name -and $parameter -ieq $name) {
+                        [pscustomobject]@{
+                            Path    = $normalized
+                            Line    = $node.Extent.StartLineNumber
+                            Rule    = 'ParameterShadow'
+                            Message = "`$$name reuses parameter `$$parameter in another case"
+                        }
+                    }
+                }
+            }
+
+            if ($isScope) {
+                if ($name -cnotmatch '^[A-Z][A-Za-z0-9]*$') {
+                    [pscustomobject]@{
+                        Path    = $normalized
+                        Line    = $node.Extent.StartLineNumber
+                        Rule    = 'LocalCasing'
+                        Message = "script-scope variable `$$name is not PascalCase"
+                    }
+                }
+            } elseif ($name -cnotmatch '^[a-z][A-Za-z0-9]*$') {
+                [pscustomobject]@{
+                    Path    = $normalized
+                    Line    = $node.Extent.StartLineNumber
+                    Rule    = 'LocalCasing'
+                    Message = "local `$$name is not camelCase"
+                }
+            }
+        }
+    }
 }
 
 function Get-HeaderViolation {

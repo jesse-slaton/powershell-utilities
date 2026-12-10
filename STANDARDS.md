@@ -61,8 +61,8 @@ never looks at file names.
 
 How it is checked:
 
-- File name (Verb-Noun, approved verb, allowed suffixes only): `Tests/Repository.Tests.ps1`
-  (planned, #155).
+- File name (Verb-Noun, approved verb, allowed suffixes only): a custom check in
+  `Tests/Test-PowerShellStandards.ps1` (#155), with `Tests/**` exempt.
 - Function names: PSScriptAnalyzer `PSUseApprovedVerbs`, run by `Tests/Test-PowerShellStandards.ps1`
   (#152).
 
@@ -326,8 +326,8 @@ Why: strict mode turns use of an unset variable and reads of a missing property 
 catches typos that would otherwise return `$null`. `Latest` changes meaning with each PowerShell
 release, so a new release could break a script that did not change.
 
-How it is checked: `Tests/Repository.Tests.ps1` AST test for a top-level
-`Set-StrictMode -Version 3.0` (planned, #155).
+How it is checked: a custom AST check in `Tests/Test-PowerShellStandards.ps1` for a top-level
+`Set-StrictMode -Version 3.0` (#155).
 
 ## 10. Braces and whitespace
 
@@ -381,9 +381,10 @@ function Get-DiskReport {
 Why: the casing tells the reader a variable's scope at a glance, and it matches how the built-in
 cmdlets and .NET types are written.
 
-How it is checked: PSScriptAnalyzer `PSUseCorrectCasing` at Error, plus a custom AST rule for
-keyword case, PascalCase parameters, camelCase locals, and a local that reuses a parameter's name
-in another case (planned, #155).
+How it is checked: PSScriptAnalyzer `PSUseCorrectCasing`, plus custom AST checks in
+`Tests/Test-PowerShellStandards.ps1` for keyword case, PascalCase parameters, camelCase locals,
+and a local that reuses a parameter's name in another case (#155). Scriptblock parameters, which
+are usually short predicates such as `param($node)`, are not held to PascalCase.
 
 ## 12. Encoding and line endings
 
@@ -482,9 +483,10 @@ These already run and enforce part of this standard:
 - `Tests/Encoding.Tests.ps1`: tracked `.ps1`, `.psm1` and `.psd1` files are valid UTF-8, never
   UTF-16 (rule 12).
 - `Tests/Test-PowerShellStandards.ps1`: the layout rules (2 and 10), the line-ending rules (12),
-  the output, alias, error, ShouldProcess and header rules (3, 6, 7 and 8), and the legacy API,
-  module management and branching rules (4, 5 and 13), with `Tests/StandardsBaseline.psd1`
-  holding the violations that predate them (#152, #153, #154).
+  the output, alias, error, ShouldProcess and header rules (3, 6, 7 and 8), the legacy API,
+  module management and branching rules (4, 5 and 13), and the file-name, strict-mode and casing
+  rules (1, 9 and 11), with `Tests/StandardsBaseline.psd1` holding the violations that predate
+  them (#152, #153, #154, #155).
 - `Tests/Repository.Tests.ps1`: no script loads a dependency from a working-directory-relative
   path (a related load-safety rule, #120, not one of the 14 numbered rules).
 - `Tests/Modules.Tests.ps1`: the module layout standard (#40).
