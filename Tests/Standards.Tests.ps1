@@ -591,6 +591,12 @@ Describe 'PowerShell standards: output, aliases, errors and headers' {
         Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Not -Contain 'SilentPreference'
     }
 
+    It 'flags an enum-valued preference in <Fixture>' -ForEach @(
+        @{ Fixture = 'SilentEnum.Bad.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Contain 'SilentPreference'
+    }
+
     It 'flags <Fixture> without a top-level exit' -ForEach @(
         @{ Fixture = 'NoExit-Sensor.ps1' }
     ) {

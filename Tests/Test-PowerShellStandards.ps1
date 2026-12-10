@@ -277,7 +277,9 @@ function Get-AstViolation {
         }
         @($preferenceName | Where-Object { $_ -like "$Name*" }).Count -gt 0
     }
-    $silentValue = '^(SilentlyContinue|Ignore|0|4)$'
+    $silentValue = '^(SilentlyContinue|Ignore|0|4)$',
+    '::(SilentlyContinue|Ignore)$',
+    '\.(SilentlyContinue|Ignore)$'
     $stateChanging = '^(Remove|Set|Stop|New|Restart|Disable|Enable|Update|Install|Uninstall|Start|Clear|Add|Move|Copy|Rename|Reset|Repair|Register|Unregister)-'
     # Verbs that usually change state have exceptions that create an object or wait in-process.
     $notStateChanging = '^(New-Object|New-TimeSpan|New-Guid|Add-Member|Add-Type|Update-FormatData|Update-TypeData|Start-Sleep)$'
@@ -437,7 +439,7 @@ function Get-AstViolation {
 
                     if ((& $isSilentParameter $candidate.ParameterName) -and $null -ne $value) {
                         $text = $value.Extent.Text.Trim("'", '"')
-                        if ($text -match $silentValue -and -not (& $hasComment $candidate.Extent.StartLineNumber)) {
+                        if ($text.Trim('(', ')', ' ', "'", '"') -match ($silentValue -join '|') -and -not (& $hasComment $candidate.Extent.StartLineNumber)) {
                             [pscustomobject]@{
                                 Path    = $normalized
                                 Line    = $candidate.Extent.StartLineNumber
@@ -521,7 +523,7 @@ function Get-AstViolation {
                 }
                 $value = $pair.Item2.Extent.Text.Trim("'", '"')
                 $commented = (& $hasComment $splat.Extent.StartLineNumber) -or (& $hasComment $pair.Item1.Extent.StartLineNumber)
-                if ($value -match $silentValue -and -not $commented) {
+                if ($value.Trim('(', ')', ' ', "'", '"') -match ($silentValue -join '|') -and -not $commented) {
                     [pscustomobject]@{
                         Path    = $normalized
                         Line    = $pair.Item1.Extent.StartLineNumber
@@ -542,7 +544,7 @@ function Get-AstViolation {
             $suffix = if ($key -match ':(.*)$') { $Matches[1] } else { $key }
             if ((& $isSilentParameter $suffix)) {
                 $value = $node.Right.Extent.Text.Trim("'", '"')
-                if ($value -match $silentValue -and -not (& $hasComment $node.Extent.StartLineNumber)) {
+                if ($value.Trim('(', ')', ' ', "'", '"') -match ($silentValue -join '|') -and -not (& $hasComment $node.Extent.StartLineNumber)) {
                     [pscustomobject]@{
                         Path    = $normalized
                         Line    = $node.Extent.StartLineNumber
@@ -566,7 +568,7 @@ function Get-AstViolation {
                 $key = $pair.Item1.Extent.Text.Trim("'", '"')
                 if ($key -match (':(' + $silentParameter.TrimStart('^') + ')$')) {
                     $value = $pair.Item2.Extent.Text.Trim("'", '"')
-                    if ($value -match $silentValue -and -not (& $hasComment $pair.Item1.Extent.StartLineNumber)) {
+                    if ($value.Trim('(', ')', ' ', "'", '"') -match ($silentValue -join '|') -and -not (& $hasComment $pair.Item1.Extent.StartLineNumber)) {
                         [pscustomobject]@{
                             Path    = $normalized
                             Line    = $node.Extent.StartLineNumber
@@ -585,7 +587,7 @@ function Get-AstViolation {
             }, $true)
         foreach ($node in $assignment) {
             $value = $node.Right.Extent.Text.Trim("'", '"')
-            if ($value -match $silentValue -and -not (& $hasComment $node.Extent.StartLineNumber)) {
+            if ($value.Trim('(', ')', ' ', "'", '"') -match ($silentValue -join '|') -and -not (& $hasComment $node.Extent.StartLineNumber)) {
                 [pscustomobject]@{
                     Path    = $normalized
                     Line    = $node.Extent.StartLineNumber
