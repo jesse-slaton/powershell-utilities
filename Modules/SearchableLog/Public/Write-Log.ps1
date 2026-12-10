@@ -57,12 +57,15 @@ function Write-Log {
 
     $timestamp = Get-Date -Format 'yyyy-MM-ddTHH:mm:sszzz'
     $tag = $script:LogLevelTag[$Level]
+    # Source is validated as a leaf name, but the entry is sanitized too: one bad caller value
+    # must not put a non-ASCII or control character into the log.
+    $source = Format-LogText -Text $session.Source
 
     foreach ($line in ($Message -split "\r?\n")) {
         if ($line -match '^\s*$') { continue }
 
         $text = Format-LogText -Text $line
-        $entry = '{0} [{1}] {2} {3}' -f $timestamp, $tag, $session.Source, $text
+        $entry = '{0} [{1}] {2} {3}' -f $timestamp, $tag, $source, $text
 
         Write-LogEntry -Entry $entry -Session $session -Level $Level
     }

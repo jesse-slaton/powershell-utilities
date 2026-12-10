@@ -20,11 +20,7 @@ function Format-StatusMark {
         Ok, Fail or Warn.
 
     .PARAMETER Ascii
-        Return the ASCII word even at an interactive console. Tests and log output use this.
-
-    .PARAMETER Glyph
-        Return the glyph even when the console check says otherwise. Tests use this; a script that
-        logs should not.
+        Return the ASCII word even at an interactive console. Log output and tests use this.
 
     .EXAMPLE
         $mark = Format-StatusMark -Status Ok
@@ -45,18 +41,10 @@ function Format-StatusMark {
         [ValidateSet('Ok', 'Fail', 'Warn')]
         [string]$Status,
 
-        [switch]$Ascii,
-
-        [switch]$Glyph
+        [switch]$Ascii
     )
 
-    $useGlyph = if ($Glyph) {
-        $true
-    } elseif ($Ascii) {
-        $false
-    } else {
-        Test-InteractiveConsole
-    }
+    $useGlyph = -not $Ascii -and (Test-InteractiveConsole)
 
     if ($useGlyph) {
         switch ($Status) {

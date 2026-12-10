@@ -75,12 +75,22 @@ Describe 'Format-StatusMark' {
         Format-StatusMark -Status $Status -Ascii | Should -Be $Expected
     }
 
-    It 'returns the glyph with -Glyph for <Status>' -ForEach @(
+    It 'returns the glyph at an interactive console for <Status>' -ForEach @(
         @{ Status = 'Ok'; Expected = [string][char]0x2713 }
         @{ Status = 'Fail'; Expected = [string][char]0x2717 }
         @{ Status = 'Warn'; Expected = '!' }
     ) {
-        Format-StatusMark -Status $Status -Glyph | Should -Be $Expected
+        InModuleScope SearchableLog -Parameters @{ Status = $Status; Expected = $Expected } {
+            Mock Test-InteractiveConsole { $true }
+            Format-StatusMark -Status $Status | Should -Be $Expected
+        }
+    }
+
+    It 'returns the ASCII word when the console is not interactive' {
+        InModuleScope SearchableLog {
+            Mock Test-InteractiveConsole { $false }
+            Format-StatusMark -Status Ok | Should -Be '[OK]'
+        }
     }
 
     It 'uses the ASCII word when NO_GLYPHS is set' {
@@ -91,6 +101,28 @@ Describe 'Format-StatusMark' {
         } finally {
             $env:NO_GLYPHS = $previous
         }
+    }
+}
+
+Describe 'Initialize-LogSession validates the source' {
+    AfterEach {
+        Close-LogSession
+    }
+
+    It 'rejects <Name> as Source' -ForEach @(
+        @{ Name = 'a parent traversal'; Source = '../evil' }
+        @{ Name = 'a path separator'; Source = 'a/b' }
+        @{ Name = 'a backslash'; Source = 'a\b' }
+        @{ Name = 'a newline'; Source = "a`nb" }
+        @{ Name = 'a non-ASCII name'; Source = "caf$([char]0x00E9)" }
+        @{ Name = 'a trailing dot'; Source = 'probe.' }
+        @{ Name = 'a device name'; Source = 'CON' }
+    ) {
+        { Initialize-LogSession -Source $Source -Directory $TestDrive } | Should -Throw
+    }
+
+    It 'accepts a leaf name' {
+        { Initialize-LogSession -Source 'Get-Probe_1.2' -Directory $TestDrive } | Should -Not -Throw
     }
 }
 
@@ -198,6 +230,38 @@ Describe 'Write-Log and the session' {
         $warnings = @(Write-Log -Message 'disk low' -Level Warn 3>&1)
 
         @($warnings | Where-Object { $_ -is [System.Management.Automation.WarningRecord] }).Count | Should -Be 1
+    }
+
+    It 'warns once when the log folder cannot be created' {
+        $logPath = Join-Path -Path (Join-Path -Path $TestDrive -ChildPath 'missing') -ChildPath 'Logs/Get-Probe.log'
+
+        $warnings = InModuleScope SearchableLog -Parameters @{ LogPath = $logPath } {
+            Mock New-Item { throw 'denied' }
+            Initialize-LogSession -Source 'Get-Probe' -Path $LogPath 3>&1
+        }
+
+        @($warnings | Where-Object { $_ -is [System.Management.Automation.WarningRecord] }).Count | Should -Be 1
+        @($warnings | Where-Object { $_ -isnot [System.Management.Automation.WarningRecord] }) | Should -Not -BeNullOrEmpty
+        $writeWarnings = @(Write-Log -Message 'after failure' -Level Info 3>&1)
+        @($writeWarnings | Where-Object { $_ -is [System.Management.Automation.WarningRecord] }).Count | Should -Be 0
+    }
+
+    It 'warns once and still appends when rotation fails' {
+        $directory = New-LogTestDirectory
+        $session = Initialize-LogSession -Source 'Get-Probe' -Directory $directory -MaxBytes 1
+        Write-Log -Message 'first' -Level Info
+
+        # The backup cannot be removed, so rotation fails before the move.
+        $backup = '{0}.1' -f $session.Path
+        Set-Content -LiteralPath $backup -Value 'old'
+
+        $warnings = InModuleScope SearchableLog {
+            Mock Remove-Item { throw 'denied' }
+            Write-Log -Message 'second' -Level Info 3>&1
+        }
+
+        @($warnings | Where-Object { $_ -is [System.Management.Automation.WarningRecord] }).Count | Should -Be 1
+        (@(Get-Content -LiteralPath $session.Path) -join "`n") | Should -Match 'second'
     }
 
     It 'clears the session on Close-LogSession' {

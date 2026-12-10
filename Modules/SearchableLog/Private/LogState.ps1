@@ -108,9 +108,9 @@ function Write-LogEntry {
             if ($item.Length -ge $Session.MaxBytes) {
                 $backup = '{0}.1' -f $Session.Path
                 if (Test-Path -LiteralPath $backup) {
-                    Remove-Item -LiteralPath $backup -Force
+                    Remove-Item -LiteralPath $backup -Force -ErrorAction Stop
                 }
-                Move-Item -LiteralPath $Session.Path -Destination $backup
+                Move-Item -LiteralPath $Session.Path -Destination $backup -ErrorAction Stop
             }
         } catch {
             if (-not $Session.WriteWarningShown) {

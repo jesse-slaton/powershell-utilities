@@ -16,7 +16,9 @@ function Initialize-LogSession {
         A log that cannot be written warns once and never stops the caller.
 
     .PARAMETER Source
-        Name of the script or function that owns the log, written in every entry.
+        Name of the script or function that owns the log, written in every entry and used as the
+        default file name. It must be a leaf name: letters, digits, dot, underscore or hyphen, up
+        to 100 characters, not ending in a dot, and not a Windows device name such as CON.
 
     .PARAMETER Path
         Full path of the log file. Overrides Directory and the default name.
@@ -60,6 +62,15 @@ function Initialize-LogSession {
         [int]$MaxBytes = 5MB
     )
 
+    if ($Source -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$' -or $Source -match '\.$') {
+        throw ('Source must be a leaf name of letters, digits, dot, underscore or hyphen, up to 100 characters, and not end in a dot: {0}' -f $Source)
+    }
+    $reserved = 'CON', 'PRN', 'AUX', 'NUL', 'COM1', 'COM2', 'COM3', 'COM4', 'COM5', 'COM6', 'COM7', 'COM8', 'COM9',
+    'LPT1', 'LPT2', 'LPT3', 'LPT4', 'LPT5', 'LPT6', 'LPT7', 'LPT8', 'LPT9'
+    if ($reserved -contains $Source) {
+        throw ('Source must not be a Windows device name: {0}' -f $Source)
+    }
+
     if ($Path) {
         $logPath = $Path
     } else {
@@ -68,18 +79,26 @@ function Initialize-LogSession {
         $logPath = Join-Path -Path $logDirectory -ChildPath ('{0}.log' -f $Source)
     }
 
-    $parent = Split-Path -Parent -Path $logPath
-    if ($parent -and -not (Test-Path -LiteralPath $parent -PathType Container)) {
-        New-Item -ItemType Directory -Path $parent -Force | Out-Null
-    }
-
-    $script:LogSession = [pscustomobject]@{
+    # Establish the session first, so a folder that cannot be created still warns once through
+    # the same path as a failed write instead of failing before logging starts.
+    $session = [pscustomobject]@{
         Source            = $Source
         Path              = $logPath
         MinimumLevel      = $MinimumLevel
         MaxBytes          = $MaxBytes
         WriteWarningShown = $false
     }
+    $script:LogSession = $session
 
-    $script:LogSession
+    $parent = Split-Path -Parent -Path $logPath
+    if ($parent -and -not (Test-Path -LiteralPath $parent -PathType Container)) {
+        try {
+            New-Item -ItemType Directory -Path $parent -Force -ErrorAction Stop | Out-Null
+        } catch {
+            $session.WriteWarningShown = $true
+            Write-Warning ('SearchableLog could not create {0}: {1}' -f $parent, $_.Exception.Message)
+        }
+    }
+
+    $session
 }
