@@ -39,5 +39,5 @@ $Devices = Invoke-RestMethod "$CrestronAPIRootURL/device/accountid/$AccountID/de
 $Groups = Invoke-RestMethod "$CrestronAPIRootURL/group/accountid/$AccountID/groups" -Headers $headers
 $DeviceStatus = Foreach ($devicecid in $Devices.'device-cid') {
     Invoke-RestMethod "$CrestronAPIRootURL/device/accountid/$AccountID/devicecid/$devicecid/status" -Headers $headers
-    Sleep 120
+    Start-Sleep -Seconds 120
 }

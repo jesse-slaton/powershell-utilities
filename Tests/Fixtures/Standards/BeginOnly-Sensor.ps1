@@ -1,0 +1,3 @@
+begin {
+    $value = 1
+}

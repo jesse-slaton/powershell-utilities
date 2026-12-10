@@ -102,7 +102,8 @@ Why: `Write-Host` bypasses the pipeline, so callers cannot capture, redirect, fi
 output, and a script that prints instead of returning objects cannot be composed with other
 commands. Separate streams let the caller choose what to see.
 
-How it is checked: PSScriptAnalyzer `PSAvoidUsingWriteHost` at Error (planned, #153).
+How it is checked: PSScriptAnalyzer `PSAvoidUsingWriteHost`, run by
+`Tests/Test-PowerShellStandards.ps1` (#153).
 
 ## 4. Legacy APIs
 
@@ -209,10 +210,12 @@ one machine to the next. Full names are searchable and self-describing. `Invoke-
 
 How it is checked:
 
-- PSScriptAnalyzer `PSAvoidUsingCmdletAliases` at Error (planned, #153).
-- PSScriptAnalyzer `PSAvoidUsingPositionalParameters` at Error (planned, #153). It fires only at 3
-  or more positional arguments, so it does not catch `Copy-Item $source $destination`.
-- Custom check: at most one positional argument per command (planned, #153).
+- PSScriptAnalyzer `PSAvoidUsingCmdletAliases`, run by `Tests/Test-PowerShellStandards.ps1`.
+- PSScriptAnalyzer `PSAvoidUsingPositionalParameters`. It fires only at 3 or more positional
+  arguments, so it does not catch `Copy-Item $source $destination`.
+- A custom check for at most one positional argument per command. It applies to PowerShell
+  commands only: a native tool (`git -C dir add`) and the Pester DSL (`Describe 'name' { }`)
+  take positional arguments that cannot be named.
 
 ## 7. Errors
 
@@ -256,11 +259,13 @@ exit code to decide success.
 
 How it is checked:
 
-- `PSAvoidUsingEmptyCatchBlock` at Error (planned, #153).
-- Custom AST rule for `SilentlyContinue`/`Ignore` without a comment, covering every route listed
-  above (planned, #153).
-- Custom AST rule for a missing top-level `exit` in `*-Sensor.ps1` and `*-Package.ps1` (planned,
-  #153).
+- `PSAvoidUsingEmptyCatchBlock`, run by `Tests/Test-PowerShellStandards.ps1`.
+- A custom AST check for `SilentlyContinue`/`Ignore` without a comment on the same or the
+  preceding line, covering `-ErrorAction`, `-WarningAction`, `-InformationAction` and
+  `-ProgressAction` written in full, by alias or by an unambiguous prefix, a numeric value, a
+  splatted hashtable that sets one, `$PSDefaultParameterValues`, and assignments to the
+  corresponding preference variables.
+- A custom AST check for a missing top-level `exit` in `*-Sensor.ps1` and `*-Package.ps1`.
 
 ## 8. Header
 
@@ -296,13 +301,16 @@ halfway.
 
 How it is checked:
 
-- `[CmdletBinding()]`, `param()` and `#Requires -Version 5.1`: `Tests/Repository.Tests.ps1` AST test
-  (planned, #153).
+- `[CmdletBinding()]`, `param()` and `#Requires -Version 5.1`: custom AST checks in
+  `Tests/Test-PowerShellStandards.ps1` (#153).
 - `SupportsShouldProcess` on functions: PSScriptAnalyzer
-  `PSUseShouldProcessForStateChangingFunctions` at Error (planned, #153). The stock rule checks
-  functions only, not scripts.
-- `SupportsShouldProcess` on scripts: custom check that a script whose top level calls a
-  state-changing cmdlet declares `[CmdletBinding(SupportsShouldProcess)]` (planned, #153).
+  `PSUseShouldProcessForStateChangingFunctions`. The stock rule checks functions only, not scripts.
+- `SupportsShouldProcess` on scripts: a custom check that a script whose top level (outside any
+  function) calls a state-changing cmdlet declares `[CmdletBinding(SupportsShouldProcess)]`. The
+  verbs are Remove, Set, Stop, New, Restart, Disable, Enable, Update, Install, Uninstall, Start,
+  Clear, Add, Move, Copy, Rename, Reset, Repair, Register and Unregister, minus the commands that
+  create an object or wait in-process: New-Object, New-TimeSpan, New-Guid, Add-Member, Add-Type,
+  Update-FormatData, Update-TypeData and Start-Sleep.
 - Help grade: `Analyze-HelpCoverage.ps1` grades every file today; a failing check is tracked in #156
   (CI fails below Complete, behind the #152 baseline).
 
@@ -471,8 +479,9 @@ These already run and enforce part of this standard:
 
 - `Tests/Encoding.Tests.ps1`: tracked `.ps1`, `.psm1` and `.psd1` files are valid UTF-8, never
   UTF-16 (rule 12).
-- `Tests/Test-PowerShellStandards.ps1`: the layout rules (2 and 10) and the line-ending rules (12),
-  with `Tests/StandardsBaseline.psd1` holding the violations that predate them (#152).
+- `Tests/Test-PowerShellStandards.ps1`: the layout rules (2 and 10), the line-ending rules (12),
+  and the output, alias, error, ShouldProcess and header rules (3, 6, 7 and 8), with
+  `Tests/StandardsBaseline.psd1` holding the violations that predate them (#152, #153).
 - `Tests/Repository.Tests.ps1`: no script loads a dependency from a working-directory-relative
   path (a related load-safety rule, #120, not one of the 14 numbered rules).
 - `Tests/Modules.Tests.ps1`: the module layout standard (#40).
