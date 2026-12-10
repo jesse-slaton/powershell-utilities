@@ -5,14 +5,18 @@
     Reports violations of the layout half of STANDARDS.md.
 
 .DESCRIPTION
-    Checks every tracked PowerShell file against the layout rules (STANDARDS.md rules 2,
-    10 and 12):
+    Checks every tracked PowerShell file against the rules in STANDARDS.md (2, 3, 4, 5, 6, 7, 8,
+    9, 10, 11, 12 and 13):
 
     - PSAvoidTrailingWhitespace, PSUseConsistentIndentation, PSUseConsistentWhitespace,
       PSPlaceOpenBrace, PSPlaceCloseBrace and PSUseApprovedVerbs, run through the pinned
       PSScriptAnalyzer with PSScriptAnalyzerSettings.psd1;
     - a run of more than one blank line, which no stock analyzer rule covers;
-    - a CRLF line ending, and a missing final newline.
+    - a CRLF line ending, and a missing final newline;
+    - the output, alias, error, ShouldProcess, header, legacy API, module management, branching,
+      file-name, strict-mode and casing rules no stock analyzer rule covers;
+    - comment-based help graded below Complete, using Analyze-HelpCoverage.ps1, which is the one
+      implementation of the help standard.
 
     Tests/Fixtures/ is exempt: a fixture exists to be flagged.
 
@@ -71,6 +75,10 @@ $script:AnalyzerRules = @(
     # Casing (rule 11, #155).
     'PSUseCorrectCasing'
 )
+
+# The comment-based help grading lives in Analyze-HelpCoverage.ps1, the one implementation of the
+# help standard, so the gate dot-sources it instead of restating the rules (#156).
+$script:HelpAnalyzerPath = Join-Path -Path (Split-Path -Parent $PSScriptRoot) -ChildPath 'Analyze-HelpCoverage.ps1'
 
 function Get-TrackedPowerShellFile {
     [CmdletBinding()]
@@ -148,6 +156,7 @@ function Get-LayoutViolation {
     Get-LegacyViolation -RepositoryRoot $RepositoryRoot
     Get-BranchingViolation -RepositoryRoot $RepositoryRoot
     Get-NamingViolation -RepositoryRoot $RepositoryRoot
+    Get-HelpViolation -RepositoryRoot $RepositoryRoot
 }
 
 function Get-WhitespaceViolation {
@@ -1393,6 +1402,45 @@ function Get-NamingViolation {
                     Message = "local `$$name is not camelCase"
                 }
             }
+        }
+    }
+}
+
+function Get-HelpViolation {
+    <#
+    .SYNOPSIS
+        Reports comment-based help graded below Complete (STANDARDS.md rule 8).
+
+    .DESCRIPTION
+        The grading rules live in Analyze-HelpCoverage.ps1, so this check dot-sources that file
+        rather than restating them; a dot-source only defines its functions. The scan covers
+        Scripts/ and Modules/, which is the scope of the help standard, so Tests/** is never
+        scanned. A file that is not tracked is skipped, because the scan walks the directories and
+        an untracked scratch script must not fail the gate.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string] $RepositoryRoot
+    )
+
+    . $script:HelpAnalyzerPath
+
+    $tracked = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($relative in Get-TrackedPowerShellFile -RepositoryRoot $RepositoryRoot) {
+        $null = $tracked.Add(($relative -replace '\\', '/'))
+    }
+
+    foreach ($item in (Get-HelpCoverage -RepoRoot $RepositoryRoot).Items) {
+        if ($item.Grade -eq 'Complete' -or -not $tracked.Contains($item.File)) {
+            continue
+        }
+        $subject = if ($item.Function) { "function $($item.Function)" } else { 'script help' }
+        [pscustomobject]@{
+            Path    = $item.File
+            Line    = 0
+            Rule    = 'HelpGrade'
+            Message = '{0} graded {1}; missing {2}' -f $subject, $item.Grade, ($item.Missing -join ', ')
         }
     }
 }

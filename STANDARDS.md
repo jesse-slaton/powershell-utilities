@@ -25,7 +25,7 @@ These are not repeated here:
 
 ## About the checks
 
-Most checks below do not exist yet. They are planned in #151, which is delivered in four parts:
+Every rule below names the check that enforces it. The checks landed in four parts of #151:
 
 1. #152: the baseline mechanism, the extended `PSScriptAnalyzerSettings.psd1` (it already exists
    and carries the compatibility rules CI uses), whitespace, brace and indentation rules,
@@ -35,8 +35,7 @@ Most checks below do not exist yet. They are planned in #151, which is delivered
    analyzer cannot): legacy APIs, module management, `switch` vs `if`.
 4. #155: file-name, strict-mode and casing checks.
 
-Each rule names the issue that adds its check ("planned, #153") unless a check really runs today.
-Until a check lands, the rule is still the standard and reviewers apply it by hand.
+#156 added the comment-based help grade to the gate, so every rule has a running check.
 
 ## 1. File names
 
@@ -313,8 +312,10 @@ How it is checked:
   Clear, Add, Move, Copy, Rename, Reset, Repair, Register and Unregister, minus the commands that
   create an object or wait in-process: New-Object, New-TimeSpan, New-Guid, Add-Member, Add-Type,
   Update-FormatData, Update-TypeData and Start-Sleep.
-- Help grade: `Analyze-HelpCoverage.ps1` grades every file today; a failing check is tracked in #156
-  (CI fails below Complete, behind the #152 baseline).
+- Help grade: `Analyze-HelpCoverage.ps1` grades every file, and
+  `Tests/Test-PowerShellStandards.ps1` fails on any item outside `Tests/**` graded below Complete.
+  The files below Complete today are listed in `Tests/StandardsBaseline.psd1`, one occurrence per
+  file, so a second item in the same file still fails (#156).
 
 ## 9. Strict mode
 
@@ -490,4 +491,5 @@ These already run and enforce part of this standard:
 - `Tests/Repository.Tests.ps1`: no script loads a dependency from a working-directory-relative
   path (a related load-safety rule, #120, not one of the 14 numbered rules).
 - `Tests/Modules.Tests.ps1`: the module layout standard (#40).
-- `Analyze-HelpCoverage.ps1`: grades comment-based help (rule 8, #54).
+- `Analyze-HelpCoverage.ps1`: grades comment-based help (rule 8, #54); the gate calls it and fails
+  on a grade below Complete (#156).

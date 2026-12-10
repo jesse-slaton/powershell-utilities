@@ -147,7 +147,8 @@ Rules:
 - Help is read in the shell with `Get-Help <path-or-function> -Full`. There are no separate
   per-script Markdown pages; if a rendered site is wanted later, generate it with platyPS.
 - `Analyze-HelpCoverage.ps1` grades every file against this standard (Complete, Partial or None)
-  without running any script. Run it locally before opening a PR.
+  without running any script. Run it locally before opening a PR; CI fails on anything outside
+  `Tests/**` graded below Complete, with today's offenders listed in `Tests/StandardsBaseline.psd1`.
 
 ## Documentation
 
