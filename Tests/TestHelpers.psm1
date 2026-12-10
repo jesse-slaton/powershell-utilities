@@ -437,10 +437,10 @@ function Get-TextFileContent {
         return [System.Text.Encoding]::BigEndianUnicode.GetString($bytes, 2, $bytes.Length - 2)
     }
 
-    $probe = [Math]::Min($bytes.Length, 8000)
-    # [Array]::IndexOf scans in .NET; an interpreted per-byte loop over the repo is far too slow
-    # on Windows PowerShell 5.1 (see Get-PowerShellEncodingProblem).
-    if ([Array]::IndexOf($bytes, [byte]0, 0, $probe) -ge 0) { return }
+    # [Array]::IndexOf scans the whole array in .NET; an interpreted per-byte loop over the repo
+    # is far too slow on Windows PowerShell 5.1 (see Get-PowerShellEncodingProblem). The whole
+    # file is checked: a NUL after the first few kilobytes still means binary.
+    if ([Array]::IndexOf($bytes, [byte]0) -ge 0) { return }
 
     $offset = if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) { 3 } else { 0 }
     $utf8 = New-Object System.Text.UTF8Encoding -ArgumentList $false, $false

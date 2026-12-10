@@ -106,6 +106,17 @@ Describe 'The character check' {
         @(Get-RejectedTextCharacter -RepositoryRoot $repository).Name | Should -Contain 'emoji'
     }
 
+    It 'skips a binary file whose NUL byte comes late' {
+        $repository = New-CharacterScanRepository -Name 'binary-late' -Files @{ 'sample.bin' = 'placeholder' }
+        $bytes = [System.Array]::CreateInstance([byte], 9000)
+        for ($index = 0; $index -lt $bytes.Length; $index++) { $bytes[$index] = 0x61 }
+        $bytes[8999] = 0x00
+        [System.IO.File]::WriteAllBytes((Join-Path -Path $repository -ChildPath 'sample.bin'), $bytes)
+        & git -C $repository add --all
+
+        @(Get-RejectedTextCharacter -RepositoryRoot $repository) | Should -BeNullOrEmpty
+    }
+
     It 'skips a binary file' {
         $repository = New-CharacterScanRepository -Name 'binary' -Files @{ 'sample.bin' = 'placeholder' }
         [System.IO.File]::WriteAllBytes((Join-Path -Path $repository -ChildPath 'sample.bin'), [byte[]](0x89, 0x50, 0x4E, 0x47, 0x00, 0x1F, 0x60, 0x00))
