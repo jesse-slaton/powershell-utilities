@@ -470,16 +470,42 @@ function Get-EmojiExcludePattern {
     )
 
     $file = Join-Path -Path $RepositoryRoot -ChildPath '.emoji-allow.toml'
-    if (-not (Test-Path -LiteralPath $file)) { return @() }
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return @() }
 
-    $text = [System.IO.File]::ReadAllText($file)
-    $array = [regex]::Match($text, '(?s)exclude\s*=\s*\[(.*?)\]')
+    # Comments are removed before the grammar check, but a # inside a quoted path is content.
+    $lines = foreach ($line in ([System.IO.File]::ReadAllText($file) -split "`r?`n")) {
+        $inSingle = $false
+        $inDouble = $false
+        $cut = $line.Length
+        for ($index = 0; $index -lt $line.Length; $index++) {
+            $character = $line[$index]
+            if ($character -eq [char]0x27 -and -not $inDouble) {
+                $inSingle = -not $inSingle
+            } elseif ($character -eq [char]0x22 -and -not $inSingle) {
+                $inDouble = -not $inDouble
+            } elseif ($character -eq [char]0x23 -and -not $inSingle -and -not $inDouble) {
+                $cut = $index
+                break
+            }
+        }
+        $line.Substring(0, $cut).Trim()
+    }
+    $content = (@($lines) | Where-Object { $_ }) -join "`n"
+
+    # Fail closed: one array, quoted paths separated by commas, nothing else in the file.
+    $array = [regex]::Match($content, '(?s)^exclude\s*=\s*\[(.*)\]\s*$')
     if (-not $array.Success) {
-        if ($text -match 'exclude\s*=') { throw "$file has an exclude key that is not a closed array." }
-        return @()
+        throw "$file must hold exactly one exclude = [ ... ] array and nothing else."
     }
 
-    @([regex]::Matches($array.Groups[1].Value, '["'']([^"'']+)["'']') | ForEach-Object { $_.Groups[1].Value })
+    $body = $array.Groups[1].Value
+    $quoted = '(?:"[^"\r\n]*"|''[^''\r\n]*'')'
+    $grammar = '^\s*(?:' + $quoted + '\s*(?:,\s*' + $quoted + '\s*)*,?)?$'
+    if ($body -notmatch $grammar) {
+        throw "$file has an exclude entry that is not a quoted path."
+    }
+
+    @([regex]::Matches($body, $quoted) | ForEach-Object { $_.Value.Trim('"', "'") })
 }
 
 function Test-ExcludedPath {
@@ -546,7 +572,11 @@ function Get-RejectedTextCharacter {
         if (Test-ExcludedPath -Path $normalized -Pattern $exclude) { continue }
 
         $full = Join-Path -Path $root -ChildPath $relative
-        if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { continue }
+        if (-not (Test-Path -LiteralPath $full -PathType Leaf)) {
+            # git listed it, so it is tracked. A missing or garbled path must not be skipped: on
+            # Windows PowerShell 5.1 a non-ASCII name can arrive garbled from git ls-files.
+            throw "Tracked file '$relative' does not resolve under '$root'."
+        }
 
         $text = Get-TextFileContent -Path $full
         if ($null -eq $text) { continue }

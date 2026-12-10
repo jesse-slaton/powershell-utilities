@@ -135,11 +135,43 @@ Describe 'The character check' {
         $finding.Path | Should -Contain 'app.ps1'
     }
 
-    It 'fails loudly when the exclude list is not a closed array' {
-        $repository = New-CharacterScanRepository -Name 'bad-allow' -Files @{
-            '.emoji-allow.toml' = "exclude = [ `n    'vendor/*'`n"
+    It 'accepts an empty exclude list' {
+        $repository = New-CharacterScanRepository -Name 'empty-allow' -Files @{
+            '.emoji-allow.toml' = "exclude = []`n"
+            'app.ps1'            = "plain`n"
+        }
+
+        @(Get-RejectedTextCharacter -RepositoryRoot $repository) | Should -BeNullOrEmpty
+    }
+
+    It 'accepts a trailing comma and a comment after the array' {
+        $repository = New-CharacterScanRepository -Name 'trailing-comma' -Files @{
+            '.emoji-allow.toml' = "exclude = [`n    'vendor/*',`n]`n# done`n"
+            'vendor/lib.ps1'     = "a $([char]::ConvertFromUtf32(0x1F600)) b`n"
+        }
+
+        @(Get-RejectedTextCharacter -RepositoryRoot $repository) | Should -BeNullOrEmpty
+    }
+
+    It 'fails loudly on <Name>' -ForEach @(
+        @{ Name = 'a missing closing bracket'; Text = "exclude = [ `n    'vendor/*'`n" }
+        @{ Name = 'an unquoted entry'; Text = "exclude = [ vendor/* ]`n" }
+        @{ Name = 'a missing comma'; Text = "exclude = [ 'a' 'b' ]`n" }
+        @{ Name = 'a mismatched quote'; Text = "exclude = [ 'a ]`n" }
+        @{ Name = 'content after the array'; Text = "exclude = [ 'a' ]`nextra = 1`n" }
+        @{ Name = 'a second exclude key'; Text = "exclude = [ 'a' ]`nexclude = [ 'b' ]`n" }
+    ) {
+        $repository = New-CharacterScanRepository -Name ('bad-allow-' + [guid]::NewGuid()) -Files @{
+            '.emoji-allow.toml' = $Text
         }
 
         { Get-RejectedTextCharacter -RepositoryRoot $repository } | Should -Throw
+    }
+
+    It 'fails loudly when a tracked file does not resolve' {
+        $repository = New-CharacterScanRepository -Name 'vanished' -Files @{ 'sample.ps1' = "plain`n" }
+        Remove-Item -LiteralPath (Join-Path -Path $repository -ChildPath 'sample.ps1') -Force
+
+        { Get-RejectedTextCharacter -RepositoryRoot $repository } | Should -Throw '*does not resolve*'
     }
 }
