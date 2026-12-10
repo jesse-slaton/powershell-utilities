@@ -544,7 +544,16 @@ function Get-AstViolation {
                     $false
                 }
 
-                $changesState = $ast.EndBlock.Statements | Where-Object {
+                # Top-level code can live in a begin, process or end block; all three run at
+                # script scope, so all three are scanned.
+                $topLevel = @()
+                foreach ($block in @($ast.BeginBlock, $ast.ProcessBlock, $ast.EndBlock)) {
+                    if ($block) {
+                        $topLevel += $block.Statements
+                    }
+                }
+
+                $changesState = $topLevel | Where-Object {
                     if ($_ -is [System.Management.Automation.Language.FunctionDefinitionAst]) {
                         return $false
                     }
