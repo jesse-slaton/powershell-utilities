@@ -70,6 +70,7 @@ Describe 'Line endings are enforced by Git attributes' {
         @{ Path = 'Scripts/Network/GetLocation.ps1'; Attribute = 'eol'; Value = 'lf' }
         @{ Path = 'Scripts/Network/GetLocation.ps1'; Attribute = 'text'; Value = 'set' }
         @{ Path = 'Tests/Encoding.Tests.ps1'; Attribute = 'eol'; Value = 'lf' }
+        @{ Path = 'Modules/ChromeProfile/ChromeProfile.psm1'; Attribute = 'eol'; Value = 'lf' }
         @{ Path = 'Modules/StorageHealth/StorageHealth.psd1'; Attribute = 'eol'; Value = 'lf' }
         @{ Path = 'README.md'; Attribute = 'text'; Value = 'auto' }
     ) {
