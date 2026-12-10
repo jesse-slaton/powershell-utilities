@@ -490,6 +490,18 @@ Describe 'PowerShell standards: output, aliases, errors and headers' {
         Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Not -Contain 'ScriptShouldProcess'
     }
 
+    It 'accepts a comment on a multiline defaults entry in <Fixture>' -ForEach @(
+        @{ Fixture = 'SilentDefault.Multiline.Good.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Not -Contain 'SilentPreference'
+    }
+
+    It 'rejects an opening-line comment for a multiline defaults entry in <Fixture>' -ForEach @(
+        @{ Fixture = 'SilentDefault.Multiline.Bad.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Contain 'SilentPreference'
+    }
+
     It 'flags <Fixture> without a top-level exit' -ForEach @(
         @{ Fixture = 'NoExit-Sensor.ps1' }
     ) {

@@ -478,7 +478,7 @@ function Get-AstViolation {
                 $key = $pair.Item1.Extent.Text.Trim("'", '"')
                 if ($key -match (':(' + $silentParameter.TrimStart('^') + ')$')) {
                     $value = $pair.Item2.Extent.Text.Trim("'", '"')
-                    if ($value -match $silentValue -and -not (& $hasComment $node.Extent.StartLineNumber)) {
+                    if ($value -match $silentValue -and -not (& $hasComment $pair.Item1.Extent.StartLineNumber)) {
                         [pscustomobject]@{
                             Path    = $normalized
                             Line    = $node.Extent.StartLineNumber
