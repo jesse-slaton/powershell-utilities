@@ -267,7 +267,17 @@ function Get-AstViolation {
     )
 
     $silentParameter = '^(ea|erroraction|wa|warningaction|infa|informationaction|proga|progressaction)'
-    $silentValue = '^(SilentlyContinue|Ignore|0)$'
+    $preferenceName = 'ErrorAction', 'WarningAction', 'InformationAction', 'ProgressAction'
+    $preferenceAlias = 'ea', 'wa', 'infa', 'proga'
+    $isSilentParameter = {
+        param([string] $Name)
+
+        if ($preferenceAlias -contains $Name) {
+            return $true
+        }
+        @($preferenceName | Where-Object { $_ -like "$Name*" }).Count -gt 0
+    }
+    $silentValue = '^(SilentlyContinue|Ignore|0|4)$'
     $stateChanging = '^(Remove|Set|Stop|New|Restart|Disable|Enable|Update|Install|Uninstall|Start|Clear|Add|Move|Copy|Rename|Reset|Repair|Register|Unregister)-'
     # Verbs that usually change state have exceptions that create an object or wait in-process.
     $notStateChanging = '^(New-Object|New-TimeSpan|New-Guid|Add-Member|Add-Type|Update-FormatData|Update-TypeData|Start-Sleep)$'
@@ -283,13 +293,36 @@ function Get-AstViolation {
             return $null
         }
         if (-not $commandCache.ContainsKey($CommandName)) {
+            # A command that is not loaded is not an error; the caller falls back to the AST.
             $commandCache[$CommandName] = Get-Command -Name $CommandName -ErrorAction SilentlyContinue
         }
         $commandCache[$CommandName]
     }
 
+    $bareName = {
+        param([string] $Name)
+
+        # A module-qualified call is written Module\Command.
+        if ($Name -match '\\') { ($Name -split '\\')[-1] } else { $Name }
+    }
+
+    $scopeOf = {
+        param($Node)
+
+        $parent = $Node.Parent
+        while ($parent) {
+            if ($parent -is [System.Management.Automation.Language.FunctionDefinitionAst]) {
+                return $parent
+            }
+            $parent = $parent.Parent
+        }
+        $null
+    }
+
     $isPowerShellCommand = {
         param([string] $CommandName)
+
+        $CommandName = & $bareName $CommandName
 
         # The Pester DSL takes positional arguments that cannot be named.
         if ($CommandName -in 'Describe', 'Context', 'It', 'BeforeAll', 'AfterAll', 'BeforeEach', 'AfterEach', 'InModuleScope', 'Mock') {
@@ -302,13 +335,18 @@ function Get-AstViolation {
             return ($metadata.CommandType.ToString() -ne 'Application')
         }
 
-        # Not loaded in this session: a script-local function is conventionally Verb-Noun.
-        return ($CommandName -match '-')
+        # Not loaded in this session: a script-local function is Verb-Noun with an approved verb,
+        # while git-lfs and similar native tools are not.
+        if ($CommandName -match '^([^-]+)-') {
+            return [bool](Get-Verb -Verb $Matches[1] -ErrorAction SilentlyContinue)
+        }
+        $false
     }
 
     $isSwitchParameter = {
         param([string] $CommandName, [string] $ParameterName)
 
+        $CommandName = & $bareName $CommandName
         $key = "$CommandName/$ParameterName"
         if (-not $switchCache.ContainsKey($key)) {
             $switch = $false
@@ -330,6 +368,9 @@ function Get-AstViolation {
                     $switch = [bool]$parameter.SwitchParameter
                 }
             }
+            if (-not $metadata -and $localSwitch.ContainsKey($CommandName)) {
+                $switch = @($localSwitch[$CommandName] | Where-Object { $_ -eq $ParameterName }).Count -gt 0
+            }
             $switchCache[$key] = $switch
         }
         $switchCache[$key]
@@ -345,6 +386,19 @@ function Get-AstViolation {
         $tokens = $null
         $errors = $null
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($full, [ref]$tokens, [ref]$errors)
+
+        $localSwitch = @{}
+        foreach ($function in $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
+            $switchParameter = @()
+            if ($function.Body.ParamBlock) {
+                foreach ($parameter in $function.Body.ParamBlock.Parameters) {
+                    if (@($parameter.Attributes | Where-Object { $_.TypeName.Name -eq 'switch' }).Count -gt 0) {
+                        $switchParameter += $parameter.Name.VariablePath.UserPath
+                    }
+                }
+            }
+            $localSwitch[$function.Name] = $switchParameter
+        }
 
         $commentLine = [System.Collections.Generic.HashSet[int]]::new()
         foreach ($token in $tokens) {
@@ -381,7 +435,7 @@ function Get-AstViolation {
                         $index++
                     }
 
-                    if ($candidate.ParameterName -match $silentParameter -and $null -ne $value) {
+                    if ((& $isSilentParameter $candidate.ParameterName) -and $null -ne $value) {
                         $text = $value.Extent.Text.Trim("'", '"')
                         if ($text -match $silentValue -and -not (& $hasComment $candidate.Extent.StartLineNumber)) {
                             [pscustomobject]@{
@@ -396,7 +450,33 @@ function Get-AstViolation {
                 }
 
                 if ($candidate -is [System.Management.Automation.Language.VariableExpressionAst] -and $candidate.Splatted) {
-                    # A splat binds a named parameter, not a positional argument.
+                    # A hashtable splat binds names; an array splat supplies positional values.
+                    $splatScope = & $scopeOf $candidate
+                    $assigned = @($ast.FindAll({ param($inner)
+                                $inner -is [System.Management.Automation.Language.AssignmentStatementAst] -and
+                                $inner.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and
+                                $inner.Left.VariablePath.UserPath -eq $candidate.VariablePath.UserPath -and
+                                $inner.Extent.StartLineNumber -lt $candidate.Extent.StartLineNumber
+                            }, $true) | Where-Object { (& $scopeOf $_) -eq $splatScope } |
+                            Sort-Object { $_.Extent.StartLineNumber })
+                    $last = $assigned | Select-Object -Last 1
+                    if ($last) {
+                        $array = if ($last.Right -is [System.Management.Automation.Language.CommandExpressionAst]) { $last.Right.Expression } else { $last.Right }
+                        if ($array -is [System.Management.Automation.Language.ArrayLiteralAst]) {
+                            $positional += @($array.Elements).Count
+                        } elseif ($array -is [System.Management.Automation.Language.ArrayExpressionAst]) {
+                            # @('a', 'b') parses as one statement whose pipeline is the literal.
+                            $statements = @($array.SubExpression.Statements)
+                            $count = $statements.Count
+                            if ($count -eq 1 -and $statements[0].PipelineElements.Count -eq 1) {
+                                $literal = $statements[0].PipelineElements[0].Expression
+                                if ($literal -is [System.Management.Automation.Language.ArrayLiteralAst]) {
+                                    $count = @($literal.Elements).Count
+                                }
+                            }
+                            $positional += $count
+                        }
+                    }
                     continue
                 }
 
@@ -417,29 +497,36 @@ function Get-AstViolation {
                     $node -is [System.Management.Automation.Language.VariableExpressionAst] -and $node.Splatted
                 }, $true)) {
             $name = $splat.VariablePath.UserPath
-            $assigned = $ast.FindAll({ param($node)
-                    $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and
-                    $node.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and
-                    $node.Left.VariablePath.UserPath -eq $name
-                }, $true)
-            foreach ($node in $assigned) {
-                $table = if ($node.Right -is [System.Management.Automation.Language.CommandExpressionAst]) { $node.Right.Expression } else { $node.Right }
-                if ($table -isnot [System.Management.Automation.Language.HashtableAst]) {
+            $splatScope = & $scopeOf $splat
+            $assigned = @($ast.FindAll({ param($node)
+                        $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and
+                        $node.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and
+                        $node.Left.VariablePath.UserPath -eq $name -and
+                        $node.Extent.StartLineNumber -lt $splat.Extent.StartLineNumber
+                    }, $true) | Where-Object { (& $scopeOf $_) -eq $splatScope } |
+                    Sort-Object { $_.Extent.StartLineNumber })
+            $node = $assigned | Select-Object -Last 1
+            if (-not $node) {
+                continue
+            }
+
+            $table = if ($node.Right -is [System.Management.Automation.Language.CommandExpressionAst]) { $node.Right.Expression } else { $node.Right }
+            if ($table -isnot [System.Management.Automation.Language.HashtableAst]) {
+                continue
+            }
+            foreach ($pair in $table.KeyValuePairs) {
+                $key = $pair.Item1.Extent.Text.Trim("'", '"')
+                if ($key -notmatch $silentParameter) {
                     continue
                 }
-                foreach ($pair in $table.KeyValuePairs) {
-                    $key = $pair.Item1.Extent.Text.Trim("'", '"')
-                    if ($key -notmatch $silentParameter) {
-                        continue
-                    }
-                    $value = $pair.Item2.Extent.Text.Trim("'", '"')
-                    if ($value -match $silentValue -and -not (& $hasComment $splat.Extent.StartLineNumber)) {
-                        [pscustomobject]@{
-                            Path    = $normalized
-                            Line    = $splat.Extent.StartLineNumber
-                            Rule    = 'SilentPreference'
-                            Message = "splat `$$name sets $key $value without a comment on the same or previous line"
-                        }
+                $value = $pair.Item2.Extent.Text.Trim("'", '"')
+                $commented = (& $hasComment $splat.Extent.StartLineNumber) -or (& $hasComment $pair.Item1.Extent.StartLineNumber)
+                if ($value -match $silentValue -and -not $commented) {
+                    [pscustomobject]@{
+                        Path    = $normalized
+                        Line    = $pair.Item1.Extent.StartLineNumber
+                        Rule    = 'SilentPreference'
+                        Message = "splat `$$name sets $key $value without a comment on the same or previous line"
                     }
                 }
             }
@@ -449,10 +536,11 @@ function Get-AstViolation {
                     $inner -is [System.Management.Automation.Language.AssignmentStatementAst] -and
                     $inner.Left -is [System.Management.Automation.Language.IndexExpressionAst] -and
                     $inner.Left.Target -is [System.Management.Automation.Language.VariableExpressionAst] -and
-                    $inner.Left.Target.VariablePath.UserPath -eq 'PSDefaultParameterValues'
+                    $inner.Left.Target.VariablePath.UserPath -match '(^|:)PSDefaultParameterValues$'
                 }, $true)) {
             $key = $node.Left.Index.Extent.Text.Trim("'", '"')
-            if ($key -match (':(' + $silentParameter.TrimStart('^') + ')$')) {
+            $suffix = if ($key -match ':(.*)$') { $Matches[1] } else { $key }
+            if ((& $isSilentParameter $suffix)) {
                 $value = $node.Right.Extent.Text.Trim("'", '"')
                 if ($value -match $silentValue -and -not (& $hasComment $node.Extent.StartLineNumber)) {
                     [pscustomobject]@{
@@ -468,7 +556,7 @@ function Get-AstViolation {
         foreach ($node in $ast.FindAll({ param($inner)
                     $inner -is [System.Management.Automation.Language.AssignmentStatementAst] -and
                     $inner.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and
-                    $inner.Left.VariablePath.UserPath -eq 'PSDefaultParameterValues'
+                    $inner.Left.VariablePath.UserPath -match '(^|:)PSDefaultParameterValues$'
                 }, $true)) {
             $table = if ($node.Right -is [System.Management.Automation.Language.CommandExpressionAst]) { $node.Right.Expression } else { $node.Right }
             if ($table -isnot [System.Management.Automation.Language.HashtableAst]) {
@@ -508,8 +596,17 @@ function Get-AstViolation {
         }
 
         if ($normalized -match '-(Sensor|Package)\.ps1$') {
-            $last = @($ast.EndBlock.Statements) | Select-Object -Last 1
-            if (-not ($last -and $last -is [System.Management.Automation.Language.ExitStatementAst])) {
+            # A begin-only script has no EndBlock, and a bare exit has no pipeline: neither
+            # carries an exit code.
+            $last = $null
+            if ($ast.EndBlock) {
+                $last = @($ast.EndBlock.Statements) | Select-Object -Last 1
+            }
+            $hasExit = $false
+            if ($last -and $last -is [System.Management.Automation.Language.ExitStatementAst] -and $null -ne $last.Pipeline) {
+                $hasExit = $true
+            }
+            if (-not $hasExit) {
                 [pscustomobject]@{
                     Path    = $normalized
                     Line    = 1
@@ -559,8 +656,8 @@ function Get-AstViolation {
                     }
                     @($_.FindAll({ param($inner)
                                 $inner -is [System.Management.Automation.Language.CommandAst] -and
-                                $inner.GetCommandName() -match $stateChanging -and
-                                $inner.GetCommandName() -notmatch $notStateChanging -and
+                                (& $bareName $inner.GetCommandName()) -match $stateChanging -and
+                                (& $bareName $inner.GetCommandName()) -notmatch $notStateChanging -and
                                 -not (& $inFunction $inner)
                             }, $true)).Count -gt 0
                 } | Select-Object -First 1
@@ -595,7 +692,8 @@ function Get-HeaderViolation {
         }
 
         $normalized = $relative -replace '\\', '/'
-        if ($normalized -like 'Tests/Fixtures/*') {
+        if ($normalized -like 'Tests/*') {
+            # STANDARDS.md rule 8 exempts all of Tests/**.
             continue
         }
 
@@ -604,7 +702,20 @@ function Get-HeaderViolation {
         $errors = $null
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($full, [ref]$tokens, [ref]$errors)
 
-        if (-not ($tokens | Where-Object { $_.Kind.ToString() -eq 'Comment' -and $_.Text -match '^#Requires\s+-Version\s+5\.1(\s|$)' })) {
+        $firstStatement = $null
+        foreach ($block in @($ast.BeginBlock, $ast.ProcessBlock, $ast.EndBlock)) {
+            if ($block -and $block.Statements.Count -gt 0) {
+                $firstStatement = $block.Statements[0].Extent.StartLineNumber
+                break
+            }
+        }
+        $requires = @($tokens | Where-Object {
+                $_.Kind.ToString() -eq 'Comment' -and $_.Text -match '^#Requires\s+-Version\s+5\.1(\s|$)'
+            } | Select-Object -First 1)
+        $requiresInHeader = $requires.Count -gt 0 -and
+            ($null -eq $firstStatement -or $requires[0].Extent.StartLineNumber -lt $firstStatement)
+
+        if (-not $requiresInHeader) {
             [pscustomobject]@{
                 Path    = $normalized
                 Line    = 1

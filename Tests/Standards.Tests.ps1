@@ -97,6 +97,13 @@ BeforeAll {
         Copy-Item -LiteralPath (Join-Path -Path $script:FixturePath -ChildPath $Fixture) -Destination $repository
         & git -C $repository init --quiet
         & git -C $repository add --all
+
+        # A global excludes file can silently skip the fixture, which would make the check under
+        # test pass vacuously.
+        $staged = & git -C $repository ls-files
+        if ($staged -notcontains $Fixture) {
+            throw "fixture '$Fixture' was not staged in the disposable repository"
+        }
         $repository
     }
 
@@ -506,6 +513,82 @@ Describe 'PowerShell standards: output, aliases, errors and headers' {
         @{ Fixture = 'ProcessBlock.Bad.ps1' }
     ) {
         Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Contain 'ScriptShouldProcess'
+    }
+
+    It 'requires the version directive before the first statement in <Fixture>' -ForEach @(
+        @{ Fixture = 'RequiresAfterCode.Bad.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-HeaderViolation' | Should -Contain 'MissingRequires'
+    }
+
+    It 'exempts Tests/ from the header rules' {
+        $repository = Join-Path $TestDrive 'tests-exempt'
+        New-Item -ItemType Directory -Path (Join-Path $repository 'Tests') -Force | Out-Null
+        Write-LfFile -Path (Join-Path $repository 'Tests/Sample.Tests.ps1') -Text "'x'`n"
+        & git -C $repository init --quiet
+        & git -C $repository add --all
+
+        @(Get-HeaderViolation -RepositoryRoot $repository) | Should -BeNullOrEmpty
+    }
+
+    It 'rejects a bare exit in <Fixture>' -ForEach @(
+        @{ Fixture = 'BareExit-Sensor.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Contain 'MissingExit'
+    }
+
+    It 'does not throw on a begin-only script in <Fixture>' -ForEach @(
+        @{ Fixture = 'BeginOnly-Sensor.ps1' }
+    ) {
+        { Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' } | Should -Not -Throw
+    }
+
+    It 'flags a numeric Ignore in <Fixture>' -ForEach @(
+        @{ Fixture = 'SilentNumeric.Bad.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Contain 'SilentPreference'
+    }
+
+    It 'flags an abbreviated preference parameter in <Fixture>' -ForEach @(
+        @{ Fixture = 'SilentPrefix.Bad.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Contain 'SilentPreference'
+    }
+
+    It 'flags a scoped defaults variable in <Fixture>' -ForEach @(
+        @{ Fixture = 'SilentScoped.Bad.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Contain 'SilentPreference'
+    }
+
+    It 'resolves a switch from a script-local function in <Fixture>' -ForEach @(
+        @{ Fixture = 'LocalSwitch.Bad.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Contain 'PositionalArgument'
+    }
+
+    It 'counts an array splat as positional in <Fixture>' -ForEach @(
+        @{ Fixture = 'ArraySplat.Bad.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Contain 'PositionalArgument'
+    }
+
+    It 'accepts a hyphenated native tool in <Fixture>' -ForEach @(
+        @{ Fixture = 'NativeHyphen.Good.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Not -Contain 'PositionalArgument'
+    }
+
+    It 'flags a module-qualified state change in <Fixture>' -ForEach @(
+        @{ Fixture = 'ModuleQualified.Bad.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Contain 'ScriptShouldProcess'
+    }
+
+    It 'accepts a comment on a splatted entry in <Fixture>' -ForEach @(
+        @{ Fixture = 'SilentSplat.Multiline.Good.ps1' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Not -Contain 'SilentPreference'
     }
 
     It 'flags <Fixture> without a top-level exit' -ForEach @(

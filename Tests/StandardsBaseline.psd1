@@ -421,46 +421,37 @@
         'MissingRequires' = 1
     }
     'Tests/Analyze-HelpCoverage.Tests.ps1' = @{
-        'MissingParamBlock' = 1
         'PositionalArgument' = 16
         'ScriptShouldProcess' = 1
     }
     'Tests/Encoding.Tests.ps1' = @{
-        'MissingParamBlock' = 1
         'PositionalArgument' = 2
     }
     'Tests/Install-TestDependencies.ps1' = @{
-        'MissingRequires' = 1
         'PositionalArgument' = 2
         'PSAvoidUsingWriteHost' = 2
         'ScriptShouldProcess' = 1
         'SilentPreference' = 2
     }
     'Tests/Install-TestDependencies.Tests.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
         'PositionalArgument' = 1
         'ScriptShouldProcess' = 1
     }
     'Tests/Modules.Tests.ps1' = @{
-        'MissingParamBlock' = 1
         'PositionalArgument' = 11
         'ScriptShouldProcess' = 1
         'SilentPreference' = 6
     }
     'Tests/Repository.Tests.ps1' = @{
-        'MissingParamBlock' = 1
         'PositionalArgument' = 12
         'ScriptShouldProcess' = 1
         'SilentPreference' = 2
     }
     'Tests/Smoke.Tests.ps1' = @{
-        'MissingParamBlock' = 1
         'PositionalArgument' = 1
     }
     'Tests/Standards.Tests.ps1' = @{
-        'MissingParamBlock' = 1
-        'PositionalArgument' = 21
+        'PositionalArgument' = 24
         'PSUseShouldProcessForStateChangingFunctions' = 1
         'ScriptShouldProcess' = 1
     }
@@ -475,43 +466,32 @@
         'SilentPreference' = 3
     }
     'Tests/TestHelpers.Tests.ps1' = @{
-        'MissingParamBlock' = 1
         'PositionalArgument' = 10
         'ScriptShouldProcess' = 1
         'SilentPreference' = 2
     }
     'Tests/Unit/CheckDomainTrust.Tests.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
         'ScriptShouldProcess' = 1
         'SilentPreference' = 2
     }
     'Tests/Unit/ChromeProfile.Tests.ps1' = @{
-        'MissingParamBlock' = 1
         'PositionalArgument' = 145
         'PSUseShouldProcessForStateChangingFunctions' = 1
         'ScriptShouldProcess' = 1
         'SilentPreference' = 27
     }
     'Tests/Unit/Get-OSArchitecture.Tests.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
         'ScriptShouldProcess' = 1
         'SilentPreference' = 1
     }
     'Tests/Unit/GetLastComputerPolicyRefresh.Tests.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
         'PSUseShouldProcessForStateChangingFunctions' = 1
         'ScriptShouldProcess' = 1
     }
     'Tests/Unit/GetLocation.Tests.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
         'ScriptShouldProcess' = 1
     }
     'Tests/Unit/MsiTools.Tests.ps1' = @{
-        'MissingParamBlock' = 1
         'PositionalArgument' = 20
         'PSAvoidUsingPositionalParameters' = 3
         'PSUseShouldProcessForStateChangingFunctions' = 1
@@ -519,32 +499,26 @@
         'SilentPreference' = 9
     }
     'Tests/Unit/OfficeC2R.Tests.ps1' = @{
-        'MissingParamBlock' = 1
         'PositionalArgument' = 2
         'ScriptShouldProcess' = 1
         'SilentPreference' = 14
     }
     'Tests/Unit/PathRepair.Tests.ps1' = @{
-        'MissingParamBlock' = 1
         'PositionalArgument' = 19
         'PSUseShouldProcessForStateChangingFunctions' = 3
         'ScriptShouldProcess' = 1
         'SilentPreference' = 23
     }
     'Tests/Unit/PSWindowsUpdateModule-Package.Tests.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
         'ScriptShouldProcess' = 1
     }
     'Tests/Unit/SecurityPosture.Tests.ps1' = @{
-        'MissingParamBlock' = 1
         'PositionalArgument' = 4
         'PSUseConsistentIndentation' = 99
         'ScriptShouldProcess' = 1
         'SilentPreference' = 11
     }
     'Tests/Unit/StorageHealth.Tests.ps1' = @{
-        'MissingParamBlock' = 1
         'PositionalArgument' = 10
         'PSUseShouldProcessForStateChangingFunctions' = 1
         'ScriptShouldProcess' = 1
