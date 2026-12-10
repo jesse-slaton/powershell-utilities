@@ -1334,6 +1334,9 @@ function Get-NamingViolation {
             if ($name -match '^(script|global|module):(.+)$') {
                 $isScope = $true
                 $name = $Matches[2]
+            } elseif ($name -match '^(local|private):(.+)$') {
+                # local: and private: are scope qualifiers, not providers: still a local.
+                $name = $Matches[2]
             } elseif ($name -match '^[a-zA-Z]+:') {
                 # env:, function:, variable: and other providers are not local variables.
                 continue

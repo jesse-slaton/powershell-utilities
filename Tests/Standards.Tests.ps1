@@ -831,6 +831,13 @@ Describe 'PowerShell standards: output, aliases, errors and headers' {
         { Get-RuleFromFixture -Fixture $Fixture -Check 'Get-NamingViolation' } | Should -Not -Throw
     }
 
+    It 'flags <Fixture> with <Rule>' -ForEach @(
+        @{ Fixture = 'ShadowLocal.Bad.ps1'; Rule = 'ParameterShadow' }
+        @{ Fixture = 'LocalScope.Bad.ps1'; Rule = 'LocalCasing' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check 'Get-NamingViolation' | Should -Contain $Rule
+    }
+
     It 'flags <Fixture> without a top-level exit' -ForEach @(
         @{ Fixture = 'NoExit-Sensor.ps1' }
     ) {
