@@ -44,3 +44,41 @@ Describe 'Tracked PowerShell files are UTF-8, not UTF-16' {
         @($offenders) | Should -BeNullOrEmpty -Because $message
     }
 }
+
+Describe 'Line endings are enforced by Git attributes' {
+    BeforeAll {
+        # The effective attribute, not the file text: git resolves the pattern that applies to the
+        # path, so a rule moved or reordered in .gitattributes still has to produce the same answer.
+        function Get-GitAttribute {
+            param(
+                [Parameter(Mandatory)]
+                [string] $Path,
+
+                [Parameter(Mandatory)]
+                [string] $Attribute
+            )
+
+            $output = & git -C $script:repoRoot check-attr -z $Attribute -- $Path
+            if ($LASTEXITCODE -ne 0) {
+                throw "git check-attr failed with exit code $LASTEXITCODE for '$Path'."
+            }
+            ($output -join "`n") -split "`0" | Select-Object -Index 2
+        }
+    }
+
+    It 'stores and checks out <Path> with <Attribute> <Value>' -ForEach @(
+        @{ Path = 'Scripts/Network/GetLocation.ps1'; Attribute = 'eol'; Value = 'lf' }
+        @{ Path = 'Scripts/Network/GetLocation.ps1'; Attribute = 'text'; Value = 'set' }
+        @{ Path = 'Tests/Encoding.Tests.ps1'; Attribute = 'eol'; Value = 'lf' }
+        @{ Path = 'Modules/StorageHealth/StorageHealth.psd1'; Attribute = 'eol'; Value = 'lf' }
+        @{ Path = 'README.md'; Attribute = 'text'; Value = 'auto' }
+    ) {
+        Get-GitAttribute -Path $Path -Attribute $Attribute | Should -Be $Value
+    }
+
+    It 'stores a .reg export as UTF-8 while the working tree keeps UTF-16LE' {
+        # No .reg file is tracked yet; check-attr resolves the pattern for a path that would match.
+        Get-GitAttribute -Path 'Export.reg' -Attribute 'working-tree-encoding' | Should -Be 'UTF-16LE-BOM'
+        Get-GitAttribute -Path 'Export.reg' -Attribute 'eol' | Should -Be 'crlf'
+    }
+}

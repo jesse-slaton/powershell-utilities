@@ -393,8 +393,9 @@ Rule:
 
 - ASCII preferred. If a file needs any non-ASCII character, save it as UTF-8 with BOM. Never
   UTF-16.
-- LF line endings in the repository, set by `.gitattributes` (`*.ps1`, `*.psm1` and `*.psd1` use
-  `text eol=lf`).
+- LF line endings in the repository, set by `.gitattributes`: `* text=auto`, `*.ps1`, `*.psm1`
+  and `*.psd1` use `text eol=lf`, and a `.reg` export keeps its UTF-16LE working-tree form while
+  the stored blob is UTF-8.
 - Every file ends with a final newline.
 - `.editorconfig` mirrors the whitespace rules so editors match.
 
@@ -407,7 +408,9 @@ How it is checked:
 - Valid UTF-8, no UTF-16, BOM when non-ASCII: `Tests/Encoding.Tests.ps1` runs today (#108, #126).
 - LF line endings and final newline: `Tests/Test-PowerShellStandards.ps1` reads the raw bytes, so
   a CRLF file fails even on a Windows checkout.
-- `.gitattributes` (`text eol=lf` for `*.ps1`, `*.psm1` and `*.psd1`) and `.editorconfig` entries.
+- `.gitattributes` (`* text=auto`, `text eol=lf` for `*.ps1`, `*.psm1` and `*.psd1`, the
+  UTF-16LE working-tree form for `*.reg`) and `.editorconfig` entries; `Tests/Encoding.Tests.ps1`
+  asserts the effective attributes with `git check-attr`.
 
 ## 13. Branching (switch vs if)
 
