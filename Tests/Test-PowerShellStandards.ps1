@@ -718,6 +718,35 @@ function Get-LegacyViolation {
         'net.exe'            = 'Get-SmbShare and related cmdlets'
     }
 
+    $isDesktopCondition = {
+        param($Condition)
+
+        # Unwrap parentheses, then accept only `$PSVersionTable.PSEdition -eq 'Desktop'`.
+        while ($Condition -is [System.Management.Automation.Language.ParenExpressionAst]) {
+            $Condition = $Condition.Pipeline
+        }
+        if ($Condition -is [System.Management.Automation.Language.PipelineAst] -and
+            $Condition.PipelineElements.Count -eq 1 -and
+            $Condition.PipelineElements[0] -is [System.Management.Automation.Language.CommandExpressionAst]) {
+            $Condition = $Condition.PipelineElements[0].Expression
+        }
+        if ($Condition -isnot [System.Management.Automation.Language.BinaryExpressionAst] -or
+            $Condition.Operator.ToString() -ne 'Ieq') {
+            return $false
+        }
+        $left = $Condition.Left
+        $right = $Condition.Right
+        $isEdition = $false
+        if ($left -is [System.Management.Automation.Language.MemberExpressionAst] -and $left.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $left.Member.Value -eq 'PSEdition') {
+            $isEdition = $true
+        }
+        $isDesktop = $false
+        if ($right -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $right.Value -eq 'Desktop') {
+            $isDesktop = $true
+        }
+        ($isEdition -and $isDesktop)
+    }
+
     $insideDesktopGuard = {
         param($Node)
 
@@ -732,7 +761,7 @@ function Get-LegacyViolation {
                     if ($child.Extent.StartOffset -ge $clause.Item2.Extent.StartOffset -and $child.Extent.EndOffset -le $clause.Item2.Extent.EndOffset) {
                         $inside = $true
                     }
-                    if ($inside -and $clause.Item1.Extent.Text -match 'PSEdition\s+-eq\s+[''"]Desktop[''"]') {
+                    if ($inside -and (& $isDesktopCondition $clause.Item1)) {
                         return $true
                     }
                 }
@@ -783,11 +812,23 @@ function Get-LegacyViolation {
                     $element = $command.CommandElements[$index]
                     if ($element -is [System.Management.Automation.Language.CommandParameterAst] -and
                         $element.ParameterName -match '^(TypeName|Type)$') {
-                        $typeName = $command.CommandElements[$index + 1].Extent.Text.Trim("'", '"')
+                        if ($element.Argument) {
+                            $typeName = $element.Argument.Extent.Text.Trim("'", '"')
+                        } elseif ($index + 1 -lt $command.CommandElements.Count) {
+                            $typeName = $command.CommandElements[$index + 1].Extent.Text.Trim("'", '"')
+                        }
                     }
                 }
                 if (-not $typeName -and $command.CommandElements.Count -gt 1) {
                     $typeName = $command.CommandElements[1].Extent.Text.Trim("'", '"')
+                }
+                if ($typeName -match 'WebClient|HttpWebRequest') {
+                    [pscustomobject]@{
+                        Path    = $normalized
+                        Line    = $command.Extent.StartLineNumber
+                        Rule    = 'LegacyApi'
+                        Message = "New-Object $typeName is superseded; use Invoke-RestMethod or Invoke-WebRequest"
+                    }
                 }
                 $pipeline = $command.Parent
                 $addsMember = $false
@@ -838,7 +879,8 @@ function Get-LegacyViolation {
         }
 
         foreach ($type in $ast.FindAll({ param($node)
-                    $node -is [System.Management.Automation.Language.TypeExpressionAst]
+                    $node -is [System.Management.Automation.Language.TypeExpressionAst] -or
+                    $node -is [System.Management.Automation.Language.TypeConstraintAst]
                 }, $true)) {
             $typeName = $type.TypeName.Name
             if ($typeName -match '^(wmi|wmiclass|wmisearcher)$') {
@@ -861,7 +903,7 @@ function Get-LegacyViolation {
 
         foreach ($node in $ast.FindAll({ param($inner)
                     $inner -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
-                    $inner.Member.Value -eq 'LoadWithPartialName'
+                    $inner.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $inner.Member.Value -eq 'LoadWithPartialName'
                 }, $true)) {
             [pscustomobject]@{
                 Path    = $normalized
@@ -876,7 +918,7 @@ function Get-LegacyViolation {
                     $inner.Left -is [System.Management.Automation.Language.MemberExpressionAst] -and
                     $inner.Left.Expression -is [System.Management.Automation.Language.TypeExpressionAst] -and
                     $inner.Left.Expression.TypeName.Name -match 'ServicePointManager' -and
-                    $inner.Left.Member.Value -eq 'SecurityProtocol'
+                    $inner.Left.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $inner.Left.Member.Value -eq 'SecurityProtocol'
                 }, $true)) {
             if (-not (& $insideDesktopGuard $node)) {
                 [pscustomobject]@{
@@ -941,6 +983,10 @@ function Get-BranchingViolation {
                     $condition.Left -isnot [System.Management.Automation.Language.VariableExpressionAst]) {
                     continue
                 }
+                if ($condition.Right -isnot [System.Management.Automation.Language.StringConstantExpressionAst] -and
+                    $condition.Right -isnot [System.Management.Automation.Language.ConstantExpressionAst]) {
+                    continue
+                }
                 $name = $condition.Left.VariablePath.UserPath
                 if (-not $comparison.ContainsKey($name)) {
                     $comparison[$name] = 0
@@ -997,7 +1043,7 @@ function Get-BranchingViolation {
                     $item -is [System.Management.Automation.Language.ConstantExpressionAst]) {
                     # The switch compares by value, case-insensitively unless -CaseSensitive.
                     $label = [string]$item.Value
-                    if ($statement.Flags.ToString() -notmatch 'CaseSensitive') {
+                    if ($statement.Flags.ToString() -notmatch 'CaseSensitive|Regex|Wildcard') {
                         $label = $label.ToLowerInvariant()
                     }
                     if ($labels -ccontains $label) {
@@ -1028,7 +1074,7 @@ function Get-BranchingViolation {
                 }
                 $block = & $clauseBody $clause
                 $body = @($block.Statements)
-                $clauseLine = $block.Extent.StartLineNumber
+                $clauseLine = $item.Extent.StartLineNumber
                 $last = $body | Select-Object -Last 1
                 $ends = $false
                 if ($last -is [System.Management.Automation.Language.BreakStatementAst] -or $last -is [System.Management.Automation.Language.ContinueStatementAst]) {
@@ -1077,8 +1123,18 @@ function Test-InvokeExpressionJustified {
                 if ($attribute.TypeName.Name -notmatch 'SuppressMessageAttribute$') {
                     continue
                 }
+                $ruleName = @($attribute.PositionalArguments | Select-Object -First 1)
+                $namesInvokeExpression = $false
+                if ($ruleName.Count -gt 0 -and $ruleName[0] -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $ruleName[0].Value -eq 'PSAvoidUsingInvokeExpression') {
+                    $namesInvokeExpression = $true
+                }
+                if (-not $namesInvokeExpression) {
+                    continue
+                }
                 $justification = @($attribute.NamedArguments | Where-Object { $_.ArgumentName -eq 'Justification' })
-                if ($justification.Count -gt 0 -and $justification[0].Argument.Extent.Text.Trim("'", '"').Trim().Length -gt 0) {
+                if ($justification.Count -gt 0 -and
+                    $justification[0].Argument -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
+                    $justification[0].Argument.Value.Trim().Length -gt 0) {
                     return $true
                 }
             }

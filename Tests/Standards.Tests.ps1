@@ -715,6 +715,31 @@ Describe 'PowerShell standards: output, aliases, errors and headers' {
         Get-RuleFromFixture -Fixture $Fixture -Check $Check | Should -Not -Contain $Rule
     }
 
+    It 'flags <Fixture> with <Rule>' -ForEach @(
+        @{ Fixture = 'Tls.NotGuard.Bad.ps1'; Rule = 'TlsAssignment'; Check = 'Get-LegacyViolation' }
+        @{ Fixture = 'Tls.OrGuard.Bad.ps1'; Rule = 'TlsAssignment'; Check = 'Get-LegacyViolation' }
+        @{ Fixture = 'PSObject.Inline.Bad.ps1'; Rule = 'LegacyApi'; Check = 'Get-LegacyViolation' }
+        @{ Fixture = 'WebClient.NewObject.Bad.ps1'; Rule = 'LegacyApi'; Check = 'Get-LegacyViolation' }
+        @{ Fixture = 'WmiCast.Bad.ps1'; Rule = 'LegacyApi'; Check = 'Get-LegacyViolation' }
+        @{ Fixture = 'Suppression.WrongRule.Bad.ps1'; Rule = 'LegacyApi'; Check = 'Get-LegacyViolation' }
+        @{ Fixture = 'Suppression.Empty.Bad.ps1'; Rule = 'LegacyApi'; Check = 'Get-LegacyViolation' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check $Check | Should -Contain $Rule
+    }
+
+    It 'accepts <Fixture>' -ForEach @(
+        @{ Fixture = 'DynamicMember.Good.ps1'; Rule = 'LegacyApi'; Check = 'Get-LegacyViolation' }
+        @{ Fixture = 'IfChain.Variable.Good.ps1'; Rule = 'IfChain'; Check = 'Get-BranchingViolation' }
+        @{ Fixture = 'SwitchRegex.Case.Good.ps1'; Rule = 'SwitchDuplicateLabel'; Check = 'Get-BranchingViolation' }
+        @{ Fixture = 'Fallthrough.Label.Good.ps1'; Rule = 'SwitchCaseFallthrough'; Check = 'Get-BranchingViolation' }
+    ) {
+        Get-RuleFromFixture -Fixture $Fixture -Check $Check | Should -Not -Contain $Rule
+    }
+
+    It 'does not throw on a dynamic member name' {
+        { Get-RuleFromFixture -Fixture 'DynamicMember.Good.ps1' -Check 'Get-LegacyViolation' } | Should -Not -Throw
+    }
+
     It 'flags <Fixture> without a top-level exit' -ForEach @(
         @{ Fixture = 'NoExit-Sensor.ps1' }
     ) {
