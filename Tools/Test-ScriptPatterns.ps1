@@ -64,8 +64,10 @@
 
 .PARAMETER BaselineBase
     Git ref whose baseline is the floor for this one: a PR may lower a count or remove an entry,
-    never add or raise one. Defaults to origin/<base branch> (GITHUB_BASE_REF) or origin/main; a
-    ref with no baseline, such as the commit that first adds the file, is skipped.
+    never add or raise one. Defaults to origin/<base branch> (GITHUB_BASE_REF) or origin/main.
+    When no ref resolves, the base comparison is skipped and a same-count replacement is not
+    reported; pass this parameter when a shallow checkout lacks the base branch. A ref that does
+    not yet contain the gate itself, such as the commit that first adds it, also skips it.
 
 .PARAMETER PassThru
     Emit the finding objects instead of printing lines, and never exit. For tests.
@@ -83,8 +85,9 @@
 .NOTES
     Version: 1.0.0
     Provenance: copied from jesse-slaton/tanium-powershell at commit 45470bd (2026-12-11), where it
-    is Tools/Test-ScriptPatterns.ps1. The rules are identical; only this note and the per-repo
-    .pattern-gate.toml differ. A diff against that commit shows no local rule edits.
+    is Tools/Test-ScriptPatterns.ps1. It was hardened here for #230, and the review fixes from
+    tanium-powershell#179 are applied here too. The rules are identical; only this note and the
+    per-repo .pattern-gate.toml differ.
 #>
 [CmdletBinding()]
 param(
@@ -225,10 +228,122 @@ function Get-IfBlock {
     return $null
 }
 
+function Resolve-GateNode {
+    <#
+    .SYNOPSIS
+        Unwraps parentheses, a one-element pipeline and a command expression.
+    #>
+    param($Expression)
+
+    $node = $Expression
+    while ($null -ne $node) {
+        if ($node -is [System.Management.Automation.Language.ParenExpressionAst]) { $node = $node.Pipeline; continue }
+        if ($node -is [System.Management.Automation.Language.PipelineAst]) {
+            $elements = @($node.PipelineElements)
+            if ($elements.Count -eq 1 -and $elements[0] -is [System.Management.Automation.Language.CommandExpressionAst]) {
+                $node = $elements[0].Expression
+                continue
+            }
+            return $node
+        }
+        if ($node -is [System.Management.Automation.Language.CommandExpressionAst]) { $node = $node.Expression; continue }
+        return $node
+    }
+    return $null
+}
+
+function Get-BooleanLiteral {
+    <#
+    .SYNOPSIS
+        Returns $true or $false for a $true/$false literal, or $null for anything else.
+    #>
+    param($Expression)
+
+    $node = Resolve-GateNode $Expression
+    if ($node -is [System.Management.Automation.Language.VariableExpressionAst] -and
+        $node.VariablePath.IsVariable -and $node.VariablePath.UserPath -in 'true', 'false') {
+        return ($node.VariablePath.UserPath -eq 'true')
+    }
+    return $null
+}
+
+function Test-GatePolarity {
+    <#
+    .SYNOPSIS
+        Whether a condition can be true only after a positive ShouldProcess call.
+    .DESCRIPTION
+        Returns P, meaning "true implies a positive ShouldProcess call returned true", and N, the
+        same for false. A comparison to a literal, a negation and a conjunction or disjunction are
+        folded with two-valued logic; anything the analysis does not model is neutral, so a
+        condition that can be true without the call is reported as ungated.
+    #>
+    param($Expression)
+
+    $neutral = [pscustomobject]@{ P = $false; N = $false }
+    $node = Resolve-GateNode $Expression
+    if ($null -eq $node) { return $neutral }
+
+    if ($node -is [System.Management.Automation.Language.InvokeMemberExpressionAst]) {
+        if ($node.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
+            $node.Member.Value -eq 'ShouldProcess' -and
+            $node.Expression -is [System.Management.Automation.Language.VariableExpressionAst] -and
+            $node.Expression.VariablePath.UserPath -eq 'PSCmdlet') {
+            return [pscustomobject]@{ P = $true; N = $false }
+        }
+        return $neutral
+    }
+
+    if ($node -is [System.Management.Automation.Language.UnaryExpressionAst]) {
+        $kind = $node.TokenKind.ToString()
+        if ($kind -eq 'Not' -or $kind -eq 'Exclaim') {
+            $inner = Test-GatePolarity $node.Child
+            return [pscustomobject]@{ P = $inner.N; N = $inner.P }
+        }
+        return $neutral
+    }
+
+    if ($node -is [System.Management.Automation.Language.BinaryExpressionAst]) {
+        $operator = $node.Operator.ToString()
+        if ($operator -in 'And', 'Iand', 'Cand') {
+            # 'A -and B' is true only if both are: either side being gated is enough.
+            $left = Test-GatePolarity $node.Left
+            $right = Test-GatePolarity $node.Right
+            return [pscustomobject]@{ P = ($left.P -or $right.P); N = ($left.N -and $right.N) }
+        }
+        if ($operator -in 'Or', 'Ior', 'Cor') {
+            # 'A -or B' is true if either is, so both sides must be gated.
+            $left = Test-GatePolarity $node.Left
+            $right = Test-GatePolarity $node.Right
+            return [pscustomobject]@{ P = ($left.P -and $right.P); N = ($left.N -or $right.N) }
+        }
+        if ($operator -in 'Ieq', 'Ceq', 'Ine', 'Cne') {
+            # 'X -eq $false' and 'X -ne $true' invert X; the literal may be parenthesized.
+            $leftNode = Resolve-GateNode $node.Left
+            $rightNode = Resolve-GateNode $node.Right
+            $rightLiteral = Get-BooleanLiteral $rightNode
+            if ($null -ne $rightLiteral) {
+                $subject = $leftNode
+                $literal = $rightLiteral
+            } else {
+                $leftLiteral = Get-BooleanLiteral $leftNode
+                if ($null -eq $leftLiteral) { return $neutral }
+                $subject = $rightNode
+                $literal = $leftLiteral
+            }
+            $invert = ($operator -in 'Ieq', 'Ceq' -and -not $literal) -or ($operator -in 'Ine', 'Cne' -and $literal)
+            $polarity = Test-GatePolarity $subject
+            if ($invert) { return [pscustomobject]@{ P = $polarity.N; N = $polarity.P } }
+            return $polarity
+        }
+    }
+
+    return $neutral
+}
+
 function Test-PositiveShouldProcess {
     <#
     .SYNOPSIS
-        True when a condition calls ShouldProcess and no negation inverts it.
+        True when a condition can be true only after a positive ShouldProcess call.
     #>
     param($Condition)
 
@@ -238,27 +353,8 @@ function Test-PositiveShouldProcess {
             $node.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
             $node.Member.Value -eq 'ShouldProcess'
         }, $true)
-    foreach ($call in $calls) {
-        $negated = $false
-        $parent = $call.Parent
-        while ($parent -and $parent -ne $Condition) {
-            if ($parent -is [System.Management.Automation.Language.UnaryExpressionAst]) {
-                $kind = $parent.TokenKind.ToString()
-                if ($kind -eq 'Not' -or $kind -eq 'Exclaim') { $negated = $true; break }
-            }
-            if ($parent -is [System.Management.Automation.Language.BinaryExpressionAst]) {
-                # A comparison can invert the result too: -eq $false, -ne $true.
-                $operator = $parent.Operator.ToString()
-                $sibling = if ($parent.Left -eq $call) { $parent.Right } else { $parent.Left }
-                $siblingText = $sibling.Extent.Text
-                if ($operator -in 'Ieq', 'Ceq' -and $siblingText -match '(?i)^\$false$') { $negated = $true; break }
-                if ($operator -in 'Ine', 'Cne' -and $siblingText -match '(?i)^\$true$') { $negated = $true; break }
-            }
-            $parent = $parent.Parent
-        }
-        if (-not $negated) { return $true }
-    }
-    return $false
+    if (@($calls).Count -eq 0) { return $false }
+    return (Test-GatePolarity $Condition).P
 }
 
 function Resolve-ParameterName {
@@ -419,6 +515,7 @@ function Get-SuppressionMarker {
             Line   = $item.Extent.StartLineNumber
             Rule   = $rule
             Reason = $reason
+            Code   = Get-CodeHash -Text $item.Text
             Valid  = ($match.Success -and $reason -and $script:DefaultSeverity.ContainsKey($rule))
         }
     }
@@ -446,7 +543,7 @@ function Get-SuppressionFinding {
                 Line    = $marker.Line
                 Rule    = 'suppression'
                 Message = $message
-                Code    = Get-CodeHash -Text $marker.Rule
+                Code    = $marker.Code
             }
         }
     }
@@ -635,9 +732,28 @@ function Get-PatternFinding {
         $inTry = $false
         $parent = $node.Parent
         while ($parent) {
-            if ($parent -is [System.Management.Automation.Language.ScriptBlockExpressionAst] -or
-                $parent -is [System.Management.Automation.Language.FunctionDefinitionAst]) {
+            if ($parent -is [System.Management.Automation.Language.FunctionDefinitionAst]) {
                 # The call is deferred: the enclosing try protects the definition, not the run.
+                break
+            }
+            if ($parent -is [System.Management.Automation.Language.ScriptBlockExpressionAst]) {
+                # '& { ... }' and '. { ... }' run now, inside the try. A script block handed to a
+                # command as an argument ('& Save-Work { ... }') may be stored and run later, so it
+                # is deferred even though the command has an invocation operator.
+                $invoker = $parent.Parent
+                $immediate = $false
+                if ($invoker -is [System.Management.Automation.Language.CommandAst] -and
+                    $invoker.InvocationOperator.ToString() -ne 'Unknown' -and
+                    $invoker.CommandElements.Count -gt 0) {
+                    $target = $invoker.CommandElements[0]
+                    $immediate = ($target.Extent.StartOffset -le $parent.Extent.StartOffset -and
+                        $target.Extent.EndOffset -ge $parent.Extent.EndOffset)
+                }
+                if (-not $immediate) { break }
+            }
+            if ($parent -is [System.Management.Automation.Language.PipelineAst] -and
+                $parent.PSObject.Properties['Background'] -and $parent.Background) {
+                # A background pipeline runs in a job; a throw there does not reach an outer catch.
                 break
             }
             if ($parent -is [System.Management.Automation.Language.TryStatementAst]) {
@@ -898,7 +1014,10 @@ function Get-TrackedPowerShellFile {
 
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = 'git'
-    $psi.Arguments = '-C "' + ($RepoRoot -replace '(\\+)$', '$1$1') + '" ls-files -z'
+    # The root goes in WorkingDirectory, not the argument string: a root containing a quote
+    # cannot be escaped portably there.
+    $psi.WorkingDirectory = $RepoRoot
+    $psi.Arguments = 'ls-files -z'
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
     $psi.UseShellExecute = $false
@@ -964,7 +1083,7 @@ function Get-BaseFindingCount {
     #>
     param([string]$RepoRoot, [string]$Ref, [psobject]$Settings, [string[]]$Path)
 
-    $counts = @{}
+    $counts = New-Object -TypeName System.Collections.Hashtable -ArgumentList ([System.StringComparer]::Ordinal)
     foreach ($relative in $Path) {
         $text = Get-GitBlobText -RepoRoot $RepoRoot -Ref $Ref -RelativePath $relative
         if ($null -eq $text) { continue }
@@ -989,7 +1108,9 @@ function Get-FindingIncrease {
     #>
     param([object[]]$Current, [hashtable]$Base)
 
-    $seen = @{}
+    # PowerShell hashtables compare keys without case, which would merge A.ps1 with a.ps1
+    # on a case-sensitive filesystem.
+    $seen = New-Object -TypeName System.Collections.Hashtable -ArgumentList ([System.StringComparer]::Ordinal)
     $increase = New-Object 'System.Collections.Generic.List[object]'
     foreach ($item in $Current) {
         $key = '{0}|{1}|{2}' -f $item.Path, $item.Rule, $item.Code
@@ -1012,6 +1133,39 @@ function Get-FindingIncrease {
     return $increase.ToArray()
 }
 
+function ConvertTo-GitArgument {
+    <#
+    .SYNOPSIS
+        Quotes one argument for a ProcessStartInfo command line.
+    .DESCRIPTION
+        A repository path or file name may contain a quote. Arguments is one string, parsed with
+        the Windows rules on both hosts, so a quote is backslash-escaped and the value wrapped.
+    #>
+    param([string]$Value)
+
+    if ($Value -notmatch '[\s"]') { return $Value }
+    $builder = New-Object System.Text.StringBuilder
+    $null = $builder.Append([char]'"')
+    $backslashes = 0
+    foreach ($character in $Value.ToCharArray()) {
+        if ($character -eq [char]'\') { $backslashes++; continue }
+        if ($character -eq [char]'"') {
+            $null = $builder.Append([char]'\', 2 * $backslashes + 1)
+            $null = $builder.Append([char]'"')
+            $backslashes = 0
+            continue
+        }
+        if ($backslashes -gt 0) {
+            $null = $builder.Append([char]'\', $backslashes)
+            $backslashes = 0
+        }
+        $null = $builder.Append($character)
+    }
+    if ($backslashes -gt 0) { $null = $builder.Append([char]'\', 2 * $backslashes) }
+    $null = $builder.Append([char]'"')
+    return $builder.ToString()
+}
+
 function Get-GitBlobText {
     <#
     .SYNOPSIS
@@ -1025,7 +1179,8 @@ function Get-GitBlobText {
 
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = 'git'
-    $psi.Arguments = '-C "' + ($RepoRoot -replace '(\\+)$', '$1$1') + '" show "' + $Ref + ':' + $RelativePath + '"'
+    $psi.WorkingDirectory = $RepoRoot
+    $psi.Arguments = 'show ' + (ConvertTo-GitArgument ('{0}:{1}' -f $Ref, $RelativePath))
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
     $psi.UseShellExecute = $false
@@ -1041,7 +1196,8 @@ function Get-GitBlobText {
     # StreamReader with BOM detection matches File.ReadAllText for UTF-8, UTF-16 and UTF-32 in
     # both byte orders, and strips the mark either way.
     $stream = New-Object -TypeName System.IO.MemoryStream -ArgumentList @(, $buffer.ToArray())
-    $reader = New-Object -TypeName System.IO.StreamReader -ArgumentList @($stream, $true)
+    $utf8 = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList @($false, $false)
+    $reader = New-Object -TypeName System.IO.StreamReader -ArgumentList @($stream, $utf8, $true)
     try {
         return $reader.ReadToEnd()
     } finally {
@@ -1068,6 +1224,26 @@ function Get-RepoRelativePath {
     return $normalPath
 }
 
+function ConvertTo-OrdinalBaseline {
+    <#
+    .SYNOPSIS
+        Rebuilds a file-to-rule baseline table with case-sensitive keys.
+    .DESCRIPTION
+        A PowerShell hashtable compares keys without case, so A.ps1 and a.ps1 would share one
+        entry. Both levels are rebuilt with an ordinal comparer.
+    #>
+    param($Table)
+
+    $result = New-Object -TypeName System.Collections.Hashtable -ArgumentList ([System.StringComparer]::Ordinal)
+    if ($null -eq $Table) { return $result }
+    foreach ($file in $Table.Keys) {
+        $rules = New-Object -TypeName System.Collections.Hashtable -ArgumentList ([System.StringComparer]::Ordinal)
+        foreach ($rule in $Table[$file].Keys) { $rules[$rule] = [int]$Table[$file][$rule] }
+        $result[$file] = $rules
+    }
+    return $result
+}
+
 function Get-BaselineFromRef {
     <#
     .SYNOPSIS
@@ -1081,7 +1257,7 @@ function Get-BaselineFromRef {
     $temp = [System.IO.Path]::GetTempFileName()
     try {
         [System.IO.File]::WriteAllText($temp, $result.Text)
-        return Import-PowerShellDataFile -LiteralPath $temp
+        return (ConvertTo-OrdinalBaseline -Table (Import-PowerShellDataFile -LiteralPath $temp))
     } finally {
         Remove-Item -LiteralPath $temp -Force
     }
@@ -1121,8 +1297,10 @@ function Get-PatternBaseline {
     #>
     param([string]$Path)
 
-    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return @{} }
-    return Import-PowerShellDataFile -LiteralPath $Path
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        return (New-Object -TypeName System.Collections.Hashtable -ArgumentList ([System.StringComparer]::Ordinal))
+    }
+    return (ConvertTo-OrdinalBaseline -Table (Import-PowerShellDataFile -LiteralPath $Path))
 }
 
 function Invoke-PatternCheck {
@@ -1249,10 +1427,19 @@ try {
         # The checked-in baseline may only shrink, and the source may only lose findings: a raised
         # entry and a replaced finding are both failures.
         $relativeBaseline = Get-RepoRelativePath -Path $baselinePath -Root $top
-        $baseBaseline = Get-BaselineFromRef -RepoRoot $top -Ref $baseRef -RelativePath $relativeBaseline
-        if ($baseBaseline) { $increase += @(Get-BaselineIncrease -Baseline $baseline -Base $baseBaseline) }
+        $gateAtBase = Invoke-GitText -RepoRoot $top -Argument @('cat-file', '-e', ('{0}:Tools/Test-ScriptPatterns.ps1' -f $baseRef))
+        if ($gateAtBase.ExitCode -eq 0) {
+            # Once the gate exists at the base, a missing baseline means an empty one: no entry
+            # may be added. Only the adoption PR, which adds the gate too, skips this.
+            $baseBaseline = Get-BaselineFromRef -RepoRoot $top -Ref $baseRef -RelativePath $relativeBaseline
+            if (-not $baseBaseline) { $baseBaseline = @{} }
+            $increase += @(Get-BaselineIncrease -Baseline $baseline -Base $baseBaseline)
+        }
 
-        $paths = @($result.Findings | ForEach-Object { $_.Path } | Sort-Object -Unique)
+        # Sort-Object -Unique is case-insensitive and would merge A.ps1 with a.ps1 on Linux.
+        $pathSet = New-Object -TypeName 'System.Collections.Generic.HashSet[string]' -ArgumentList ([System.StringComparer]::Ordinal)
+        foreach ($item in $result.Findings) { $null = $pathSet.Add($item.Path) }
+        $paths = @($pathSet)
         $baseCounts = Get-BaseFindingCount -RepoRoot $top -Ref $baseRef -Settings $settings -Path $paths
         $increase += @(Get-FindingIncrease -Current $result.Findings -Base $baseCounts)
     }

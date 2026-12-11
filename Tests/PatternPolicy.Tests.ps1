@@ -67,7 +67,13 @@ Describe 'Test-ScriptPatterns flags' {
         @{ Name = 'ShouldProcess in a catch block'; Rule = 'shouldprocess-try'; Text = "try { 'x' } catch { `$PSCmdlet.ShouldProcess('probe') }"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
         @{ Name = 'a write in the else branch'; Rule = 'nested-confirm'; Text = "function Set-Probe { [CmdletBinding(SupportsShouldProcess)] param() if (`$PSCmdlet.ShouldProcess('x')) { 'ok' } else { Set-Content -LiteralPath 'C:\x' -Value 1 } }"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
         @{ Name = 'a negated ShouldProcess gate'; Rule = 'nested-confirm'; Text = "function Set-Probe { [CmdletBinding(SupportsShouldProcess)] param() if (-not `$PSCmdlet.ShouldProcess('x')) { Set-Content -LiteralPath 'C:\x' -Value 1 } }"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
+        @{ Name = 'a mixed inverted and positive ShouldProcess'; Rule = 'nested-confirm'; Text = "function Set-Probe { [CmdletBinding(SupportsShouldProcess)] param() if (-not `$PSCmdlet.ShouldProcess('a') -or `$PSCmdlet.ShouldProcess('b')) { Set-Content -LiteralPath 'C:\x' -Value 1 } }"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
+        @{ Name = 'a parenthesized ShouldProcess compared to false'; Rule = 'nested-confirm'; Text = "function Set-Probe { [CmdletBinding(SupportsShouldProcess)] param() if ((`$PSCmdlet.ShouldProcess('x')) -eq `$false) { Set-Content -LiteralPath 'C:\x' -Value 1 } }"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
         @{ Name = 'a ShouldProcess compared to false'; Rule = 'nested-confirm'; Text = "function Set-Probe { [CmdletBinding(SupportsShouldProcess)] param() if (`$PSCmdlet.ShouldProcess('x') -eq `$false) { Set-Content -LiteralPath 'C:\x' -Value 1 } }"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
+        @{ Name = 'ShouldProcess in a script block passed as an argument'; Rule = 'shouldprocess-try'; Text = "try { & Save-Work { `$PSCmdlet.ShouldProcess('x') } } catch { 'x' }"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
+        @{ Name = 'ShouldProcess compared to a parenthesized false'; Rule = 'nested-confirm'; Text = "function Set-Probe { [CmdletBinding(SupportsShouldProcess)] param() if (`$PSCmdlet.ShouldProcess('x') -eq (`$false)) { Set-Content -LiteralPath 'C:\x' -Value 1 } }"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
+        @{ Name = 'a disjunction that does not require the call'; Rule = 'nested-confirm'; Text = "function Set-Probe { [CmdletBinding(SupportsShouldProcess)] param() if (`$PSCmdlet.ShouldProcess('x') -or `$enabled) { Set-Content -LiteralPath 'C:\x' -Value 1 } }"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
+        @{ Name = 'a disjunction where one branch is inverted'; Rule = 'nested-confirm'; Text = "function Set-Probe { [CmdletBinding(SupportsShouldProcess)] param() if (-not `$PSCmdlet.ShouldProcess('x') -or `$enabled) { Set-Content -LiteralPath 'C:\x' -Value 1 } }"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
         @{ Name = 'ShouldProcess in a deferred script block'; Rule = 'shouldprocess-try'; Text = "try { `$work = { `$PSCmdlet.ShouldProcess('x') } } catch { 'x' }"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
         @{ Name = 'a later Stop preference'; Rule = 'test-child-stderr'; Text = "`$ErrorActionPreference = 'Continue'`n`$ErrorActionPreference = 'Stop'`ngit status 2>&1"; Path = 'Tests/Probe.Tests.ps1'; IsEndpoint = $true; IsTest = $true }
         @{ Name = 'an abbreviated -Path'; Rule = 'literal-path'; Text = "Get-Content -Pa `$probe"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
@@ -80,6 +86,18 @@ Describe 'Test-ScriptPatterns flags' {
         Get-PatternFixtureFinding -Text $Text -Path $Path -IsEndpoint $IsEndpoint -IsTest $IsTest |
             ForEach-Object { $_.Rule } | Should -Contain $Rule
     }
+
+    It 'reports shouldprocess-try across a background pipeline' -Skip:($PSVersionTable.PSVersion.Major -lt 6) {
+        $text = "try { & { `$PSCmdlet.ShouldProcess('x') } & } catch { 'x' }"
+
+        Get-PatternFixtureFinding -Text $text | ForEach-Object { $_.Rule } | Should -Contain 'shouldprocess-try'
+    }
+
+    It 'still accepts a call enclosed by its own try inside the background block' -Skip:($PSVersionTable.PSVersion.Major -lt 6) {
+        $text = "& { try { `$PSCmdlet.ShouldProcess('x') } catch { 'x' } } &"
+
+        Get-PatternFixtureFinding -Text $text | ForEach-Object { $_.Rule } | Should -Not -Contain 'shouldprocess-try'
+    }
 }
 
 Describe 'Test-ScriptPatterns accepts' {
@@ -90,6 +108,11 @@ Describe 'Test-ScriptPatterns accepts' {
         @{ Name = 'a constant path'; Rule = 'literal-path'; Text = "Test-Path -LiteralPath 'C:\probe'"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
         @{ Name = 'a web call with a timeout'; Rule = 'web-timeout'; Text = "Invoke-WebRequest -Uri 'https://example.invalid' -TimeoutSec 30"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
         @{ Name = 'a splatted web call'; Rule = 'web-timeout'; Text = "Invoke-RestMethod @request"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
+        @{ Name = 'an immediately invoked script block inside a try'; Rule = 'shouldprocess-try'; Text = "try { & { `$PSCmdlet.ShouldProcess('x') } } catch { 'x' }"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
+        @{ Name = 'a conjunction that requires the call'; Rule = 'nested-confirm'; Text = "function Set-Probe { [CmdletBinding(SupportsShouldProcess)] param() if (`$PSCmdlet.ShouldProcess('x') -and `$enabled) { Set-Content -LiteralPath 'C:\x' -Value 1 } }"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
+        @{ Name = 'a conjunction after another operand'; Rule = 'nested-confirm'; Text = "function Set-Probe { [CmdletBinding(SupportsShouldProcess)] param() if (`$enabled -and `$PSCmdlet.ShouldProcess('x')) { Set-Content -LiteralPath 'C:\x' -Value 1 } }"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
+        @{ Name = 'a disjunction of two calls'; Rule = 'nested-confirm'; Text = "function Set-Probe { [CmdletBinding(SupportsShouldProcess)] param() if (`$PSCmdlet.ShouldProcess('a') -or `$PSCmdlet.ShouldProcess('b')) { Set-Content -LiteralPath 'C:\x' -Value 1 } }"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
+        @{ Name = 'ShouldProcess under double negation'; Rule = 'nested-confirm'; Text = "function Set-Probe { [CmdletBinding(SupportsShouldProcess)] param() if (-not (-not `$PSCmdlet.ShouldProcess('x'))) { Set-Content -LiteralPath 'C:\x' -Value 1 } }"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
         @{ Name = 'ShouldProcess inside a try'; Rule = 'shouldprocess-try'; Text = "try { if (`$PSCmdlet.ShouldProcess('probe')) { 'yes' } } catch { 'no' }"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
         @{ Name = 'a commented SilentlyContinue'; Rule = 'silentlycontinue-comment'; Text = "# The item may not exist.`nGet-Item -Path 'x' -ErrorAction SilentlyContinue"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
         @{ Name = 'a gated file write'; Rule = 'nested-confirm'; Text = "function Set-Probe { [CmdletBinding(SupportsShouldProcess)] param() if (`$PSCmdlet.ShouldProcess('x')) { Set-Content -LiteralPath 'C:\x' -Value 1 } }"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
@@ -188,6 +211,31 @@ fixed-temp-name = "error"
         @(Get-FindingIncrease -Current $current -Base $base).Count | Should -Be 0
     }
 
+    It 'finds tracked files under a repository path that contains a quote' -Skip:($env:OS -eq 'Windows_NT') {
+        $root = Join-Path -Path $TestDrive -ChildPath 'repo"quoted'
+        $null = New-Item -ItemType Directory -Path $root
+        [System.IO.File]::WriteAllText((Join-Path -Path $root -ChildPath 'Probe.ps1'), "Test-Path -LiteralPath 'x'`n", (New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false))
+        & git -C $root init --quiet
+        & git -C $root add --all
+
+        Get-TrackedPowerShellFile -RepoRoot $root | Should -Contain 'Probe.ps1'
+    }
+
+    It 'reads a base file whose name contains a quote' -Skip:($env:OS -eq 'Windows_NT') {
+        $repository = New-PatternRepository -Files @{ 'Probe.ps1' = 'placeholder' }
+        $content = "Invoke-WebRequest -Uri 'https://example.invalid'`n"
+        $quoted = Join-Path -Path $repository -ChildPath 'Probe"Name.ps1'
+        [System.IO.File]::WriteAllText($quoted, $content, (New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false))
+        & git -C $repository add --all
+        & git -C $repository -c user.email=test@example.invalid -c user.name=test -c commit.gpgsign=false commit --quiet -m base
+        $LASTEXITCODE | Should -Be 0
+
+        $settings = [pscustomobject]@{ Endpoint = @(); Test = @(); Skip = @(); Severity = @{} }
+        $base = Get-BaseFindingCount -RepoRoot $repository -Ref 'HEAD' -Settings $settings -Path @('Probe"Name.ps1')
+
+        @($base.Keys | Where-Object { $_ -like 'Probe"Name.ps1|web-timeout|*' }).Count | Should -BeGreaterThan 0
+    }
+
     It 'reads a UTF-32 <Endian> base file the same way as the working tree' -ForEach @(
         @{ Endian = 'little-endian'; Encoding = New-Object -TypeName System.Text.UTF32Encoding -ArgumentList @($false, $true) }
         @{ Endian = 'big-endian'; Encoding = New-Object -TypeName System.Text.UTF32Encoding -ArgumentList @($true, $true) }
@@ -206,11 +254,48 @@ fixed-temp-name = "error"
         @(Get-FindingIncrease -Current $current -Base $base).Count | Should -Be 0
     }
 
-    It 'gives a suppression finding a fingerprint' {
-        $text = "# pattern-ok: literal-path:because`nTest-Path -Path `$probe"
-        $finding = @(Get-PatternFixtureFinding -Text $text | Where-Object { $_.Rule -eq 'suppression' })
+    It 'keeps case-distinct paths apart in the base counts' {
+        $repository = New-PatternRepository -Files @{ 'A.ps1' = "Test-Path -Path `$probe`n" }
+        & git -C $repository -c user.email=test@example.invalid -c user.name=test -c commit.gpgsign=false commit --quiet -m base
+        $LASTEXITCODE | Should -Be 0
 
-        $finding[0].Code | Should -Not -BeNullOrEmpty
+        $settings = [pscustomobject]@{ Endpoint = @(); Test = @(); Skip = @(); Severity = @{} }
+        $base = Get-BaseFindingCount -RepoRoot $repository -Ref 'HEAD' -Settings $settings -Path @('A.ps1')
+
+        @($base.Keys | Where-Object { $_ -clike 'a.ps1|*' }).Count | Should -Be 0
+        @($base.Keys | Where-Object { $_ -clike 'A.ps1|*' }).Count | Should -BeGreaterThan 0
+    }
+
+    It 'keeps case-distinct paths apart in the finding increase' {
+        $base = New-Object -TypeName System.Collections.Hashtable -ArgumentList ([System.StringComparer]::Ordinal)
+        $base['A.ps1|literal-path|abc'] = 2
+        $current = @(
+            [pscustomobject]@{ Path = 'a.ps1'; Rule = 'literal-path'; Line = 1; Code = 'abc' },
+            [pscustomobject]@{ Path = 'A.ps1'; Rule = 'literal-path'; Line = 1; Code = 'abc' }
+        )
+
+        $increase = @(Get-FindingIncrease -Current $current -Base $base)
+
+        $increase.Count | Should -Be 1
+        $increase[0].Path | Should -Be 'a.ps1'
+    }
+
+    It 'keeps case-distinct paths apart in the baseline table' {
+        $path = Join-Path -Path $TestDrive -ChildPath 'baseline.psd1'
+        [System.IO.File]::WriteAllText($path, "@{ 'A.ps1' = @{ 'literal-path' = 1 } }`n", (New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false))
+
+        $baseline = Get-PatternBaseline -Path $path
+
+        $baseline.ContainsKey('a.ps1') | Should -BeFalse
+        $baseline['A.ps1']['literal-path'] | Should -Be 1
+    }
+
+    It 'gives a suppression finding a fingerprint of its comment' {
+        $first = @(Get-PatternFixtureFinding -Text "# pattern-ok: literal-path:because`nTest-Path -Path `$probe" | Where-Object { $_.Rule -eq 'suppression' })
+        $second = @(Get-PatternFixtureFinding -Text "# pattern-ok: literal-path:since`nTest-Path -Path `$probe" | Where-Object { $_.Rule -eq 'suppression' })
+
+        $first[0].Code | Should -Not -BeNullOrEmpty
+        $first[0].Code | Should -Not -Be $second[0].Code
     }
 
     It 'reports a raised baseline entry' {
