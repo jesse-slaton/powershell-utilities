@@ -1050,6 +1050,24 @@ function Get-GitBlobText {
     }
 }
 
+function Get-RepoRelativePath {
+    <#
+    .SYNOPSIS
+        Returns a path relative to the repository root, with forward slashes.
+    .DESCRIPTION
+        git rev-parse reports the root with forward slashes while Join-Path uses the platform
+        separator, so a byte-for-byte prefix test fails on Windows and the path stays absolute.
+    #>
+    param([string]$Path, [string]$Root)
+
+    $normalPath = $Path -replace '\\', '/'
+    $normalRoot = $Root -replace '\\', '/'
+    if ($normalPath.StartsWith($normalRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+        return $normalPath.Substring($normalRoot.Length).TrimStart('/')
+    }
+    return $normalPath
+}
+
 function Get-BaselineFromRef {
     <#
     .SYNOPSIS
@@ -1230,10 +1248,7 @@ try {
     if ($baseRef) {
         # The checked-in baseline may only shrink, and the source may only lose findings: a raised
         # entry and a replaced finding are both failures.
-        $relativeBaseline = $baselinePath
-        if ($relativeBaseline.StartsWith($top)) {
-            $relativeBaseline = $relativeBaseline.Substring($top.Length).TrimStart('\', '/') -replace '\\', '/'
-        }
+        $relativeBaseline = Get-RepoRelativePath -Path $baselinePath -Root $top
         $baseBaseline = Get-BaselineFromRef -RepoRoot $top -Ref $baseRef -RelativePath $relativeBaseline
         if ($baseBaseline) { $increase += @(Get-BaselineIncrease -Baseline $baseline -Base $baseBaseline) }
 

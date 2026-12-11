@@ -296,6 +296,13 @@ fixed-temp-name = "error"
         ($output | Out-String) | Should -Match 'no-such-ref'
     }
 
+    It 'normalizes separators when making a path repository-relative' {
+        Get-RepoRelativePath -Path 'C:\repo\.pattern-baseline.psd1' -Root 'C:/repo' |
+            Should -Be '.pattern-baseline.psd1'
+        Get-RepoRelativePath -Path '/repo/tools/.pattern-baseline.psd1' -Root '/repo' |
+            Should -Be 'tools/.pattern-baseline.psd1'
+    }
+
     It 'puts the baseline next to the settings file' {
         $root = Join-Path -Path $TestDrive -ChildPath 'repo'
         $tools = Join-Path -Path $root -ChildPath 'tools'
