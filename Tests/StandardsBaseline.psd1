@@ -606,10 +606,8 @@
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
-        'PowerShellGetV2' = 1
         'ScriptShouldProcess' = 1
-        'SilentPreference' = 2
-        'TlsAssignment' = 1
+        'SilentPreference' = 1
     }
     'Scripts/System/RemoveWSUSSettings.ps1' = @{
         'FileName' = 1
@@ -755,9 +753,9 @@
         'SilentPreference' = 23
     }
     'Tests/Unit/PSWindowsUpdateModule-Package.Tests.ps1' = @{
-        'LocalCasing' = 9
+        'LocalCasing' = 3
         'MissingStrictMode' = 1
-        'TlsAssignment' = 4
+        'TlsAssignment' = 2
     }
     'Tests/Unit/SecurityPosture.Tests.ps1' = @{
         'LocalCasing' = 4
@@ -767,9 +765,9 @@
         'SilentPreference' = 11
     }
     'Tests/Unit/StorageHealth.Tests.ps1' = @{
-        'LocalCasing' = 4
+        'LocalCasing' = 1
         'MissingStrictMode' = 1
-        'PositionalArgument' = 10
+        'PositionalArgument' = 5
         'SilentPreference' = 6
     }
 }
