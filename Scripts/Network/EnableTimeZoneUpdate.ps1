@@ -22,23 +22,37 @@
 
 .NOTES
     Requires administrator rights. Allowing location access affects the whole device.
-    Works in Windows PowerShell 5.1 and PowerShell 7. GetTZConfiguration.ps1 reports on
+    Works in PowerShell 7. GetTZConfiguration.ps1 reports on
     these settings.
 #>
-# Check if tzautoupdate service is set to automatic start
-if ((Get-Service -Name tzautoupdate).StartType -ne 'Automatic') {
-    # Configure tzautoupdate service to start automatically
-    Set-Service -Name tzautoupdate -StartupType Automatic
+[CmdletBinding()]
+param ()
 
-    # Enable location
-    $RegPath = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location\"
-    $LocationSetting = (Get-ItemProperty -Path $RegPath -Name Value).Value
-    If ($LocationSetting -eq "Deny") {
-        Write-Output "Location is disabled"
-        Set-ItemProperty -Path $RegPath -Name Value -Value "Allow"
-    } Else {
-        Write-Output "Location is enabled"
+function Enable-TimeZoneUpdate {
+    <#
+    .SYNOPSIS
+        Sets tzautoupdate to Automatic, allows location access if it is denied, and starts the service, unless it is already Automatic.
+    #>
+    [CmdletBinding()]
+    param ()
+
+    # Check if tzautoupdate service is set to automatic start
+    if ((Get-Service -Name tzautoupdate).StartType -ne 'Automatic') {
+        # Configure tzautoupdate service to start automatically
+        Set-Service -Name tzautoupdate -StartupType Automatic
+
+        # Enable location
+        $regPath = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location\'
+        $locationSetting = (Get-ItemProperty -Path $regPath -Name Value).Value
+        if ($locationSetting -eq 'Deny') {
+            Write-Output 'Location is disabled'
+            Set-ItemProperty -Path $regPath -Name Value -Value 'Allow'
+        } else {
+            Write-Output 'Location is enabled'
+        }
+        # Start tzautoupdate service
+        Start-Service -Name tzautoupdate
     }
-    # Start tzautoupdate service
-    Start-Service -Name tzautoupdate
 }
+
+Enable-TimeZoneUpdate

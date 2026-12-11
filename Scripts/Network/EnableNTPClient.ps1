@@ -20,13 +20,27 @@
     Applies the time server, poll interval and startup type.
 
 .NOTES
-    Requires administrator rights. Works in Windows PowerShell 5.1 and PowerShell 7.
+    Requires administrator rights. Works in PowerShell 7.
     GetTZConfiguration.ps1 reports on these settings, as does
     GetWindowsTimeSettings-Package.ps1, now in jesse-slaton/tanium-powershell.
 #>
-# Set the time server to time.windows.com
-Set-ItemProperty -Path HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Parameters -Name NtpServer -Value "time.windows.com,0x9" -Type String
+[CmdletBinding()]
+param ()
 
-# Configure the time service to start automatically and sync every 15 minutes
-Set-ItemProperty -Path HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\TimeProviders\NtpClient -Name SpecialPollInterval -Value 900 -Type DWORD
-Set-Service -Name w32time -StartupType Automatic
+function Enable-NtpClient {
+    <#
+    .SYNOPSIS
+        Writes the NTP server and poll interval registry values and sets the w32time service to start automatically.
+    #>
+    [CmdletBinding()]
+    param ()
+
+    # Set the time server to time.windows.com
+    Set-ItemProperty -Path HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Parameters -Name NtpServer -Value 'time.windows.com,0x9' -Type String
+
+    # Configure the time service to start automatically and sync every 15 minutes
+    Set-ItemProperty -Path HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\TimeProviders\NtpClient -Name SpecialPollInterval -Value 900 -Type DWORD
+    Set-Service -Name w32time -StartupType Automatic
+}
+
+Enable-NtpClient
