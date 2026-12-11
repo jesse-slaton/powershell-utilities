@@ -82,14 +82,25 @@ Describe 'Format-StatusMark' {
     ) {
         InModuleScope SearchableLog -Parameters @{ Status = $Status; Expected = $Expected } {
             Mock Test-InteractiveConsole { $true }
-            Format-StatusMark -Status $Status | Should -Be $Expected
+            # Capture first: piping the call itself would make PipelineLength 2 and force ASCII.
+            $mark = Format-StatusMark -Status $Status
+            $mark | Should -Be $Expected
         }
     }
 
     It 'returns the ASCII word when the console is not interactive' {
         InModuleScope SearchableLog {
             Mock Test-InteractiveConsole { $false }
-            Format-StatusMark -Status Ok | Should -Be '[OK]'
+            $mark = Format-StatusMark -Status Ok
+            $mark | Should -Be '[OK]'
+        }
+    }
+
+    It 'returns the ASCII word when the mark is piped' {
+        InModuleScope SearchableLog {
+            Mock Test-InteractiveConsole { $true }
+            $mark = Format-StatusMark -Status Ok | ForEach-Object { $_ }
+            $mark | Should -Be '[OK]'
         }
     }
 
@@ -117,6 +128,10 @@ Describe 'Initialize-LogSession validates the source' {
         @{ Name = 'a non-ASCII name'; Source = "caf$([char]0x00E9)" }
         @{ Name = 'a trailing dot'; Source = 'probe.' }
         @{ Name = 'a device name'; Source = 'CON' }
+        @{ Name = 'a device name with an extension'; Source = 'CON.txt' }
+        @{ Name = 'a printer device with an extension'; Source = 'PRN.log' }
+        @{ Name = 'a serial device with an extension'; Source = 'COM1.backup' }
+        @{ Name = 'a device name in lower case'; Source = 'nul.txt' }
     ) {
         { Initialize-LogSession -Source $Source -Directory $TestDrive } | Should -Throw
     }

@@ -18,7 +18,8 @@ function Initialize-LogSession {
     .PARAMETER Source
         Name of the script or function that owns the log, written in every entry and used as the
         default file name. It must be a leaf name: letters, digits, dot, underscore or hyphen, up
-        to 100 characters, not ending in a dot, and not a Windows device name such as CON.
+        to 100 characters, not ending in a dot, and not a Windows device name, including a name
+        such as CON.txt that Windows still treats as the device.
 
     .PARAMETER Path
         Full path of the log file. Overrides Directory and the default name.
@@ -67,7 +68,9 @@ function Initialize-LogSession {
     }
     $reserved = 'CON', 'PRN', 'AUX', 'NUL', 'COM1', 'COM2', 'COM3', 'COM4', 'COM5', 'COM6', 'COM7', 'COM8', 'COM9',
     'LPT1', 'LPT2', 'LPT3', 'LPT4', 'LPT5', 'LPT6', 'LPT7', 'LPT8', 'LPT9'
-    if ($reserved -contains $Source) {
+    # Windows reserves the device name in any extension: CON.txt still opens the console device.
+    $baseName = ($Source -split '\.')[0]
+    if ($reserved -contains $baseName) {
         throw ('Source must not be a Windows device name: {0}' -f $Source)
     }
 

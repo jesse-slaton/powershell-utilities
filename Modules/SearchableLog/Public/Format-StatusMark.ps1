@@ -6,9 +6,10 @@ function Format-StatusMark {
 
     .DESCRIPTION
         A glyph is shown only when a person is watching: an interactive console, with NO_GLYPHS
-        unset. Every other case, including redirection, a pipe, a scheduled task, a transcript and
-        a host in Constrained Language Mode, gets the ASCII word, because nothing downstream can
-        strip a glyph once the string is built.
+        unset, and the result is not piped. Every other case, including a pipe to Out-File or
+        Tee-Object, a redirect, a scheduled task, a transcript and a host in Constrained Language
+        Mode, gets the ASCII word, because nothing downstream can strip a glyph once the string is
+        built.
 
         The glyphs are built from code points, never written as literals, so the emoji and
         character check (#193) needs no allowlist for them.
@@ -44,7 +45,9 @@ function Format-StatusMark {
         [switch]$Ascii
     )
 
-    $useGlyph = -not $Ascii -and (Test-InteractiveConsole)
+    # PipelineLength above one means the mark is piped onward, which can be Out-File or
+    # Tee-Object; Console.IsOutputRedirected cannot see an in-process pipe.
+    $useGlyph = -not $Ascii -and $MyInvocation.PipelineLength -le 1 -and (Test-InteractiveConsole)
 
     if ($useGlyph) {
         switch ($Status) {
