@@ -67,6 +67,7 @@ Describe 'Test-ScriptPatterns flags' {
         @{ Name = 'ShouldProcess in a catch block'; Rule = 'shouldprocess-try'; Text = "try { 'x' } catch { `$PSCmdlet.ShouldProcess('probe') }"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
         @{ Name = 'a write in the else branch'; Rule = 'nested-confirm'; Text = "function Set-Probe { [CmdletBinding(SupportsShouldProcess)] param() if (`$PSCmdlet.ShouldProcess('x')) { 'ok' } else { Set-Content -LiteralPath 'C:\x' -Value 1 } }"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
         @{ Name = 'a negated ShouldProcess gate'; Rule = 'nested-confirm'; Text = "function Set-Probe { [CmdletBinding(SupportsShouldProcess)] param() if (-not `$PSCmdlet.ShouldProcess('x')) { Set-Content -LiteralPath 'C:\x' -Value 1 } }"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
+        @{ Name = 'a ShouldProcess compared to false'; Rule = 'nested-confirm'; Text = "function Set-Probe { [CmdletBinding(SupportsShouldProcess)] param() if (`$PSCmdlet.ShouldProcess('x') -eq `$false) { Set-Content -LiteralPath 'C:\x' -Value 1 } }"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
         @{ Name = 'ShouldProcess in a deferred script block'; Rule = 'shouldprocess-try'; Text = "try { `$work = { `$PSCmdlet.ShouldProcess('x') } } catch { 'x' }"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
         @{ Name = 'a later Stop preference'; Rule = 'test-child-stderr'; Text = "`$ErrorActionPreference = 'Continue'`n`$ErrorActionPreference = 'Stop'`ngit status 2>&1"; Path = 'Tests/Probe.Tests.ps1'; IsEndpoint = $true; IsTest = $true }
         @{ Name = 'an abbreviated -Path'; Rule = 'literal-path'; Text = "Get-Content -Pa `$probe"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
@@ -169,6 +170,52 @@ fixed-temp-name = "error"
 
     It 'refuses to override the internal suppression rule' {
         { ConvertFrom-PatternToml -Text "[severity]`nsuppression = `"off`"" -Source 'probe.toml' } | Should -Throw
+    }
+
+    It 'reports a raised baseline entry' {
+        $baseline = @{ 'a.ps1' = @{ 'literal-path' = 2 } }
+        $base = @{ 'a.ps1' = @{ 'literal-path' = 1 } }
+
+        $increase = @(Get-BaselineIncrease -Baseline $baseline -Base $base)
+
+        $increase.Count | Should -Be 1
+        $increase[0].Severity | Should -Be 'error'
+    }
+
+    It 'accepts a lowered or unchanged baseline entry' {
+        $baseline = @{ 'a.ps1' = @{ 'literal-path' = 1 } }
+        $base = @{ 'a.ps1' = @{ 'literal-path' = 2 } }
+
+        @(Get-BaselineIncrease -Baseline $baseline -Base $base).Count | Should -Be 0
+    }
+
+    It 'carries the base and current counts on a finding increase' {
+        $current = @([pscustomobject]@{ Path = 'a.ps1'; Rule = 'literal-path'; Code = 'abc'; Line = 1; Severity = 'error' })
+        $increase = @(Get-FindingIncrease -Current $current -Base @{})
+
+        $increase[0].Base | Should -Be 0
+        $increase[0].Current | Should -Be 1
+        $increase[0].Severity | Should -Be 'error'
+    }
+
+    It 'reports a new warning without failing the gate' {
+        $repository = New-PatternRepository -Files @{ 'Probe.ps1' = "Test-Path -LiteralPath 'x'`n" }
+        & git -C $repository -c user.email=test@example.invalid -c user.name=test -c commit.gpgsign=false commit --quiet -m base
+        $LASTEXITCODE | Should -Be 0
+        [System.IO.File]::WriteAllText((Join-Path -Path $repository -ChildPath 'Probe.ps1'), "`$path = 'x' + '.tmp'`n")
+
+        $shell = (Get-Process -Id $PID).Path
+        $previous = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            $output = & $shell -NoProfile -NonInteractive -File $script:Checker -Root $repository -BaselineBase 'HEAD' 2>&1
+            $code = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $previous
+        }
+
+        $code | Should -Be 0
+        ($output | Out-String) | Should -Match 'fixed-temp-name'
     }
 
     It 'accepts the same finding at the base' {

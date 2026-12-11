@@ -246,6 +246,14 @@ function Test-PositiveShouldProcess {
                 $kind = $parent.TokenKind.ToString()
                 if ($kind -eq 'Not' -or $kind -eq 'Exclaim') { $negated = $true; break }
             }
+            if ($parent -is [System.Management.Automation.Language.BinaryExpressionAst]) {
+                # A comparison can invert the result too: -eq $false, -ne $true.
+                $operator = $parent.Operator.ToString()
+                $sibling = if ($parent.Left -eq $call) { $parent.Right } else { $parent.Left }
+                $siblingText = $sibling.Extent.Text
+                if ($operator -in 'Ieq', 'Ceq' -and $siblingText -match '(?i)^\$false$') { $negated = $true; break }
+                if ($operator -in 'Ine', 'Cne' -and $siblingText -match '(?i)^\$true$') { $negated = $true; break }
+            }
             $parent = $parent.Parent
         }
         if (-not $negated) { return $true }
@@ -344,6 +352,25 @@ function Test-VariablePath {
         return (Test-VariablePath -Argument $Argument.Expression)
     }
     return $false
+}
+
+function Invoke-GitText {
+    <#
+    .SYNOPSIS
+        Runs git and returns its exit code and stdout, without 5.1 treating stderr as an error.
+    #>
+    param([string]$RepoRoot, [string[]]$Argument)
+
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $output = & git -C $RepoRoot @Argument 2>&1
+        $code = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previous
+    }
+    $text = @($output | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] }) -join "`n"
+    return [pscustomobject]@{ ExitCode = $code; Text = $text }
 }
 
 function Get-CodeHash {
@@ -938,9 +965,9 @@ function Get-BaseFindingCount {
 
     $counts = @{}
     foreach ($relative in $Path) {
-        $content = & git -C $RepoRoot show ('{0}:{1}' -f $Ref, $relative) 2>$null
-        if ($LASTEXITCODE -ne 0) { continue }
-        $text = ($content -join "`n")
+        $result = Invoke-GitText -RepoRoot $RepoRoot -Argument @('show', ('{0}:{1}' -f $Ref, $relative))
+        if ($result.ExitCode -ne 0) { continue }
+        $text = $result.Text
         $normal = $relative -replace '\\', '/'
         $endpointGlob = @($Settings.Endpoint)
         $testGlob = @($Settings.Test)
@@ -970,7 +997,62 @@ function Get-FindingIncrease {
         $seen[$key]++
         $limit = if ($Base.ContainsKey($key)) { [int]$Base[$key] } else { 0 }
         if ($seen[$key] -gt $limit) {
-            $increase.Add([pscustomobject]@{ Path = $item.Path; Rule = $item.Rule; Line = $item.Line })
+            # A finding from Get-PatternFinding directly carries no severity; the caller adds it.
+            $severity = if ($item.PSObject.Properties['Severity']) { $item.Severity } else { 'error' }
+            $increase.Add([pscustomobject]@{
+                    Path     = $item.Path
+                    Rule     = $item.Rule
+                    Line     = $item.Line
+                    Base     = $limit
+                    Current  = $seen[$key]
+                    Severity = $severity
+                })
+        }
+    }
+    return $increase.ToArray()
+}
+
+function Get-BaselineFromRef {
+    <#
+    .SYNOPSIS
+        Reads a baseline committed at a git ref, or returns nothing when the ref has none.
+    #>
+    param([string]$RepoRoot, [string]$Ref, [string]$RelativePath)
+
+    $result = Invoke-GitText -RepoRoot $RepoRoot -Argument @('show', ('{0}:{1}' -f $Ref, $RelativePath))
+    if ($result.ExitCode -ne 0) { return $null }
+
+    $temp = [System.IO.Path]::GetTempFileName()
+    try {
+        [System.IO.File]::WriteAllText($temp, $result.Text)
+        return Import-PowerShellDataFile -LiteralPath $temp
+    } finally {
+        Remove-Item -LiteralPath $temp -Force
+    }
+}
+
+function Get-BaselineIncrease {
+    <#
+    .SYNOPSIS
+        Lists the checked-in baseline entries that were added or raised over the base baseline.
+    #>
+    param([hashtable]$Baseline, [hashtable]$Base)
+
+    $increase = New-Object 'System.Collections.Generic.List[object]'
+    foreach ($file in $Baseline.Keys) {
+        foreach ($rule in $Baseline[$file].Keys) {
+            $baseCount = 0
+            if ($Base.ContainsKey($file) -and $Base[$file].ContainsKey($rule)) { $baseCount = [int]$Base[$file][$rule] }
+            if ([int]$Baseline[$file][$rule] -gt $baseCount) {
+                $increase.Add([pscustomobject]@{
+                        Path     = $file
+                        Rule     = $rule
+                        Line     = 0
+                        Base     = $baseCount
+                        Current  = [int]$Baseline[$file][$rule]
+                        Severity = 'error'
+                    })
+            }
         }
     }
     return $increase.ToArray()
@@ -1089,8 +1171,8 @@ try {
     # The baseline may only shrink. Compare it with the base branch when that branch has one.
     $baseRef = $BaselineBase
     if ($baseRef) {
-        $null = & git -C $top rev-parse --verify --quiet $baseRef 2>$null
-        if ($LASTEXITCODE -ne 0) { throw "BaselineBase '$baseRef' is not a git ref in '$top'." }
+        $verify = Invoke-GitText -RepoRoot $top -Argument @('rev-parse', '--verify', '--quiet', $baseRef)
+        if ($verify.ExitCode -ne 0) { throw "BaselineBase '$baseRef' is not a git ref in '$top'." }
     }
     if (-not $baseRef) {
         $candidates = New-Object 'System.Collections.Generic.List[string]'
@@ -1101,18 +1183,27 @@ try {
         $candidates.Add('origin/main')
         $candidates.Add('main')
         foreach ($candidate in $candidates) {
-            $null = & git -C $top rev-parse --verify --quiet $candidate 2>$null
-            if ($LASTEXITCODE -eq 0) { $baseRef = $candidate; break }
+            $verify = Invoke-GitText -RepoRoot $top -Argument @('rev-parse', '--verify', '--quiet', $candidate)
+            if ($verify.ExitCode -eq 0) { $baseRef = $candidate; break }
         }
     }
     $result = Invoke-PatternCheck -RepoRoot $top -Settings $settings -Baseline $baseline
     $increase = @()
     if ($baseRef) {
+        # The checked-in baseline may only shrink, and the source may only lose findings: a raised
+        # entry and a replaced finding are both failures.
+        $relativeBaseline = $baselinePath
+        if ($relativeBaseline.StartsWith($top)) {
+            $relativeBaseline = $relativeBaseline.Substring($top.Length).TrimStart('\', '/') -replace '\\', '/'
+        }
+        $baseBaseline = Get-BaselineFromRef -RepoRoot $top -Ref $baseRef -RelativePath $relativeBaseline
+        if ($baseBaseline) { $increase += @(Get-BaselineIncrease -Baseline $baseline -Base $baseBaseline) }
+
         $paths = @($result.Findings | ForEach-Object { $_.Path } | Sort-Object -Unique)
         $baseCounts = Get-BaseFindingCount -RepoRoot $top -Ref $baseRef -Settings $settings -Path $paths
-        $increase = @(Get-FindingIncrease -Current $result.Findings -Base $baseCounts)
+        $increase += @(Get-FindingIncrease -Current $result.Findings -Base $baseCounts)
     }
-    $result | Add-Member -NotePropertyName BaselineIncrease -NotePropertyValue $increase
+    $result | Add-Member -NotePropertyName BaselineIncrease -NotePropertyValue @($increase)
 } catch {
     [Console]::Error.WriteLine("Test-ScriptPatterns: $($_.Exception.Message)")
     if ($PassThru) { throw }
@@ -1140,7 +1231,8 @@ if ($result.Unknown.Count -gt 0) {
     Write-Output ('{0} new error(s), {1} new warning(s), {2} known, {3} stale in {4} tracked file(s). Suppress one line with "# pattern-ok: <rule-id> <reason>", or fix it.' -f
         $errorCount, $warningCount, $result.Known.Count, $result.Stale.Count, $result.Files)
 }
-if ($errorCount -gt 0 -or $result.Stale.Count -gt 0 -or $result.BaselineIncrease.Count -gt 0) { exit 1 }
+$errorIncrease = @($result.BaselineIncrease | Where-Object { $_.Severity -eq 'error' }).Count
+if ($errorCount -gt 0 -or $result.Stale.Count -gt 0 -or $errorIncrease -gt 0) { exit 1 }
 Write-Output ('Test-ScriptPatterns {0}: {1} tracked file(s) checked, {2} known, {3} new warning(s), no new errors.' -f
     $script:Version, $result.Files, $result.Known.Count, $warningCount)
 exit 0
