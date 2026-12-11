@@ -446,6 +446,7 @@ function Get-SuppressionFinding {
                 Line    = $marker.Line
                 Rule    = 'suppression'
                 Message = $message
+                Code    = Get-CodeHash -Text $marker.Rule
             }
         }
     }
@@ -965,9 +966,8 @@ function Get-BaseFindingCount {
 
     $counts = @{}
     foreach ($relative in $Path) {
-        $result = Invoke-GitText -RepoRoot $RepoRoot -Argument @('show', ('{0}:{1}' -f $Ref, $relative))
-        if ($result.ExitCode -ne 0) { continue }
-        $text = $result.Text
+        $text = Get-GitBlobText -RepoRoot $RepoRoot -Ref $Ref -RelativePath $relative
+        if ($null -eq $text) { continue }
         $normal = $relative -replace '\\', '/'
         $endpointGlob = @($Settings.Endpoint)
         $testGlob = @($Settings.Test)
@@ -1010,6 +1010,44 @@ function Get-FindingIncrease {
         }
     }
     return $increase.ToArray()
+}
+
+function Get-GitBlobText {
+    <#
+    .SYNOPSIS
+        Returns a blob's text at a ref, decoded the same way as a working-tree file.
+    .DESCRIPTION
+        git show keeps a UTF-8 BOM as U+FEFF, while File.ReadAllText strips it; parsing the two
+        differently would move the first command on line 1 and change its findings. The bytes are
+        read through a Process so the console code page never applies.
+    #>
+    param([string]$RepoRoot, [string]$Ref, [string]$RelativePath)
+
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = 'git'
+    $psi.Arguments = '-C "' + ($RepoRoot -replace '(\\+)$', '$1$1') + '" show "' + $Ref + ':' + $RelativePath + '"'
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $process = [System.Diagnostics.Process]::Start($psi)
+    $errorTask = $process.StandardError.ReadToEndAsync()
+    $buffer = New-Object System.IO.MemoryStream
+    $process.StandardOutput.BaseStream.CopyTo($buffer)
+    $process.WaitForExit()
+    $null = $errorTask.Result
+    if ($process.ExitCode -ne 0) { return $null }
+
+    $bytes = $buffer.ToArray()
+    if ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) {
+        return [System.Text.Encoding]::Unicode.GetString($bytes, 2, $bytes.Length - 2)
+    }
+    if ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFE -and $bytes[1] -eq 0xFF) {
+        return [System.Text.Encoding]::BigEndianUnicode.GetString($bytes, 2, $bytes.Length - 2)
+    }
+    $offset = if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) { 3 } else { 0 }
+    $utf8 = New-Object System.Text.UTF8Encoding -ArgumentList @($false, $false)
+    return $utf8.GetString($bytes, $offset, $bytes.Length - $offset)
 }
 
 function Get-BaselineFromRef {

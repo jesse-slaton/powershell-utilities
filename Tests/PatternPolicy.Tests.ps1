@@ -172,6 +172,29 @@ fixed-temp-name = "error"
         { ConvertFrom-PatternToml -Text "[severity]`nsuppression = `"off`"" -Source 'probe.toml' } | Should -Throw
     }
 
+    It 'reads base content with the same BOM handling as the working tree' {
+        $repository = New-PatternRepository -Files @{ 'Probe.ps1' = 'placeholder' }
+        $content = "Invoke-WebRequest -Uri 'https://example.invalid'`n"
+        $bom = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList @($true)
+        [System.IO.File]::WriteAllText((Join-Path -Path $repository -ChildPath 'Probe.ps1'), $content, $bom)
+        & git -C $repository add --all
+        & git -C $repository -c user.email=test@example.invalid -c user.name=test -c commit.gpgsign=false commit --quiet -m base
+        $LASTEXITCODE | Should -Be 0
+
+        $settings = [pscustomobject]@{ Endpoint = @(); Test = @(); Skip = @(); Severity = @{} }
+        $current = @(Get-PatternFinding -Path 'Probe.ps1' -Text $content -IsEndpoint $true -IsTest $false)
+        $base = Get-BaseFindingCount -RepoRoot $repository -Ref 'HEAD' -Settings $settings -Path @('Probe.ps1')
+
+        @(Get-FindingIncrease -Current $current -Base $base).Count | Should -Be 0
+    }
+
+    It 'gives a suppression finding a fingerprint' {
+        $text = "# pattern-ok: literal-path:because`nTest-Path -Path `$probe"
+        $finding = @(Get-PatternFixtureFinding -Text $text | Where-Object { $_.Rule -eq 'suppression' })
+
+        $finding[0].Code | Should -Not -BeNullOrEmpty
+    }
+
     It 'reports a raised baseline entry' {
         $baseline = @{ 'a.ps1' = @{ 'literal-path' = 2 } }
         $base = @{ 'a.ps1' = @{ 'literal-path' = 1 } }
