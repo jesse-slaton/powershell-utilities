@@ -1,0 +1,10 @@
+# Paths exempt from the emoji and search-hostile character check (#193).
+#
+# Only vendored or third-party code and test fixtures belong here: a path that a reviewer cannot
+# ask the author to change. Everything else must stay plain ASCII so Ctrl+F, grep and findstr find
+# it. Changing this list is a reviewed change.
+#
+# Each entry is a PowerShell wildcard matched against the repository-relative path; `*` also
+# matches `/`, so `vendor/*` covers everything below vendor/.
+exclude = [
+]

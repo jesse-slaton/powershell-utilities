@@ -398,8 +398,9 @@ Rule:
 
 - ASCII preferred. If a file needs any non-ASCII character, save it as UTF-8 with BOM. Never
   UTF-16.
-- LF line endings in the repository, set by `.gitattributes` (`*.ps1`, `*.psm1` and `*.psd1` use
-  `text eol=lf`).
+- LF line endings in the repository, set by `.gitattributes`: `* text=auto`, `*.ps1`, `*.psm1`
+  and `*.psd1` use `text eol=lf`, and a `.reg` export keeps its UTF-16LE working-tree form while
+  the stored blob is UTF-8.
 - Every file ends with a final newline.
 - `.editorconfig` mirrors the whitespace rules so editors match.
 
@@ -412,7 +413,9 @@ How it is checked:
 - Valid UTF-8, no UTF-16, BOM when non-ASCII: `Tests/Encoding.Tests.ps1` runs today (#108, #126).
 - LF line endings and final newline: `Tests/Test-PowerShellStandards.ps1` reads the raw bytes, so
   a CRLF file fails even on a Windows checkout.
-- `.gitattributes` (`text eol=lf` for `*.ps1`, `*.psm1` and `*.psd1`) and `.editorconfig` entries.
+- `.gitattributes` (`* text=auto`, `text eol=lf` for `*.ps1`, `*.psm1` and `*.psd1`, the
+  UTF-16LE working-tree form for `*.reg`) and `.editorconfig` entries; `Tests/Encoding.Tests.ps1`
+  asserts the effective attributes with `git check-attr`.
 
 ## 13. Branching (switch vs if)
 
@@ -498,3 +501,6 @@ These already run and enforce part of this standard:
 - `Tests/Modules.Tests.ps1`: the module layout standard (#40).
 - `Analyze-HelpCoverage.ps1`: grades comment-based help (rule 8, #54); the gate calls it and fails
   on a grade below Complete (#156).
+- `Tests/TextCharacters.Tests.ps1`: no emoji, zero-width or bidirectional control character,
+  no-break space, stray byte-order mark, or typographic quote or dash outside Markdown prose in
+  any tracked text file, so every file stays findable with Ctrl+F, grep and findstr (#193).

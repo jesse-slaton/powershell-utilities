@@ -346,4 +346,270 @@ function Get-PowerShellEncodingProblem {
     }
 }
 
-Export-ModuleMember -Function Get-RepoRoot, Get-TrackedScript, Resolve-ScriptUnderTest, Get-ScriptFunctionDefinition, Register-CommandStub, Remove-CommandStub, Get-PowerShellEncodingProblem
+function Get-RejectedCharacterName {
+    <#
+    .SYNOPSIS
+        Names the rule that rejects a Unicode code point, or returns nothing when it is allowed.
+
+    .DESCRIPTION
+        The rule is issue #193: a file, log or generated artifact must stay findable with Ctrl+F,
+        grep and findstr, so emoji and look-alike or invisible characters are rejected in every
+        tracked file, and typographic quotes and dashes are rejected everywhere except Markdown
+        prose. The emoji ranges are vendored in EmojiData.psd1 from Unicode's emoji-data.txt.
+
+        The order of the checks only decides the label: a skin-tone modifier, a regional indicator
+        and a status glyph are also emoji or pictographic, so the narrower rule is named first.
+
+    .PARAMETER CodePoint
+        The code point to classify.
+
+    .PARAMETER AllowTypography
+        Allow typographic quotes and dashes, which Markdown prose may keep.
+
+    .EXAMPLE
+        Get-RejectedCharacterName -CodePoint 0x1F600
+    #>
+    [CmdletBinding()]
+    param (
+        [Parameter(Mandatory)]
+        [int]$CodePoint,
+
+        [switch]$AllowTypography
+    )
+
+    if ($CodePoint -eq 0xFE0F) { return 'emoji-style selector' }
+    if ($CodePoint -ge 0x1F3FB -and $CodePoint -le 0x1F3FF) { return 'skin-tone modifier' }
+    if ($CodePoint -ge 0x1F1E6 -and $CodePoint -le 0x1F1FF) { return 'regional indicator' }
+    if ($CodePoint -ge 0xE0001 -and $CodePoint -le 0xE007F) { return 'emoji tag' }
+    if ($CodePoint -eq 0x2713 -or $CodePoint -eq 0x2714 -or $CodePoint -eq 0x2717 -or $CodePoint -eq 0x2718) {
+        return 'status glyph'
+    }
+
+    $emoji = $script:EmojiData
+    foreach ($range in @($emoji.EmojiPresentation) + @($emoji.ExtendedPictographic) + @($emoji.EmojiModifier)) {
+        if ($CodePoint -ge $range[0] -and $CodePoint -le $range[1]) { return 'emoji' }
+    }
+
+    if ($CodePoint -ge 0x200B -and $CodePoint -le 0x200D) { return 'zero-width character' }
+    if ($CodePoint -eq 0x2060) { return 'zero-width character' }
+    if ($CodePoint -eq 0xFEFF) { return 'byte-order mark' }
+    if ($CodePoint -eq 0x00A0) { return 'no-break space' }
+    if (($CodePoint -ge 0x202A -and $CodePoint -le 0x202E) -or ($CodePoint -ge 0x2066 -and $CodePoint -le 0x2069)) {
+        return 'bidirectional control'
+    }
+
+    if (-not $AllowTypography) {
+        if ($CodePoint -eq 0x2018 -or $CodePoint -eq 0x2019 -or $CodePoint -eq 0x201C -or $CodePoint -eq 0x201D) {
+            return 'typographic quote'
+        }
+        if ($CodePoint -eq 0x2013 -or $CodePoint -eq 0x2014) { return 'typographic dash' }
+    }
+}
+
+function Get-TextFileContent {
+    <#
+    .SYNOPSIS
+        Decodes a text file for the character scan, or returns nothing when it is binary.
+
+    .DESCRIPTION
+        A UTF-16 byte order mark is decoded, not skipped, so a UTF-16 file cannot hide an emoji
+        from the scan. A file with a NUL byte and no UTF-16 mark is binary and returns nothing.
+        A leading byte order mark is stripped; anywhere else it stays in the text and is rejected
+        by the caller.
+
+    .PARAMETER Path
+        Full path of the file.
+
+    .EXAMPLE
+        Get-TextFileContent -Path ./README.md
+    #>
+    [CmdletBinding()]
+    param (
+        [Parameter(Mandatory)]
+        [string]$Path
+    )
+
+    $bytes = [System.IO.File]::ReadAllBytes($Path)
+    if ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) {
+        return [System.Text.Encoding]::Unicode.GetString($bytes, 2, $bytes.Length - 2)
+    }
+    if ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFE -and $bytes[1] -eq 0xFF) {
+        return [System.Text.Encoding]::BigEndianUnicode.GetString($bytes, 2, $bytes.Length - 2)
+    }
+
+    # [Array]::IndexOf scans the whole array in .NET; an interpreted per-byte loop over the repo
+    # is far too slow on Windows PowerShell 5.1 (see Get-PowerShellEncodingProblem). The whole
+    # file is checked: a NUL after the first few kilobytes still means binary.
+    if ([Array]::IndexOf($bytes, [byte]0) -ge 0) { return }
+
+    $offset = if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) { 3 } else { 0 }
+    $utf8 = New-Object System.Text.UTF8Encoding -ArgumentList $false, $false
+    $utf8.GetString($bytes, $offset, $bytes.Length - $offset)
+}
+
+function Get-EmojiExcludePattern {
+    <#
+    .SYNOPSIS
+        Reads the path globs that `.emoji-allow.toml` excludes from the character check.
+
+    .DESCRIPTION
+        The file holds one `exclude = [ "glob", ... ]` array. A file with an `exclude` key that
+        does not parse is an error, not an empty list: silently scanning an excluded vendor tree,
+        or silently exempting everything, would both hide the problem.
+
+    .PARAMETER RepositoryRoot
+        Repository root that holds `.emoji-allow.toml`.
+
+    .EXAMPLE
+        Get-EmojiExcludePattern -RepositoryRoot .
+    #>
+    [CmdletBinding()]
+    param (
+        [Parameter(Mandatory)]
+        [string]$RepositoryRoot
+    )
+
+    $file = Join-Path -Path $RepositoryRoot -ChildPath '.emoji-allow.toml'
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return @() }
+
+    # Comments are removed before the grammar check, but a # inside a quoted path is content.
+    $lines = foreach ($line in ([System.IO.File]::ReadAllText($file) -split "`r?`n")) {
+        $inSingle = $false
+        $inDouble = $false
+        $cut = $line.Length
+        for ($index = 0; $index -lt $line.Length; $index++) {
+            $character = $line[$index]
+            if ($character -eq [char]0x27 -and -not $inDouble) {
+                $inSingle = -not $inSingle
+            } elseif ($character -eq [char]0x22 -and -not $inSingle) {
+                $inDouble = -not $inDouble
+            } elseif ($character -eq [char]0x23 -and -not $inSingle -and -not $inDouble) {
+                $cut = $index
+                break
+            }
+        }
+        $line.Substring(0, $cut).Trim()
+    }
+    $content = (@($lines) | Where-Object { $_ }) -join "`n"
+
+    # Fail closed: one array, quoted paths separated by commas, nothing else in the file.
+    $array = [regex]::Match($content, '(?s)^exclude\s*=\s*\[(.*)\]\s*$')
+    if (-not $array.Success) {
+        throw "$file must hold exactly one exclude = [ ... ] array and nothing else."
+    }
+
+    $body = $array.Groups[1].Value
+    $quoted = '(?:"[^"\r\n]*"|''[^''\r\n]*'')'
+    $grammar = '^\s*(?:' + $quoted + '\s*(?:,\s*' + $quoted + '\s*)*,?)?$'
+    if ($body -notmatch $grammar) {
+        throw "$file has an exclude entry that is not a quoted path."
+    }
+
+    @([regex]::Matches($body, $quoted) | ForEach-Object { $_.Value.Trim('"', "'") })
+}
+
+function Test-ExcludedPath {
+    <#
+    .SYNOPSIS
+        True when a repository-relative path matches one of the exclude globs.
+
+    .PARAMETER Path
+        Repository-relative path, with forward slashes.
+
+    .PARAMETER Pattern
+        Glob from `.emoji-allow.toml`; `*` also matches `/`, as in PowerShell wildcards.
+
+    .EXAMPLE
+        Test-ExcludedPath -Path 'vendor/PSLogs/PSLogs.psm1' -Pattern @('vendor/*')
+    #>
+    [CmdletBinding()]
+    param (
+        [Parameter(Mandatory)]
+        [string]$Path,
+
+        [AllowEmptyCollection()]
+        [string[]]$Pattern
+    )
+
+    foreach ($glob in $Pattern) {
+        if ($Path -like $glob) { return $true }
+    }
+    $false
+}
+
+function Get-RejectedTextCharacter {
+    <#
+    .SYNOPSIS
+        Finds emoji and search-hostile characters in every tracked text file.
+
+    .DESCRIPTION
+        Lists the tracked files with git, skips binaries (see Get-TextFileContent), and returns one
+        object per rejected character with its path, line, column, code point and rule name.
+        Typographic quotes and dashes are allowed in Markdown prose, and paths listed in
+        `.emoji-allow.toml` are skipped. The scan is issue #193's check; a non-empty result fails
+        Tests/TextCharacters.Tests.ps1.
+
+    .PARAMETER RepositoryRoot
+        Repository root to scan.
+
+    .EXAMPLE
+        Get-RejectedTextCharacter -RepositoryRoot .
+    #>
+    [CmdletBinding()]
+    param (
+        [Parameter(Mandatory)]
+        [string]$RepositoryRoot
+    )
+
+    $root = (Resolve-Path -LiteralPath $RepositoryRoot -ErrorAction Stop).ProviderPath.TrimEnd('\', '/')
+    $exclude = @(Get-EmojiExcludePattern -RepositoryRoot $root)
+
+    $raw = & git -C $root ls-files -z
+    if ($LASTEXITCODE -ne 0) { throw "git ls-files failed with exit code $LASTEXITCODE in '$root'." }
+
+    foreach ($relative in @(($raw -join '') -split "`0" | Where-Object { $_ })) {
+        $normalized = $relative -replace '\\', '/'
+        if (Test-ExcludedPath -Path $normalized -Pattern $exclude) { continue }
+
+        $full = Join-Path -Path $root -ChildPath $relative
+        if (-not (Test-Path -LiteralPath $full -PathType Leaf)) {
+            # git listed it, so it is tracked. A missing or garbled path must not be skipped: on
+            # Windows PowerShell 5.1 a non-ASCII name can arrive garbled from git ls-files.
+            throw "Tracked file '$relative' does not resolve under '$root'."
+        }
+
+        $text = Get-TextFileContent -Path $full
+        if ($null -eq $text) { continue }
+
+        $allowTypography = $normalized -match '\.(md|markdown)$'
+        $lineNumber = 0
+        foreach ($line in $text -split "`n") {
+            $lineNumber++
+            # Most lines are pure ASCII; skipping them keeps the scan quick on 5.1.
+            if ($line -notmatch '[^\x00-\x7F]') { continue }
+
+            $index = 0
+            while ($index -lt $line.Length) {
+                $codePoint = [char]::ConvertToUtf32($line, $index)
+                $width = if ($codePoint -gt 0xFFFF) { 2 } else { 1 }
+                $name = Get-RejectedCharacterName -CodePoint $codePoint -AllowTypography:$allowTypography
+                if ($name) {
+                    [pscustomobject]@{
+                        Path      = $normalized
+                        Line      = $lineNumber
+                        Column    = $index + 1
+                        CodePoint = $codePoint
+                        Name      = $name
+                        Message   = '{0}:{1}:{2} U+{3:X4} {4}' -f $normalized, $lineNumber, ($index + 1), $codePoint, $name
+                    }
+                }
+                $index += $width
+            }
+        }
+    }
+}
+
+# Vendored emoji ranges, loaded once per session (#193).
+$script:EmojiData = Import-PowerShellDataFile -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath 'EmojiData.psd1')
+
+Export-ModuleMember -Function Get-RepoRoot, Get-TrackedScript, Resolve-ScriptUnderTest, Get-ScriptFunctionDefinition, Register-CommandStub, Remove-CommandStub, Get-PowerShellEncodingProblem, Get-RejectedCharacterName, Get-TextFileContent, Get-EmojiExcludePattern, Test-ExcludedPath, Get-RejectedTextCharacter

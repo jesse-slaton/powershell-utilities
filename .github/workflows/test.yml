@@ -128,3 +128,31 @@ jobs:
             Sort-Object ScriptName, Line |
             Format-Table -AutoSize ScriptName, Line, RuleName, Message |
             Out-String -Width 400
+
+  # Its own job so it can become a required check: the scan covers every tracked file, so it
+  # does not belong behind a path filter, and it does not need PSScriptAnalyzer or coverage.
+  text-characters:
+    name: Text characters (no emoji)
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Pester
+        run: ./Tests/Install-TestDependencies.ps1
+
+      - name: Reject emoji and search-hostile characters
+        run: |
+          Import-Module Pester -RequiredVersion 5.6.1
+          $config = New-PesterConfiguration
+          $config.Run.Path = './Tests/TextCharacters.Tests.ps1'
+          $config.Run.Exit = $true
+          $config.Output.Verbosity = 'Detailed'
+          Invoke-Pester -Configuration $config
