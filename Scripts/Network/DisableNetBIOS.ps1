@@ -42,17 +42,18 @@ function Invoke-NetBiosDisable {
 function Request-NetBiosConfirmation {
     <#
     .SYNOPSIS
-        Asks whether one adapter may be changed, honoring -WhatIf and -Confirm.
+        Asks whether one adapter may be changed, through the caller's confirmation context.
 
     .DESCRIPTION
-        A nested function so tests can replace the confirmation and exercise the
+        Takes the confirmation scriptblock so every adapter shares the calling cmdlet's
+        instance: a 'Yes to All' answer then covers the remaining adapters instead of prompting
+        again. The check itself is a nested function so tests can replace it and exercise the
         non-interactive -Confirm failure without prompting.
     #>
-    [CmdletBinding(SupportsShouldProcess)]
-    param ($Adapter)
+    param ($Adapter, [scriptblock]$Confirm)
 
-    # pattern-ok: shouldprocess-try the caller wraps this call in try/catch and reports a prompt failure per adapter
-    $PSCmdlet.ShouldProcess("$($Adapter.Description)", 'Disable NetBIOS over TCP/IP')
+    # relative-import-ok: $Confirm is a scriptblock value, not a path
+    & $Confirm $Adapter
 }
 
 function Disable-NetBiosOverTcpIp {
@@ -64,15 +65,20 @@ function Disable-NetBiosOverTcpIp {
     [CmdletBinding(SupportsShouldProcess)]
     param ()
 
+    # One scriptblock, so every adapter uses this cmdlet's ShouldProcess instance and a
+    # 'Yes to All' answer is remembered.
+    # pattern-ok: shouldprocess-try the caller wraps every call in try/catch and reports a prompt failure per adapter
+    $confirm = { param($adapter) $PSCmdlet.ShouldProcess("$($adapter.Description)", 'Disable NetBIOS over TCP/IP') }
+
     $nics = Get-CimInstance -Query 'SELECT * from Win32_NetworkAdapterConfiguration WHERE IPEnabled = TRUE'
     foreach ($nic in $nics) {
         # A non-interactive -Confirm makes ShouldProcess throw; report it and go on to the next adapter.
         try {
-            if (Request-NetBiosConfirmation -Adapter $nic) {
+            if (Request-NetBiosConfirmation -Adapter $nic -Confirm $confirm) {
                 Invoke-NetBiosDisable -Adapter $nic
             }
         } catch {
-            Write-Error -ErrorRecord $_
+            Write-Error -ErrorRecord $_ -ErrorAction Continue
         }
     }
 }
