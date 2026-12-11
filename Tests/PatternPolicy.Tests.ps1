@@ -86,6 +86,18 @@ Describe 'Test-ScriptPatterns flags' {
         Get-PatternFixtureFinding -Text $Text -Path $Path -IsEndpoint $IsEndpoint -IsTest $IsTest |
             ForEach-Object { $_.Rule } | Should -Contain $Rule
     }
+
+    It 'reports shouldprocess-try across a background pipeline' -Skip:($PSVersionTable.PSVersion.Major -lt 6) {
+        $text = "try { & { `$PSCmdlet.ShouldProcess('x') } & } catch { 'x' }"
+
+        Get-PatternFixtureFinding -Text $text | ForEach-Object { $_.Rule } | Should -Contain 'shouldprocess-try'
+    }
+
+    It 'still accepts a call enclosed by its own try inside the background block' -Skip:($PSVersionTable.PSVersion.Major -lt 6) {
+        $text = "& { try { `$PSCmdlet.ShouldProcess('x') } catch { 'x' } } &"
+
+        Get-PatternFixtureFinding -Text $text | ForEach-Object { $_.Rule } | Should -Not -Contain 'shouldprocess-try'
+    }
 }
 
 Describe 'Test-ScriptPatterns accepts' {
