@@ -14,10 +14,31 @@
     Disables NetBIOS over TCP/IP on all IP-enabled adapters.
 
 .NOTES
-    Requires administrator rights. Uses the CIM cmdlets, so it runs on Windows
-    PowerShell 5.1 and PowerShell 7.
+    Requires administrator rights. Uses the CIM cmdlets, so it runs on PowerShell 7.
 #>
-$nics = Get-CimInstance -Query 'SELECT * from Win32_NetworkAdapterConfiguration WHERE IPEnabled = TRUE'
-ForEach ($nic in $nics) {
-    Invoke-CimMethod -InputObject $nic -MethodName SetTcpipNetbios -Arguments @{ TcpipNetbiosOptions = [uint32]2 }
+[CmdletBinding(SupportsShouldProcess)]
+param ()
+
+function Disable-NetBiosOverTcpIp {
+    <#
+    .SYNOPSIS
+        Calls SetTcpipNetbios(2) on every IP-enabled network adapter and outputs each CIM method result.
+        Supports -WhatIf and -Confirm.
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param ()
+
+    $nics = Get-CimInstance -Query 'SELECT * from Win32_NetworkAdapterConfiguration WHERE IPEnabled = TRUE'
+    foreach ($nic in $nics) {
+        # A non-interactive -Confirm makes ShouldProcess throw; report it and go on to the next adapter.
+        try {
+            if ($PSCmdlet.ShouldProcess("$($nic.Description)", 'Disable NetBIOS over TCP/IP')) {
+                Invoke-CimMethod -InputObject $nic -MethodName SetTcpipNetbios -Arguments @{ TcpipNetbiosOptions = [uint32]2 }
+            }
+        } catch {
+            Write-Error -ErrorRecord $_
+        }
+    }
 }
+
+Disable-NetBiosOverTcpIp

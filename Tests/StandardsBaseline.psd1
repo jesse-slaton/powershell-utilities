@@ -481,8 +481,6 @@
     }
     'Scripts/Network/DisableNetBIOS.ps1' = @{
         'FileName' = 1
-        'KeywordCase' = 1
-        'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
     }
