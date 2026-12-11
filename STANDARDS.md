@@ -391,8 +391,7 @@ are usually short predicates such as `param($node)`, are not held to PascalCase.
 
 Rule:
 
-- ASCII preferred. If a file needs any non-ASCII character, save it as UTF-8 with BOM. Never
-  UTF-16.
+- Files are UTF-8. A byte order mark is optional; never UTF-16.
 - LF line endings in the repository, set by `.gitattributes`: `* text=auto`, `*.ps1`, `*.psm1`
   and `*.psd1` use `text eol=lf`, and a `.reg` export keeps its UTF-16LE working-tree form while
   the stored blob is UTF-8.
@@ -404,7 +403,7 @@ diffs clean across Windows and Unix. PowerShell 7 reads BOM-less UTF-8, so a BOM
 
 How it is checked:
 
-- Valid UTF-8, no UTF-16, BOM when non-ASCII: `Tests/Encoding.Tests.ps1` runs today (#108, #126).
+- Valid UTF-8, never UTF-16, optional BOM: `Tests/Encoding.Tests.ps1` runs today (#108, #126).
 - LF line endings and final newline: `Tests/Test-PowerShellStandards.ps1` reads the raw bytes, so
   a CRLF file fails even on a Windows checkout.
 - `.gitattributes` (`* text=auto`, `text eol=lf` for `*.ps1`, `*.psm1` and `*.psd1`, the

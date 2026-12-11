@@ -43,6 +43,10 @@
     Changes the local audit policy and clears the WMI-Activity/Trace log.
 #>
 
+# A missing command is reported by the throw below, before any state change.
+if (-not (Get-Command -Name Install-PSResource -ErrorAction SilentlyContinue)) {
+    throw 'Install-PSResource is not available. Install the Microsoft.PowerShell.PSResourceGet module or upgrade to PowerShell 7.4 or later.'
+}
 Install-PSResource -Name Join-Object -Repository PSGallery -TrustRepository -AcceptLicense
 Add-Type @"
 using System;

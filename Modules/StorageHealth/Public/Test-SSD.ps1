@@ -43,7 +43,7 @@ function Test-SSD {
     .NOTES
         Windows only. The rotation-rate check opens the drive for read and write and needs
         administrator rights; without them only the seek-penalty check decides. Runs on
-        Windows PowerShell 5.1 and PowerShell 7. Part of the StorageHealth module.
+        PowerShell 7. Part of the StorageHealth module.
 
         The both-checks-failed error is written with -ErrorAction Continue (the STANDARDS.md
         rule for per-item failures), so the caller's -ErrorAction or $ErrorActionPreference

@@ -15,7 +15,7 @@ function Enable-SystemDriveRestore {
 
         Formerly Scripts/Backup/EnableSystemDriveSystemRestore.ps1, which used
         Enable-ComputerRestore. That cmdlet does not exist in PowerShell 7; the CIM method it
-        wrapped is called directly instead, so this runs on Windows PowerShell 5.1 and
+        wrapped is called directly instead, so this runs on PowerShell 7 and
         PowerShell 7.
 
     .EXAMPLE

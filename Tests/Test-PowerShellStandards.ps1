@@ -730,70 +730,6 @@ function Get-LegacyViolation {
         'net.exe'            = 'Get-SmbShare and related cmdlets'
     }
 
-    $isDesktopCondition = {
-        param($Condition)
-
-        # Unwrap parentheses and pipelines until the comparison itself is reached; nested
-        # parentheses expose each other in turn.
-        while ($true) {
-            if ($Condition -is [System.Management.Automation.Language.ParenExpressionAst]) {
-                $Condition = $Condition.Pipeline
-                continue
-            }
-            if ($Condition -is [System.Management.Automation.Language.PipelineAst] -and
-                $Condition.PipelineElements.Count -eq 1 -and
-                $Condition.PipelineElements[0] -is [System.Management.Automation.Language.CommandExpressionAst]) {
-                $Condition = $Condition.PipelineElements[0].Expression
-                continue
-            }
-            break
-        }
-        if ($Condition -isnot [System.Management.Automation.Language.BinaryExpressionAst] -or
-            $Condition.Operator.ToString() -ne 'Ieq') {
-            return $false
-        }
-        $left = $Condition.Left
-        $right = $Condition.Right
-        $isEdition = $false
-        if ($left -is [System.Management.Automation.Language.MemberExpressionAst] -and
-            $left.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
-            $left.Member.Value -eq 'PSEdition' -and
-            $left.Expression -is [System.Management.Automation.Language.VariableExpressionAst] -and
-            $left.Expression.VariablePath.UserPath -eq 'PSVersionTable') {
-            $isEdition = $true
-        }
-        $isDesktop = $false
-        if ($right -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $right.Value -eq 'Desktop') {
-            $isDesktop = $true
-        }
-        ($isEdition -and $isDesktop)
-    }
-
-    $insideDesktopGuard = {
-        param($Node)
-
-        $child = $Node
-        $parent = $Node.Parent
-        while ($parent) {
-            if ($parent -is [System.Management.Automation.Language.IfStatementAst]) {
-                # Only the branch whose own condition tests Desktop is guarded; an else branch
-                # is not, even when a sibling branch tests it.
-                foreach ($clause in $parent.Clauses) {
-                    $inside = $false
-                    if ($child.Extent.StartOffset -ge $clause.Item2.Extent.StartOffset -and $child.Extent.EndOffset -le $clause.Item2.Extent.EndOffset) {
-                        $inside = $true
-                    }
-                    if ($inside -and (& $isDesktopCondition $clause.Item1)) {
-                        return $true
-                    }
-                }
-            }
-            $child = $parent
-            $parent = $parent.Parent
-        }
-        $false
-    }
-
     foreach ($relative in Get-TrackedPowerShellFile -RepositoryRoot $RepositoryRoot) {
         $normalized = $relative -replace '\\', '/'
         if ($normalized -like 'Tests/Fixtures/*') {
@@ -880,13 +816,11 @@ function Get-LegacyViolation {
             }
 
             if ($name -match '^(Install-Module|Find-Module|Update-Module)$') {
-                if (-not (& $insideDesktopGuard $command)) {
-                    [pscustomobject]@{
-                        Path    = $normalized
-                        Line    = $command.Extent.StartLineNumber
-                        Rule    = 'PowerShellGetV2'
-                        Message = "$name is PowerShellGet v2; use Install-PSResource unless this is the Desktop fallback"
-                    }
+                [pscustomobject]@{
+                    Path    = $normalized
+                    Line    = $command.Extent.StartLineNumber
+                    Rule    = 'PowerShellGetV2'
+                    Message = "$name is PowerShellGet v2; use Install-PSResource"
                 }
             }
 
@@ -942,13 +876,11 @@ function Get-LegacyViolation {
                     $inner.Left.Expression.TypeName.Name -match 'ServicePointManager' -and
                     $inner.Left.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $inner.Left.Member.Value -eq 'SecurityProtocol'
                 }, $true)) {
-            if (-not (& $insideDesktopGuard $node)) {
-                [pscustomobject]@{
-                    Path    = $normalized
-                    Line    = $node.Extent.StartLineNumber
-                    Rule    = 'TlsAssignment'
-                    Message = 'a process-wide TLS change outside the Desktop fallback branch'
-                }
+            [pscustomobject]@{
+                Path    = $normalized
+                Line    = $node.Extent.StartLineNumber
+                Rule    = 'TlsAssignment'
+                Message = 'a process-wide TLS change'
             }
         }
     }

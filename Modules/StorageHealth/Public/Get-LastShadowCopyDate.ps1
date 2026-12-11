@@ -28,7 +28,7 @@ function Get-LastShadowCopyDate {
 
     .NOTES
         Windows only. Reading Win32_ShadowCopy normally requires administrator rights. Runs on
-        Windows PowerShell 5.1 and PowerShell 7, from 64-bit or 32-bit PowerShell: on 64-bit
+        PowerShell 7, from 64-bit or 32-bit PowerShell: on 64-bit
         Windows a 32-bit caller is answered through the 64-bit shadow copy provider. Part of
         the StorageHealth module.
     #>
