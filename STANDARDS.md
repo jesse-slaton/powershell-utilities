@@ -509,7 +509,9 @@ suppression with no reason, or naming an unknown rule, is itself an error and ca
 Findings that predate the gate are recorded in `.pattern-baseline.psd1`, one count per file and
 rule; a new error-level occurrence fails (a new warning is reported but does not fail by itself), an
 entry that records more than the tree has fails, and an entry added or increased over the base branch
-fails, so the baseline only shrinks.
+fails, so the baseline only shrinks. The gate also compares the findings themselves with the base
+branch: an error-level finding that replaces a baselined one at the same count fails, while a warning
+replacement is reported but does not fail.
 
 ## Existing checks
 

@@ -83,8 +83,9 @@
 .NOTES
     Version: 1.0.0
     Provenance: copied from jesse-slaton/tanium-powershell at commit 45470bd (2026-12-11), where it
-    is Tools/Test-ScriptPatterns.ps1. The rules are identical; only this note and the per-repo
-    .pattern-gate.toml differ. A diff against that commit shows no local rule edits.
+    is Tools/Test-ScriptPatterns.ps1. It was hardened here for #230, and the review fixes from
+    tanium-powershell#179 are applied here too. The rules are identical; only this note and the
+    per-repo .pattern-gate.toml differ.
 #>
 [CmdletBinding()]
 param(
@@ -239,26 +240,30 @@ function Test-PositiveShouldProcess {
             $node.Member.Value -eq 'ShouldProcess'
         }, $true)
     foreach ($call in $calls) {
-        $negated = $false
+        $negations = 0
         $parent = $call.Parent
         while ($parent -and $parent -ne $Condition) {
             if ($parent -is [System.Management.Automation.Language.UnaryExpressionAst]) {
                 $kind = $parent.TokenKind.ToString()
-                if ($kind -eq 'Not' -or $kind -eq 'Exclaim') { $negated = $true; break }
-            }
-            if ($parent -is [System.Management.Automation.Language.BinaryExpressionAst]) {
-                # A comparison can invert the result too: -eq $false, -ne $true.
+                if ($kind -eq 'Not' -or $kind -eq 'Exclaim') { $negations++ }
+            } elseif ($parent -is [System.Management.Automation.Language.BinaryExpressionAst]) {
+                # A comparison can invert the result too: -eq $false, -ne $true. The operand that
+                # contains the call may be parenthesized, so use extent containment, not equality.
                 $operator = $parent.Operator.ToString()
-                $sibling = if ($parent.Left -eq $call) { $parent.Right } else { $parent.Left }
+                $leftContains = ($parent.Left.Extent.StartOffset -le $call.Extent.StartOffset -and
+                    $parent.Left.Extent.EndOffset -ge $call.Extent.EndOffset)
+                $sibling = if ($leftContains) { $parent.Right } else { $parent.Left }
                 $siblingText = $sibling.Extent.Text
-                if ($operator -in 'Ieq', 'Ceq' -and $siblingText -match '(?i)^\$false$') { $negated = $true; break }
-                if ($operator -in 'Ine', 'Cne' -and $siblingText -match '(?i)^\$true$') { $negated = $true; break }
+                if ($operator -in 'Ieq', 'Ceq' -and $siblingText -match '(?i)^\$false$') { $negations++ }
+                elseif ($operator -in 'Ine', 'Cne' -and $siblingText -match '(?i)^\$true$') { $negations++ }
             }
             $parent = $parent.Parent
         }
-        if (-not $negated) { return $true }
+        # An odd number of inversions is not a reliable gate, even if another call is positive:
+        # short-circuiting can reach the write when the inverted call says no.
+        if ($negations % 2 -ne 0) { return $false }
     }
-    return $false
+    return @($calls).Count -gt 0
 }
 
 function Resolve-ParameterName {
@@ -419,6 +424,7 @@ function Get-SuppressionMarker {
             Line   = $item.Extent.StartLineNumber
             Rule   = $rule
             Reason = $reason
+            Code   = Get-CodeHash -Text $item.Text
             Valid  = ($match.Success -and $reason -and $script:DefaultSeverity.ContainsKey($rule))
         }
     }
@@ -446,7 +452,7 @@ function Get-SuppressionFinding {
                 Line    = $marker.Line
                 Rule    = 'suppression'
                 Message = $message
-                Code    = Get-CodeHash -Text $marker.Rule
+                Code    = $marker.Code
             }
         }
     }
@@ -635,10 +641,24 @@ function Get-PatternFinding {
         $inTry = $false
         $parent = $node.Parent
         while ($parent) {
-            if ($parent -is [System.Management.Automation.Language.ScriptBlockExpressionAst] -or
-                $parent -is [System.Management.Automation.Language.FunctionDefinitionAst]) {
+            if ($parent -is [System.Management.Automation.Language.FunctionDefinitionAst]) {
                 # The call is deferred: the enclosing try protects the definition, not the run.
                 break
+            }
+            if ($parent -is [System.Management.Automation.Language.ScriptBlockExpressionAst]) {
+                # '& { ... }' and '. { ... }' run now, inside the try. A script block handed to a
+                # command as an argument ('& Save-Work { ... }') may be stored and run later, so it
+                # is deferred even though the command has an invocation operator.
+                $invoker = $parent.Parent
+                $immediate = $false
+                if ($invoker -is [System.Management.Automation.Language.CommandAst] -and
+                    $invoker.InvocationOperator.ToString() -ne 'Unknown' -and
+                    $invoker.CommandElements.Count -gt 0) {
+                    $target = $invoker.CommandElements[0]
+                    $immediate = ($target.Extent.StartOffset -le $parent.Extent.StartOffset -and
+                        $target.Extent.EndOffset -ge $parent.Extent.EndOffset)
+                }
+                if (-not $immediate) { break }
             }
             if ($parent -is [System.Management.Automation.Language.TryStatementAst]) {
                 # Only the try body is protected; a throw in catch or finally is not caught there.
@@ -1025,7 +1045,8 @@ function Get-GitBlobText {
 
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = 'git'
-    $psi.Arguments = '-C "' + ($RepoRoot -replace '(\\+)$', '$1$1') + '" show "' + $Ref + ':' + $RelativePath + '"'
+    $psi.WorkingDirectory = $RepoRoot
+    $psi.Arguments = 'show "' + $Ref + ':' + $RelativePath + '"'
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
     $psi.UseShellExecute = $false
@@ -1041,7 +1062,8 @@ function Get-GitBlobText {
     # StreamReader with BOM detection matches File.ReadAllText for UTF-8, UTF-16 and UTF-32 in
     # both byte orders, and strips the mark either way.
     $stream = New-Object -TypeName System.IO.MemoryStream -ArgumentList @(, $buffer.ToArray())
-    $reader = New-Object -TypeName System.IO.StreamReader -ArgumentList @($stream, $true)
+    $utf8 = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList @($false, $false)
+    $reader = New-Object -TypeName System.IO.StreamReader -ArgumentList @($stream, $utf8, $true)
     try {
         return $reader.ReadToEnd()
     } finally {
@@ -1249,10 +1271,19 @@ try {
         # The checked-in baseline may only shrink, and the source may only lose findings: a raised
         # entry and a replaced finding are both failures.
         $relativeBaseline = Get-RepoRelativePath -Path $baselinePath -Root $top
-        $baseBaseline = Get-BaselineFromRef -RepoRoot $top -Ref $baseRef -RelativePath $relativeBaseline
-        if ($baseBaseline) { $increase += @(Get-BaselineIncrease -Baseline $baseline -Base $baseBaseline) }
+        $gateAtBase = Invoke-GitText -RepoRoot $top -Argument @('cat-file', '-e', ('{0}:Tools/Test-ScriptPatterns.ps1' -f $baseRef))
+        if ($gateAtBase.ExitCode -eq 0) {
+            # Once the gate exists at the base, a missing baseline means an empty one: no entry
+            # may be added. Only the adoption PR, which adds the gate too, skips this.
+            $baseBaseline = Get-BaselineFromRef -RepoRoot $top -Ref $baseRef -RelativePath $relativeBaseline
+            if (-not $baseBaseline) { $baseBaseline = @{} }
+            $increase += @(Get-BaselineIncrease -Baseline $baseline -Base $baseBaseline)
+        }
 
-        $paths = @($result.Findings | ForEach-Object { $_.Path } | Sort-Object -Unique)
+        # Sort-Object -Unique is case-insensitive and would merge A.ps1 with a.ps1 on Linux.
+        $pathSet = New-Object -TypeName 'System.Collections.Generic.HashSet[string]' -ArgumentList ([System.StringComparer]::Ordinal)
+        foreach ($item in $result.Findings) { $null = $pathSet.Add($item.Path) }
+        $paths = @($pathSet)
         $baseCounts = Get-BaseFindingCount -RepoRoot $top -Ref $baseRef -Settings $settings -Path $paths
         $increase += @(Get-FindingIncrease -Current $result.Findings -Base $baseCounts)
     }
