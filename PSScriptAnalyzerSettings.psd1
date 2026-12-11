@@ -1,7 +1,7 @@
 # PSScriptAnalyzer settings for this repository.
 #
-# Enables the compatibility rules so Windows PowerShell 5.1 problems show up without a
-# Windows host. Every other default rule still runs. CI reports these findings in the
+# Enables the compatibility rules against the PowerShell 7 profile, so 7.x problems show up
+# without a Windows host. Every other default rule still runs. CI reports these findings in the
 # "PSScriptAnalyzer compatibility (informational)" step of the "PSScriptAnalyzer
 # (informational)" job; to run them locally:
 #
@@ -10,37 +10,35 @@
 #
 # Invoke-ScriptAnalyzer (and the VS Code extension) also loads this file on its own when
 # no -Settings is given and -Path is the repository root or a file directly in it.
-# PSUseCompatibleSyntax reports at Error severity, so such a run with -Severity Error treats
-# 7-only syntax as an error. Runs on files under Scripts/ or Modules/ (the Smoke tests) and
-# -Path ./Scripts (CI) do not pick it up.
+# PSUseCompatibleSyntax reports at Error severity. Runs on files under Scripts/ or Modules/
+# (the Smoke tests) and -Path ./Scripts (CI) do not pick it up.
 #
 # The layout rules below (rules 2 and 10 of STANDARDS.md) are enforced by
 # Tests/Test-PowerShellStandards.ps1, which runs the analyzer over the tree and compares the
 # findings with Tests/StandardsBaseline.psd1 in both directions. Enable them here so editors
 # and ad hoc runs use the same settings; the test is what fails the build.
 #
-# Profiles are the ones bundled with PSScriptAnalyzer 1.23.0 (compatibility_profiles/):
-#   win-48_x64_10.0.17763.0_5.1.17763.316_x64_4.0.30319.42000_framework
-#       Windows PowerShell 5.1 on Windows 10 1809 (client)
+# The profile is the one bundled with PSScriptAnalyzer 1.23.0 (compatibility_profiles/):
 #   win-8_x64_10.0.17763.0_7.0.0_x64_3.1.2_core
 #       PowerShell 7.0 on Windows Server 2019
+#
+# Windows PowerShell 5.1 is no longer supported (#145), so its syntax version and framework
+# profile are gone; code here may use PowerShell 7 syntax.
 @{
     Rules = @{
         PSUseCompatibleSyntax   = @{
             Enable         = $true
-            TargetVersions = @('5.1', '7.0')
+            TargetVersions = @('7.0')
         }
         PSUseCompatibleCommands = @{
             Enable         = $true
             TargetProfiles = @(
-                'win-48_x64_10.0.17763.0_5.1.17763.316_x64_4.0.30319.42000_framework'
                 'win-8_x64_10.0.17763.0_7.0.0_x64_3.1.2_core'
             )
         }
         PSUseCompatibleTypes    = @{
             Enable         = $true
             TargetProfiles = @(
-                'win-48_x64_10.0.17763.0_5.1.17763.316_x64_4.0.30319.42000_framework'
                 'win-8_x64_10.0.17763.0_7.0.0_x64_3.1.2_core'
             )
         }

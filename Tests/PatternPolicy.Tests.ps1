@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+#Requires -Version 7.0
 Set-StrictMode -Version 3.0
 # Tests for Tools/Test-ScriptPatterns.ps1 (issue #176), the AST pattern gate. Fixtures are parsed,
 # never run. The rules are exercised through Get-PatternFinding so a host that cannot parse a

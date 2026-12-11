@@ -167,25 +167,17 @@ Rule: install and update modules with PSResourceGet (`Install-PSResource`, `Find
   PowerShell 7 it stops with an error that names the module, as
   `Tests/Install-TestDependencies.ps1` does.
 
-- PowerShellGet v2 (`Install-Module`, `Find-Module`, `Update-Module`) is allowed only inside a
-  guarded fallback branch: `if ($PSVersionTable.PSEdition -eq 'Desktop') { ... }`.
-- After #145 drops Windows PowerShell 5.1, PowerShellGet v2 is banned outright and the guard
-  exception goes away. The check is updated when #145 lands.
+- PowerShellGet v2 (`Install-Module`, `Find-Module`, `Update-Module`) is banned outright since
+  #145 dropped Windows PowerShell 5.1; there is no fallback branch.
 - Bootstraps that install the NuGet package provider (`Install-PackageProvider NuGet`) or register
-  the gallery (`Register-PSRepository PSGallery`) are banned now.
-- Forcing TLS 1.2 is allowed for the current process only, and only on the 5.1 fallback branch.
+  the gallery (`Register-PSRepository PSGallery`) are banned.
+- Forcing TLS 1.2 is not needed: PowerShell 7 negotiates it.
 
 ```powershell
-if ($PSVersionTable.PSEdition -eq 'Desktop') {
-    # 5.1 fallback, removed when #145 lands
-    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    Install-Module -Name Pester -Scope CurrentUser
-} else {
-    if (-not (Get-Command -Name Install-PSResource -ErrorAction Ignore)) {  # absent on 7.0-7.3
-        throw 'Install the Microsoft.PowerShell.PSResourceGet module first (it ships with PowerShell 7.4+).'
-    }
-    Install-PSResource -Name Pester -Scope CurrentUser
+if (-not (Get-Command -Name Install-PSResource -ErrorAction Ignore)) {  # absent on 7.0-7.3
+    throw 'Install the Microsoft.PowerShell.PSResourceGet module first (it ships with PowerShell 7.4+).'
 }
+Install-PSResource -Name Pester -Scope CurrentUser
 ```
 
 Why: PSResourceGet is the maintained successor to PowerShellGet v2 and ships with current
@@ -279,7 +271,7 @@ Rule: every script starts with:
 
 - Comment-based help graded Complete (see the
   [Comment-based help standard](./README.md#comment-based-help-standard), #54).
-- `#Requires -Version 5.1` (add `-Modules` or `-RunAsAdministrator` as needed).
+- `#Requires -Version 7.0` (add `-Modules` or `-RunAsAdministrator` as needed).
 - A blank line between the help block and any comment or `#Requires` line above it. Without the
   blank line, `Get-Help` and `Analyze-HelpCoverage.ps1` do not find the help block.
 - `[CmdletBinding()]` and a `param()` block, even when there are no parameters.
@@ -287,7 +279,7 @@ Rule: every script starts with:
   through `$PSCmdlet.ShouldProcess`.
 
 ```powershell
-#Requires -Version 5.1
+#Requires -Version 7.0
 
 <#
 .SYNOPSIS
@@ -307,7 +299,7 @@ halfway.
 
 How it is checked:
 
-- `[CmdletBinding()]`, `param()` and `#Requires -Version 5.1`: custom AST checks in
+- `[CmdletBinding()]`, `param()` and `#Requires -Version 7.0`: custom AST checks in
   `Tests/Test-PowerShellStandards.ps1` (#153).
 - `SupportsShouldProcess` on functions: PSScriptAnalyzer
   `PSUseShouldProcessForStateChangingFunctions`. The stock rule checks functions only, not scripts.
@@ -404,9 +396,8 @@ Rule:
 - Every file ends with a final newline.
 - `.editorconfig` mirrors the whitespace rules so editors match.
 
-Why: Windows PowerShell 5.1 reads a BOM-less file with the system code page and garbles non-ASCII
-text, so the BOM is required there. Byte-based secret scanners cannot read UTF-16. A fixed line
-ending and a final newline keep diffs clean across Windows and Unix.
+Why: byte-based secret scanners cannot read UTF-16, and a fixed line ending and final newline keep
+diffs clean across Windows and Unix. PowerShell 7 reads BOM-less UTF-8, so a BOM is optional.
 
 How it is checked:
 
@@ -482,8 +473,7 @@ Why: a baseline lets the standard go live without a repo-wide rewrite, and the s
 keeps the old debt from growing or being forgotten.
 
 How it is checked: `Tests/Test-PowerShellStandards.ps1` runs in the Pester suite, which is a required
-check on Windows PowerShell 5.1 and PowerShell 7, and again in the CI analyzer job where it fails
-the step. It uses the extended `PSScriptAnalyzerSettings.psd1` and the baseline.
+check on PowerShell 7, and again in the CI analyzer job where it fails the step. It uses the extended `PSScriptAnalyzerSettings.psd1` and the baseline.
 
 ### Pattern gate
 
@@ -498,7 +488,7 @@ skip paths (`Tests/Fixtures/` here) and fails on code patterns that keep reachin
 | `web-timeout` | error | `Invoke-WebRequest` or `Invoke-RestMethod` without `-TimeoutSec` |
 | `shouldprocess-try` | error | `$PSCmdlet.ShouldProcess` outside a `try` body |
 | `silentlycontinue-comment` | error | `-ErrorAction SilentlyContinue`/`Ignore`, or a preference set to them, with no comment on the line or the line above |
-| `ps51-syntax` | error | ternary, `??`/`??=`, `&&`/`\|\|`, `?.`/`?[]`, and on 5.1 any parse error |
+| `ps51-syntax` | off here | ternary, `??`/`??=`, `&&`/`\|\|`, `?.`/`?[]`, and on 5.1 any parse error; the rule stays in the shared script for tanium-powershell, and this repository turns it off in `.pattern-gate.toml` since #145 dropped 5.1 |
 | `fixed-temp-name` | warning | a string constant ending in `.tmp` |
 | `nested-confirm` | warning | a file write in a `SupportsShouldProcess` function outside the gate, without `-WhatIf:$false -Confirm:$false` |
 | `test-child-stderr` | warning | in `Tests/`, `2>&1` in a block without `$ErrorActionPreference = 'Continue'` |

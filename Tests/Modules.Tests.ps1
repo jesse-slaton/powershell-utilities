@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+#Requires -Version 7.0
 # Module skeleton checks: every Modules/<Name>/<Name>.psd1 follows the layout standard in
 # README.md ("Modules"), passes Test-ModuleManifest, imports, and exports exactly what its
 # manifest declares. Importing a module only defines its functions; nothing is called.
@@ -51,8 +51,8 @@ Describe 'Module <Name>' -ForEach $script:moduleCases {
 
     It 'follows the manifest rules' {
         $data.RootModule | Should -Be "$Name.psm1"
-        $data.PowerShellVersion | Should -Be '5.1'
-        (@($data.CompatiblePSEditions | Sort-Object) -join ', ') | Should -Be 'Core, Desktop'
+        $data.PowerShellVersion | Should -Be '7.0'
+        (@($data.CompatiblePSEditions | Sort-Object) -join ', ') | Should -Be 'Core'
         $data.ContainsKey('RequiredModules') | Should -BeTrue -Because 'RequiredModules is declared even when empty'
         foreach ($key in 'AliasesToExport', 'CmdletsToExport', 'VariablesToExport') {
             $data.ContainsKey($key) | Should -BeTrue -Because "$key is declared even when empty"

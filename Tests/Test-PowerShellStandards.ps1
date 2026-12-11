@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+#Requires -Version 7.0
 
 <#
 .SYNOPSIS
@@ -1481,7 +1481,7 @@ function Get-HeaderViolation {
             }
         }
         $requires = @($tokens | Where-Object {
-                $_.Kind.ToString() -eq 'Comment' -and $_.Text -match '^#Requires\s+-Version\s+5\.1(\s|$)'
+                $_.Kind.ToString() -eq 'Comment' -and $_.Text -match '^#Requires\s+-Version\s+7\.0(\s|$)'
             } | Select-Object -First 1)
         $requiresInHeader = $requires.Count -gt 0 -and
             ($null -eq $firstStatement -or $requires[0].Extent.StartLineNumber -lt $firstStatement)
@@ -1491,7 +1491,7 @@ function Get-HeaderViolation {
                 Path    = $normalized
                 Line    = 1
                 Rule    = 'MissingRequires'
-                Message = 'no #Requires -Version 5.1 line'
+                Message = 'no #Requires -Version 7.0 line'
             }
         }
 

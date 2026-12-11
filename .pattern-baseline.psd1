@@ -122,7 +122,7 @@
         'literal-path' = 1
     }
     'Tests/Install-TestDependencies.ps1' = @{
-        'silentlycontinue-comment' = 2
+        'silentlycontinue-comment' = 1
     }
     'Tests/Modules.Tests.ps1' = @{
         'silentlycontinue-comment' = 6

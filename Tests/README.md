@@ -9,9 +9,9 @@ Pester 5 suite. Running it never executes a script under test.
 Invoke-Pester ./Tests
 ```
 
-The installer uses `Install-PSResource` (PSResourceGet, built into PowerShell 7.4 and later). Windows
-PowerShell 5.1 without PSResourceGet falls back to `Install-Module`, and the output names which command
-ran. PowerShell 7.0 to 7.3 need the `Microsoft.PowerShell.PSResourceGet` module installed first.
+The installer uses `Install-PSResource` (PSResourceGet, built into PowerShell 7.4 and later).
+PowerShell 7.0 to 7.3 need the `Microsoft.PowerShell.PSResourceGet` module installed first; there is
+no `Install-Module` fallback (#145).
 
 ### On macOS or Linux
 
@@ -50,12 +50,12 @@ Invoke-Pester -Configuration $config
 Functions loaded with `Get-ScriptFunctionDefinition` keep the script's path and line numbers,
 so their coverage is reported against the real script.
 
-### Windows PowerShell 5.1 compatibility
+### PowerShell 7 compatibility
 
 `PSScriptAnalyzerSettings.psd1` at the repository root enables `PSUseCompatibleSyntax`,
-`PSUseCompatibleCommands` and `PSUseCompatibleTypes` against a Windows PowerShell 5.1 profile and a
-PowerShell 7 on Windows profile, so 5.1 problems show up on any OS. CI reports the findings in an
-informational step; the comment at the top of the settings file shows the local command.
+`PSUseCompatibleCommands` and `PSUseCompatibleTypes` against the PowerShell 7 on Windows profile, so
+7.x problems show up on any OS. CI reports the findings in an informational step; the comment at the
+top of the settings file shows the local command.
 
 ## Layout
 
@@ -64,7 +64,7 @@ informational step; the comment at the top of the settings file shows the local 
 | `Smoke.Tests.ps1` | For every tracked `.ps1`/`.psm1` under `Scripts/` and `Modules/`: parses with no syntax errors, and has no PSScriptAnalyzer `Error`-severity findings. The file list comes from `git ls-files`, so new scripts are covered automatically. |
 | `Repository.Tests.ps1` | Fails when a `Tests/Unit/<Name>.Tests.ps1` has no matching script or module, or when a file in `Tests/` is missing from this table. |
 | `Modules.Tests.ps1` | For every `Modules/<Name>/`: follows the module layout standard in the root README, passes `Test-ModuleManifest`, imports, and exports exactly what its manifest declares. |
-| `Encoding.Tests.ps1` | Every tracked `.ps1`, `.psm1` and `.psd1` is valid UTF-8 (never UTF-16), with a BOM when it holds non-ASCII text, and has no stray control characters. Reads bytes only. |
+| `Encoding.Tests.ps1` | Every tracked `.ps1`, `.psm1` and `.psd1` is valid UTF-8 (never UTF-16), with no stray control characters. Reads bytes only. |
 | `Standards.Tests.ps1` | Runs the layout rules over the tree and proves each rule still flags a bad fixture and accepts a clean one. Calls `Test-PowerShellStandards.ps1`. |
 | `Test-PowerShellStandards.ps1` | The layout gate (STANDARDS rules 2, 10 and 12): the PSScriptAnalyzer rules plus the blank-line-run, CRLF and final-newline checks, compared with `StandardsBaseline.psd1` in both directions. Also run by the CI analyzer job. |
 | `StandardsBaseline.psd1` | The layout violations that predate the gate, one entry per file and rule. The gate fails on an unlisted violation and on a stale entry, so it only shrinks. |

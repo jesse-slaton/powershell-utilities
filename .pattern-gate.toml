@@ -4,3 +4,8 @@
 endpoint = ["Scripts/"]
 test = ["Tests/"]
 skip = ["Tests/Fixtures/"]
+
+# Windows PowerShell 5.1 support ended in #145, so the 5.1 syntax rule does not apply here. The
+# rule stays in the shared script for tanium-powershell, which still targets 5.1 endpoints.
+[severity]
+ps51-syntax = "off"

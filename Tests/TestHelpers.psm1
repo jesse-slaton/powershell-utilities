@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+#Requires -Version 7.0
 <#
 .SYNOPSIS
     Shared helpers for the Pester suite. Nothing here runs a script under test.
@@ -303,9 +303,9 @@ function Get-PowerShellEncodingProblem {
         Returns why a PowerShell file's bytes break the repo's encoding rule, or nothing if they pass.
 
     .DESCRIPTION
-        The rule (issue #108): no UTF-16, valid UTF-8 only, no control character other than tab,
-        LF, FF and CR, and a byte order mark (EF BB BF) whenever the text is not pure ASCII,
-        because Windows PowerShell 5.1 reads a BOM-less file in the system code page.
+        The rule (issue #108): no UTF-16, valid UTF-8 only, and no control character other than
+        tab, LF, FF and CR. A byte order mark is allowed but not required; PowerShell 7 reads
+        BOM-less UTF-8, and Windows PowerShell 5.1 is no longer supported (#145).
 
         Every check runs on the decoded string with regular expressions rather than a loop over
         the bytes: an interpreted per-byte loop over the whole repo took over 100 s on Windows
@@ -327,8 +327,7 @@ function Get-PowerShellEncodingProblem {
     if ($Bytes.Length -ge 2 -and $Bytes[0] -eq 0xFF -and $Bytes[1] -eq 0xFE) { return 'UTF-16LE byte order mark' }
     if ($Bytes.Length -ge 2 -and $Bytes[0] -eq 0xFE -and $Bytes[1] -eq 0xFF) { return 'UTF-16BE byte order mark' }
 
-    # Strict decoder: throws on invalid UTF-8 instead of substituting U+FFFD. New-Object, not
-    # ::new(), so this also runs on Windows PowerShell 5.1.
+    # Strict decoder: throws on invalid UTF-8 instead of substituting U+FFFD.
     $strictUtf8 = New-Object System.Text.UTF8Encoding -ArgumentList $false, $true
     try { $text = $strictUtf8.GetString($Bytes) } catch [System.Text.DecoderFallbackException] { return 'not valid UTF-8 (UTF-16 without a byte order mark?)' }
 
@@ -336,13 +335,6 @@ function Get-PowerShellEncodingProblem {
     # text finds every such byte. NUL is the usual sign of BOM-less UTF-16.
     if ($text -match '[\x00-\x08\x0B\x0E-\x1F]') {
         return 'control character other than tab, LF, FF or CR (UTF-16 without a byte order mark?)'
-    }
-
-    # GetString keeps a leading BOM as U+FEFF; it is the marker, not content.
-    $hasBom = $Bytes.Length -ge 3 -and $Bytes[0] -eq 0xEF -and $Bytes[1] -eq 0xBB -and $Bytes[2] -eq 0xBF
-    $body = if ($hasBom) { $text.Substring(1) } else { $text }
-    if (-not $hasBom -and $body -match '[^\x00-\x7F]') {
-        return 'non-ASCII UTF-8 text without a byte order mark (Windows PowerShell 5.1 misreads it)'
     }
 }
 

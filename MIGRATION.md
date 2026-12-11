@@ -4,6 +4,12 @@ Every tracked `.ps1` and `.psm1` under `Scripts/` and `Modules/` (146 files), wi
 PowerShell 7.x on Windows and a decision for each. Archived scripts ([ARCHIVED.md](./ARCHIVED.md)) are not
 listed. Direction: every script worth keeping moves to PowerShell 7.x; the rest are retired. Tracking issue: #124.
 
+## Status
+
+Complete (2026-12-11, #145). Every row is keep, archived, replaced by a module, or moved to
+tanium-powershell. PowerShell 7.x is the repository requirement: the Windows PowerShell 5.1 CI leg
+and its compatibility profile are gone, and no row still needs a 7.x change.
+
 ## Method
 
 1. **PSScriptAnalyzer.** Each file was run, one at a time (PSScriptAnalyzer is not thread-safe under
@@ -64,11 +70,11 @@ Retirement moves and ports happen in follow-up issues; no script is changed by t
 | port | 0 |
 | port via module issue | 0 |
 | replaced by a module function | 21 |
-| retire | 59 |
+| retire | 60 |
 | retire via module issue | 0 |
 | moved to tanium-powershell (#191) | 13 |
 | moved to tanium-powershell (#213) | 4 |
-| see other issue | 1 |
+| see other issue | 0 |
 | total | 146 |
 
 Counts cover the 146 files inventoried in #124; a row whose Decision names the retirement issue (`retired in #NN`) still counts as `retire`, so these totals do not shrink as scripts leave `main`.
@@ -208,7 +214,7 @@ Module issues: #44 ChromeProfile, #45 OfficeC2R, #46 SecurityPosture, #47 Storag
 | `Scripts/System/Get-WMIActivityTrace.ps1` | PSSA: none. Get-WinEvent (l.149-150), wevtutil/auditpol, BCL Add-Type, Install-Module -AcceptLicense all fine on 7.x. Typo $processbefore (l.115) not 7.x-specific | keep | Traces WMI activity 3 minutes, joins with process audit events. Uses Get-WinEvent not Get-EventLog; no removed APIs |
 | `Scripts/System/getfailedinstalllogs.ps1` | PSSA: none. Test-NetConnection, Get-ChildItem fine on 7.x; remote result never used (l.30); pings $computers not $Computer (l.29) | retire (retired in #144) | Archived in #144 (see ARCHIVED.md); org-specific, hard-codes an internal computer name and an internal tooling log path |
 | `Scripts/System/HWImageInfoSensor.ps1` | PSSA: none. Registry read and Write-Host fine on 7.x; Write-Host -ErrorAction Stop (l.40,44) is meaningless on every version | retire (retired in #144) | Archived in #144 (see ARCHIVED.md); org-specific, reads a registry key written only by an internal imaging process |
-| `Scripts/System/MainCleanupScript.ps1` | PSSA: none. Start-Job with $using: (l.85,111) fine on 7.x; depends on CleanupFunctions.psm1 which is not tracked in the repo (l.60) | see #120 | Runs tiered disk cleanup jobs with resume state. Disposition tracked in #120 |
+| `Scripts/System/MainCleanupScript.ps1` | PSSA: none. Start-Job with $using: (l.85,111) fine on 7.x; depends on CleanupFunctions.psm1 which is not tracked in the repo (l.60) | retire (retired in #120) | Archived in #120 (see ARCHIVED.md); ran tiered disk cleanup jobs with resume state and could not run without the missing module |
 | `Scripts/System/parseCBSCSV.ps1` | PSSA: none. Import-Csv and DateTime.Parse fine on 7.x | retire (retired in #144) | Archived in #144 (see ARCHIVED.md); broken/incomplete, consumes a hard-coded CSV produced by a parser that is not in this repository |
 | `Scripts/System/PSWindowsUpdateModule-Package.ps1` | none after the #132 port; PSSA: none | keep (ported in #132) | Installs PSWindowsUpdate from the Gallery if missing. Uses Install-PSResource; only Windows PowerShell 5.1 without PSResourceGet falls back to Install-Module, adding TLS 1.2 for that process alone, and PowerShell 7 without PSResourceGet stops with an error. No .NET Framework registry writes, no WebClient proxy, no Register-PSRepository |
 | `Scripts/System/Remove_All_Versions_of_Microstrategy-Package.ps1` | PSSA: none. SessionEnding handler stops processes named Powershell (l.249), which misses pwsh on 7.x; uses $Uninstalls not $Uninstall (l.214); Write-Error -Exception [Environment]::Exit (l.232) is broken on every version | retire (retired in #143) | Archived in #143 (see ARCHIVED.md); org-specific, a single-application deployment package with hard-coded internal tooling log paths and broken multi-match logic |

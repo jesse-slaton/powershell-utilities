@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+#Requires -Version 7.0
 Set-StrictMode -Version 3.0
 
 <#
@@ -270,7 +270,7 @@ Describe 'PowerShell standards: the entry point fails and says why' {
     It 'exits 1 and names a baseline entry that no longer occurs' {
         $repository = New-StandardsRepository -Name 'stale' `
             -Baseline "@{ 'Get-CleanProbe.ps1' = @{ 'PSAvoidTrailingWhitespace' = 1 } }" -Files @()
-        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Get-CleanProbe.ps1') -Text "#Requires -Version 5.1`n`n[CmdletBinding()]`nparam()`n`nSet-StrictMode -Version 3.0`n`nfunction Test-Probe {`n    `$probe = 1`n}`n"
+        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Get-CleanProbe.ps1') -Text "#Requires -Version 7.0`n`n[CmdletBinding()]`nparam()`n`nSet-StrictMode -Version 3.0`n`nfunction Test-Probe {`n    `$probe = 1`n}`n"
         & git -C $repository add --all
 
         $run = Invoke-StandardsEntryPoint -Repository $repository
@@ -281,7 +281,7 @@ Describe 'PowerShell standards: the entry point fails and says why' {
 
     It 'exits 0 when the tree matches the baseline' {
         $repository = New-StandardsRepository -Name 'clean' -Baseline '@{ }' -Files @()
-        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Get-CleanProbe.ps1') -Text "#Requires -Version 5.1`n`n[CmdletBinding()]`nparam()`n`nSet-StrictMode -Version 3.0`n`nfunction Test-Probe {`n    `$probe = 1`n}`n"
+        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Get-CleanProbe.ps1') -Text "#Requires -Version 7.0`n`n[CmdletBinding()]`nparam()`n`nSet-StrictMode -Version 3.0`n`nfunction Test-Probe {`n    `$probe = 1`n}`n"
         & git -C $repository add --all
 
         $run = Invoke-StandardsEntryPoint -Repository $repository
@@ -467,7 +467,7 @@ Describe 'PowerShell standards: output, aliases, errors and headers' {
         Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Not -Contain 'PositionalArgument'
     }
 
-    It 'rejects a version other than 5.1 in <Fixture>' -ForEach @(
+    It 'rejects a version other than 7.0 in <Fixture>' -ForEach @(
         @{ Fixture = 'WrongRequires.Bad.ps1' }
     ) {
         Get-RuleFromFixture -Fixture $Fixture -Check 'Get-HeaderViolation' | Should -Contain 'MissingRequires'
@@ -900,7 +900,7 @@ Describe 'PowerShell standards: comment-based help' {
 
         # No parameters, so one example is enough; this is the clean case the grade must accept.
         $script:CompleteScriptHelp = @'
-#Requires -Version 5.1
+#Requires -Version 7.0
 
 <#
 .SYNOPSIS
@@ -925,7 +925,7 @@ Set-StrictMode -Version 3.0
 
         # One parameter needs two examples, so one example grades Partial.
         $script:PartialScriptHelp = @'
-#Requires -Version 5.1
+#Requires -Version 7.0
 
 <#
 .SYNOPSIS

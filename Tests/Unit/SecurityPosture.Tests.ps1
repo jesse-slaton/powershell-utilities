@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+#Requires -Version 7.0
 # Behavior tests for Modules/SecurityPosture. The module is imported (it only defines functions);
 # every CIM call goes through a Private helper that is mocked, so these run on any OS.
 

@@ -578,7 +578,6 @@
         'KeywordCase' = 2
         'LocalCasing' = 10
         'MissingParamBlock' = 1
-        'MissingRequires' = 1
         'MissingStrictMode' = 1
         'PositionalArgument' = 1
     }
@@ -669,9 +668,8 @@
         'LocalCasing' = 2
         'MissingStrictMode' = 1
         'PositionalArgument' = 2
-        'PowerShellGetV2' = 1
         'PSAvoidUsingWriteHost' = 2
-        'SilentPreference' = 2
+        'SilentPreference' = 1
     }
     'Tests/Install-TestDependencies.Tests.ps1' = @{
         'MissingStrictMode' = 1

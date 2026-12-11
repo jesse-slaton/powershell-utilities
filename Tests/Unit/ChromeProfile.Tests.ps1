@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+#Requires -Version 7.0
 # Behavior tests for Modules/ChromeProfile. The module is imported (it only defines functions).
 # Every file effect stays in $TestDrive: the default-location helpers are mocked, and the
 # real zip code (System.IO.Compression) runs on files there, so these run on any OS.

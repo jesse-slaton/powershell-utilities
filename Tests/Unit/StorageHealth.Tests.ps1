@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+#Requires -Version 7.0
 # Behavior tests for Modules/StorageHealth. The module is imported (it only defines functions);
 # every CIM call and native tool is mocked, so these run on any OS. Windows-only commands are
 # stubbed with Register-CommandStub first so Mock can find them on macOS and Linux.

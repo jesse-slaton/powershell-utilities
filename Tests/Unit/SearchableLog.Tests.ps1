@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+#Requires -Version 7.0
 Set-StrictMode -Version 3.0
 # Behavior tests for Modules/SearchableLog. The module is imported (it only defines functions and
 # holds no state until Initialize-LogSession), and every file write goes to $TestDrive.

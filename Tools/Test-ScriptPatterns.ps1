@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+#Requires -Version 7.0
 <#
 .SYNOPSIS
     Rejects known-bad PowerShell code patterns from the syntax tree (issue #176).
