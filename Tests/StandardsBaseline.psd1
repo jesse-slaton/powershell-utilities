@@ -594,7 +594,6 @@
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
-        'PowerShellGetV2' = 1
         'PSAvoidUsingEmptyCatchBlock' = 5
         'PSUseConsistentIndentation' = 1
         'ScriptShouldProcess' = 1

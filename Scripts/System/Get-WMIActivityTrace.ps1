@@ -3,9 +3,8 @@
     Captures WMI activity for 3 minutes and reports which processes ran which WMI operations.
 
 .DESCRIPTION
-    Installs the Join-Object module from the PowerShell Gallery (Install-Module
-    -AcceptLicense, on every run) and compiles a small C# helper for process I/O
-    priority. Then:
+    Installs the Join-Object module from the PowerShell Gallery (Install-PSResource,
+    on every run) and compiles a small C# helper for process I/O priority. Then:
     - Clears and enables the Microsoft-Windows-WMI-Activity/Trace event log (disabling
       and re-enabling it clears it).
     - Sets ProcessCreationIncludeCmdLine_Enabled = 1 under
@@ -39,12 +38,12 @@
 
 .NOTES
     Requires administrator rights (wevtutil, auditpol, the Security log and HKLM),
-    internet access to the PowerShell Gallery for Join-Object, and PowerShellGet with
-    Install-Module -AcceptLicense support. Changes the local audit policy and clears
-    the WMI-Activity/Trace log.
+    internet access to the PowerShell Gallery for Join-Object, and PSResourceGet
+    (PowerShell 7.4+, or the Microsoft.PowerShell.PSResourceGet module on 7.0-7.3).
+    Changes the local audit policy and clears the WMI-Activity/Trace log.
 #>
 
-Install-Module -Name Join-Object -AcceptLicense
+Install-PSResource -Name Join-Object -Repository PSGallery -TrustRepository -AcceptLicense
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;

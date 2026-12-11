@@ -167,8 +167,11 @@ Rule: install and update modules with PSResourceGet (`Install-PSResource`, `Find
   PowerShell 7 it stops with an error that names the module, as
   `Tests/Install-TestDependencies.ps1` does.
 
-- PowerShellGet v2 (`Install-Module`, `Find-Module`, `Update-Module`) is banned outright since
-  #145 dropped Windows PowerShell 5.1; there is no fallback branch.
+- PowerShellGet v2 (`Install-Module`, `Find-Module`, `Update-Module`) is banned for new and
+  changed code since #145 dropped Windows PowerShell 5.1; there is no fallback branch. One legacy
+  admin script, `Scripts/System/UpdatePSModules.ps1`, is a tracked exception: its whole job is
+  managing modules installed with PowerShellGet v2, and it is recorded in the standards baseline
+  until it is migrated.
 - Bootstraps that install the NuGet package provider (`Install-PackageProvider NuGet`) or register
   the gallery (`Register-PSRepository PSGallery`) are banned.
 - Forcing TLS 1.2 is not needed: PowerShell 7 negotiates it.
@@ -488,7 +491,8 @@ skip paths (`Tests/Fixtures/` here) and fails on code patterns that keep reachin
 | `web-timeout` | error | `Invoke-WebRequest` or `Invoke-RestMethod` without `-TimeoutSec` |
 | `shouldprocess-try` | error | `$PSCmdlet.ShouldProcess` outside a `try` body |
 | `silentlycontinue-comment` | error | `-ErrorAction SilentlyContinue`/`Ignore`, or a preference set to them, with no comment on the line or the line above |
-| `ps51-syntax` | off here | ternary, `??`/`??=`, `&&`/`\|\|`, `?.`/`?[]`, and on 5.1 any parse error; the rule stays in the shared script for tanium-powershell, and this repository turns it off in `.pattern-gate.toml` since #145 dropped 5.1 |
+| `parse-error` | error | the script does not parse at all; always reported, whatever the syntax rules |
+| `ps51-syntax` | off here | ternary, `??`/`??=`, `&&`/`\|\|`, `?.`/`?[]`; the rule stays in the shared script for tanium-powershell, and this repository turns it off in `.pattern-gate.toml` since #145 dropped 5.1 |
 | `fixed-temp-name` | warning | a string constant ending in `.tmp` |
 | `nested-confirm` | warning | a file write in a `SupportsShouldProcess` function outside the gate, without `-WhatIf:$false -Confirm:$false` |
 | `test-child-stderr` | warning | in `Tests/`, `2>&1` in a block without `$ErrorActionPreference = 'Continue'` |
