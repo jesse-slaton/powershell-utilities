@@ -582,12 +582,6 @@
         'MissingStrictMode' = 1
         'PositionalArgument' = 1
     }
-    'Scripts/System/Get-MalformedPathEntries-Sensor.ps1' = @{
-        'MissingExit' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-        'PositionalArgument' = 1
-    }
     'Scripts/System/Get-OSArchitecture.ps1' = @{
         'KeywordCase' = 4
         'LocalCasing' = 2
@@ -759,7 +753,7 @@
     'Tests/Unit/PathRepair.Tests.ps1' = @{
         'LocalCasing' = 23
         'MissingStrictMode' = 1
-        'PositionalArgument' = 19
+        'PositionalArgument' = 15
         'SilentPreference' = 23
     }
     'Tests/Unit/PSWindowsUpdateModule-Package.Tests.ps1' = @{

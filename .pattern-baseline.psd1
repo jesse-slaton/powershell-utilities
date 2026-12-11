@@ -159,7 +159,7 @@
         'silentlycontinue-comment' = 13
     }
     'Tests/Unit/PathRepair.Tests.ps1' = @{
-        'literal-path' = 2
+        'literal-path' = 1
         'silentlycontinue-comment' = 9
     }
     'Tests/Unit/SecurityPosture.Tests.ps1' = @{

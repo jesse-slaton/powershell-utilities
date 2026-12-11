@@ -45,7 +45,8 @@ class library types.
 - **moved to tanium-powershell (#191)** - the script now lives in jesse-slaton/tanium-powershell, which
   owns it; see [ARCHIVED.md](./ARCHIVED.md) for its path there.
 - **moved to tanium-powershell (#213)** - as above, moved under #213; the drive-health sensor now lives
-  there as a package plus a sensor, and the shadow-storage and Office-version packages live there too.
+  there as a package plus a sensor, the shadow-storage and Office-version packages live there too, and
+  the malformed-PATH sensor lives there with its module code inlined.
 - **see #NN** - decided in another issue.
 - **replaced by \<module\> (#NN)** - the module issue removed the script; a function in that module does its job.
 
@@ -59,14 +60,14 @@ Retirement moves and ports happen in follow-up issues; no script is changed by t
 
 | Decision | Files |
 |---|---|
-| keep | 49 |
+| keep | 48 |
 | port | 0 |
 | port via module issue | 0 |
 | replaced by a module function | 21 |
 | retire | 59 |
 | retire via module issue | 0 |
 | moved to tanium-powershell (#191) | 13 |
-| moved to tanium-powershell (#213) | 3 |
+| moved to tanium-powershell (#213) | 4 |
 | see other issue | 1 |
 | total | 146 |
 
@@ -199,7 +200,7 @@ Module issues: #44 ChromeProfile, #45 OfficeC2R, #46 SecurityPosture, #47 Storag
 | `Scripts/Security/TestDeviceGuardStatus.ps1` | none 7-specific; CIM only; produces no output, tests nothing; PSSA: none | retire (retired in #46) | Archived in #46 (see ARCHIVED.md); `Get-DeviceGuardStatus` and `Get-DeviceGuardSecurityProperty` do the job it never finished |
 | `Scripts/System/DetectSSD.ps1` | PSSA: none. Add-Type of BCL-only P/Invoke C# (l.26-342) compiles on 7.x; all members private, Main never invoked, so the script does nothing | retire (retired in #47) | Archived in #47 (see ARCHIVED.md); it never ran its checks, and `Test-SSD` runs the same two |
 | `Scripts/System/Get-LoadAvg.ps1` | PSSA: none. Already #Requires -Version 7.0 (l.1) with ForEach-Object -Parallel and CIM, no 7.x blockers. Not 7-specific: hard-coded internal computer-name filter (l.35), divides 11 samples by 10 (l.46-57) | keep | Average CPU load across matching AD computers. Already 7-only; the hard-coded filter and the sample-count average are pre-existing bugs, not 7.x blockers |
-| `Scripts/System/Get-MalformedPathEntries-Sensor.ps1` | PSSA: none. Regex split, System.IO, Test-Path only; fine on 7.x | keep (ported in #48) | Sensor: a thin wrapper around `Get-MalformedPathEntry` in `Modules/PathRepair`, kept at this path because a deployment tool runs it by name. Prints one sensor-error line and exits 1 when the module cannot load or PATH cannot be analyzed |
+| `Scripts/System/Get-MalformedPathEntries-Sensor.ps1` | PSSA: none. Regex split, System.IO, Test-Path only; fine on 7.x | moved to tanium-powershell (#213) | Sensor: was a thin wrapper around `Get-MalformedPathEntry` in `Modules/PathRepair` (ported in #48); moved to tanium-powershell in #213 with the module code inlined (see ARCHIVED.md). It reports malformed PATH entries and one sensor-error line when PATH cannot be analyzed |
 | `Scripts/System/Get-NETFrameworkCryptoSettings-Sensor.ps1` | none after the #132 port; PSSA: none | moved to tanium-powershell (#191) | Reports .NET Framework TLS and strong-crypto registry values. Reads through the 64-bit registry view instead of relaunching a 32-bit host into Windows PowerShell. It was ported in #132 before the move. |
 | `Scripts/System/Get-OSArchitecture.ps1` | PSSA: none. Get-CimInstance (l.54), fine on 7.x. The catch rethrows (l.69-71); #147 replaced the [Environment]::Exit that ended the host | keep (bugs fixed in #147) | Reports OS architecture from Win32_Processor AddressWidth. CIM-only, runs on 7.x unchanged |
 | `Scripts/System/Get-SMART.ps1` | PSSA: none. CIM read (l.37) fine; self-elevation hard-codes powershell.exe (l.33) so a 7.x run relaunches in Windows PowerShell | replaced by StorageHealth (#47) | Removed in #47: `Get-SmartAttribute` returns the raw SMART attribute table per disk as objects, without the powershell.exe self-elevation |
