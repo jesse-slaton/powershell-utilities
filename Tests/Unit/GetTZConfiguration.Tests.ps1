@@ -117,8 +117,9 @@ Describe 'GetTZConfiguration.ps1' {
     It 'calls Get-TimeZoneConfiguration when it runs' {
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
         $top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
-        $top.Count | Should -Be 1
-        "$($top[0])" | Should -BeExactly 'Get-TimeZoneConfiguration'
+        $calls = @($top | Where-Object { "$_" -ne 'Set-StrictMode -Version 3.0' })
+        $calls.Count | Should -Be 1
+        "$($calls[0])" | Should -BeExactly 'Get-TimeZoneConfiguration'
     }
 }
 

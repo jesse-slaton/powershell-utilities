@@ -25,8 +25,12 @@
     is empty and the line is still written. Works in PowerShell 7.
     EnableTimeZoneUpdate.ps1 and EnableNTPClient.ps1 change the settings it checks.
 #>
+
+#Requires -Version 7.0
 [CmdletBinding()]
 param ()
+
+Set-StrictMode -Version 3.0
 
 function Open-LocalMachineRegistry64 {
     <#

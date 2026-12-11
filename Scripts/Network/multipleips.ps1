@@ -23,8 +23,12 @@
     computer's address is looked up in DNS. No admin rights needed. Works in PowerShell 7
     on Windows with the ActiveDirectory module.
 #>
+
+#Requires -Version 7.0
 [CmdletBinding()]
 param ()
+
+Set-StrictMode -Version 3.0
 
 function Get-DuplicateIpComputer {
     <#
