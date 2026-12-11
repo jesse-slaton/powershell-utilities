@@ -485,6 +485,31 @@ How it is checked: `Tests/Test-PowerShellStandards.ps1` runs in the Pester suite
 check on Windows PowerShell 5.1 and PowerShell 7, and again in the CI analyzer job where it fails
 the step. It uses the extended `PSScriptAnalyzerSettings.psd1` and the baseline.
 
+### Pattern gate
+
+`Tools/Test-ScriptPatterns.ps1` parses every tracked `.ps1` and `.psm1` and fails on code patterns
+that keep reaching review. It is adopted from `jesse-slaton/tanium-powershell` at commit `45470bd`
+(#176) and keeps the same rules; only this repository's `.pattern-gate.toml` differs.
+
+| Rule | Severity | Detects |
+| --- | --- | --- |
+| `move-force-replace` | error | `Move-Item -Force` in endpoint code (`Scripts/`) |
+| `literal-path` | error | a variable given to `-Path`/`-FilePath`, or positionally, where `-LiteralPath` exists |
+| `web-timeout` | error | `Invoke-WebRequest` or `Invoke-RestMethod` without `-TimeoutSec` |
+| `shouldprocess-try` | error | `$PSCmdlet.ShouldProcess` outside a `try` body |
+| `silentlycontinue-comment` | error | `-ErrorAction SilentlyContinue`/`Ignore`, or a preference set to them, with no comment on the line or the line above |
+| `ps51-syntax` | error | ternary, `??`/`??=`, `&&`/`\|\|`, `?.`/`?[]`, and on 5.1 any parse error |
+| `fixed-temp-name` | warning | a string constant ending in `.tmp` |
+| `nested-confirm` | warning | a file write in a `SupportsShouldProcess` function outside the gate, without `-WhatIf:$false -Confirm:$false` |
+| `test-child-stderr` | warning | in `Tests/`, `2>&1` in a block without `$ErrorActionPreference = 'Continue'` |
+
+Suppress one line with `# pattern-ok: <rule-id> <reason>` on the line or the line above. A
+suppression with no reason, or naming an unknown rule, is itself an error and cannot be turned off.
+
+Findings that predate the gate are recorded in `.pattern-baseline.psd1`, one count per file and
+rule; a new occurrence fails, an entry that records more than the tree has fails, and an entry added
+or increased over the base branch fails, so the baseline only shrinks.
+
 ## Existing checks
 
 These already run and enforce part of this standard:

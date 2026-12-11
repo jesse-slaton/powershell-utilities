@@ -1,0 +1,6 @@
+# Per-repository settings for Tools/Test-ScriptPatterns.ps1, adopted from
+# jesse-slaton/tanium-powershell at 45470bd (#218). The rules live in the script; this file only
+# says where endpoint and test code are. A key the script does not understand is an error.
+endpoint = ["Scripts/"]
+test = ["Tests/"]
+skip = ["Tests/Fixtures/"]

@@ -129,6 +129,31 @@ jobs:
             Format-Table -AutoSize ScriptName, Line, RuleName, Message |
             Out-String -Width 400
 
+  # Fails on the code patterns that keep reaching review (#218, adopted from
+  # tanium-powershell#176): Move-Item -Force as a file replacement, a variable path where
+  # -LiteralPath exists, a web call without -TimeoutSec, ShouldProcess outside a try, an
+  # uncommented SilentlyContinue, 5.1-incompatible syntax, and three warning-level patterns.
+  # Findings that predate the gate live in .pattern-baseline.psd1 and can only shrink. Its own
+  # job with no paths filter, so it can be a required check. Full history so the gate can read
+  # the base branch's baseline.
+  pattern-check:
+    name: Pattern check (AST rules)
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Check tracked PowerShell for rejected patterns
+        run: ./Tools/Test-ScriptPatterns.ps1
+
   # Its own job so it can become a required check: the scan covers every tracked file, so it
   # does not belong behind a path filter, and it does not need PSScriptAnalyzer or coverage.
   text-characters:
