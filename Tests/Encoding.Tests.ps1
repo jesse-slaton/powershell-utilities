@@ -1,11 +1,11 @@
-#Requires -Version 5.1
+#Requires -Version 7.0
 # Encoding check for tracked PowerShell files. Reads raw bytes only and never loads or runs a script.
-# UTF-16 files are invisible to byte-based secret scanners (gitleaks and similar), so no tracked
-# .ps1, .psm1 or .psd1 may be UTF-16. Every such file must be valid UTF-8 (with a BOM when Windows
-# PowerShell 5.1 has to read non-ASCII text, which the test enforces) and hold no control character other than tab, LF, FF
-# and CR. That rejects UTF-16 with or without a BOM: ASCII text in UTF-16 has NUL bytes, and other
-# BOM-less UTF-16 is either invalid UTF-8 or holds control bytes (U+0101 is the bytes 01 01).
-# Issue #108.
+# Every tracked .ps1, .psm1 and .psd1 must be valid UTF-8, never UTF-16 (UTF-16 files are invisible
+# to byte-based secret scanners such as gitleaks), with no control character other than tab, LF, FF
+# and CR. A UTF-8 BOM is allowed but not required. The control-character and decode checks reject
+# UTF-16 with or without a BOM: ASCII text in UTF-16 has NUL bytes, and other BOM-less UTF-16 is
+# either invalid UTF-8 or holds control bytes (U+0101 is the bytes 01 01). Issue #108; the BOM
+# requirement went with Windows PowerShell 5.1 (#145).
 
 BeforeAll {
     $script:repoRoot = Split-Path -Parent $PSScriptRoot
@@ -40,7 +40,7 @@ Describe 'Tracked PowerShell files are UTF-8, not UTF-16' {
             if ($reason) { "$relativePath ($reason)" }
         }
 
-        $message = 'these files must be re-saved as UTF-8 with BOM, keeping their line endings (secret scanners cannot read UTF-16, and Windows PowerShell 5.1 misreads BOM-less non-ASCII UTF-8): ' + (@($offenders) -join '; ')
+        $message = 'these files must be re-saved as UTF-8, keeping their line endings (secret scanners cannot read UTF-16): ' + (@($offenders) -join '; ')
         @($offenders) | Should -BeNullOrEmpty -Because $message
     }
 }

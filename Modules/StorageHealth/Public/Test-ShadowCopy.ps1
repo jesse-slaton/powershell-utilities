@@ -6,7 +6,7 @@ function Test-ShadowCopy {
     .DESCRIPTION
         Reads Win32_ShadowCopy and returns $true when there is at least one shadow copy and
         $false when there are none. The result is wrapped in an array before it is counted,
-        so a single shadow copy reads as $true on Windows PowerShell 5.1 too. A failed CIM
+        so a single shadow copy reads as $true. A failed CIM
         query (for example access denied) is a terminating error, not $false. Read-only.
 
         Formerly Scripts/Backup/GetVSSHasSnapshot.ps1. The query now runs in the current
@@ -25,7 +25,7 @@ function Test-ShadowCopy {
 
     .NOTES
         Windows only. Reading Win32_ShadowCopy normally requires administrator rights. Runs on
-        Windows PowerShell 5.1 and PowerShell 7, from 64-bit or 32-bit PowerShell: on 64-bit
+        PowerShell 7, from 64-bit or 32-bit PowerShell: on 64-bit
         Windows a 32-bit caller is answered through the 64-bit shadow copy provider. Part of
         the StorageHealth module.
     #>

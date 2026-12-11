@@ -22,8 +22,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Windows PowerShell 5.1
-            shell: powershell
           - name: PowerShell 7
             shell: pwsh
     defaults:

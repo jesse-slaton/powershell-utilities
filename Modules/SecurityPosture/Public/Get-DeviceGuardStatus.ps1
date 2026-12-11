@@ -37,7 +37,7 @@ function Get-DeviceGuardStatus {
 
     .NOTES
         Windows 10 or later for Win32_DeviceGuard. No admin rights needed. Works in Windows
-        PowerShell 5.1 and PowerShell 7 (CIM cmdlets). Part of the SecurityPosture module.
+        PowerShell 7.x (CIM cmdlets). Part of the SecurityPosture module.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject], [string])]

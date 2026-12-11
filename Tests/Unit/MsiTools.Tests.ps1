@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+#Requires -Version 7.0
 # Behavior tests for Modules/MsiTools. The module is imported (it only defines functions);
 # Write-Host and every Windows Installer COM call are mocked, so these run on any OS. The last
 # Describe block uses the real WindowsInstaller.Installer COM object and runs on Windows only.

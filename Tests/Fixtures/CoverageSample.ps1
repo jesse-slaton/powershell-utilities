@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+#Requires -Version 7.0
 <#
 .SYNOPSIS
     Fixture for TestHelpers.Tests.ps1. Never run it; its top-level code throws.

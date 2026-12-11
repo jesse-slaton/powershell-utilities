@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+#Requires -Version 7.0
 # Behavior tests for Modules/PathRepair. The module is imported (it only defines functions);
 # every environment read and write and every directory check is mocked, so these run on any
 # OS and never touch the real PATH.

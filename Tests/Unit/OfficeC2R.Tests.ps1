@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+#Requires -Version 7.0
 # Behavior tests for Modules/OfficeC2R. The module is imported (it only defines functions);
 # every registry read goes through Get-OfficeC2RConfigurationValue, which is mocked, so these
 # run on any OS. The one test of that helper itself reads the real registry and runs only on

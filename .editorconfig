@@ -10,9 +10,9 @@ insert_final_newline = true
 trim_trailing_whitespace = true
 
 [*.{ps1,psm1,psd1}]
-# Windows PowerShell 5.1 misreads BOM-less non-ASCII UTF-8, so new files carry a BOM
-# (Tests/Encoding.Tests.ps1 enforces it; a BOM on pure ASCII text is allowed).
-charset = utf-8-bom
+# UTF-8 without a BOM. A BOM is allowed; Tests/Encoding.Tests.ps1 rejects only UTF-16 and
+# control characters.
+charset = utf-8
 indent_style = space
 indent_size = 4
 

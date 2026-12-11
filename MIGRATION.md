@@ -4,6 +4,12 @@ Every tracked `.ps1` and `.psm1` under `Scripts/` and `Modules/` (146 files), wi
 PowerShell 7.x on Windows and a decision for each. Archived scripts ([ARCHIVED.md](./ARCHIVED.md)) are not
 listed. Direction: every script worth keeping moves to PowerShell 7.x; the rest are retired. Tracking issue: #124.
 
+## Status
+
+Complete (2026-12-11, #145). Every row is keep, archived, replaced by a module, or moved to
+tanium-powershell. PowerShell 7.x is the repository requirement: the Windows PowerShell 5.1 CI leg
+and its compatibility profile are gone, and no row still needs a 7.x change.
+
 ## Method
 
 1. **PSScriptAnalyzer.** Each file was run, one at a time (PSScriptAnalyzer is not thread-safe under
@@ -64,11 +70,11 @@ Retirement moves and ports happen in follow-up issues; no script is changed by t
 | port | 0 |
 | port via module issue | 0 |
 | replaced by a module function | 21 |
-| retire | 59 |
+| retire | 60 |
 | retire via module issue | 0 |
 | moved to tanium-powershell (#191) | 13 |
 | moved to tanium-powershell (#213) | 4 |
-| see other issue | 1 |
+| see other issue | 0 |
 | total | 146 |
 
 Counts cover the 146 files inventoried in #124; a row whose Decision names the retirement issue (`retired in #NN`) still counts as `retire`, so these totals do not shrink as scripts leave `main`.
@@ -79,7 +85,7 @@ Module issues: #44 ChromeProfile, #45 OfficeC2R, #46 SecurityPosture, #47 Storag
 
 | Path | Findings | Decision | Reason |
 |---|---|---|---|
-| `Modules/MsiTools/MsiTools.psm1` | none; PSSA: none; manifest declares CompatiblePSEditions Desktop and Core | keep | MsiTools module loader, dot-sources Private and Public functions. Plain dot-source and Export-ModuleMember, edition-neutral |
+| `Modules/MsiTools/MsiTools.psm1` | none; PSSA: none; manifest requires PowerShell 7.0 and declares CompatiblePSEditions Core only | keep | MsiTools module loader, dot-sources Private and Public functions. Plain dot-source and Export-ModuleMember, edition-neutral |
 | `Modules/MsiTools/Private/MsiComHelpers.ps1` | none; Type.InvokeMember on a COM object (l.69, IDispatch) and Marshal.ReleaseComObject (l.95) are supported on Windows in .NET Core 3+; PSSA: none | keep | Windows Installer COM wrappers (create, late-bound invoke, release). COM via New-Object -ComObject plus IDispatch late binding works on 7.x Windows |
 | `Modules/MsiTools/Public/Format-MsiLog.ps1` | none; PSSA: none | keep | Colors MSI log lines by leading level word on the console. Write-Host -ForegroundColor and -split only |
 | `Modules/MsiTools/Public/Get-MsiFileInfo.ps1` | none; SessionState path resolution and ordinal Hashtable are BCL/engine APIs; PSSA: none | keep | Reads MSI Property table (with optional MST transforms) as hashtable. COM through MsiComHelpers, no edition-specific constructs; CI matrix runs pwsh |
@@ -205,12 +211,12 @@ Module issues: #44 ChromeProfile, #45 OfficeC2R, #46 SecurityPosture, #47 Storag
 | `Scripts/System/Get-OSArchitecture.ps1` | PSSA: none. Get-CimInstance (l.54), fine on 7.x. The catch rethrows (l.69-71); #147 replaced the [Environment]::Exit that ended the host | keep (bugs fixed in #147) | Reports OS architecture from Win32_Processor AddressWidth. CIM-only, runs on 7.x unchanged |
 | `Scripts/System/Get-SMART.ps1` | PSSA: none. CIM read (l.37) fine; self-elevation hard-codes powershell.exe (l.33) so a 7.x run relaunches in Windows PowerShell | replaced by StorageHealth (#47) | Removed in #47: `Get-SmartAttribute` returns the raw SMART attribute table per disk as objects, without the powershell.exe self-elevation |
 | `Scripts/System/Get-Sysinternals-Sensor.ps1` | PSSA: none. Invoke-WebRequest -UseBasicParsing (l.48) is a no-op on 7.x; Expand-Archive, Stop-Process fine | moved to tanium-powershell (#191) | Downloads Sysinternals Suite and extracts to a local bin folder. Web download, archive and process cmdlets all present on 7.x |
-| `Scripts/System/Get-WMIActivityTrace.ps1` | PSSA: none. Get-WinEvent (l.149-150), wevtutil/auditpol, BCL Add-Type, Install-Module -AcceptLicense all fine on 7.x. Typo $processbefore (l.115) not 7.x-specific | keep | Traces WMI activity 3 minutes, joins with process audit events. Uses Get-WinEvent not Get-EventLog; no removed APIs |
+| `Scripts/System/Get-WMIActivityTrace.ps1` | PSSA: none. Get-WinEvent (l.149-150), wevtutil/auditpol, BCL Add-Type; Join-Object is installed with Install-PSResource, which on 7.0-7.3 needs the separately installed Microsoft.PowerShell.PSResourceGet module. Typo $processbefore (l.115) not 7.x-specific | keep | Traces WMI activity 3 minutes, joins with process audit events. Uses Get-WinEvent not Get-EventLog; no removed APIs |
 | `Scripts/System/getfailedinstalllogs.ps1` | PSSA: none. Test-NetConnection, Get-ChildItem fine on 7.x; remote result never used (l.30); pings $computers not $Computer (l.29) | retire (retired in #144) | Archived in #144 (see ARCHIVED.md); org-specific, hard-codes an internal computer name and an internal tooling log path |
 | `Scripts/System/HWImageInfoSensor.ps1` | PSSA: none. Registry read and Write-Host fine on 7.x; Write-Host -ErrorAction Stop (l.40,44) is meaningless on every version | retire (retired in #144) | Archived in #144 (see ARCHIVED.md); org-specific, reads a registry key written only by an internal imaging process |
-| `Scripts/System/MainCleanupScript.ps1` | PSSA: none. Start-Job with $using: (l.85,111) fine on 7.x; depends on CleanupFunctions.psm1 which is not tracked in the repo (l.60) | see #120 | Runs tiered disk cleanup jobs with resume state. Disposition tracked in #120 |
+| `Scripts/System/MainCleanupScript.ps1` | PSSA: none. Start-Job with $using: (l.85,111) fine on 7.x; depends on CleanupFunctions.psm1 which is not tracked in the repo (l.60) | retire (retired in #120) | Archived in #120 (see ARCHIVED.md); ran tiered disk cleanup jobs with resume state and could not run without the missing module |
 | `Scripts/System/parseCBSCSV.ps1` | PSSA: none. Import-Csv and DateTime.Parse fine on 7.x | retire (retired in #144) | Archived in #144 (see ARCHIVED.md); broken/incomplete, consumes a hard-coded CSV produced by a parser that is not in this repository |
-| `Scripts/System/PSWindowsUpdateModule-Package.ps1` | none after the #132 port; PSSA: none | keep (ported in #132) | Installs PSWindowsUpdate from the Gallery if missing. Uses Install-PSResource; only Windows PowerShell 5.1 without PSResourceGet falls back to Install-Module, adding TLS 1.2 for that process alone, and PowerShell 7 without PSResourceGet stops with an error. No .NET Framework registry writes, no WebClient proxy, no Register-PSRepository |
+| `Scripts/System/PSWindowsUpdateModule-Package.ps1` | none after the #132 port; PSSA: none | keep (ported in #132) | Installs PSWindowsUpdate from the Gallery if missing with Install-PSResource; a host without PSResourceGet stops with an error. The 5.1 Install-Module and TLS fallback was removed in #145. No .NET Framework registry writes, no WebClient proxy, no Register-PSRepository |
 | `Scripts/System/Remove_All_Versions_of_Microstrategy-Package.ps1` | PSSA: none. SessionEnding handler stops processes named Powershell (l.249), which misses pwsh on 7.x; uses $Uninstalls not $Uninstall (l.214); Write-Error -Exception [Environment]::Exit (l.232) is broken on every version | retire (retired in #143) | Archived in #143 (see ARCHIVED.md); org-specific, a single-application deployment package with hard-coded internal tooling log paths and broken multi-match logic |
 | `Scripts/System/Remove_All_Versions_of_TM1_Add-in_for_Excel.ps1` | PSSA: none. Start-Process, Remove-Item, System.IO.File fine on 7.x | retire (retired in #143) | Archived in #143 (see ARCHIVED.md); org-specific, a one-vendor add-in removal package for an internal deployment with hard-coded install paths |
 | `Scripts/System/Remove_All_Versions_of_Zoom_Outlook_Plugin-Package.ps1` | PSSA: none. SessionEnding handler targets Powershell process name only (l.256); Write-Error -Exception [Environment]::Exit (l.239) broken on every version | retire (retired in #143) | Archived in #143 (see ARCHIVED.md); obsolete product, the vendor retired the mail-client plugin in favour of an add-in, and the script hard-codes internal log paths |

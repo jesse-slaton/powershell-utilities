@@ -89,26 +89,26 @@ Manifest rules:
 | `RootModule` | `<Name>.psm1` |
 | `FunctionsToExport` | Explicit list, no wildcard; exactly the `Public/*.ps1` file names |
 | `AliasesToExport`, `CmdletsToExport`, `VariablesToExport` | Explicit lists, `@()` when empty |
-| `PowerShellVersion` | `'5.1'` |
-| `CompatiblePSEditions` | `@('Desktop', 'Core')` |
+| `PowerShellVersion` | `'7.0'` |
+| `CompatiblePSEditions` | `@('Core')` |
 | `RequiredModules` | Declared, `@()` when there are none |
 
 Module behavior tests live in `Tests/Unit/` with the script tests rather than inside the module
-folder: CI runs `./Tests` on Windows PowerShell 5.1 and PowerShell 7, the shared harness is there,
-and the orphaned-test check covers them. A test imports the manifest (importing only defines
+folder: CI runs `./Tests` on PowerShell 7, the shared harness is there, and the orphaned-test check
+covers them. A test imports the manifest (importing only defines
 functions) and mocks with `-ModuleName <Name>`; wrap COM, registry, network and other
 machine-touching calls in a `Private/` helper so they can be mocked on any OS. A test that must use
 the real Windows-only object (for example the Windows Installer COM object) goes in the same file,
 in its own `Describe` with `-Skip:(-not $script:onWindows)`, where `$script:onWindows = $env:OS -eq 'Windows_NT'`
-is set in `BeforeDiscovery` (`$IsWindows` does not exist on Windows PowerShell 5.1).
+is set in `BeforeDiscovery`.
 
 ## Prerequisites
 
 ### Required PowerShell Modules
 
 ```powershell
-# Install the pinned test modules (Pester 5.6.1, PSScriptAnalyzer 1.23.0). Uses Install-PSResource,
-# and falls back to Install-Module only on Windows PowerShell 5.1 without PSResourceGet.
+# Install the pinned test modules (Pester 5.6.1, PSScriptAnalyzer 1.23.0). Uses Install-PSResource
+# from PowerShell 7.4; on 7.0-7.3 install Microsoft.PowerShell.PSResourceGet first.
 . ./Tests/Install-TestDependencies.ps1
 # ActiveDirectory ships with RSAT, not the PowerShell Gallery.
 ```
@@ -126,9 +126,8 @@ Some scripts depend on external repositories. See `EXTERNAL_REPOS.txt` for:
 3. Add comment-based help that meets the standard below
 4. Run PSScriptAnalyzer before committing
 5. Create feature branches for changes
-6. Save PowerShell files (`.ps1`, `.psm1`, `.psd1`) as UTF-8, with a BOM when a file holds
-   non-ASCII text that Windows PowerShell 5.1 must read. Never UTF-16: secret scanners cannot
-   read it. `Tests/Encoding.Tests.ps1` fails on a tracked UTF-16 file, and the Gitleaks workflow
+6. Save PowerShell files (`.ps1`, `.psm1`, `.psd1`) as UTF-8. A BOM is allowed but not
+   required. Never UTF-16: secret scanners cannot read it. `Tests/Encoding.Tests.ps1` fails on a tracked UTF-16 file, and the Gitleaks workflow
    scans the new commits of each pull request and of each push to `main` for credentials.
 
 ### Comment-based help standard

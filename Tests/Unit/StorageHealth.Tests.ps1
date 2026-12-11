@@ -1,14 +1,10 @@
-#Requires -Version 5.1
+#Requires -Version 7.0
 # Behavior tests for Modules/StorageHealth. The module is imported (it only defines functions);
 # every CIM call and native tool is mocked, so these run on any OS. Windows-only commands are
 # stubbed with Register-CommandStub first so Mock can find them on macOS and Linux.
 
 BeforeDiscovery {
     $script:onWindows = $env:OS -eq 'Windows_NT'
-    $script:wow64PowerShell = if ($script:onWindows) { Join-Path $env:WINDIR 'SysWOW64\WindowsPowerShell\v1.0\powershell.exe' }
-    # The shadow copy classes need administrator rights, so a non-elevated run skips the 32-bit tests.
-    $script:isAdministrator = $script:onWindows -and ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-    $script:canRunWow64 = $script:isAdministrator -and [Environment]::Is64BitOperatingSystem -and (Test-Path -LiteralPath $script:wow64PowerShell)
 }
 
 BeforeAll {
@@ -137,34 +133,6 @@ Describe 'Get-ShadowCimInstance (private)' {
 
     It 'only accepts the two shadow copy classes' {
         { InModuleScope StorageHealth { Get-ShadowCimInstance -ClassName Win32_LogicalDisk } } | Should -Throw
-    }
-}
-
-Describe 'StorageHealth from 32-bit Windows PowerShell' {
-    It 'answers Test-ShadowCopy and Get-LastShadowCopyDate without an error' -Skip:(-not $script:canRunWow64) {
-        # Runs the real module in a 32-bit powershell.exe on 64-bit Windows (a WOW64 process),
-        # where a plain Get-CimInstance of Win32_ShadowCopy fails with "Initialization failure".
-        $manifest = Join-Path $repoRoot 'Modules/StorageHealth/StorageHealth.psd1'
-        $wow64 = Join-Path $env:WINDIR 'SysWOW64\WindowsPowerShell\v1.0\powershell.exe'
-        $command = "`$ErrorActionPreference = 'Stop'; Import-Module '$manifest'; " +
-        "if ([Environment]::Is64BitProcess) { throw 'not a 32-bit process' }; " +
-        "'has=' + (Test-ShadowCopy); 'last=' + (Get-LastShadowCopyDate)"
-        $output = @(& $wow64 -NoProfile -NonInteractive -Command $command 2>&1)
-        $LASTEXITCODE | Should -Be 0 -Because ($output -join ' ')
-        $output[0] | Should -Match '^has=(True|False)$'
-    }
-
-    It 'answers Get-ShadowStorageMaxSize without an Initialization failure' -Skip:(-not $script:canRunWow64) {
-        # Win32_ShadowStorage.Volume is a reference property; this reads it through the 64-bit
-        # provider path. A computer with no shadow storage association throws that error instead.
-        $manifest = Join-Path $repoRoot 'Modules/StorageHealth/StorageHealth.psd1'
-        $wow64 = Join-Path $env:WINDIR 'SysWOW64\WindowsPowerShell\v1.0\powershell.exe'
-        $command = "Import-Module '$manifest' -ErrorAction Stop; " +
-        "if ([Environment]::Is64BitProcess) { throw 'not a 32-bit process' }; " +
-        "try { `$m = Get-ShadowStorageMaxSize; 'max=ok ' + `$m.MaxSpaceGB } catch { 'max=' + `$_.Exception.Message }"
-        $output = @(& $wow64 -NoProfile -NonInteractive -Command $command 2>&1)
-        $LASTEXITCODE | Should -Be 0 -Because ($output -join ' ')
-        $output[0] | Should -Match '^max=(ok \d|Could not determine the shadow storage maximum size: no shadow storage association)'
     }
 }
 

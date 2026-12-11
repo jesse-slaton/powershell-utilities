@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+#Requires -Version 7.0
 Set-StrictMode -Version 3.0
 
 <#
@@ -270,7 +270,7 @@ Describe 'PowerShell standards: the entry point fails and says why' {
     It 'exits 1 and names a baseline entry that no longer occurs' {
         $repository = New-StandardsRepository -Name 'stale' `
             -Baseline "@{ 'Get-CleanProbe.ps1' = @{ 'PSAvoidTrailingWhitespace' = 1 } }" -Files @()
-        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Get-CleanProbe.ps1') -Text "#Requires -Version 5.1`n`n[CmdletBinding()]`nparam()`n`nSet-StrictMode -Version 3.0`n`nfunction Test-Probe {`n    `$probe = 1`n}`n"
+        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Get-CleanProbe.ps1') -Text "#Requires -Version 7.0`n`n[CmdletBinding()]`nparam()`n`nSet-StrictMode -Version 3.0`n`nfunction Test-Probe {`n    `$probe = 1`n}`n"
         & git -C $repository add --all
 
         $run = Invoke-StandardsEntryPoint -Repository $repository
@@ -281,7 +281,7 @@ Describe 'PowerShell standards: the entry point fails and says why' {
 
     It 'exits 0 when the tree matches the baseline' {
         $repository = New-StandardsRepository -Name 'clean' -Baseline '@{ }' -Files @()
-        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Get-CleanProbe.ps1') -Text "#Requires -Version 5.1`n`n[CmdletBinding()]`nparam()`n`nSet-StrictMode -Version 3.0`n`nfunction Test-Probe {`n    `$probe = 1`n}`n"
+        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Get-CleanProbe.ps1') -Text "#Requires -Version 7.0`n`n[CmdletBinding()]`nparam()`n`nSet-StrictMode -Version 3.0`n`nfunction Test-Probe {`n    `$probe = 1`n}`n"
         & git -C $repository add --all
 
         $run = Invoke-StandardsEntryPoint -Repository $repository
@@ -467,7 +467,7 @@ Describe 'PowerShell standards: output, aliases, errors and headers' {
         Get-RuleFromFixture -Fixture $Fixture -Check 'Get-AstViolation' | Should -Not -Contain 'PositionalArgument'
     }
 
-    It 'rejects a version other than 5.1 in <Fixture>' -ForEach @(
+    It 'rejects a version other than 7.0 in <Fixture>' -ForEach @(
         @{ Fixture = 'WrongRequires.Bad.ps1' }
     ) {
         Get-RuleFromFixture -Fixture $Fixture -Check 'Get-HeaderViolation' | Should -Contain 'MissingRequires'
@@ -677,6 +677,7 @@ Describe 'PowerShell standards: output, aliases, errors and headers' {
         @{ Fixture = 'PowerShellGetV2.Bad.ps1'; Rule = 'PowerShellGetV2'; Check = 'Get-LegacyViolation' }
         @{ Fixture = 'Bootstrap.Bad.ps1'; Rule = 'PowerShellGetV2'; Check = 'Get-LegacyViolation' }
         @{ Fixture = 'Tls.Bad.ps1'; Rule = 'TlsAssignment'; Check = 'Get-LegacyViolation' }
+        @{ Fixture = 'PowerShellGetV2.DesktopGuard.Bad.ps1'; Rule = 'PowerShellGetV2'; Check = 'Get-LegacyViolation' }
         @{ Fixture = 'IfChain.Bad.ps1'; Rule = 'IfChain'; Check = 'Get-BranchingViolation' }
         @{ Fixture = 'SwitchNoDefault.Bad.ps1'; Rule = 'SwitchNoDefault'; Check = 'Get-BranchingViolation' }
         @{ Fixture = 'SwitchFallthrough.Bad.ps1'; Rule = 'SwitchCaseFallthrough'; Check = 'Get-BranchingViolation' }
@@ -689,7 +690,6 @@ Describe 'PowerShell standards: output, aliases, errors and headers' {
         @{ Fixture = 'LegacyApi.Good.ps1'; Rule = 'LegacyApi'; Check = 'Get-LegacyViolation' }
         @{ Fixture = 'InvokeExpression.Good.ps1'; Rule = 'LegacyApi'; Check = 'Get-LegacyViolation' }
         @{ Fixture = 'PowerShellGetV2.Good.ps1'; Rule = 'PowerShellGetV2'; Check = 'Get-LegacyViolation' }
-        @{ Fixture = 'Tls.Good.ps1'; Rule = 'TlsAssignment'; Check = 'Get-LegacyViolation' }
         @{ Fixture = 'IfChain.Good.ps1'; Rule = 'IfChain'; Check = 'Get-BranchingViolation' }
         @{ Fixture = 'SwitchNoDefault.Good.ps1'; Rule = 'SwitchNoDefault'; Check = 'Get-BranchingViolation' }
         @{ Fixture = 'SwitchFallthrough.Good.ps1'; Rule = 'SwitchCaseFallthrough'; Check = 'Get-BranchingViolation' }
@@ -716,6 +716,8 @@ Describe 'PowerShell standards: output, aliases, errors and headers' {
     }
 
     It 'flags <Fixture> with <Rule>' -ForEach @(
+        @{ Fixture = 'Tls.DesktopGuard.Bad.ps1'; Rule = 'TlsAssignment'; Check = 'Get-LegacyViolation' }
+        @{ Fixture = 'Tls.DoubleParen.Bad.ps1'; Rule = 'TlsAssignment'; Check = 'Get-LegacyViolation' }
         @{ Fixture = 'Tls.NotGuard.Bad.ps1'; Rule = 'TlsAssignment'; Check = 'Get-LegacyViolation' }
         @{ Fixture = 'Tls.OrGuard.Bad.ps1'; Rule = 'TlsAssignment'; Check = 'Get-LegacyViolation' }
         @{ Fixture = 'PSObject.Inline.Bad.ps1'; Rule = 'LegacyApi'; Check = 'Get-LegacyViolation' }
@@ -741,7 +743,6 @@ Describe 'PowerShell standards: output, aliases, errors and headers' {
     }
 
     It 'accepts <Fixture>' -ForEach @(
-        @{ Fixture = 'Tls.DoubleParen.Good.ps1'; Rule = 'TlsAssignment'; Check = 'Get-LegacyViolation' }
         @{ Fixture = 'Fallthrough.FirstCase.Good.ps1'; Rule = 'SwitchCaseFallthrough'; Check = 'Get-BranchingViolation' }
     ) {
         Get-RuleFromFixture -Fixture $Fixture -Check $Check | Should -Not -Contain $Rule
@@ -900,7 +901,7 @@ Describe 'PowerShell standards: comment-based help' {
 
         # No parameters, so one example is enough; this is the clean case the grade must accept.
         $script:CompleteScriptHelp = @'
-#Requires -Version 5.1
+#Requires -Version 7.0
 
 <#
 .SYNOPSIS
@@ -925,7 +926,7 @@ Set-StrictMode -Version 3.0
 
         # One parameter needs two examples, so one example grades Partial.
         $script:PartialScriptHelp = @'
-#Requires -Version 5.1
+#Requires -Version 7.0
 
 <#
 .SYNOPSIS

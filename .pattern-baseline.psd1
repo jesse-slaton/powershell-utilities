@@ -107,7 +107,7 @@
         'web-timeout' = 2
     }
     'Scripts/System/PSWindowsUpdateModule-Package.ps1' = @{
-        'silentlycontinue-comment' = 2
+        'silentlycontinue-comment' = 1
     }
     'Scripts/System/RemoveWSUSSettings.ps1' = @{
         'silentlycontinue-comment' = 2
@@ -122,7 +122,7 @@
         'literal-path' = 1
     }
     'Tests/Install-TestDependencies.ps1' = @{
-        'silentlycontinue-comment' = 2
+        'silentlycontinue-comment' = 1
     }
     'Tests/Modules.Tests.ps1' = @{
         'silentlycontinue-comment' = 6
@@ -167,6 +167,5 @@
     }
     'Tests/Unit/StorageHealth.Tests.ps1' = @{
         'silentlycontinue-comment' = 6
-        'test-child-stderr' = 2
     }
 }

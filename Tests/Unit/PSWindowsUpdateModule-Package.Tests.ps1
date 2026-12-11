@@ -1,16 +1,13 @@
 BeforeAll {
     Import-Module "$PSScriptRoot/../TestHelpers.psm1" -Force
-    # Install-PSResource is missing from stock Windows PowerShell 5.1, and the PowerShellGet
-    # 1.x bootstrap commands may be missing from PowerShell 7 off Windows.
+    # Install-PSResource is missing from PowerShell 7 before 7.4, so stand it in for the mocks.
     Register-CommandStub -Name Install-PSResource -Parameter Name, Repository, Scope -Switch TrustRepository, AcceptLicense, Quiet
-    Register-CommandStub -Name Install-Module -Parameter Name, Repository, Scope -Switch Force
-    Register-CommandStub -Name Install-PackageProvider, Register-PSRepository -Parameter Name
     $script:ScriptPath = Resolve-ScriptUnderTest -Name $PSCommandPath
     . (Get-ScriptFunctionDefinition -Path $script:ScriptPath)
 }
 
 AfterAll {
-    Remove-CommandStub -Name Install-PSResource, Install-Module, Install-PackageProvider, Register-PSRepository
+    Remove-CommandStub -Name Install-PSResource
 }
 
 Describe 'Get-ModuleInstaller' {
@@ -21,16 +18,8 @@ Describe 'Get-ModuleInstaller' {
         Get-ModuleInstaller -Edition Core | Should -Be 'Install-PSResource'
     }
 
-    It 'falls back to Install-Module on Windows PowerShell 5.1 without PSResourceGet' {
+    It 'throws without PSResourceGet instead of falling back' {
         Mock Get-Command { $null } -ParameterFilter { $Name -eq 'Install-PSResource' }
-        Mock Get-Command { [pscustomobject]@{ Name = $Name } } -ParameterFilter { $Name -eq 'Install-Module' }
-
-        Get-ModuleInstaller -Edition Desktop | Should -Be 'Install-Module'
-    }
-
-    It 'throws on PowerShell 7 without PSResourceGet instead of falling back' {
-        Mock Get-Command { $null } -ParameterFilter { $Name -eq 'Install-PSResource' }
-        Mock Get-Command { [pscustomobject]@{ Name = $Name } } -ParameterFilter { $Name -eq 'Install-Module' }
 
         { Get-ModuleInstaller -Edition Core } | Should -Throw '*Install-PSResource is not available*'
     }
@@ -43,31 +32,10 @@ Describe 'Get-ModuleInstaller' {
     }
 }
 
-Describe 'Enable-Tls12ForProcess' {
-    It 'adds Tls12 and keeps the protocols already enabled' {
-        $Saved = [System.Net.ServicePointManager]::SecurityProtocol
-        try {
-            [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls
-
-            Enable-Tls12ForProcess
-
-            $Now = [System.Net.ServicePointManager]::SecurityProtocol
-            $Now | Should -Be ([System.Net.SecurityProtocolType]::Tls -bor [System.Net.SecurityProtocolType]::Tls12)
-        } finally {
-            [System.Net.ServicePointManager]::SecurityProtocol = $Saved
-        }
-    }
-}
-
 Describe 'Install-PSWindowsUpdateModule' {
     BeforeEach {
         Mock Install-PSResource { }
-        Mock Install-Module { }
-        Mock Install-PackageProvider { }
-        Mock Register-PSRepository { }
         Mock Set-ItemProperty { }
-        $script:Calls = [System.Collections.Generic.List[string]]::new()
-        Mock Enable-Tls12ForProcess { $script:Calls.Add('Enable-Tls12ForProcess') }
     }
 
     It 'does nothing when PSWindowsUpdate is already installed' {
@@ -75,7 +43,6 @@ Describe 'Install-PSWindowsUpdateModule' {
 
         Install-PSWindowsUpdateModule | Should -Be 'PSWindowsUpdate Module is Already Installed.'
         Should -Invoke Install-PSResource -Times 0 -Exactly
-        Should -Invoke Install-Module -Times 0 -Exactly
     }
 
     Context 'when PSWindowsUpdate is missing' {
@@ -90,20 +57,6 @@ Describe 'Install-PSWindowsUpdateModule' {
             Should -Invoke Install-PSResource -Times 1 -Exactly -ParameterFilter {
                 $Name -eq 'PSWindowsUpdate' -and $Repository -eq 'PSGallery' -and $Scope -eq 'AllUsers' -and $TrustRepository
             }
-            Should -Invoke Install-Module -Times 0 -Exactly
-        }
-
-        It 'uses Install-Module only when that is the chosen fallback' {
-            Mock Get-ModuleInstaller { 'Install-Module' }
-            Mock Install-Module { $script:Calls.Add('Install-Module') }
-
-            Install-PSWindowsUpdateModule | Should -Be 'Installing PSWindowsUpdate with Install-Module'
-            Should -Invoke Install-Module -Times 1 -Exactly -ParameterFilter {
-                $Name -eq 'PSWindowsUpdate' -and $Repository -eq 'PSGallery' -and $Scope -eq 'AllUsers' -and $Force
-            }
-            Should -Invoke Install-PSResource -Times 0 -Exactly
-            Should -Invoke Enable-Tls12ForProcess -Times 1 -Exactly
-            $script:Calls -join ',' | Should -Be 'Enable-Tls12ForProcess,Install-Module'
         }
 
         It 'writes no registry values, registers no repository and leaves session TLS alone' {
@@ -120,9 +73,6 @@ Describe 'Install-PSWindowsUpdateModule' {
                 [System.Net.ServicePointManager]::SecurityProtocol = $Saved
             }
             Should -Invoke Set-ItemProperty -Times 0 -Exactly
-            Should -Invoke Register-PSRepository -Times 0 -Exactly
-            Should -Invoke Install-PackageProvider -Times 0 -Exactly
-            Should -Invoke Enable-Tls12ForProcess -Times 0 -Exactly
         }
 
         It 'stops when the install fails' {
@@ -135,17 +85,9 @@ Describe 'Install-PSWindowsUpdateModule' {
 }
 
 Describe 'PSWindowsUpdateModule-Package.ps1' {
-    It 'has no registry TLS plumbing and touches ServicePointManager only in Enable-Tls12ForProcess' {
+    It 'has no registry TLS plumbing and no ServicePointManager use' {
         $Ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
         $Code = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -or $n -is [System.Management.Automation.Language.ExpressionAst] }, $true) | ForEach-Object { $_.Extent.Text })
-        $Code | Where-Object { $_ -match 'SchUseStrongCrypto|WebClient' } | Should -BeNullOrEmpty
-
-        $Uses = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.TypeExpressionAst] -and $n.TypeName.Name -match 'ServicePointManager$' }, $true))
-        $Uses.Count | Should -BeGreaterThan 0
-        foreach ($Use in $Uses) {
-            $Parent = $Use.Parent
-            while ($Parent -and $Parent -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) { $Parent = $Parent.Parent }
-            $Parent.Name | Should -Be 'Enable-Tls12ForProcess'
-        }
+        $Code | Where-Object { $_ -match 'SchUseStrongCrypto|WebClient|ServicePointManager' } | Should -BeNullOrEmpty
     }
 }

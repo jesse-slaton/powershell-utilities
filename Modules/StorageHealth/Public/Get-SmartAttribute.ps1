@@ -29,7 +29,7 @@ function Get-SmartAttribute {
     .NOTES
         Windows only. Requires administrator rights. Only disks whose driver exposes SMART
         data through WMI are listed (typically ATA/SATA; often not NVMe or USB disks). Runs
-        on Windows PowerShell 5.1 and PowerShell 7. Part of the StorageHealth module.
+        on PowerShell 7. Part of the StorageHealth module.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

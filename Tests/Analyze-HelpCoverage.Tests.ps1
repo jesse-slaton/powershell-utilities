@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+#Requires -Version 7.0
 # Tests for Analyze-HelpCoverage.ps1. Fixture scripts are written to $TestDrive and only parsed
 # by the analyzer; the fixtures with top-level code write a marker file so the tests can prove
 # that no fixture is ever executed.

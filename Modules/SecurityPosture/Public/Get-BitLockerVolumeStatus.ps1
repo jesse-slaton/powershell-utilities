@@ -50,7 +50,7 @@ function Get-BitLockerVolumeStatus {
     .NOTES
         Administrator rights (Win32_EncryptableVolume), WinRM for a remote computer, and a
         domain-joined computer with rights to list its BitLocker recovery objects for the AD
-        columns. Works in Windows PowerShell 5.1 and PowerShell 7. Part of the SecurityPosture
+        columns. Works in PowerShell 7.x. Part of the SecurityPosture
         module.
     #>
     [CmdletBinding()]

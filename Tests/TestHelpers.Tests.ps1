@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+#Requires -Version 7.0
 # Self-tests for TestHelpers.psm1. They load Fixtures/CoverageSample.ps1 through the AST
 # only (its top-level code throws) and never run any script under Scripts/ or Modules/.
 
@@ -172,6 +172,7 @@ Describe 'Get-PowerShellEncodingProblem' {
         @{ Case = 'pure ASCII without a BOM'; Make = { $script:Ascii } }
         @{ Case = 'pure ASCII with a BOM'; Make = { [byte[]]($script:Bom + $script:Ascii) } }
         @{ Case = 'non-ASCII UTF-8 with a BOM'; Make = { [byte[]]($script:Bom + $script:NonAscii) } }
+        @{ Case = 'non-ASCII UTF-8 without a BOM'; Make = { $script:NonAscii } }
         @{ Case = 'a file that is only a BOM'; Make = { $script:Bom } }
         @{ Case = 'an empty file'; Make = { [byte[]]@() } }
     ) {
@@ -181,7 +182,6 @@ Describe 'Get-PowerShellEncodingProblem' {
     }
 
     It 'rejects <Case>' -TestCases @(
-        @{ Case = 'non-ASCII UTF-8 without a BOM'; Expected = 'non-ASCII UTF-8 text without a byte order mark*'; Make = { $script:NonAscii } }
         @{ Case = 'UTF-16LE with a BOM'; Expected = 'UTF-16LE byte order mark'; Make = { [byte[]](0xFF, 0xFE, 0x41, 0x00) } }
         @{ Case = 'UTF-16BE with a BOM'; Expected = 'UTF-16BE byte order mark'; Make = { [byte[]](0xFE, 0xFF, 0x00, 0x41) } }
         @{ Case = 'BOM-less UTF-16LE ASCII text'; Expected = 'control character other than tab, LF, FF or CR*'; Make = { [System.Text.Encoding]::Unicode.GetBytes('param()') } }

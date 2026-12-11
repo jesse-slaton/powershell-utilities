@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+#Requires -Version 7.0
 Set-StrictMode -Version 3.0
 # Emoji and search-hostile character check (#193). Every tracked text file must stay findable
 # with Ctrl+F, grep and findstr: no emoji, no zero-width or bidirectional controls, no no-break

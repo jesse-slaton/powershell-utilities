@@ -578,7 +578,6 @@
         'KeywordCase' = 2
         'LocalCasing' = 10
         'MissingParamBlock' = 1
-        'MissingRequires' = 1
         'MissingStrictMode' = 1
         'PositionalArgument' = 1
     }
@@ -595,7 +594,6 @@
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
-        'PowerShellGetV2' = 1
         'PSAvoidUsingEmptyCatchBlock' = 5
         'PSUseConsistentIndentation' = 1
         'ScriptShouldProcess' = 1
@@ -607,10 +605,8 @@
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
-        'PowerShellGetV2' = 1
         'ScriptShouldProcess' = 1
-        'SilentPreference' = 2
-        'TlsAssignment' = 1
+        'SilentPreference' = 1
     }
     'Scripts/System/RemoveWSUSSettings.ps1' = @{
         'FileName' = 1
@@ -669,9 +665,8 @@
         'LocalCasing' = 2
         'MissingStrictMode' = 1
         'PositionalArgument' = 2
-        'PowerShellGetV2' = 1
         'PSAvoidUsingWriteHost' = 2
-        'SilentPreference' = 2
+        'SilentPreference' = 1
     }
     'Tests/Install-TestDependencies.Tests.ps1' = @{
         'MissingStrictMode' = 1
@@ -757,9 +752,9 @@
         'SilentPreference' = 23
     }
     'Tests/Unit/PSWindowsUpdateModule-Package.Tests.ps1' = @{
-        'LocalCasing' = 9
+        'LocalCasing' = 3
         'MissingStrictMode' = 1
-        'TlsAssignment' = 4
+        'TlsAssignment' = 2
     }
     'Tests/Unit/SecurityPosture.Tests.ps1' = @{
         'LocalCasing' = 4
@@ -769,9 +764,9 @@
         'SilentPreference' = 11
     }
     'Tests/Unit/StorageHealth.Tests.ps1' = @{
-        'LocalCasing' = 4
+        'LocalCasing' = 1
         'MissingStrictMode' = 1
-        'PositionalArgument' = 10
+        'PositionalArgument' = 5
         'SilentPreference' = 6
     }
 }

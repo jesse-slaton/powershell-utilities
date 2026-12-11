@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+#Requires -Version 7.0
 # Repository hygiene checks. These read file names and parse file contents (including Tests/README.md); they never load or run any script.
 
 BeforeDiscovery {

@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+#Requires -Version 7.0
 
 <#
 .SYNOPSIS
@@ -55,7 +55,7 @@
     Prints the summary without writing a report and exits 1 if any item is incomplete.
 
 .NOTES
-    Requires PowerShell 5.1 or later. Reads files only; makes no changes outside
+    Requires PowerShell 7.x. Reads files only; makes no changes outside
     OutputPath.
 
     Tests/Test-PowerShellStandards.ps1 dot-sources this file and calls Get-HelpCoverage, so the

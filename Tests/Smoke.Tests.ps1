@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+#Requires -Version 7.0
 # Smoke tests for every tracked script and module under Scripts/ and Modules/.
 # Files are parsed and analyzed only; nothing is dot-sourced or executed.
 

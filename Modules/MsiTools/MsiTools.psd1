@@ -4,8 +4,8 @@
     GUID                 = '954d2b9e-2a90-4957-b3b3-24d0559748a2'
     Author               = 'powershell-utilities contributors'
     Description          = 'Windows Installer helpers: color an MSI log on the console and read the properties of an MSI file.'
-    PowerShellVersion    = '5.1'
-    CompatiblePSEditions = @('Desktop', 'Core')
+    PowerShellVersion    = '7.0'
+    CompatiblePSEditions = @('Core')
     RequiredModules      = @()
     FunctionsToExport    = @('Format-MsiLog', 'Get-MsiFileInfo')
     CmdletsToExport      = @()

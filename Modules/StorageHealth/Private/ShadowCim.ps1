@@ -14,7 +14,7 @@ function Test-Wow64Process {
         Windows, and $false in 64-bit PowerShell.
 
     .NOTES
-        Runs on Windows PowerShell 5.1 and PowerShell 7.
+        Runs on PowerShell 7.
     #>
     [CmdletBinding()]
     [OutputType([bool])]
@@ -44,7 +44,7 @@ function Invoke-Wow64CimQuery {
         Returns every shadow copy, from 32-bit PowerShell on 64-bit Windows.
 
     .NOTES
-        Windows only. Runs on Windows PowerShell 5.1 and PowerShell 7.
+        Windows only. Runs on PowerShell 7.
     #>
     [CmdletBinding()]
     [OutputType([Microsoft.Management.Infrastructure.CimInstance])]
@@ -86,7 +86,7 @@ function Get-ShadowCimInstance {
 
     .NOTES
         Windows only. Reading these classes normally requires administrator rights. Runs on
-        Windows PowerShell 5.1 and PowerShell 7.
+        PowerShell 7.
     #>
     [CmdletBinding()]
     param(
