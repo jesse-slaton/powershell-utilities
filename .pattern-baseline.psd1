@@ -100,9 +100,6 @@
     'Scripts/Network/CheckDomainTrust.ps1' = @{
         'silentlycontinue-comment' = 1
     }
-    'Scripts/Network/Get-CrestronAPIData.ps1' = @{
-        'web-timeout' = 4
-    }
     'Scripts/Network/GetLocation.ps1' = @{
         'web-timeout' = 2
     }

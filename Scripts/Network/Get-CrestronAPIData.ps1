@@ -8,7 +8,8 @@
     XiO-subscription-key header. Calls the XiO Cloud API at https://api.crestron.io/api/V1
     to fetch the account, its devices and its groups into $Account, $Devices and
     $Groups, then fetches the status of each device (by device-cid) into
-    $DeviceStatus, waiting 120 seconds after each status call.
+    $DeviceStatus, waiting 120 seconds after each status call. Each request fails after
+    60 seconds without a response.
 
     The script writes nothing to the pipeline. To use the data, dot-source it so the
     variables stay in your session. Changes nothing on the remote side (GET requests
@@ -26,18 +27,59 @@
     Requires a Crestron XiO Cloud account and API subscription key, supplied through
     the two environment variables above (no credentials are stored in the script), and
     network access to api.crestron.io. Runtime is at least two minutes per device. No
-    admin rights needed. Works in Windows PowerShell 5.1 and PowerShell 7.
+    admin rights needed. Works in PowerShell 7.
 #>
-$CrestronAPIRootURL = 'https://api.crestron.io/api/V1'
-$AccountID = $env:CRESTRON_XIO_ACCOUNT_ID
-$APIKey = $env:CRESTRON_XIO_API_KEY
+[CmdletBinding()]
+param ()
 
-$headers = New-Object "System.Collections.Generic.Dictionary[[String],[String]]"
-$headers.Add("XiO-subscription-key", "$APIKey")
-$Account = Invoke-RestMethod "$CrestronAPIRootURL/account/accountid/$AccountID/account" -Headers $headers
-$Devices = Invoke-RestMethod "$CrestronAPIRootURL/device/accountid/$AccountID/devices" -Headers $headers
-$Groups = Invoke-RestMethod "$CrestronAPIRootURL/group/accountid/$AccountID/groups" -Headers $headers
-$DeviceStatus = Foreach ($devicecid in $Devices.'device-cid') {
-    Invoke-RestMethod "$CrestronAPIRootURL/device/accountid/$AccountID/devicecid/$devicecid/status" -Headers $headers
-    Start-Sleep -Seconds 120
+function Get-CrestronXioData {
+    <#
+    .SYNOPSIS
+        Fetches the account, devices, groups and per-device status from the Crestron XiO Cloud API and returns them as one object.
+
+    .PARAMETER AccountId
+        Crestron XiO account ID.
+
+    .PARAMETER ApiKey
+        Crestron XiO API subscription key, sent in the XiO-subscription-key header.
+
+    .PARAMETER StatusDelaySeconds
+        Seconds to wait after each device status call. Defaults to 120.
+
+    .PARAMETER TimeoutSeconds
+        Seconds to wait for each API response before it fails. Defaults to 60.
+    #>
+    [CmdletBinding()]
+    param (
+        [string]$AccountId,
+
+        [string]$ApiKey,
+
+        [int]$StatusDelaySeconds = 120,
+
+        [int]$TimeoutSeconds = 60
+    )
+
+    $rootUrl = 'https://api.crestron.io/api/V1'
+    $headers = New-Object 'System.Collections.Generic.Dictionary[[String],[String]]'
+    $headers.Add('XiO-subscription-key', "$ApiKey")
+    $account = Invoke-RestMethod "$rootUrl/account/accountid/$AccountId/account" -Headers $headers -TimeoutSec $TimeoutSeconds
+    $devices = Invoke-RestMethod "$rootUrl/device/accountid/$AccountId/devices" -Headers $headers -TimeoutSec $TimeoutSeconds
+    $groups = Invoke-RestMethod "$rootUrl/group/accountid/$AccountId/groups" -Headers $headers -TimeoutSec $TimeoutSeconds
+    $deviceStatus = foreach ($deviceCid in $devices.'device-cid') {
+        Invoke-RestMethod "$rootUrl/device/accountid/$AccountId/devicecid/$deviceCid/status" -Headers $headers -TimeoutSec $TimeoutSeconds
+        Start-Sleep -Seconds $StatusDelaySeconds
+    }
+    [pscustomobject]@{
+        Account      = $account
+        Devices      = $devices
+        Groups       = $groups
+        DeviceStatus = $deviceStatus
+    }
 }
+
+$CrestronData = Get-CrestronXioData -AccountId $env:CRESTRON_XIO_ACCOUNT_ID -ApiKey $env:CRESTRON_XIO_API_KEY
+$Account = $CrestronData.Account
+$Devices = $CrestronData.Devices
+$Groups = $CrestronData.Groups
+$DeviceStatus = $CrestronData.DeviceStatus

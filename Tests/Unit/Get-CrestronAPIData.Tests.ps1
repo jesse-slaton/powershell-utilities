@@ -1,0 +1,107 @@
+Set-StrictMode -Version 3.0
+BeforeAll {
+    Import-Module "$PSScriptRoot/../TestHelpers.psm1" -Force
+    $script:ScriptPath = Resolve-ScriptUnderTest -Name $PSCommandPath
+    . (Get-ScriptFunctionDefinition -Path $script:ScriptPath)
+    $script:Root = 'https://api.crestron.io/api/V1'
+    $script:Key = 'placeholder-value'
+}
+
+Describe 'Get-CrestronXioData' {
+    BeforeEach {
+        Mock Start-Sleep { }
+        Mock Invoke-RestMethod {
+            switch -Wildcard ($Uri) {
+                '*/account' { [pscustomobject]@{ Kind = 'account' }; break }
+                '*/devices' { [pscustomobject]@{ 'device-cid' = @('cid-1', 'cid-2') }; break }
+                '*/groups' { [pscustomobject]@{ Kind = 'groups' }; break }
+                '*/status' { [pscustomobject]@{ Kind = 'status'; Uri = $Uri }; break }
+                default { throw "unexpected Uri $Uri" }
+            }
+        }
+    }
+
+    It 'reads the account, devices and groups of the account ID from the XiO Cloud API' {
+        $null = Get-CrestronXioData -AccountId 'acct-9' -ApiKey $script:Key -StatusDelaySeconds 0
+        Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter { $Uri -eq "$script:Root/account/accountid/acct-9/account" }
+        Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter { $Uri -eq "$script:Root/device/accountid/acct-9/devices" }
+        Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter { $Uri -eq "$script:Root/group/accountid/acct-9/groups" }
+    }
+
+    It 'sends the API key in the XiO-subscription-key header on every call' {
+        $null = Get-CrestronXioData -AccountId 'acct-9' -ApiKey $script:Key -StatusDelaySeconds 0
+        Should -Invoke Invoke-RestMethod -Times 5 -Exactly -ParameterFilter { $Headers['XiO-subscription-key'] -eq $script:Key }
+    }
+
+    It 'fetches the status of each device by device-cid' {
+        $data = Get-CrestronXioData -AccountId 'acct-9' -ApiKey $script:Key -StatusDelaySeconds 0
+        Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter { $Uri -eq "$script:Root/device/accountid/acct-9/devicecid/cid-1/status" }
+        Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter { $Uri -eq "$script:Root/device/accountid/acct-9/devicecid/cid-2/status" }
+        @($data.DeviceStatus).Count | Should -Be 2
+    }
+
+    It 'returns the four collections the script publishes as variables' {
+        $data = Get-CrestronXioData -AccountId 'acct-9' -ApiKey $script:Key -StatusDelaySeconds 0
+        $data.PSObject.Properties.Name | Should -Be @('Account', 'Devices', 'Groups', 'DeviceStatus')
+        $data.Account.Kind | Should -Be 'account'
+        $data.Groups.Kind | Should -Be 'groups'
+        $data.Devices.'device-cid' | Should -Be @('cid-1', 'cid-2')
+    }
+
+    It 'waits 120 seconds after each status call unless told otherwise' {
+        $null = Get-CrestronXioData -AccountId 'acct-9' -ApiKey $script:Key
+        Should -Invoke Start-Sleep -Times 2 -Exactly -ParameterFilter { $Seconds -eq 120 }
+    }
+
+    It 'makes no status call and does not wait when the account has no devices' {
+        Mock Invoke-RestMethod {
+            switch -Wildcard ($Uri) {
+                '*/devices' { [pscustomobject]@{ Kind = 'no devices' }; break }
+                default { [pscustomobject]@{ Kind = 'other' } }
+            }
+        }
+        $data = Get-CrestronXioData -AccountId 'acct-9' -ApiKey $script:Key
+        $data.DeviceStatus | Should -BeNullOrEmpty
+        Should -Invoke Invoke-RestMethod -Times 3 -Exactly
+        Should -Invoke Start-Sleep -Times 0 -Exactly
+    }
+
+    It 'gives every request a timeout, 60 seconds unless told otherwise, so a hung endpoint cannot stall the run' {
+        $null = Get-CrestronXioData -AccountId 'acct-9' -ApiKey $script:Key -StatusDelaySeconds 0
+        Should -Invoke Invoke-RestMethod -Times 5 -Exactly -ParameterFilter { $TimeoutSec -eq 60 }
+        $null = Get-CrestronXioData -AccountId 'acct-9' -ApiKey $script:Key -StatusDelaySeconds 0 -TimeoutSeconds 15
+        Should -Invoke Invoke-RestMethod -Times 5 -Exactly -ParameterFilter { $TimeoutSec -eq 15 }
+    }
+
+    It 'sends GET requests only' {
+        $null = Get-CrestronXioData -AccountId 'acct-9' -ApiKey $script:Key -StatusDelaySeconds 0
+        Should -Invoke Invoke-RestMethod -Times 0 -Exactly -ParameterFilter { $Method -and $Method -ne 'Get' }
+    }
+
+    It 'lets an API failure stop the run before any device status is requested' {
+        Mock Invoke-RestMethod { throw '401 Unauthorized' } -ParameterFilter { $Uri -like '*/devices' }
+        { Get-CrestronXioData -AccountId 'acct-9' -ApiKey $script:Key -StatusDelaySeconds 0 } | Should -Throw '*401 Unauthorized*'
+        Should -Invoke Invoke-RestMethod -Times 0 -Exactly -ParameterFilter { $Uri -like '*/status' }
+    }
+}
+
+Describe 'Get-CrestronAPIData.ps1' {
+    It 'reads the credentials from the environment, never from the script text' {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
+        $top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
+        $text = ($top | ForEach-Object { $_.Extent.Text }) -join "`n"
+        $text | Should -Match '-AccountId \$env:CRESTRON_XIO_ACCOUNT_ID'
+        $text | Should -Match '-ApiKey \$env:CRESTRON_XIO_API_KEY'
+    }
+
+    It 'publishes $Account, $Devices, $Groups and $DeviceStatus so a dot-sourced run leaves them in the session' {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
+        $assigned = @($ast.EndBlock.Statements |
+                Where-Object { $_ -is [System.Management.Automation.Language.AssignmentStatementAst] } |
+                ForEach-Object { $_.Left.VariablePath.UserPath })
+        $assigned | Should -Contain 'Account'
+        $assigned | Should -Contain 'Devices'
+        $assigned | Should -Contain 'Groups'
+        $assigned | Should -Contain 'DeviceStatus'
+    }
+}

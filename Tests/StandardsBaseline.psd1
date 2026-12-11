@@ -484,16 +484,12 @@
     }
     'Scripts/Network/EnableNTPClient.ps1' = @{
         'FileName' = 1
-        'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
         'ScriptShouldProcess' = 1
     }
     'Scripts/Network/EnableTimeZoneUpdate.ps1' = @{
         'FileName' = 1
-        'KeywordCase' = 2
-        'LocalCasing' = 2
-        'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
         'ScriptShouldProcess' = 1
@@ -510,9 +506,7 @@
         'ScriptShouldProcess' = 1
     }
     'Scripts/Network/Get-CrestronAPIData.ps1' = @{
-        'KeywordCase' = 1
-        'LocalCasing' = 7
-        'MissingParamBlock' = 1
+        'LocalCasing' = 5
         'MissingRequires' = 1
         'MissingStrictMode' = 1
     }
