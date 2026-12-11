@@ -1038,16 +1038,16 @@ function Get-GitBlobText {
     $null = $errorTask.Result
     if ($process.ExitCode -ne 0) { return $null }
 
-    $bytes = $buffer.ToArray()
-    if ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) {
-        return [System.Text.Encoding]::Unicode.GetString($bytes, 2, $bytes.Length - 2)
+    # StreamReader with BOM detection matches File.ReadAllText for UTF-8, UTF-16 and UTF-32 in
+    # both byte orders, and strips the mark either way.
+    $stream = New-Object -TypeName System.IO.MemoryStream -ArgumentList @(, $buffer.ToArray())
+    $reader = New-Object -TypeName System.IO.StreamReader -ArgumentList @($stream, $true)
+    try {
+        return $reader.ReadToEnd()
+    } finally {
+        $reader.Dispose()
+        $stream.Dispose()
     }
-    if ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFE -and $bytes[1] -eq 0xFF) {
-        return [System.Text.Encoding]::BigEndianUnicode.GetString($bytes, 2, $bytes.Length - 2)
-    }
-    $offset = if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) { 3 } else { 0 }
-    $utf8 = New-Object System.Text.UTF8Encoding -ArgumentList @($false, $false)
-    return $utf8.GetString($bytes, $offset, $bytes.Length - $offset)
 }
 
 function Get-BaselineFromRef {
