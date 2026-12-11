@@ -1,7 +1,8 @@
 # Findings that predate the pattern gate (#218), one count per file and rule. The gate
-# fails on an occurrence beyond that count, on an entry that records more than the tree
-# has, and on an entry added or increased over the base branch, so the baseline only
-# shrinks. The rules and their defaults live in Tools/Test-ScriptPatterns.ps1.
+# fails on an error-level occurrence beyond that count (a new warning is reported but does
+# not fail), on an entry that records more than the tree has, and on an entry added or
+# increased over the base branch, so the baseline only shrinks. The rules and their
+# defaults live in Tools/Test-ScriptPatterns.ps1.
 @{
     'Analyze-HelpCoverage.ps1' = @{
         'literal-path' = 2

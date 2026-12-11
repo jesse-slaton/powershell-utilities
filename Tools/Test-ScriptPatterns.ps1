@@ -45,8 +45,9 @@
     typo cannot silently weaken the gate.
 
     Baseline. A file next to the settings file, .pattern-baseline.psd1, records the findings that
-    predate the gate, one count per file and rule. A finding beyond that count is new and fails; an
-    entry that records more than the tree has is stale and also fails, so the baseline only shrinks.
+    predate the gate, one count per file and rule. An error-level finding beyond that count is new
+    and fails (a new warning is reported but does not fail by itself); an entry that records more
+    than the tree has is stale and also fails, so the baseline only shrinks.
     Without the file every finding is new. It is the same shrinking-baseline mechanism the sibling
     repository uses for its standards gate.
 
@@ -224,6 +225,34 @@ function Get-IfBlock {
     return $null
 }
 
+function Test-PositiveShouldProcess {
+    <#
+    .SYNOPSIS
+        True when a condition calls ShouldProcess and no negation inverts it.
+    #>
+    param($Condition)
+
+    $calls = $Condition.FindAll({
+            param($node)
+            $node -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
+            $node.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
+            $node.Member.Value -eq 'ShouldProcess'
+        }, $true)
+    foreach ($call in $calls) {
+        $negated = $false
+        $parent = $call.Parent
+        while ($parent -and $parent -ne $Condition) {
+            if ($parent -is [System.Management.Automation.Language.UnaryExpressionAst]) {
+                $kind = $parent.TokenKind.ToString()
+                if ($kind -eq 'Not' -or $kind -eq 'Exclaim') { $negated = $true; break }
+            }
+            $parent = $parent.Parent
+        }
+        if (-not $negated) { return $true }
+    }
+    return $false
+}
+
 function Resolve-ParameterName {
     <#
     .SYNOPSIS
@@ -233,6 +262,9 @@ function Resolve-ParameterName {
 
     if (-not $Metadata -or -not $Metadata.Parameters) { return $Name }
     if ($Metadata.Parameters.ContainsKey($Name)) { return $Name }
+    foreach ($parameter in $Metadata.Parameters.Values) {
+        if ($parameter.Aliases -contains $Name) { return $parameter.Name }
+    }
 
     $full = $null
     $ambiguous = $false
@@ -314,6 +346,22 @@ function Test-VariablePath {
     return $false
 }
 
+function Get-CodeHash {
+    <#
+    .SYNOPSIS
+        Returns a short, stable hash of a source line, used to tell a finding from its replacement.
+    #>
+    param([string]$Text)
+
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $bytes = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($Text))
+    } finally {
+        $sha.Dispose()
+    }
+    return ([System.BitConverter]::ToString($bytes) -replace '-', '').Substring(0, 16)
+}
+
 function Get-CommentLine {
     <#
     .SYNOPSIS
@@ -326,31 +374,49 @@ function Get-CommentLine {
     }
 }
 
-function Get-SuppressionFinding {
+function Get-SuppressionMarker {
     <#
     .SYNOPSIS
-        Reports a pattern-ok comment that names no rule, an unknown rule, or carries no reason.
+        Parses every pattern-ok comment once, for both validation and application.
     #>
     param([System.Management.Automation.Language.Token[]]$Token, [string]$Path)
 
     foreach ($item in $Token) {
         if ($item.Kind.ToString() -ne 'Comment') { continue }
         if ($item.Text -notmatch '^#\s*pattern-ok:') { continue }
-        $match = [regex]::Match($item.Text, '^#\s*pattern-ok:\s*(?<rule>[A-Za-z0-9-]+)?\s*(?<reason>.*)$')
+        $match = [regex]::Match($item.Text, '^#\s*pattern-ok:\s*(?<rule>[A-Za-z0-9-]+)(?:\s+(?<reason>\S.*))?$')
         $rule = if ($match.Success) { $match.Groups['rule'].Value } else { '' }
-        $reason = if ($match.Success) { $match.Groups['reason'].Value.Trim() } else { '' }
+        $reason = if ($match.Success -and $match.Groups['reason'].Success) { $match.Groups['reason'].Value.Trim() } else { '' }
+        [pscustomobject]@{
+            Path   = $Path
+            Line   = $item.Extent.StartLineNumber
+            Rule   = $rule
+            Reason = $reason
+            Valid  = ($match.Success -and $reason -and $script:DefaultSeverity.ContainsKey($rule))
+        }
+    }
+}
+
+function Get-SuppressionFinding {
+    <#
+    .SYNOPSIS
+        Reports a pattern-ok comment that is malformed, names an unknown rule, or has no reason.
+    #>
+    param([System.Management.Automation.Language.Token[]]$Token, [string]$Path)
+
+    foreach ($marker in (Get-SuppressionMarker -Token $Token -Path $Path)) {
         $message = $null
-        if (-not $rule) {
-            $message = 'pattern-ok names no rule'
-        } elseif (-not $script:DefaultSeverity.ContainsKey($rule)) {
-            $message = "pattern-ok names an unknown rule: $rule"
-        } elseif (-not $reason) {
-            $message = "pattern-ok for $rule carries no reason"
+        if (-not $marker.Rule) {
+            $message = 'pattern-ok is not in the form "# pattern-ok: <rule-id> <reason>"'
+        } elseif (-not $script:DefaultSeverity.ContainsKey($marker.Rule)) {
+            $message = "pattern-ok names an unknown rule: $($marker.Rule)"
+        } elseif (-not $marker.Reason) {
+            $message = "pattern-ok for $($marker.Rule) carries no reason"
         }
         if ($message) {
             [pscustomobject]@{
                 Path    = $Path
-                Line    = $item.Extent.StartLineNumber
+                Line    = $marker.Line
                 Rule    = 'suppression'
                 Message = $message
             }
@@ -375,9 +441,17 @@ function Get-PatternFinding {
     $ast = [System.Management.Automation.Language.Parser]::ParseInput($Text, [ref]$tokens, [ref]$parseErrors)
 
     $finding = New-Object 'System.Collections.Generic.List[object]'
+    $lineText = @($Text -split "`r?`n")
     $add = {
         param([int]$Line, [string]$Rule, [string]$Message)
-        $finding.Add([pscustomobject]@{ Path = $Path; Line = $Line; Rule = $Rule; Message = $Message })
+        $code = if ($Line -ge 1 -and $Line -le $lineText.Count) { $lineText[$Line - 1].Trim() } else { '' }
+        $finding.Add([pscustomobject]@{
+                Path    = $Path
+                Line    = $Line
+                Rule    = $Rule
+                Message = $Message
+                Code    = Get-CodeHash -Text $code
+            })
     }
 
     # ps51-syntax: on 5.1 a file using 7-only syntax does not parse at all.
@@ -431,7 +505,10 @@ function Get-PatternFinding {
             }
         }
 
-        if ($script:WebCommand -contains $name -and -not $detail.Parameters.ContainsKey('TimeoutSec') -and -not $detail.Splatted) {
+        # PowerShell 7.7 renamed -TimeoutSec to -ConnectionTimeoutSeconds; the alias resolves to
+        # the new name, so accept either.
+        $hasTimeout = $detail.Parameters.ContainsKey('TimeoutSec') -or $detail.Parameters.ContainsKey('ConnectionTimeoutSeconds')
+        if ($script:WebCommand -contains $name -and -not $hasTimeout -and -not $detail.Splatted) {
             & $add $node.Extent.StartLineNumber 'web-timeout' "$name has no -TimeoutSec"
         }
 
@@ -469,18 +546,22 @@ function Get-PatternFinding {
                 }
                 $hasContinue = $false
                 if ($scriptBlock) {
-                    # Only an assignment before the command counts: one after it has not run yet.
-                    $assignments = $scriptBlock.FindAll({
-                            param($inner)
-                            if ($inner -isnot [System.Management.Automation.Language.AssignmentStatementAst]) { return $false }
-                            if ($inner.Left -isnot [System.Management.Automation.Language.VariableExpressionAst]) { return $false }
-                            if ($inner.Left.VariablePath.UserPath -ne 'ErrorActionPreference') { return $false }
-                            # SilentlyContinue holds "Continue" but is not Continue.
-                            if ($inner.Right.Extent.Text -notmatch '(?i)^[''"]?Continue[''"]?$') { return $false }
-                            if ($inner.Extent.StartOffset -ge $node.Extent.StartOffset) { return $false }
-                            return (Test-SameExecutionPath -Assignment $inner -Command $node)
-                        }, $true)
-                    $hasContinue = @($assignments).Count -gt 0
+                    # Only assignments before the command count, in the same execution path; the
+                    # last one in effect decides, so a later Stop wins over an earlier Continue.
+                    $assignments = @($scriptBlock.FindAll({
+                                param($inner)
+                                if ($inner -isnot [System.Management.Automation.Language.AssignmentStatementAst]) { return $false }
+                                if ($inner.Left -isnot [System.Management.Automation.Language.VariableExpressionAst]) { return $false }
+                                if ($inner.Left.VariablePath.UserPath -ne 'ErrorActionPreference') { return $false }
+                                if ($inner.Extent.StartOffset -ge $node.Extent.StartOffset) { return $false }
+                                return (Test-SameExecutionPath -Assignment $inner -Command $node)
+                            }, $true))
+                    $last = $null
+                    foreach ($assignment in $assignments) {
+                        if (-not $last -or $assignment.Extent.StartOffset -gt $last.Extent.StartOffset) { $last = $assignment }
+                    }
+                    # SilentlyContinue holds "Continue" but is not Continue.
+                    $hasContinue = ($null -ne $last -and $last.Right.Extent.Text -match '(?i)^[''"]?Continue[''"]?$')
                 }
                 if (-not $hasContinue) {
                     & $add $node.Extent.StartLineNumber 'test-child-stderr' '2>&1 without $ErrorActionPreference = Continue'
@@ -526,6 +607,11 @@ function Get-PatternFinding {
         $inTry = $false
         $parent = $node.Parent
         while ($parent) {
+            if ($parent -is [System.Management.Automation.Language.ScriptBlockExpressionAst] -or
+                $parent -is [System.Management.Automation.Language.FunctionDefinitionAst]) {
+                # The call is deferred: the enclosing try protects the definition, not the run.
+                break
+            }
             if ($parent -is [System.Management.Automation.Language.TryStatementAst]) {
                 # Only the try body is protected; a throw in catch or finally is not caught there.
                 if ($node.Extent.StartOffset -ge $parent.Body.Extent.StartOffset -and
@@ -584,13 +670,7 @@ function Get-PatternFinding {
                         # The write must be inside the block that the ShouldProcess call gates.
                         if ($inner.Extent.StartOffset -lt $block.Extent.StartOffset -or
                             $inner.Extent.EndOffset -gt $block.Extent.EndOffset) { continue }
-                        $calls = $condition.FindAll({
-                                param($n)
-                                $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
-                                $n.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
-                                $n.Member.Value -eq 'ShouldProcess'
-                            }, $true)
-                        if (@($calls).Count -gt 0) { $gated = $true }
+                        if (Test-PositiveShouldProcess -Condition $condition) { $gated = $true }
                     }
                 }
                 $parent = $parent.Parent
@@ -601,14 +681,12 @@ function Get-PatternFinding {
         }
     }
 
-    # Suppression: a pattern-ok comment on the line or the line above.
+    # Suppression: a valid pattern-ok comment on the line or the line above.
     $commentLines = @(Get-CommentLine -Token $tokens)
     $suppression = @{}
-    foreach ($item in $tokens) {
-        if ($item.Kind.ToString() -ne 'Comment') { continue }
-        if ($item.Text -notmatch '^#\s*pattern-ok:\s*(?<rule>[A-Za-z0-9-]+)\s+\S') { continue }
-        $rule = [regex]::Match($item.Text, '^#\s*pattern-ok:\s*(?<rule>[A-Za-z0-9-]+)').Groups['rule'].Value
-        $suppression[$rule] = @($suppression[$rule]) + $item.Extent.StartLineNumber
+    foreach ($marker in (Get-SuppressionMarker -Token $tokens -Path $Path)) {
+        if (-not $marker.Valid) { continue }
+        $suppression[$marker.Rule] = @($suppression[$marker.Rule]) + $marker.Line
     }
 
     $kept = New-Object 'System.Collections.Generic.List[object]'
@@ -622,6 +700,20 @@ function Get-PatternFinding {
 
     foreach ($item in (Get-SuppressionFinding -Token $tokens -Path $Path)) { $kept.Add($item) }
     return $kept.ToArray()
+}
+
+function Get-GlobProblem {
+    <#
+    .SYNOPSIS
+        Returns why a glob is too expensive or unsupported, or nothing when it is fine.
+    #>
+    param([string]$Glob)
+
+    if ($Glob.Trim() -eq '') { return 'is empty' }
+    if ($Glob.Length -gt 200) { return 'is longer than 200 characters' }
+    $wildcards = ([regex]::Matches($Glob, '[*?]')).Count
+    if ($wildcards -gt 8) { return 'has more than 8 wildcard characters' }
+    return $null
 }
 
 function ConvertFrom-GlobList {
@@ -642,7 +734,10 @@ function ConvertFrom-GlobList {
     while ($rest -ne '') {
         $match = [regex]::Match($rest, '\A\s*"(?<item>[^"]*)"\s*(,|\z)')
         if (-not $match.Success) { throw "$Source has an array entry that is not a quoted string: $rest" }
-        $list.Add($match.Groups['item'].Value)
+        $item = $match.Groups['item'].Value
+        $problem = Get-GlobProblem -Glob $item
+        if ($problem) { throw "$Source glob `"$item`" $problem" }
+        $list.Add($item)
         $rest = $rest.Substring($match.Length).TrimStart()
     }
     return $list.ToArray()
@@ -699,9 +794,9 @@ function ConvertFrom-PatternToml {
         if ($section -eq 'severity') {
             if (-not $script:DefaultSeverity.ContainsKey($key)) { throw "$Source names an unknown rule: $key" }
             if ($key -eq 'suppression') { throw "$Source cannot override the internal suppression rule." }
-            $level = $value.Trim('"')
-            if ($level -notin 'error', 'warning', 'off') { throw "$Source severity for $key must be error, warning or off: $level" }
-            $settings.Severity[$key] = $level
+            $quoted = [regex]::Match($value, '^"(?<level>error|warning|off)"$')
+            if (-not $quoted.Success) { throw "$Source severity for $key must be a quoted error, warning or off: $value" }
+            $settings.Severity[$key] = $quoted.Groups['level'].Value
             continue
         }
 
@@ -773,9 +868,28 @@ function Get-TrackedPowerShellFile {
     #>
     param([string]$RepoRoot)
 
-    $raw = & git -C $RepoRoot ls-files -z -- ':(icase)*.ps1' ':(icase)*.psm1'
-    if ($LASTEXITCODE -ne 0) { throw "git ls-files failed with exit code $LASTEXITCODE in '$RepoRoot'." }
-    $files = @(($raw -join '') -split "`0" | Where-Object { $_ })
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = 'git'
+    $psi.Arguments = '-C "' + ($RepoRoot -replace '(\\+)$', '$1$1') + '" ls-files -z'
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $process = [System.Diagnostics.Process]::Start($psi)
+    $errorTask = $process.StandardError.ReadToEndAsync()
+    $buffer = New-Object System.IO.MemoryStream
+    $process.StandardOutput.BaseStream.CopyTo($buffer)
+    $process.WaitForExit()
+    $errorText = $errorTask.Result
+    if ($process.ExitCode -ne 0) {
+        throw "git ls-files failed with exit code $($process.ExitCode) in '$RepoRoot': $($errorText.Trim())"
+    }
+    # Paths are bytes on the wire; PowerShell's line-splitting capture would fold a name that
+    # contains a newline into one that does not exist.
+    $strictPath = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList @($false, $true)
+    try { $pathText = $strictPath.GetString($buffer.ToArray()) }
+    catch { throw 'git ls-files returned a path that is not valid UTF-8; rename that tracked path or convert it to UTF-8.' }
+    $files = @($pathText -split "`0" | Where-Object { $_ -and $_ -match '(?i)\.psm?1$' })
     if ($files.Count -eq 0) { throw "git ls-files returned no PowerShell files in '$RepoRoot'." }
     return $files
 }
@@ -812,48 +926,51 @@ function Get-BaselinePath {
     return (Join-Path -Path $directory -ChildPath '.pattern-baseline.psd1')
 }
 
-function Get-BaselineFromRef {
+function Get-BaseFindingCount {
     <#
     .SYNOPSIS
-        Reads a baseline committed at a git ref, or returns nothing when the ref has none.
+        Counts the findings in the base ref's version of each file, by fingerprint.
+    .DESCRIPTION
+        The rules run over the ref's content, so a new occurrence is detected even when the
+        checked-in baseline was edited to cover it. A file absent from the ref contributes none.
     #>
-    param([string]$RepoRoot, [string]$Ref, [string]$RelativePath)
+    param([string]$RepoRoot, [string]$Ref, [psobject]$Settings, [string[]]$Path)
 
-    $content = & git -C $RepoRoot show ('{0}:{1}' -f $Ref, $RelativePath) 2>$null
-    if ($LASTEXITCODE -ne 0) { return $null }
-
-    $temp = [System.IO.Path]::GetTempFileName()
-    try {
-        [System.IO.File]::WriteAllText($temp, ($content -join "`n"))
-        return Import-PowerShellDataFile -LiteralPath $temp
-    } finally {
-        Remove-Item -LiteralPath $temp -Force
+    $counts = @{}
+    foreach ($relative in $Path) {
+        $content = & git -C $RepoRoot show ('{0}:{1}' -f $Ref, $relative) 2>$null
+        if ($LASTEXITCODE -ne 0) { continue }
+        $text = ($content -join "`n")
+        $normal = $relative -replace '\\', '/'
+        $endpointGlob = @($Settings.Endpoint)
+        $testGlob = @($Settings.Test)
+        $isEndpoint = if ($endpointGlob.Count -eq 0) { $true } else { Test-PathMatch -Path $normal -Glob $endpointGlob }
+        $isTest = $testGlob.Count -gt 0 -and (Test-PathMatch -Path $normal -Glob $testGlob)
+        foreach ($item in (Get-PatternFinding -Path $normal -Text $text -IsEndpoint $isEndpoint -IsTest $isTest)) {
+            $key = '{0}|{1}|{2}' -f $item.Path, $item.Rule, $item.Code
+            if (-not $counts.ContainsKey($key)) { $counts[$key] = 0 }
+            $counts[$key]++
+        }
     }
+    return $counts
 }
 
-function Get-BaselineIncrease {
+function Get-FindingIncrease {
     <#
     .SYNOPSIS
-        Lists the baseline entries that were added or increased over a base baseline.
-    .DESCRIPTION
-        The baseline only shrinks: a PR may lower or remove a count, never add an entry or raise
-        one, so a new finding cannot be hidden by editing the baseline.
+        Lists the current findings whose fingerprint occurs more often than in the base.
     #>
-    param([hashtable]$Baseline, [hashtable]$Base)
+    param([object[]]$Current, [hashtable]$Base)
 
+    $seen = @{}
     $increase = New-Object 'System.Collections.Generic.List[object]'
-    foreach ($file in $Baseline.Keys) {
-        foreach ($rule in $Baseline[$file].Keys) {
-            $baseCount = 0
-            if ($Base.ContainsKey($file) -and $Base[$file].ContainsKey($rule)) { $baseCount = [int]$Base[$file][$rule] }
-            if ([int]$Baseline[$file][$rule] -gt $baseCount) {
-                $increase.Add([pscustomobject]@{
-                        Path    = $file
-                        Rule    = $rule
-                        Base    = $baseCount
-                        Current = [int]$Baseline[$file][$rule]
-                    })
-            }
+    foreach ($item in $Current) {
+        $key = '{0}|{1}|{2}' -f $item.Path, $item.Rule, $item.Code
+        if (-not $seen.ContainsKey($key)) { $seen[$key] = 0 }
+        $seen[$key]++
+        $limit = if ($Base.ContainsKey($key)) { [int]$Base[$key] } else { 0 }
+        if ($seen[$key] -gt $limit) {
+            $increase.Add([pscustomobject]@{ Path = $item.Path; Rule = $item.Rule; Line = $item.Line })
         }
     }
     return $increase.ToArray()
@@ -971,6 +1088,10 @@ try {
 
     # The baseline may only shrink. Compare it with the base branch when that branch has one.
     $baseRef = $BaselineBase
+    if ($baseRef) {
+        $null = & git -C $top rev-parse --verify --quiet $baseRef 2>$null
+        if ($LASTEXITCODE -ne 0) { throw "BaselineBase '$baseRef' is not a git ref in '$top'." }
+    }
     if (-not $baseRef) {
         $candidates = New-Object 'System.Collections.Generic.List[string]'
         if ($env:GITHUB_BASE_REF) {
@@ -984,18 +1105,13 @@ try {
             if ($LASTEXITCODE -eq 0) { $baseRef = $candidate; break }
         }
     }
-    $baseBaseline = $null
-    if ($baseRef) {
-        $relativeBaseline = $baselinePath
-        if ($relativeBaseline.StartsWith($top)) {
-            $relativeBaseline = $relativeBaseline.Substring($top.Length).TrimStart('\', '/') -replace '\\', '/'
-        }
-        $baseBaseline = Get-BaselineFromRef -RepoRoot $top -Ref $baseRef -RelativePath $relativeBaseline
-    }
-
     $result = Invoke-PatternCheck -RepoRoot $top -Settings $settings -Baseline $baseline
     $increase = @()
-    if ($baseBaseline) { $increase = @(Get-BaselineIncrease -Baseline $baseline -Base $baseBaseline) }
+    if ($baseRef) {
+        $paths = @($result.Findings | ForEach-Object { $_.Path } | Sort-Object -Unique)
+        $baseCounts = Get-BaseFindingCount -RepoRoot $top -Ref $baseRef -Settings $settings -Path $paths
+        $increase = @(Get-FindingIncrease -Current $result.Findings -Base $baseCounts)
+    }
     $result | Add-Member -NotePropertyName BaselineIncrease -NotePropertyValue $increase
 } catch {
     [Console]::Error.WriteLine("Test-ScriptPatterns: $($_.Exception.Message)")

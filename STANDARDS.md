@@ -487,8 +487,8 @@ the step. It uses the extended `PSScriptAnalyzerSettings.psd1` and the baseline.
 
 ### Pattern gate
 
-`Tools/Test-ScriptPatterns.ps1` parses every tracked `.ps1` and `.psm1` and fails on code patterns
-that keep reaching review. It is adopted from `jesse-slaton/tanium-powershell` at commit `45470bd`
+`Tools/Test-ScriptPatterns.ps1` parses every tracked `.ps1` and `.psm1` outside the configured
+skip paths (`Tests/Fixtures/` here) and fails on code patterns that keep reaching review. It is adopted from `jesse-slaton/tanium-powershell` at commit `45470bd`
 (#176) and keeps the same rules; only this repository's `.pattern-gate.toml` differs.
 
 | Rule | Severity | Detects |
@@ -507,8 +507,9 @@ Suppress one line with `# pattern-ok: <rule-id> <reason>` on the line or the lin
 suppression with no reason, or naming an unknown rule, is itself an error and cannot be turned off.
 
 Findings that predate the gate are recorded in `.pattern-baseline.psd1`, one count per file and
-rule; a new occurrence fails, an entry that records more than the tree has fails, and an entry added
-or increased over the base branch fails, so the baseline only shrinks.
+rule; a new error-level occurrence fails (a new warning is reported but does not fail by itself), an
+entry that records more than the tree has fails, and an entry added or increased over the base branch
+fails, so the baseline only shrinks.
 
 ## Existing checks
 

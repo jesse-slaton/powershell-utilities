@@ -66,6 +66,9 @@ Describe 'Test-ScriptPatterns flags' {
         @{ Name = 'Continue after the command'; Rule = 'test-child-stderr'; Text = "git status 2>&1`n`$ErrorActionPreference = 'Continue'"; Path = 'Tests/Probe.Tests.ps1'; IsEndpoint = $true; IsTest = $true }
         @{ Name = 'ShouldProcess in a catch block'; Rule = 'shouldprocess-try'; Text = "try { 'x' } catch { `$PSCmdlet.ShouldProcess('probe') }"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
         @{ Name = 'a write in the else branch'; Rule = 'nested-confirm'; Text = "function Set-Probe { [CmdletBinding(SupportsShouldProcess)] param() if (`$PSCmdlet.ShouldProcess('x')) { 'ok' } else { Set-Content -LiteralPath 'C:\x' -Value 1 } }"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
+        @{ Name = 'a negated ShouldProcess gate'; Rule = 'nested-confirm'; Text = "function Set-Probe { [CmdletBinding(SupportsShouldProcess)] param() if (-not `$PSCmdlet.ShouldProcess('x')) { Set-Content -LiteralPath 'C:\x' -Value 1 } }"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
+        @{ Name = 'ShouldProcess in a deferred script block'; Rule = 'shouldprocess-try'; Text = "try { `$work = { `$PSCmdlet.ShouldProcess('x') } } catch { 'x' }"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
+        @{ Name = 'a later Stop preference'; Rule = 'test-child-stderr'; Text = "`$ErrorActionPreference = 'Continue'`n`$ErrorActionPreference = 'Stop'`ngit status 2>&1"; Path = 'Tests/Probe.Tests.ps1'; IsEndpoint = $true; IsTest = $true }
         @{ Name = 'an abbreviated -Path'; Rule = 'literal-path'; Text = "Get-Content -Pa `$probe"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
         @{ Name = 'an abbreviated switch before a positional path'; Rule = 'literal-path'; Text = "Get-Content -Ver `$probe"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
         @{ Name = 'an Out-File -FilePath'; Rule = 'literal-path'; Text = "Out-File -FilePath `$probe -Encoding utf8"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
@@ -95,6 +98,7 @@ Describe 'Test-ScriptPatterns accepts' {
         @{ Name = 'plain Windows PowerShell 5.1 syntax'; Rule = 'ps51-syntax'; Text = "if (`$flag) { `$value = 1 } else { `$value = 2 }"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
         @{ Name = 'a PowerShell function with 2>&1'; Rule = 'test-child-stderr'; Text = "Invoke-Probe 2>&1"; Path = 'Tests/Probe.Tests.ps1'; IsEndpoint = $true; IsTest = $true }
         @{ Name = 'Move-Item -Force:$false'; Rule = 'move-force-replace'; Text = "Move-Item -Force:`$false -LiteralPath 'a' -Destination 'b'"; Path = 'Packages/Probe.ps1'; IsEndpoint = $true; IsTest = $false }
+        @{ Name = 'Set-Content -PSPath'; Rule = 'literal-path'; Text = "Set-Content -PSPath `$probe -Value 1"; Path = 'Probe.ps1'; IsEndpoint = $true; IsTest = $false }
     ) {
         Get-PatternFixtureFinding -Text $Text -Path $Path -IsEndpoint $IsEndpoint -IsTest $IsTest |
             ForEach-Object { $_.Rule } | Should -Not -Contain $Rule
@@ -117,6 +121,11 @@ Describe 'Test-ScriptPatterns suppression' {
         $finding = @(Get-PatternFixtureFinding -Text $text)
         $finding | ForEach-Object { $_.Rule } | Should -Contain 'suppression'
         $finding | ForEach-Object { $_.Rule } | Should -Contain 'literal-path'
+    }
+
+    It 'reports a suppression whose reason is not separated by a space' {
+        $text = "# pattern-ok: literal-path:because`nTest-Path -Path `$probe"
+        Get-PatternFixtureFinding -Text $text | ForEach-Object { $_.Rule } | Should -Contain 'suppression'
     }
 
     It 'reports a suppression naming an unknown rule' {
@@ -150,31 +159,53 @@ fixed-temp-name = "error"
         { ConvertFrom-PatternToml -Text "[severity]`nnot-a-rule = `"error`"" -Source 'probe.toml' } | Should -Throw
     }
 
+    It 'rejects an unterminated severity value' {
+        { ConvertFrom-PatternToml -Text "[severity]`nliteral-path = `"off" -Source 'probe.toml' } | Should -Throw
+    }
+
+    It 'rejects a glob with too many wildcards' {
+        { ConvertFrom-PatternToml -Text 'skip = ["*a*a*a*a*a*a*a*a*a*a*a*a*z.ps1"]' -Source 'probe.toml' } | Should -Throw
+    }
+
     It 'refuses to override the internal suppression rule' {
         { ConvertFrom-PatternToml -Text "[severity]`nsuppression = `"off`"" -Source 'probe.toml' } | Should -Throw
     }
 
-    It 'reports an added or increased baseline entry' {
-        $baseline = @{ 'a.ps1' = @{ 'literal-path' = 2 }; 'b.ps1' = @{ 'web-timeout' = 1 } }
-        $base = @{ 'a.ps1' = @{ 'literal-path' = 1 } }
+    It 'accepts the same finding at the base' {
+        $current = @([pscustomobject]@{ Path = 'a.ps1'; Rule = 'literal-path'; Code = 'abc'; Line = 1 })
+        $base = @{ 'a.ps1|literal-path|abc' = 1 }
 
-        @(Get-BaselineIncrease -Baseline $baseline -Base $base).Count | Should -Be 2
+        @(Get-FindingIncrease -Current $current -Base $base).Count | Should -Be 0
     }
 
-    It 'accepts a lowered or unchanged baseline' {
-        $baseline = @{ 'a.ps1' = @{ 'literal-path' = 1 } }
-        $base = @{ 'a.ps1' = @{ 'literal-path' = 2 } }
+    It 'detects a finding that replaces the baselined one at the same count' {
+        $repository = New-PatternRepository -Files @{ 'Packages/Probe.ps1' = "Test-Path -Path `$first`n" }
+        & git -C $repository -c user.email=test@example.invalid -c user.name=test -c commit.gpgsign=false commit --quiet -m base
+        $LASTEXITCODE | Should -Be 0
 
-        @(Get-BaselineIncrease -Baseline $baseline -Base $base).Count | Should -Be 0
+        $text = "Test-Path -Path `$second`n"
+        [System.IO.File]::WriteAllText((Join-Path -Path $repository -ChildPath 'Packages/Probe.ps1'), $text)
+        $settings = [pscustomobject]@{ Endpoint = @(); Test = @(); Skip = @(); Severity = @{} }
+        $current = @(Get-PatternFinding -Path 'Packages/Probe.ps1' -Text $text -IsEndpoint $true -IsTest $false)
+        $base = Get-BaseFindingCount -RepoRoot $repository -Ref 'HEAD' -Settings $settings -Path @('Packages/Probe.ps1')
+
+        @(Get-FindingIncrease -Current $current -Base $base).Count | Should -Be 1
     }
 
-    It 'reads a baseline committed at a ref' {
-        $repository = New-PatternRepository -Files @{ '.pattern-baseline.psd1' = "@{ 'a.ps1' = @{ 'literal-path' = 1 } }`n" }
-        & git -C $repository -c user.email=test@example.invalid -c user.name=test commit --quiet -m base
+    It 'fails when an explicit baseline base is not a git ref' {
+        $repository = New-PatternRepository -Files @{ 'Probe.ps1' = "Test-Path -LiteralPath 'x'`n" }
+        $shell = (Get-Process -Id $PID).Path
+        $previous = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            $output = & $shell -NoProfile -NonInteractive -File $script:Checker -Root $repository -BaselineBase 'no-such-ref' 2>&1
+            $code = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $previous
+        }
 
-        $base = Get-BaselineFromRef -RepoRoot $repository -Ref 'HEAD' -RelativePath '.pattern-baseline.psd1'
-
-        $base['a.ps1']['literal-path'] | Should -Be 1
+        $code | Should -Be 2
+        ($output | Out-String) | Should -Match 'no-such-ref'
     }
 
     It 'puts the baseline next to the settings file' {
@@ -210,17 +241,20 @@ fixed-temp-name = "error"
         [System.IO.File]::WriteAllText((Join-Path -Path $settings -ChildPath 'gate.toml'), "[severity]`nliteral-path = `"off`"`n")
 
         $wrapper = Join-Path -Path $TestDrive -ChildPath 'run-pattern-gate.ps1'
-        $body = "[Environment]::CurrentDirectory = '$process'`n" +
-        "Set-Location -LiteralPath '$settings'`n" +
-        "& '$script:Checker' -Root '$repository' -ConfigFile 'gate.toml'`n" +
-        "exit `$LASTEXITCODE`n"
+        $body = @'
+param($Checker, $Repository, $Settings, $Process)
+[Environment]::CurrentDirectory = $Process
+Set-Location -LiteralPath $Settings
+& $Checker -Root $Repository -ConfigFile 'gate.toml'
+exit $LASTEXITCODE
+'@
         [System.IO.File]::WriteAllText($wrapper, $body)
 
         $shell = (Get-Process -Id $PID).Path
         $previous = $ErrorActionPreference
         $ErrorActionPreference = 'Continue'
         try {
-            $null = & $shell -NoProfile -NonInteractive -File $wrapper 2>&1
+            $null = & $shell -NoProfile -NonInteractive -File $wrapper -Checker $script:Checker -Repository $repository -Settings $settings -Process $process 2>&1
             $code = $LASTEXITCODE
         } finally {
             $ErrorActionPreference = $previous
