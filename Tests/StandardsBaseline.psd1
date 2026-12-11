@@ -529,15 +529,11 @@
     }
     'Scripts/Network/GetTZConfiguration.ps1' = @{
         'FileName' = 1
-        'LocalCasing' = 7
-        'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
     }
     'Scripts/Network/multipleips.ps1' = @{
         'FileName' = 1
-        'LocalCasing' = 7
-        'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
     }
