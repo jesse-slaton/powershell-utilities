@@ -481,8 +481,6 @@
     }
     'Scripts/Network/DisableNetBIOS.ps1' = @{
         'FileName' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
     }
     'Scripts/Network/EnableNTPClient.ps1' = @{
         'FileName' = 1
