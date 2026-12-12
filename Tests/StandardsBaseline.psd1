@@ -370,15 +370,6 @@
         'MissingRequires' = 1
         'MissingStrictMode' = 1
     }
-    'Scripts/General/Create-BulkSNIncidents.ps1' = @{
-        'FileName' = 1
-        'LocalCasing' = 5
-        'MissingCmdletBinding' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-        'PositionalArgument' = 3
-        'ScriptShouldProcess' = 1
-    }
     'Scripts/General/CreateSupportPath.ps1' = @{
         'FileName' = 1
         'KeywordCase' = 4
@@ -414,6 +405,13 @@
         'ParameterCasing' = 4
         'ParameterShadow' = 1
         'SilentPreference' = 2
+    }
+    'Scripts/General/Get-ServiceNowUserList.ps1' = @{
+        'LocalCasing' = 4
+        'MissingCmdletBinding' = 1
+        'MissingRequires' = 1
+        'MissingStrictMode' = 1
+        'PositionalArgument' = 3
     }
     'Scripts/General/Get-Weather.ps1' = @{
         'KeywordCase' = 4
