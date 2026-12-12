@@ -21,12 +21,12 @@
     <instance>.service-now.com). Defaults to a placeholder that must be replaced.
 
 .EXAMPLE
-    .\Create-BulkSNIncidents.ps1 -ServiceNowUrl <instance>.service-now.com
+    .\Get-ServiceNowUserList.ps1 -ServiceNowUrl <instance>.service-now.com
 
     Prompts for credentials and reads the sys_user table of that instance.
 
 .EXAMPLE
-    . .\Create-BulkSNIncidents.ps1 -ServiceNowUrl <instance>.service-now.com
+    . .\Get-ServiceNowUserList.ps1 -ServiceNowUrl <instance>.service-now.com
     $Users.Count
 
     Dot-sources the script so that $Users stays in the session, then counts the records.
@@ -87,11 +87,28 @@ function Get-UserCredentials {
     }
 } #end Function Get-UserCredentials
 
-Get-UserCredentials | Out-Null
+function Get-ServiceNowUserList {
+    <#
+    .SYNOPSIS
+        Prompts for domain credentials, opens a ServiceNow session with them and returns every sys_user record.
 
-# ServiceNow gets the username without the domain, as the former hand-built Basic header did.
-$ServiceNowCredential = New-Object System.Management.Automation.PSCredential $Script:userName, $Script:password
-New-ServiceNowSession -Url $ServiceNowUrl -Credential $ServiceNowCredential
+    .PARAMETER ServiceNowUrl
+        Host name of the ServiceNow instance, without https://.
+    #>
+    [CmdletBinding()]
+    param (
+        [Parameter(Mandatory)]
+        [string]$ServiceNowUrl
+    )
 
-# Without -IncludeTotalCount the module returns only the first 10 records.
-$Users = Get-ServiceNowRecord -Table sys_user -IncludeTotalCount
+    Get-UserCredentials | Out-Null
+
+    # ServiceNow gets the username without the domain, as the former hand-built Basic header did.
+    $serviceNowCredential = New-Object System.Management.Automation.PSCredential $Script:userName, $Script:password
+    $null = New-ServiceNowSession -Url $ServiceNowUrl -Credential $serviceNowCredential
+
+    # Without -IncludeTotalCount the module returns only the first 10 records.
+    Get-ServiceNowRecord -Table sys_user -IncludeTotalCount
+}
+
+$Users = Get-ServiceNowUserList -ServiceNowUrl $ServiceNowUrl
