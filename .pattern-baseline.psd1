@@ -25,9 +25,6 @@
     'Modules/OfficeC2R/OfficeC2R.psm1' = @{
         'silentlycontinue-comment' = 2
     }
-    'Modules/OfficeC2R/Public/Get-OfficeC2RVersion.ps1' = @{
-        'web-timeout' = 1
-    }
     'Modules/OfficeC2R/Public/Set-OfficeC2RChannel.ps1' = @{
         'shouldprocess-try' = 1
     }

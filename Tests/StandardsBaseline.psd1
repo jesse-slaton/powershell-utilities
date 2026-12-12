@@ -720,7 +720,7 @@
         'SilentPreference' = 9
     }
     'Tests/Unit/OfficeC2R.Tests.ps1' = @{
-        'LocalCasing' = 2
+        'LocalCasing' = 1
         'MissingStrictMode' = 1
         'PositionalArgument' = 2
         'SilentPreference' = 14
