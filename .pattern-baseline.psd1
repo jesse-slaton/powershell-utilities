@@ -80,11 +80,6 @@
     'Scripts/General/get-indexedItem.ps1' = @{
         'silentlycontinue-comment' = 2
     }
-    'Scripts/General/New-MtrWallpaper.ps1' = @{
-        'literal-path' = 3
-        'nested-confirm' = 3
-        'silentlycontinue-comment' = 1
-    }
     'Scripts/Network/CheckDomainTrust.ps1' = @{
         'silentlycontinue-comment' = 1
     }

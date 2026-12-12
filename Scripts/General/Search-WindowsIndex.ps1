@@ -47,8 +47,8 @@ Function Search-WindowsIndex {
 
     .PARAMETER Pattern
         File name pattern. Each * is turned into the SQL LIKE wildcard %, so '*.log'
-        matches names ending in .log. The pattern is inserted into the query text
-        as is, so a single quote in it breaks the query.
+        matches names ending in .log. A single quote is doubled before the query is built,
+        so a name such as o'brien stays inside the SQL string literal.
 
     .EXAMPLE
         Search-WindowsIndex -Pattern '*.pdf'
@@ -66,14 +66,18 @@ Function Search-WindowsIndex {
 
     if ($Path -eq "") { $Path = $PWD; }
 
-    $pattern = $pattern -replace "\*", "%"
-    $path = $path + "\%"
+    $likePattern = $Pattern -replace "\*", "%"
+    $likePath = $Path + "\%"
+    # ADODB has no parameter binding for the Windows Search provider, so a single quote in a
+    # value must be doubled to stay inside the SQL string literal.
+    $likePattern = $likePattern.Replace("'", "''")
+    $likePath = $likePath.Replace("'", "''")
 
     $con = New-Object -ComObject ADODB.Connection
     $rs = New-Object -ComObject ADODB.Recordset
 
     $con.Open("Provider=Search.CollatorDSO;Extended Properties='Application=Windows';")
-    $rs.Open("SELECT System.ItemPathDisplay FROM SYSTEMINDEX WHERE System.FileName LIKE '" + $pattern + "' AND System.ItemPathDisplay LIKE '" + $path + "'" , $con)
+    $rs.Open("SELECT System.ItemPathDisplay FROM SYSTEMINDEX WHERE System.FileName LIKE '" + $likePattern + "' AND System.ItemPathDisplay LIKE '" + $likePath + "'" , $con)
 
     While (-Not $rs.EOF) {
         $rs.Fields.Item("System.ItemPathDisplay").Value

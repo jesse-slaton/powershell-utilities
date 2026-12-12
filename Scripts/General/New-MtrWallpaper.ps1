@@ -26,6 +26,10 @@
     first runs it against the default folder.
 #>
 
+# The script entry point accepts -WhatIf/-Confirm too; the function inherits the preference.
+[CmdletBinding(SupportsShouldProcess)]
+param ()
+
 # The comment-based help above describes this script, not the function below.
 function New-MtrWallpaper {
     <#
@@ -55,18 +59,35 @@ function New-MtrWallpaper {
     Param (
         [string] $ThisRoot = 'C:\Users\Skype\AppData\Local\Packages\Microsoft.SkypeRoomSystem_8wekyb3d8bbwe\LocalState'
     )
+    try {
+        if (-not $PSCmdlet.ShouldProcess($ThisRoot, 'replace wallpaper.jpg and SkypeSettings.xml')) {
+            return
+        }
+    } catch {
+        # A non-interactive -Confirm cannot prompt; report it and change nothing.
+        Write-Error -ErrorRecord $_
+        return
+    }
+
     # Let's clean up any remaining files (which shouldn't exist if last reboot successfully ingested the files)
-    if (Get-Item -Path "$ThisRoot\wallpaper.jpg" -ErrorAction SilentlyContinue) { Remove-Item -Path "$ThisRoot\wallpaper.jpg" -Force -Confirm:$false }
-    if (Get-Item -Path "$ThisRoot\SkypeSettings.xml" -ErrorAction SilentlyContinue) { Remove-Item -Path "$ThisRoot\SkypeSettings.xml" -Force -Confirm:$false }
+    # pattern-ok: nested-confirm the whole write is gated by the ShouldProcess at the top of New-MtrWallpaper
+    if (Get-Item -LiteralPath "$ThisRoot\wallpaper.jpg" -ErrorAction SilentlyContinue) { Remove-Item -LiteralPath "$ThisRoot\wallpaper.jpg" -Force -Confirm:$false }
+    # pattern-ok: nested-confirm the whole write is gated by the ShouldProcess at the top of New-MtrWallpaper
+    if (Get-Item -LiteralPath "$ThisRoot\SkypeSettings.xml" -ErrorAction SilentlyContinue) { Remove-Item -LiteralPath "$ThisRoot\SkypeSettings.xml" -Force -Confirm:$false }
     # Get a list of all of the wallpapers to choose from. Wallpaper images MUST be exactly 3840x1080, regardless if the MTR is a single or dual screen system.
-    $AllWallpapers = (Get-ChildItem -Path "$ThisRoot\Wallpapers" -Filter *.jpg | Select-Object -Property Name)
+    $AllWallpapers = @(Get-ChildItem -LiteralPath "$ThisRoot\Wallpapers" -Filter *.jpg | Select-Object -Property Name)
     # Pick a random wallpaper - keep in mind that the fewer images to choose from, the higher the potential to choose the same image that was used last time.
-    [string] $NewWallpaper = (Get-Random -InputObject $AllWallpapers).Name
-    Write-Verbose -Message "Chosen wallpaper is $ThisRoot\Wallpapers\$NewWallpaper"
-    if ($NewWallpaper) {
+    $newWallpaper = ''
+    if ($AllWallpapers.Count -gt 0) {
+        $newWallpaper = [string](Get-Random -InputObject $AllWallpapers).Name
+    }
+    Write-Verbose -Message "Chosen wallpaper is $ThisRoot\Wallpapers\$newWallpaper"
+    if ($newWallpaper) {
         # Copy the chosen wallpaper to the right folder. We rename it to a generic name as a safeguard against improper characters or file names that are too long.
-        Copy-Item -Path "$ThisRoot\Wallpapers\$NewWallpaper" -Destination "$ThisRoot\wallpaper.jpg"
+        # pattern-ok: nested-confirm the whole write is gated by the ShouldProcess at the top of New-MtrWallpaper
+        Copy-Item -LiteralPath "$ThisRoot\Wallpapers\$newWallpaper" -Destination "$ThisRoot\wallpaper.jpg"
         # Create the new SkypeSettings.xml using only the fields we need to populate to configure the new wallpaper
+        # pattern-ok: nested-confirm the whole write is gated by the ShouldProcess at the top of New-MtrWallpaper
         $xmlWriter = New-Object -TypeName System.XMl.XmlTextWriter -ArgumentList ("$ThisRoot\SkypeSettings.xml", $Null)
         $xmlWriter.Formatting = 'Indented'
         $xmlWriter.Indentation = 1

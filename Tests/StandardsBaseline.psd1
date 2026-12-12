@@ -428,19 +428,14 @@
     'Scripts/General/New-MtrWallpaper.ps1' = @{
         'KeywordCase' = 1
         'LocalCasing' = 1
-        'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
-        'ScriptShouldProcess' = 1
-        'SilentPreference' = 1
     }
     'Scripts/General/Restart-DLO.ps1' = @{
         'KeywordCase' = 3
-        'LocalCasing' = 6
-        'MissingParamBlock' = 1
+        'LocalCasing' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
-        'ScriptShouldProcess' = 1
     }
     'Scripts/General/Search-WindowsIndex.ps1' = @{
         'KeywordCase' = 2
@@ -448,7 +443,6 @@
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
-        'ParameterShadow' = 2
     }
     'Scripts/General/Set-ProperCase.ps1' = @{
         'KeywordCase' = 1
