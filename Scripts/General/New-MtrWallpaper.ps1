@@ -26,6 +26,10 @@
     first runs it against the default folder.
 #>
 
+# The script entry point accepts -WhatIf/-Confirm too; the function inherits the preference.
+[CmdletBinding(SupportsShouldProcess)]
+param ()
+
 # The comment-based help above describes this script, not the function below.
 function New-MtrWallpaper {
     <#

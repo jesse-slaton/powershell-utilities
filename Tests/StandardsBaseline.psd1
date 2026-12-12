@@ -428,10 +428,8 @@
     'Scripts/General/New-MtrWallpaper.ps1' = @{
         'KeywordCase' = 1
         'LocalCasing' = 1
-        'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
-        'ScriptShouldProcess' = 1
     }
     'Scripts/General/Restart-DLO.ps1' = @{
         'KeywordCase' = 3
