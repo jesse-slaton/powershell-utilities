@@ -42,6 +42,9 @@
     name. Join-Object is third-party code (see its own help for the source).
 #>
 
+[CmdletBinding()]
+param ()
+
 # The comment-based help above describes this script, not the function below.
 function Join-Object {
     <#
@@ -481,111 +484,213 @@ function Join-Object {
     }
 }
 
-#Enable WMI Tracing Log
+function Start-WmiTrace {
+    <#
+    .SYNOPSIS
+        Clears and enables the WMI trace log and turns on process creation and termination auditing.
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param (
+        [Parameter(Mandatory)]
+        [string]$LogName
+    )
+
+    # A non-interactive -Confirm makes ShouldProcess throw; stop instead of tracing anyway.
+    try {
+        $proceed = $PSCmdlet.ShouldProcess($LogName, 'Clear and enable the trace log and enable process creation and termination auditing')
+    } catch {
+        Write-Error -ErrorRecord $_
+        return
+    }
+    if (-not $proceed) { return }
+
+    #Enable WMI Tracing Log
+    wevtutil set-log "$LogName" /enabled:false
+    Write-Output y | wevtutil set-log "$LogName" /enabled:true /quiet:true #Note that this will clear the WMI Tracing Log
+
+    #enable audit process tracking in the security event log
+    $auditKey = 'hklm:\software\microsoft\windows\currentversion\policies\system\audit'
+    Get-Item $auditKey | New-ItemProperty -Name processcreationincludecmdline_enabled -Value 1 -PropertyType dword -Force
+    auditpol.exe /set /subcategory:"process creation" /success:enable
+    auditpol.exe /set /subcategory:"process termination" /success:enable
+}
+
+function Stop-WmiTrace {
+    <#
+    .SYNOPSIS
+        Disables the WMI trace log and turns off process creation and termination auditing.
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param (
+        [Parameter(Mandatory)]
+        [string]$LogName
+    )
+
+    # A non-interactive -Confirm makes ShouldProcess throw; stop instead of leaving auditing on.
+    try {
+        $proceed = $PSCmdlet.ShouldProcess($LogName, 'Disable the trace log and process creation and termination auditing')
+    } catch {
+        Write-Error -ErrorRecord $_
+        return
+    }
+    if (-not $proceed) { return }
+
+    wevtutil set-log "$LogName" /enabled:false
+    auditpol.exe /set /subcategory:"process creation" /success:disable
+    auditpol.exe /set /subcategory:"process termination" /success:disable
+}
+
+function ConvertFrom-WmiActivityEvent {
+    <#
+    .SYNOPSIS
+        Turns one WMI-Activity event 11 into a record with the client process, operation, namespace, query and timing.
+
+    .PARAMETER Entry
+        An event object with a ToXml() method, as Get-WinEvent returns.
+    #>
+    [CmdletBinding()]
+    param (
+        [Parameter(Mandatory)]
+        [object]$Entry
+    )
+
+    $xmlEntry = ([xml]$Entry.ToXml()).Event
+    [string]$clientProcessId = $xmlEntry.UserData.Operation_New.ClientProcessId
+    [string]$processName = try { (Get-Process -Id $clientProcessId -ErrorAction Stop).Path | Split-Path -Leaf -Resolve } catch { }
+    [DateTime]$operationStartTime = $xmlEntry.System.TimeCreated.SystemTime
+    # The attributes are strings; add them as numbers, or "10" + "5" becomes "105".
+    [Int64]$operationCpuTicks = [Int64]$xmlEntry.System.Execution.KernelTime + [Int64]$xmlEntry.System.Execution.UserTime
+    $operationStopTime = $operationStartTime.AddTicks($operationCpuTicks)
+    $operationElapsedTime = ($operationStopTime - $operationStartTime).TotalMilliseconds
+    [string]$operation = $xmlEntry.UserData.Operation_New.Operation
+    [string]$wmiNamespace = if ($operation -match 'ExecQuery') { $operation -replace '.* - (.*) : (.*)', '$1' }
+    [string]$wmiQuery = if ($operation -match 'ExecQuery') { $operation -replace '.* - (.*) : (.*)', '$2' }
+    [PSCustomObject] @{
+        ProcessID            = $clientProcessId
+        ProcessName          = $processName
+        OperationStartTime   = $operationStartTime
+        OperationStopTime    = $operationStopTime
+        OperationElapsedTime = $operationElapsedTime
+        Operation            = $operation
+        Namespace            = $wmiNamespace
+        Query                = $wmiQuery
+    }
+}
+
+function ConvertFrom-ProcessAuditEvent {
+    <#
+    .SYNOPSIS
+        Turns one Security event 4688 or 4689 into a record with the process ID, name, parent and command line.
+
+    .PARAMETER AuditEvent
+        An event object with TimeCreated and a ToXml() method, as Get-WinEvent returns.
+    #>
+    [CmdletBinding()]
+    param (
+        [Parameter(Mandatory)]
+        [object]$AuditEvent
+    )
+
+    $xmlEvent = ([xml]$AuditEvent.ToXml()).Event
+    $dateTime = ($AuditEvent.TimeCreated | Get-Date -Format g)
+    [string]$hexPid = ($xmlEvent.EventData.Data | Where-Object { $_.Name -eq 'NewProcessId' } | Select-Object '#text').'#text'
+    [string]$processId = if ($hexPid.Length -gt 1) { [System.Convert]::ToInt64($hexPid, 16) }
+    [string]$process = ($xmlEvent.EventData.Data | Where-Object { $_.Name -eq 'NewProcessName' } | Select-Object '#text').'#text'
+    [string]$processName = if ($process) { try { $process | Split-Path -Leaf -Resolve -ErrorAction Stop } catch { $process } }
+    [string]$parentProcessName = ($xmlEvent.EventData.Data | Where-Object { $_.Name -eq 'ParentProcessName' } | Select-Object '#text').'#text'
+    [string]$rawCommandLine = ($xmlEvent.EventData.Data | Where-Object { $_.Name -eq 'CommandLine' } | Select-Object '#text').'#text'
+
+    [PSCustomObject] @{
+        TimeCreated       = $dateTime
+        ProcessID         = $processId
+        ProcessName       = $processName
+        ParentProcessName = $parentProcessName
+        CommandLine       = $rawCommandLine
+    }
+}
+
+function ConvertTo-WmiUsageRow {
+    <#
+    .SYNOPSIS
+        Projects joined WMI and Security records onto the report columns written to the CSV and JSON files.
+
+    .PARAMETER CombinedObject
+        Output of Join-Object over the WMI records (left) and Security records (right, prefixed sec_).
+    #>
+    [CmdletBinding()]
+    param (
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [object[]]$CombinedObject
+    )
+
+    $CombinedObject | Select-Object -Property @(
+        @{Name = 'Time Created'; Expression = { $_.sec_TimeCreated.ToString() } },
+        @{Name = 'Process ID'; Expression = { $_.ProcessID } },
+        @{Name = 'Process Name'; Expression = { if ($_.Sec_ProcessName.Length -ge 1) { $_.Sec_ProcessName } else { $_.ProcessName } } },
+        'Operation',
+        @{Name = 'WMI Namespace'; Expression = { $_.Namespace } },
+        @{Name = 'WMI Query'; Expression = { $_.Query } },
+        @{Name = 'WMI Operation Start Time'; Expression = { $_.OperationStartTime } },
+        @{Name = 'WMI Operation Stop Time'; Expression = { $_.OperationStopTime } },
+        @{Name = 'WMI Operation Elapsed Time (ms)'; Expression = { $_.OperationElapsedTime } },
+        @{Name = 'Command Line'; Expression = { $_.sec_CommandLine } },
+        @{Name = 'Parent Process Name'; Expression = { $_.sec_ParentProcessName } }
+    )
+}
+
+function Export-WmiUsageReport {
+    <#
+    .SYNOPSIS
+        Writes the report rows to C:\DesktopSupportTools\WMIUsage-<COMPUTERNAME>_<LogStartTime>.csv and .json.
+
+    .PARAMETER CombinedObject
+        Output of Join-Object over the WMI records (left) and Security records (right, prefixed sec_).
+
+    .PARAMETER LogStartTime
+        Start time of the capture, formatted yyyy-MM-dd_HH-mm.
+    #>
+    [CmdletBinding()]
+    param (
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [object[]]$CombinedObject,
+
+        [Parameter(Mandatory)]
+        [string]$LogStartTime
+    )
+
+    $rows = @(ConvertTo-WmiUsageRow -CombinedObject $CombinedObject)
+    $rows | Export-Csv -Path ("C:\DesktopSupportTools\WMIUsage-$env:COMPUTERNAME $LogStartTime.csv").Replace(' ', '_') -NoTypeInformation -Force
+    $rows | ConvertTo-Json | Out-File -FilePath ("C:\DesktopSupportTools\WMIUsage-$env:COMPUTERNAME $LogStartTime.json").Replace(' ', '_')
+}
+
 $StartTime = Get-Date
-$LogStartTime = Get-Date $StartTime -format "yyyy-MM-dd_HH-mm"
+$LogStartTime = Get-Date $StartTime -Format 'yyyy-MM-dd_HH-mm'
 $WMITracingLog = 'Microsoft-Windows-WMI-Activity/Trace'
-wevtutil set-log "$WMITracingLog" /enabled:false
-Write-Output y | wevtutil set-log "$WMITracingLog" /enabled:true /quiet:true #Note that this will clear the WMI Tracing Log
+Start-WmiTrace -LogName $WMITracingLog
 
-#enable audit process tracking in the security event log
-$auditkey = 'hklm:\software\microsoft\windows\currentversion\policies\system\audit'
-Get-Item $auditkey | New-ItemProperty -Name processcreationincludecmdline_enabled -Value 1 -PropertyType dword -Force
-auditpol.exe /set /subcategory:"process creation" /success:enable
-auditpol.exe /set /subcategory:"process termination" /success:enable
+Start-Sleep -Seconds 5
 
-start-sleep -seconds 5
+Stop-WmiTrace -LogName $WMITracingLog
 
-wevtutil set-log "$WMITracingLog" /enabled:false
-auditpol.exe /set /subcategory:"process creation" /success:disable
-auditpol.exe /set /subcategory:"process termination" /success:disable
-
-$WMIEventLog = Get-WinEvent -FilterHashtable @{Logname = $WMITracingLog; StartTime = $StartTime.Addhours(-2); ID = 11 } -Oldest
+$WMIEventLog = Get-WinEvent -FilterHashtable @{Logname = $WMITracingLog; StartTime = $StartTime.AddHours(-2); ID = 11 } -Oldest
 $SecurityEventLog = Get-WinEvent -FilterHashtable @{Logname = 'Security'; StartTime = $StartTime.AddHours(-2); ID = 4688, 4689 } -Oldest
 
-$WMIObjects = @()
-foreach ($entry in $WMIEventLog) {
-    $xmlentry = ([xml]$entry.ToXml()).Event
-    [string]$WMI_ClientProcessID = $xmlentry.UserData.Operation_New.ClientProcessId
-    [string]$WMI_ProcessName = Try { (get-process -id $WMI_ClientProcessID -EA Stop).Path | Split-Path -Leaf -Resolve } Catch { }
-    [DateTime]$WMI_OperationStartTime = $xmlentry.System.TimeCreated.SystemTime
-    [Int64]$WMI_OperationCPUTicks = $xmlentry.System.Execution.KernelTime + $xmlentry.System.Execution.UserTime
-    $WMI_OperationStopTime = $WMI_OperationStartTime.AddTicks($WMI_OperationCPUTicks)
-    $WMI_OperationElapsedTime = ($WMI_OperationStopTime - $WMI_OperationStartTime).TotalMilliseconds
-    [string]$WMI_Operation = $xmlentry.UserData.Operation_New.Operation
-    [string]$WMI_Namespace = If ($WMI_Operation -match 'ExecQuery') { $WMI_Operation -replace '.* - (.*) : (.*)', '$1' }
-    [string]$WMI_Query = If ($WMI_Operation -match 'ExecQuery') { $WMI_Operation -replace '.* - (.*) : (.*)', '$2' }
-    $WMIData = [PSCustomObject] @{
-        ProcessID            = $WMI_ClientProcessID
-        ProcessName          = $WMI_ProcessName
-        OperationStartTime   = $WMI_OperationStartTime
-        OperationStopTime    = $WMI_OperationStopTime
-        OperationElapsedTime = $WMI_OperationElapsedTime
-        Operation            = $WMI_Operation
-        Namespace            = $WMI_Namespace
-        Query                = $WMI_Query
-    }
-    $WMIObjects += $WMIData
-}
-
-$SecurityObjects = @()
-foreach ($event in $SecurityEventLog) {
-    $xmlevent = ([xml]$event.ToXml()).Event
-    $DateTime = ($event.TimeCreated | Get-Date -Format g)
-    [string]$HexPID = ($xmlevent.EventData.Data | Where-Object { $_.Name -eq 'NewProcessId' } | Select-Object '#text').'#text'
-    [string]$ProcessID = If ($HexPID.Length -gt 1) { [System.Convert]::ToInt64($HexPID, 16) }
-    [string]$Process = ($xmlevent.EventData.Data | Where-Object { $_.Name -eq 'NewProcessName' } | Select-Object '#text').'#text'
-    [string]$ProcessName = If ($Process) { Try { $Process | Split-Path -Leaf -Resolve -ErrorAction Stop } Catch { $Process } }
-    [string]$ParentProcessName = ($xmlevent.EventData.Data | Where-Object { $_.Name -eq 'ParentProcessName' } | Select-Object '#text').'#text'
-    [string]$RawCommandLine = ($xmlevent.EventData.Data | Where-Object { $_.Name -eq 'CommandLine' } | Select-Object '#text').'#text'
-
-    $SecurityData = [PSCustomObject] @{
-        TimeCreated       = $DateTime
-        ProcessID         = $ProcessID
-        ProcessName       = $ProcessName
-        ParentProcessName = $ParentProcessName
-        CommandLine       = $RawCommandLine
-    }
-    $SecurityObjects += $SecurityData
-}
+$WMIObjects = @($WMIEventLog | ForEach-Object { ConvertFrom-WmiActivityEvent -Entry $_ })
+$SecurityObjects = @($SecurityEventLog | ForEach-Object { ConvertFrom-ProcessAuditEvent -AuditEvent $_ })
 
 $JoinParams = @{
     Left              = $WMIObjects
     Right             = $SecurityObjects
     LeftJoinProperty  = 'ProcessID'
     RightJoinProperty = 'ProcessID'
-    LeftProperties    = "*"
-    RightProperties   = "*"
-    Prefix            = "sec_"
+    LeftProperties    = '*'
+    RightProperties   = '*'
+    Prefix            = 'sec_'
     Type              = 'AllInLeft'
 }
 
 $CombinedObject = Join-Object @JoinParams
 
-$CombinedObject | Select-Object -Property `
-@{Name = "Time Created"; Expression = { $_.sec_TimeCreated.ToString() } },
-@{Name = "Process ID"; Expression = { $_.ProcessID } },
-@{Name = "Process Name"; Expression = { If ($_.Sec_ProcessName.Length -ge 1) { $_.Sec_ProcessName } Else { $_.ProcessName } } },
-Operation,
-@{Name = "WMI Namespace"; Expression = { $_.Namespace } },
-@{Name = "WMI Query"; Expression = { $_.Query } },
-@{Name = "WMI Operation Start Time"; Expression = { $_.OperationStartTime } },
-@{Name = "WMI Operation Stop Time"; Expression = { $_.OperationStopTime } },
-@{Name = "WMI Operation Elapsed Time (ms)"; Expression = { $_.OperationElapsedTime } },
-@{Name = "Command Line" ; Expression = { $_.sec_CommandLine } },
-@{Name = "Parent Process Name" ; Expression = { $_.sec_ParentProcessName } } `
-| Export-Csv -Path ("C:\DesktopSupportTools\WMIUsage-$env:COMPUTERNAME $LogStartTime.csv").Replace(" ", "_") -NoTypeInformation -Force
-
-$CombinedObject | Select-Object -Property `
-@{Name = "Time Created"; Expression = { $_.sec_TimeCreated.ToString() } },
-@{Name = "Process ID"; Expression = { $_.ProcessID } },
-@{Name = "Process Name"; Expression = { If ($_.Sec_ProcessName.Length -ge 1) { $_.Sec_ProcessName } Else { $_.ProcessName } } },
-Operation,
-@{Name = "WMI Namespace"; Expression = { $_.Namespace } },
-@{Name = "WMI Query"; Expression = { $_.Query } },
-@{Name = "WMI Operation Start Time"; Expression = { $_.OperationStartTime } },
-@{Name = "WMI Operation Stop Time"; Expression = { $_.OperationStopTime } },
-@{Name = "WMI Operation Elapsed Time (ms)"; Expression = { $_.OperationElapsedTime } },
-@{Name = "Command Line" ; Expression = { $_.sec_CommandLine } },
-@{Name = "Parent Process Name" ; Expression = { $_.sec_ParentProcessName } } `
-| ConvertTo-Json | Out-File -FilePath ("C:\DesktopSupportTools\WMIUsage-$env:COMPUTERNAME $LogStartTime.json").Replace(" ", "_")
+Export-WmiUsageReport -CombinedObject $CombinedObject -LogStartTime $LogStartTime
