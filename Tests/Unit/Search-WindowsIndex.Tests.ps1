@@ -110,9 +110,14 @@ Describe 'Search-WindowsIndex' {
         { Search-WindowsIndex -Path 'C:\Docs' -Pattern $null } | Should -Throw
     }
 
-    It 'inserts the pattern as is, so a single quote ends the string in the query' {
+    It 'doubles a single quote in the pattern so the SQL literal stays intact' {
         $null = Search-WindowsIndex -Path 'C:\Docs' -Pattern "o'brien*"
-        $script:Query | Should -BeLike "*System.FileName LIKE 'o'brien%' AND*"
+        $script:Query | Should -BeLike "*System.FileName LIKE 'o''brien%' AND*"
+    }
+
+    It 'doubles a single quote in the path too' {
+        $null = Search-WindowsIndex -Path "C:\O'Brien" -Pattern 'report*'
+        $script:Query | Should -BeLike "*System.ItemPathDisplay LIKE 'C:\O''Brien\%'"
     }
 }
 

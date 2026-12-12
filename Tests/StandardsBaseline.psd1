@@ -452,7 +452,6 @@
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
-        'ParameterShadow' = 2
     }
     'Scripts/General/Set-ProperCase.ps1' = @{
         'KeywordCase' = 1

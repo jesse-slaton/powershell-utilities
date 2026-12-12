@@ -91,6 +91,15 @@ Describe 'Invoke-DloRestart' {
         $env:LOCALAPPDATA = $script:SavedLocalAppData
     }
 
+    It 'changes nothing under -WhatIf' {
+        Invoke-DloRestart -WhatIf
+        Should -Invoke Stop-Service -Times 0 -Exactly
+        Should -Invoke Invoke-DloProcessTerminate -Times 0 -Exactly
+        Should -Invoke Remove-Item -Times 0 -Exactly
+        Should -Invoke Start-Service -Times 0 -Exactly
+        Should -Invoke Start-Process -Times 0 -Exactly
+    }
+
     It 'gets the DLO change-journal service by name' {
         Invoke-DloRestart
         Should -Invoke Get-Service -Times 1 -Exactly -ParameterFilter { $Name -eq 'DLOChangeJournalSvc' }

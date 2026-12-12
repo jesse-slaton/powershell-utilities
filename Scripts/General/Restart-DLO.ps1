@@ -70,9 +70,20 @@ function Invoke-DloRestart {
 
     .DESCRIPTION
         Does the five steps listed in the help of the script, in that order.
+        Supports -WhatIf and -Confirm: the whole restart is one confirmed operation.
     #>
-    [CmdletBinding()]
+    [CmdletBinding(SupportsShouldProcess)]
     param ()
+
+    try {
+        if (-not $PSCmdlet.ShouldProcess('DLO', 'stop the service, end its processes, delete this user''s DLO settings and start it again')) {
+            return
+        }
+    } catch {
+        # A non-interactive -Confirm cannot prompt; report it and change nothing.
+        Write-Error -ErrorRecord $_
+        return
+    }
 
     $dloClientExe = 'DLOClientu.exe'
     $dloService = Get-Service -Name DLOChangeJournalSvc
@@ -92,6 +103,7 @@ function Invoke-DloRestart {
     EXTERMINATE -ProcessName $dloClientExe
 
     #Clean Out DLO User Settings
+    # pattern-ok: nested-confirm the whole restart is gated by the ShouldProcess at the top of Invoke-DloRestart
     Get-Item -Path "\\?\$Env:LOCALAPPDATA\*\DLO" | Remove-Item -Recurse -Force
 
     #Start DLO Service

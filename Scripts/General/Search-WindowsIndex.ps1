@@ -66,14 +66,18 @@ Function Search-WindowsIndex {
 
     if ($Path -eq "") { $Path = $PWD; }
 
-    $pattern = $pattern -replace "\*", "%"
-    $path = $path + "\%"
+    $likePattern = $Pattern -replace "\*", "%"
+    $likePath = $Path + "\%"
+    # ADODB has no parameter binding for the Windows Search provider, so a single quote in a
+    # value must be doubled to stay inside the SQL string literal.
+    $likePattern = $likePattern.Replace("'", "''")
+    $likePath = $likePath.Replace("'", "''")
 
     $con = New-Object -ComObject ADODB.Connection
     $rs = New-Object -ComObject ADODB.Recordset
 
     $con.Open("Provider=Search.CollatorDSO;Extended Properties='Application=Windows';")
-    $rs.Open("SELECT System.ItemPathDisplay FROM SYSTEMINDEX WHERE System.FileName LIKE '" + $pattern + "' AND System.ItemPathDisplay LIKE '" + $path + "'" , $con)
+    $rs.Open("SELECT System.ItemPathDisplay FROM SYSTEMINDEX WHERE System.FileName LIKE '" + $likePattern + "' AND System.ItemPathDisplay LIKE '" + $likePath + "'" , $con)
 
     While (-Not $rs.EOF) {
         $rs.Fields.Item("System.ItemPathDisplay").Value
