@@ -47,8 +47,8 @@ Function Search-WindowsIndex {
 
     .PARAMETER Pattern
         File name pattern. Each * is turned into the SQL LIKE wildcard %, so '*.log'
-        matches names ending in .log. The pattern is inserted into the query text
-        as is, so a single quote in it breaks the query.
+        matches names ending in .log. A single quote is doubled before the query is built,
+        so a name such as o'brien stays inside the SQL string literal.
 
     .EXAMPLE
         Search-WindowsIndex -Pattern '*.pdf'

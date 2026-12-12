@@ -32,7 +32,7 @@
     Uses the CIM cmdlets; runs on Windows PowerShell 5.1 and PowerShell 7.
 #>
 
-[CmdletBinding()]
+[CmdletBinding(SupportsShouldProcess)]
 param ()
 
 function Invoke-DloProcessTerminate {
