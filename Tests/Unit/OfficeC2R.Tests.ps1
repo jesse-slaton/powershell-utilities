@@ -175,48 +175,181 @@ Describe 'Get-Bitness' {
 
 Describe 'Get-OfficeC2RVersion' {
     BeforeAll {
-        # releaseDate in the list's own 'yyyy MMM dd' form; endOfSupportDate in ISO 8601,
-        # which ConvertFrom-Json types as [datetime] on PowerShell 7 but not on 5.1. The
-        # third entry has an ISO releaseDate, the form that broke ParseExact on 7.
-        $script:listJson = @'
-{ "data": [
-  { "version": "2408", "channel": "Current Channel", "build": "17928.20114", "fullBuild": "16.0.17928.20114", "releaseDate": "2024 Aug 27", "endOfSupportDate": "2025-02-11T00:00:00" },
-  { "version": "2402", "channel": "Semi-Annual Enterprise Channel", "build": "17328.20550", "fullBuild": "16.0.17328.20550", "releaseDate": "2024 Aug 13", "endOfSupportDate": "N/A" },
-  { "version": "2408", "channel": "Monthly Enterprise Channel", "build": "17928.20114", "fullBuild": "16.0.17928.20114", "releaseDate": "2024-09-10T00:00:00", "endOfSupportDate": "" }
-] }
-'@
+        # Builds one officeVersions entry in the shape of Microsoft's Office release feed
+        # (clients.config.office.net). The dates default to the feed's own form (ISO 8601, UTC).
+        function New-FeedEntry {
+            param(
+                [string]$Legacy = '16.0.17928.20114',
+                [string]$Release = '2408',
+                [string]$Build = '17928.20114',
+                $Available = '2024-08-27T07:00:00Z',
+                $EndOfSupport = '2025-02-11T08:00:00Z'
+            )
+            [ordered]@{
+                legacyVersion    = $Legacy
+                releaseVersion   = $Release
+                buildVersion     = $Build
+                availabilityDate = $Available
+                endOfSupportDate = $EndOfSupport
+                cdnBaseUrl       = 'https://officecdn.microsoft.com/pr/00000000-0000-0000-0000-000000000000'
+            }
+        }
+
+        function New-FeedGroup {
+            param([string]$ChannelId, [string]$Channel = $ChannelId, $Entries)
+            [ordered]@{
+                channelId      = $ChannelId
+                channel        = $Channel
+                alternateNames = @()
+                latestVersion  = '2408'
+                officeVersions = @($Entries)
+            }
+        }
+
+        function ConvertTo-FeedJson {
+            param($Groups)
+            ConvertTo-Json -InputObject @($Groups) -Depth 6
+        }
+
+        # A synthetic feed in the real shape: the installed build is in two channel groups, plus
+        # a near miss (same build number, different revision) and an unrelated group.
+        $script:RealFeed = ConvertTo-FeedJson @(
+            (New-FeedGroup -ChannelId 'Current' -Channel 'Current Channel' -Entries @(
+                (New-FeedEntry -Legacy '16.0.17928.20202' -Build '17928.20202' -Available '2024-09-03T07:00:00Z')
+                (New-FeedEntry)
+            ))
+            (New-FeedGroup -ChannelId 'MonthlyEnterprise' -Channel 'Monthly Enterprise Channel' -Entries @(
+                (New-FeedEntry -Available '2024-09-10T07:00:00Z' -EndOfSupport '2025-03-11T07:00:00Z')
+            ))
+            (New-FeedGroup -ChannelId 'SemiAnnual' -Channel 'Semi-Annual Enterprise Channel' -Entries @(
+                (New-FeedEntry -Legacy '16.0.17328.20550' -Release '2402' -Build '17328.20550')
+            ))
+        )
+        $script:FeedJson = $script:RealFeed
     }
 
     BeforeEach {
         Mock Get-OfficeC2RConfigurationValue -ModuleName OfficeC2R { @{ VersionToReport = '16.0.17928.20114' } }
-        Mock Invoke-WebRequest -ModuleName OfficeC2R { [pscustomobject]@{ Content = $script:listJson } }
+        Mock Invoke-WebRequest -ModuleName OfficeC2R { [pscustomobject]@{ Content = $script:FeedJson } }
+        $script:FeedJson = $script:RealFeed
     }
 
-    It 'outputs one typed object per entry matching the installed build' {
+    It 'outputs the five typed properties for each group that lists the installed build' {
         $result = @(Get-OfficeC2RVersion)
         $result.Count | Should -Be 2
+        $result[0].Version | Should -BeOfType [string]
         $result[0].Version | Should -Be '2408'
         $result[0].Channel | Should -Be 'Current Channel'
         $result[0].Build | Should -BeOfType [version]
         $result[0].Build | Should -Be ([version]'17928.20114')
         $result[0].ReleaseDate | Should -BeOfType [datetime]
-        $result[0].ReleaseDate.Date | Should -Be ([datetime]'2024-08-27')
+        $result[0].ReleaseDate | Should -Be ([datetime]::new(2024, 8, 27, 0, 0, 0, [System.DateTimeKind]::Utc))
+        $result[0].EndOfSupportDate | Should -BeOfType [datetime]
+        $result[0].EndOfSupportDate | Should -Be ([datetime]::new(2025, 2, 11, 0, 0, 0, [System.DateTimeKind]::Utc))
         $result[1].Channel | Should -Be 'Monthly Enterprise Channel'
-        Should -Invoke Invoke-WebRequest -ModuleName OfficeC2R -Times 1 -Exactly -ParameterFilter { $Uri -match 'office365versions\.com/api/getjson\?name=all' }
+        $result[1].ReleaseDate.Date | Should -Be ([datetime]'2024-09-10')
+        $result[0].PSObject.Properties.Name | Should -Be @('Version', 'Channel', 'Build', 'ReleaseDate', 'EndOfSupportDate')
+        Should -Invoke Invoke-WebRequest -ModuleName OfficeC2R -Times 1 -Exactly -ParameterFilter {
+            $Uri -eq 'https://clients.config.office.net/releases/v1.0/OfficeReleases' -and $TimeoutSec -eq 30
+        }
     }
 
-    It 'types ISO 8601 dates as [datetime] on every edition and keeps other text' {
+    It 'does not match a near-miss build in the same group' {
         $result = @(Get-OfficeC2RVersion)
-        $result[0].EndOfSupportDate | Should -BeOfType [datetime]
-        $result[0].EndOfSupportDate.Date | Should -Be ([datetime]'2025-02-11')
-        $result[1].ReleaseDate | Should -BeOfType [datetime]
-        $result[1].ReleaseDate.Date | Should -Be ([datetime]'2024-09-10')
-        $result[1].EndOfSupportDate | Should -BeNullOrEmpty
+        $result.Build | Should -Not -Contain ([version]'17928.20202')
+    }
+
+    It 'outputs one object when only one group lists the build' {
+        Mock Get-OfficeC2RConfigurationValue -ModuleName OfficeC2R { @{ VersionToReport = '16.0.17328.20550' } }
+        $result = @(Get-OfficeC2RVersion)
+        $result.Count | Should -Be 1
+        $result[0].Version | Should -Be '2402'
+        $result[0].Channel | Should -Be 'Semi-Annual Enterprise Channel'
+    }
+
+    It 'works for a feed of one group with one entry' {
+        $script:FeedJson = ConvertTo-FeedJson @((New-FeedGroup -ChannelId 'Current' -Entries @((New-FeedEntry))))
+        $result = @(Get-OfficeC2RVersion)
+        $result.Count | Should -Be 1
+        $result[0].Channel | Should -Be 'Current Channel'
     }
 
     It 'outputs nothing when no entry matches' {
         Mock Get-OfficeC2RConfigurationValue -ModuleName OfficeC2R { @{ VersionToReport = '16.0.1.1' } }
         Get-OfficeC2RVersion | Should -BeNullOrEmpty
+    }
+
+    It 'accepts a group with an empty officeVersions list' {
+        $script:FeedJson = ConvertTo-FeedJson @(
+            (New-FeedGroup -ChannelId 'Current' -Entries @())
+            (New-FeedGroup -ChannelId 'SemiAnnual' -Entries @((New-FeedEntry)))
+        )
+        $result = @(Get-OfficeC2RVersion)
+        $result.Count | Should -Be 1
+        $result[0].Channel | Should -Be 'Semi-Annual Enterprise Channel'
+    }
+
+    It 'rejects officeVersions that is not an array' {
+        $script:FeedJson = '[{"channelId":"Current","channel":"Current Channel","officeVersions":{"legacyVersion":"16.0.17928.20114"}}]'
+        { Get-OfficeC2RVersion } | Should -Throw '*not an array*'
+    }
+
+    It 'rejects a feed whose root is an object' {
+        $script:FeedJson = '{"channelId":"Current","officeVersions":[]}'
+        { Get-OfficeC2RVersion } | Should -Throw '*not a JSON array*'
+    }
+
+    It 'takes the UTC calendar date of <Case>' -ForEach @(
+        @{ Case = 'a time just before UTC midnight'; Value = '2024-08-27T23:59:59Z'; Expected = '2024-08-27' }
+        @{ Case = 'a time just after UTC midnight'; Value = '2024-08-28T00:00:01Z'; Expected = '2024-08-28' }
+        @{ Case = 'a time with an offset that crosses midnight in UTC'; Value = '2024-08-27T20:00:00-07:00'; Expected = '2024-08-28' }
+        @{ Case = 'a time with no offset (read as UTC)'; Value = '2024-08-27T23:30:00'; Expected = '2024-08-27' }
+    ) {
+        $script:FeedJson = ConvertTo-FeedJson @((New-FeedGroup -ChannelId 'Current' -Entries @((New-FeedEntry -Available $Value -EndOfSupport $Value))))
+        $result = @(Get-OfficeC2RVersion)
+        $result[0].ReleaseDate | Should -Be ([datetime]::new(([datetime]$Expected).Year, ([datetime]$Expected).Month, ([datetime]$Expected).Day, 0, 0, 0, [System.DateTimeKind]::Utc))
+        $result[0].EndOfSupportDate.Date | Should -Be ([datetime]$Expected)
+    }
+
+    It 'outputs an empty string for an end of support that is <Case>' -ForEach @(
+        @{ Case = 'the year-one sentinel'; Value = '0001-01-01T00:00:00Z' }
+        @{ Case = 'null'; Value = $null }
+        @{ Case = 'empty'; Value = '' }
+    ) {
+        $script:FeedJson = ConvertTo-FeedJson @((New-FeedGroup -ChannelId 'Current' -Entries @((New-FeedEntry -EndOfSupport $Value))))
+        $result = @(Get-OfficeC2RVersion)
+        $result[0].EndOfSupportDate | Should -BeOfType [string]
+        $result[0].EndOfSupportDate | Should -BeExactly ''
+    }
+
+    It 'labels a channelId it does not know with the group channel code' {
+        $script:FeedJson = ConvertTo-FeedJson @((New-FeedGroup -ChannelId 'FutureChannel' -Channel 'Future Channel' -Entries @((New-FeedEntry))))
+        (Get-OfficeC2RVersion).Channel | Should -Be 'Future Channel'
+    }
+
+    It 'falls back to the channelId when an unknown group has no channel code' {
+        $script:FeedJson = '[{"channelId":"FutureChannel","officeVersions":[{"legacyVersion":"16.0.17928.20114","releaseVersion":"2408","buildVersion":"17928.20114","availabilityDate":"2024-08-27T07:00:00Z"}]}]'
+        (Get-OfficeC2RVersion).Channel | Should -Be 'FutureChannel'
+    }
+
+    It 'throws when a matching entry has <Case>' -ForEach @(
+        @{ Case = 'no releaseVersion'; Release = $null; Build = '17928.20114'; Pattern = '*no releaseVersion*' }
+        @{ Case = 'an empty releaseVersion'; Release = ''; Build = '17928.20114'; Pattern = '*no releaseVersion*' }
+        @{ Case = 'a buildVersion that is not a version'; Release = '2408'; Build = 'garbage'; Pattern = '*not a version*' }
+    ) {
+        $script:FeedJson = ConvertTo-FeedJson @((New-FeedGroup -ChannelId 'Current' -Entries @((New-FeedEntry -Release $Release -Build $Build))))
+        { Get-OfficeC2RVersion } | Should -Throw $Pattern
+    }
+
+    It 'throws when the feed is <Case>' -ForEach @(
+        @{ Case = 'not valid JSON'; Json = '<html>gateway error</html>'; Pattern = '*not valid JSON*' }
+        @{ Case = 'an empty array'; Json = '[]'; Pattern = '*no channel groups*' }
+        @{ Case = 'a group without channelId'; Json = '[{"officeVersions":[]}]'; Pattern = '*without a channelId*' }
+        @{ Case = 'a group without officeVersions'; Json = '[{"channelId":"Current"}]'; Pattern = '*without officeVersions*' }
+        @{ Case = 'an entry without legacyVersion'; Json = '[{"channelId":"Current","officeVersions":[{"releaseVersion":"2408"}]}]'; Pattern = '*without legacyVersion*' }
+    ) {
+        $script:FeedJson = $Json
+        { Get-OfficeC2RVersion } | Should -Throw $Pattern
     }
 
     It 'writes an error and downloads nothing when <Case>' -ForEach @(
@@ -240,7 +373,7 @@ Describe 'Get-OfficeC2RVersion' {
         Should -Invoke Invoke-WebRequest -ModuleName OfficeC2R -Times 0 -Exactly
     }
 
-    It 'throws when the download fails' {
+    It 'throws when the request fails' {
         Mock Invoke-WebRequest -ModuleName OfficeC2R { throw 'no network' }
         { Get-OfficeC2RVersion } | Should -Throw '*no network*'
     }
