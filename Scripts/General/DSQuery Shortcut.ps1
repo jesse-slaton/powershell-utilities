@@ -9,9 +9,10 @@
     "Manage Distribution Lists.lnk" in both places. Each shortcut runs
     %SYSTEMROOT%\System32\rundll32.exe with the arguments "dsquery,OpenQueryWindow"
     (the Find Users, Contacts, and Groups dialog) and uses icon 74 of
-    c:\windows\system32\imageres.dll. The name, target, arguments and icon are set in
-    variables at the top of the script. If saving a shortcut fails, the error record is
-    written to the output; otherwise the script produces no output.
+    c:\windows\system32\imageres.dll. The name, target, arguments and icon are the defaults of
+    the parameters of Install-DistributionListShortcut, the function that does the work. If saving a
+    shortcut fails, the error record is written to the output; otherwise the script produces no
+    output.
 
 .EXAMPLE
     & '.\DSQuery Shortcut.ps1'
@@ -27,38 +28,66 @@
     feature removed on Windows Server 2025, build 26100.33828.
 #>
 
-###Customize These Variables###
-#Shortcut Program Path.  Environmental Variables Are allowed.
-$Program = "%SYSTEMROOT%\System32\rundll32.exe"
-#Shortcut Argument. Leave blank double quotes ("") If none are required.
-$Arguments = " dsquery,OpenQueryWindow"
-#Shortcut Icon.  Note that the .ico, .icl, .exe, or .dll must be in the %PATH%, otherwise you must explicity define the path.
-$Icon = "c:\windows\system32\imageres.dll,74"
-#Name of the shortcut.  Spaces are allowed.
-$ShortcutName = "Manage Distribution Lists"
-###DO NOT MODIFY!###
-$PubDesktop = "$env:PUBLIC" + "\Desktop"
-$StartMenuPath = "$env:ProgramData" + "\Microsoft\Windows\Start Menu\Programs"
-$OldIcons = @("$PubDesktop\$ShortcutName.lnk", "$StartMenuPath\$ShortcutName.lnk", `
-        "$StartMenuPath\DSQuery.lnk", "$PubDesktop\DSQuery.lnk")
+[CmdletBinding()]
+param ()
 
-#Remove Existing Icons
-ForEach ($OldIcon in $OldIcons) { Remove-Item -Force -Path $OldIcon -EA SilentlyContinue }
+function Install-DistributionListShortcut {
+    <#
+    .SYNOPSIS
+        Replaces the old DSQuery shortcuts with all-users shortcuts that open the Active Directory Find dialog.
 
-$WshShell = New-Object -comObject WScript.Shell
+    .DESCRIPTION
+        Deletes the old shortcuts from the Public desktop and the all-users Start Menu, then
+        creates the shortcut in both places. A shortcut that fails to save is written to the
+        output as an error record; otherwise nothing is output.
 
-#Create All User Desktop Shortcut
-$DShortcut = $WshShell.CreateShortcut("$PubDesktop\$ShortcutName.lnk")
-$DShortcut.TargetPath = "$Program"
-$DShortcut.Arguments = "$Arguments"
-$DShortcut.IconLocation = "$Icon"
-Try { $DShortcut.Save() }
-Catch { $_ }
+    .PARAMETER Program
+        Shortcut program path. Environment variables are allowed.
 
-#Create All User Start Menu Shortcut
-$SShortcut = $WshShell.CreateShortcut("$StartMenuPath\$ShortcutName.lnk")
-$SShortcut.TargetPath = "$Program"
-$SShortcut.Arguments = "$Arguments"
-$SShortcut.IconLocation = "$Icon"
-Try { $SShortcut.Save() }
-Catch { $_ }
+    .PARAMETER Arguments
+        Shortcut arguments. Use an empty string when none are needed.
+
+    .PARAMETER Icon
+        Shortcut icon: a .ico, .icl, .exe or .dll that is on the PATH or given by full path,
+        and an icon index.
+
+    .PARAMETER ShortcutName
+        Name of the shortcut, without .lnk. Spaces are allowed.
+    #>
+    [CmdletBinding()]
+    param (
+        [string]$Program = '%SYSTEMROOT%\System32\rundll32.exe',
+        [string]$Arguments = ' dsquery,OpenQueryWindow',
+        [string]$Icon = 'c:\windows\system32\imageres.dll,74',
+        [string]$ShortcutName = 'Manage Distribution Lists'
+    )
+
+    $pubDesktop = "$env:PUBLIC" + '\Desktop'
+    $startMenuPath = "$env:ProgramData" + '\Microsoft\Windows\Start Menu\Programs'
+    $oldIcons = @("$pubDesktop\$ShortcutName.lnk", "$startMenuPath\$ShortcutName.lnk",
+        "$startMenuPath\DSQuery.lnk", "$pubDesktop\DSQuery.lnk")
+
+    #Remove Existing Icons
+    # An old icon that is not there is the normal case, so a failed delete is not an error.
+    ForEach ($oldIcon in $oldIcons) { Remove-Item -Force -LiteralPath $oldIcon -ErrorAction SilentlyContinue }
+
+    $wshShell = New-Object -ComObject WScript.Shell
+
+    #Create All User Desktop Shortcut
+    $dShortcut = $wshShell.CreateShortcut("$pubDesktop\$ShortcutName.lnk")
+    $dShortcut.TargetPath = "$Program"
+    $dShortcut.Arguments = "$Arguments"
+    $dShortcut.IconLocation = "$Icon"
+    Try { $dShortcut.Save() }
+    Catch { $_ }
+
+    #Create All User Start Menu Shortcut
+    $sShortcut = $wshShell.CreateShortcut("$startMenuPath\$ShortcutName.lnk")
+    $sShortcut.TargetPath = "$Program"
+    $sShortcut.Arguments = "$Arguments"
+    $sShortcut.IconLocation = "$Icon"
+    Try { $sShortcut.Save() }
+    Catch { $_ }
+}
+
+Install-DistributionListShortcut

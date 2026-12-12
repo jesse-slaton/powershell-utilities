@@ -72,7 +72,7 @@ Function Get-Weather {
     $url = "https://api.openweathermap.org/data/2.5/weather?zip=$($ZipCode),$($Country)&appid=$($ApiToken)&units=$($units)"
 
     Try {
-        $Webrequest = Invoke-WebRequest -Uri $url -Method Get -ErrorAction Stop
+        $Webrequest = Invoke-WebRequest -Uri $url -Method Get -TimeoutSec 60 -ErrorAction Stop
 
         if ($Webrequest.StatusCode -eq 200) {
 
