@@ -432,7 +432,6 @@
         'MissingRequires' = 1
         'MissingStrictMode' = 1
         'ScriptShouldProcess' = 1
-        'SilentPreference' = 1
     }
     'Scripts/General/Restart-DLO.ps1' = @{
         'KeywordCase' = 3

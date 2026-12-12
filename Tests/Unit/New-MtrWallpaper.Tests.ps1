@@ -17,7 +17,7 @@ Describe 'New-MtrWallpaper' {
 
         # Nothing here touches a disk: the file commands are mocked, and the settings file is
         # written to a StringWriter that stands in for XmlTextWriter's file argument.
-        Mock Get-Item { if ($script:Leftovers -contains $Path) { [pscustomobject]@{ FullName = $Path } } }
+        Mock Get-Item { if ($script:Leftovers -contains $LiteralPath) { [pscustomobject]@{ FullName = $Path } } }
         Mock Remove-Item { }
         Mock Get-ChildItem { $script:Images }
         Mock Get-Random { $InputObject | Select-Object -Last 1 }
@@ -30,7 +30,7 @@ Describe 'New-MtrWallpaper' {
 
     It 'lists the .jpg files of the Wallpapers folder under the given root' {
         New-MtrWallpaper -ThisRoot $script:Root
-        Should -Invoke Get-ChildItem -Times 1 -Exactly -ParameterFilter { $Path -eq 'C:\Mtr\LocalState\Wallpapers' -and $Filter -eq '*.jpg' }
+        Should -Invoke Get-ChildItem -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq 'C:\Mtr\LocalState\Wallpapers' -and $Filter -eq '*.jpg' }
     }
 
     It 'chooses the wallpaper at random from the images found' {
@@ -41,7 +41,7 @@ Describe 'New-MtrWallpaper' {
     It 'copies the chosen image to wallpaper.jpg in the root, under that generic name' {
         New-MtrWallpaper -ThisRoot $script:Root
         Should -Invoke Copy-Item -Times 1 -Exactly -ParameterFilter {
-            $Path -eq 'C:\Mtr\LocalState\Wallpapers\forest.jpg' -and $Destination -eq 'C:\Mtr\LocalState\wallpaper.jpg'
+            $LiteralPath -eq 'C:\Mtr\LocalState\Wallpapers\forest.jpg' -and $Destination -eq 'C:\Mtr\LocalState\wallpaper.jpg'
         }
     }
 
@@ -71,8 +71,8 @@ Describe 'New-MtrWallpaper' {
     It 'deletes a wallpaper.jpg and a SkypeSettings.xml left from the last run' {
         $script:Leftovers = @('C:\Mtr\LocalState\wallpaper.jpg', 'C:\Mtr\LocalState\SkypeSettings.xml')
         New-MtrWallpaper -ThisRoot $script:Root
-        Should -Invoke Remove-Item -Times 1 -Exactly -ParameterFilter { $Path -eq 'C:\Mtr\LocalState\wallpaper.jpg' -and $Force }
-        Should -Invoke Remove-Item -Times 1 -Exactly -ParameterFilter { $Path -eq 'C:\Mtr\LocalState\SkypeSettings.xml' -and $Force }
+        Should -Invoke Remove-Item -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq 'C:\Mtr\LocalState\wallpaper.jpg' -and $Force }
+        Should -Invoke Remove-Item -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq 'C:\Mtr\LocalState\SkypeSettings.xml' -and $Force }
     }
 
     It 'deletes only the leftover that exists' {
@@ -95,17 +95,24 @@ Describe 'New-MtrWallpaper' {
     It 'writes nothing new, but still clears the leftovers, when Wallpapers holds no .jpg' {
         $script:Images = @()
         $script:Leftovers = @('C:\Mtr\LocalState\wallpaper.jpg', 'C:\Mtr\LocalState\SkypeSettings.xml')
-        Mock Get-Random { }
         New-MtrWallpaper -ThisRoot $script:Root
         Should -Invoke Remove-Item -Times 2 -Exactly
+        Should -Invoke Get-Random -Times 0 -Exactly
         Should -Invoke Copy-Item -Times 0 -Exactly
         Should -Invoke New-Object -Times 0 -Exactly -ParameterFilter { $TypeName -eq 'System.XMl.XmlTextWriter' }
+    }
+
+    It 'changes nothing under -WhatIf' {
+        New-MtrWallpaper -ThisRoot $script:Root -WhatIf
+        Should -Invoke Remove-Item -Times 0 -Exactly
+        Should -Invoke Copy-Item -Times 0 -Exactly
+        Should -Invoke New-Object -Times 0 -Exactly
     }
 
     It 'defaults to the LocalState folder of the Skype account''s Microsoft.SkypeRoomSystem package' {
         New-MtrWallpaper
         Should -Invoke Get-ChildItem -Times 1 -Exactly -ParameterFilter {
-            $Path -eq 'C:\Users\Skype\AppData\Local\Packages\Microsoft.SkypeRoomSystem_8wekyb3d8bbwe\LocalState\Wallpapers'
+            $LiteralPath -eq 'C:\Users\Skype\AppData\Local\Packages\Microsoft.SkypeRoomSystem_8wekyb3d8bbwe\LocalState\Wallpapers'
         }
     }
 }
