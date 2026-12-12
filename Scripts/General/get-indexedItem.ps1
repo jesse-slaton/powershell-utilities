@@ -183,7 +183,7 @@ Function Get-IndexedItem {
 
     #If a path was given add SCOPE or DIRECTORY to WHERE depending on whether -recurse was specified.
     if ($path) {
-        if ($path -notmatch "\w{4}:") { = $path = "file:" + (resolve-path -path $path).providerPath }  # Path has to be in the form "file:C:/users"
+        if ($path -notmatch "\w{4}:") { $path = "file:" + (resolve-path -path $path).providerPath }  # Path has to be in the form "file:C:/users"
         $path = $path -replace "\\", "/"
         if ($sql -notmatch "WHERE\s$") { $sql += " AND " }                       #If the SQL statement doesn't end with "WHERE", add "AND"
         if ($recurse) { $sql += " SCOPE = '$path' " }     #INDEX uses SCOPE <folder> for recursive search,

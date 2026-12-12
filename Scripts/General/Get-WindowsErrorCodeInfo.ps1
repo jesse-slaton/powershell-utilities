@@ -77,7 +77,7 @@ Function Get-WindowsErrorCodeInfo {
             If ($LocalJSONFilePath) {
                 $JSON = Get-Content .\ErrorCodes.json -Raw | ConvertFrom-Json
             } ElseIf ($GithubJSONUrl) {
-                $JSON = (Invoke-WebRequest -Uri $GithubJSONUrl).content | ConvertFrom-Json
+                $JSON = (Invoke-WebRequest -Uri $GithubJSONUrl -TimeoutSec 60).content | ConvertFrom-Json
             }
         } Catch {
             "Something went wrong! please try running the script again."
