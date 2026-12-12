@@ -1,0 +1,113 @@
+Set-StrictMode -Version 3.0
+BeforeAll {
+    Import-Module "$PSScriptRoot/../TestHelpers.psm1" -Force
+    $script:ScriptPath = Resolve-ScriptUnderTest -Name $PSCommandPath
+    . (Get-ScriptFunctionDefinition -Path $script:ScriptPath)
+
+    $script:ErrorList = @(
+        @{ exitCode = 5; name = 'ERROR_ACCESS_DENIED'; description = 'Access is denied.' }
+        @{ exitCode = 1603; name = 'ERROR_INSTALL_FAILURE'; description = 'Fatal error during installation.' }
+        @{ exitCode = 1618; name = 'ERROR_INSTALL_ALREADY_RUNNING'; description = 'Another installation is already in progress.' }
+    ) | ForEach-Object { [pscustomobject]$_ }
+    $script:ErrorJson = $script:ErrorList | ConvertTo-Json -Compress
+}
+
+Describe 'Get-WindowsErrorCodeInfo' {
+    BeforeEach {
+        Mock Invoke-WebRequest { [pscustomobject]@{ Content = $script:ErrorJson } }
+        Mock Get-Content { $script:ErrorJson }
+    }
+
+    Context 'downloading the list' {
+        It 'downloads the default gist when no source is given' {
+            $null = Get-WindowsErrorCodeInfo -ExitCode 5
+            Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter {
+                $Uri -like 'https://gist.githubusercontent.com/*/WindowsErrorCode.JSON'
+            }
+            Should -Invoke Get-Content -Times 0 -Exactly
+        }
+
+        It 'downloads the URL given in -GithubJSONUrl' {
+            $null = Get-WindowsErrorCodeInfo -ExitCode 5 -GithubJSONUrl 'https://example.test/codes.json'
+            Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $Uri -eq 'https://example.test/codes.json' }
+        }
+
+        It 'sets a 60-second timeout on the download' {
+            $null = Get-WindowsErrorCodeInfo -ExitCode 5
+            Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $TimeoutSec -eq 60 }
+        }
+
+        It 'downloads once for a whole pipeline of codes' {
+            $null = 1603, 1618 | Get-WindowsErrorCodeInfo
+            Should -Invoke Invoke-WebRequest -Times 1 -Exactly
+        }
+    }
+
+    Context 'reading the local list' {
+        It 'reads .\ErrorCodes.json instead of downloading when -LocalJSONFilePath is set' {
+            $null = Get-WindowsErrorCodeInfo -ExitCode 5 -LocalJSONFilePath 'yes'
+            Should -Invoke Get-Content -Times 1 -Exactly -ParameterFilter { $Path -eq '.\ErrorCodes.json' -and $Raw }
+            Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+        }
+
+        It 'ignores the value of -LocalJSONFilePath: it only selects the local file' {
+            $null = Get-WindowsErrorCodeInfo -ExitCode 5 -LocalJSONFilePath 'C:\elsewhere\other.json'
+            Should -Invoke Get-Content -Times 1 -Exactly -ParameterFilter { $Path -eq '.\ErrorCodes.json' }
+        }
+
+        It 'returns the entries of the local list' {
+            (Get-WindowsErrorCodeInfo -ExitCode 1603 -LocalJSONFilePath 'yes').name | Should -Be 'ERROR_INSTALL_FAILURE'
+        }
+    }
+
+    Context 'the lookup' {
+        It 'returns the entry whose exitCode equals -ExitCode' {
+            $result = @(Get-WindowsErrorCodeInfo -ExitCode 1603)
+            $result.Count | Should -Be 1
+            $result[0].name | Should -Be 'ERROR_INSTALL_FAILURE'
+            $result[0].description | Should -Be 'Fatal error during installation.'
+        }
+
+        It 'returns nothing for a code that is not in the list' {
+            @(Get-WindowsErrorCodeInfo -ExitCode 99999) | Should -BeNullOrEmpty
+        }
+
+        It 'returns every entry when no -ExitCode is given' {
+            @(Get-WindowsErrorCodeInfo).Count | Should -Be 3
+        }
+
+        It 'returns every entry when -ExitCode is empty' {
+            @(Get-WindowsErrorCodeInfo -ExitCode '').Count | Should -Be 3
+        }
+
+        It 'looks up each code of a pipeline' {
+            $result = @(1603, 1618 | Get-WindowsErrorCodeInfo)
+            $result.name | Should -Be @('ERROR_INSTALL_FAILURE', 'ERROR_INSTALL_ALREADY_RUNNING')
+        }
+    }
+
+    Context 'when the list cannot be loaded' {
+        It 'outputs the apology string when the download throws' {
+            Mock Invoke-WebRequest { throw 'name resolution failed' }
+            $output = @(Get-WindowsErrorCodeInfo -ExitCode 5 2>$null)
+            $output[0] | Should -Be 'Something went wrong! please try running the script again.'
+        }
+
+        It 'outputs the apology string when the local file is missing' {
+            Mock Get-Content { throw 'Cannot find path' }
+            $output = @(Get-WindowsErrorCodeInfo -ExitCode 5 -LocalJSONFilePath 'yes' 2>$null)
+            $output[0] | Should -Be 'Something went wrong! please try running the script again.'
+        }
+    }
+}
+
+Describe 'Get-WindowsErrorCodeInfo.ps1' {
+    BeforeAll {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
+        $script:Top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
+    }
+
+    It 'only defines Get-WindowsErrorCodeInfo and runs nothing else' {
+        $script:Top | Should -BeNullOrEmpty
+    }
+}

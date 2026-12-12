@@ -17,6 +17,9 @@
     .\ScriptName.ps1
 #>
 
+[CmdletBinding()]
+param ()
+
 # Define the CreateLogsPath function to create and compress the Logs directory
 Function CreateLogsPath {
     Param (
@@ -35,15 +38,25 @@ Function CreateLogsPath {
     $Null = Invoke-CimMethod -Query $EscapedWQL -Namespace root/CIMV2 -MethodName Compress
 }
 
-# Initialize the SupportPath variable
-$SupportPath = "C:\Support"
+function Initialize-SupportPath {
+    <#
+    .SYNOPSIS
+        Creates the Support folder and its compressed Logs subfolder when they are missing.
+    #>
+    [CmdletBinding()]
+    param (
+        [string]$SupportPath = 'C:\Support'
+    )
 
-# Check if the Support directory exists and create it if necessary
-If (-not (Test-Path -Path $SupportPath)) {
-    $Null = New-Item -ItemType Directory -Path $SupportPath
+    # Check if the Support directory exists and create it if necessary
+    If (-not (Test-Path -Path $SupportPath)) {
+        $Null = New-Item -ItemType Directory -Path $SupportPath
+    }
+
+    # Check if the Logs directory exists, and create and compress it if necessary
+    If (-not (Test-Path -Path "$SupportPath\Logs")) {
+        CreateLogsPath -SupportPath $SupportPath
+    }
 }
 
-# Check if the Logs directory exists, and create and compress it if necessary
-If (-not (Test-Path -Path "$SupportPath\Logs")) {
-    CreateLogsPath -SupportPath $SupportPath
-}
+Initialize-SupportPath

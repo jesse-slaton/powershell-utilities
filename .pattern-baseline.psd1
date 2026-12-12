@@ -73,21 +73,12 @@
     'Scripts/General/CreateSupportPath.ps1' = @{
         'literal-path' = 2
     }
-    'Scripts/General/DSQuery Shortcut.ps1' = @{
-        'literal-path' = 1
-    }
     'Scripts/General/Get-COMObject.ps1' = @{
         'literal-path' = 1
         'silentlycontinue-comment' = 1
     }
     'Scripts/General/get-indexedItem.ps1' = @{
         'silentlycontinue-comment' = 2
-    }
-    'Scripts/General/Get-Weather.ps1' = @{
-        'web-timeout' = 1
-    }
-    'Scripts/General/Get-WindowsErrorCodeInfo.ps1' = @{
-        'web-timeout' = 1
     }
     'Scripts/General/New-MtrWallpaper.ps1' = @{
         'literal-path' = 3
