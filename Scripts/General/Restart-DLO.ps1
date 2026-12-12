@@ -32,12 +32,25 @@
     Uses the CIM cmdlets; runs on Windows PowerShell 5.1 and PowerShell 7.
 #>
 
-$DLOClientEXE = 'DLOClientu.exe'
-$DLOService = Get-Service -Name DLOChangeJournalSvc
-$DLOServiceEXE = 'DLOChangeLogSvcu.exe'
-$DLOClient = Get-Item "$env:Systemdrive\Program Files*\*\*DLO\DLO\DloClientu.exe" | `
-        Sort-Object VersionInfo -Descending | Select-Object -First 1
-$DLOClientArguments = '-u'
+[CmdletBinding()]
+param ()
+
+function Invoke-DloProcessTerminate {
+    <#
+    .SYNOPSIS
+        Terminates one process through Win32_Process.Terminate.
+
+    .DESCRIPTION
+        The CIM call lives in its own function so tests can replace it: on Windows the real
+        Invoke-CimMethod requires a CimInstance, which cannot be mocked with a plain object,
+        while this wrapper takes the process untyped.
+    #>
+    [cmdletbinding()]
+    param(
+        $Process
+    )
+    Invoke-CimMethod -InputObject $Process -MethodName Terminate
+}
 
 Function EXTERMINATE {
     [cmdletbinding()]
@@ -46,25 +59,46 @@ Function EXTERMINATE {
     )
     $Processes = Get-CimInstance -ClassName Win32_Process -Filter "name='$ProcessName'"
     foreach ($process in $processes) {
-        Invoke-CimMethod -InputObject $process -MethodName Terminate
+        Invoke-DloProcessTerminate -Process $process
     }
 }
 
-#Stop DLO Service
-Try {
-    $DLOService | Stop-Service -Force -ErrorAction Stop
-} Catch {
-    EXTERMINATE -ProcessName $DLOServiceEXE
+function Invoke-DloRestart {
+    <#
+    .SYNOPSIS
+        Stops DLO, deletes the current user's DLO settings and starts DLO again.
+
+    .DESCRIPTION
+        Does the five steps listed in the help of the script, in that order.
+    #>
+    [CmdletBinding()]
+    param ()
+
+    $dloClientExe = 'DLOClientu.exe'
+    $dloService = Get-Service -Name DLOChangeJournalSvc
+    $dloServiceExe = 'DLOChangeLogSvcu.exe'
+    $dloClient = Get-Item "$env:Systemdrive\Program Files*\*\*DLO\DLO\DloClientu.exe" | `
+            Sort-Object VersionInfo -Descending | Select-Object -First 1
+    $dloClientArguments = '-u'
+
+    #Stop DLO Service
+    Try {
+        Stop-Service -Name 'DLOChangeJournalSvc' -Force -ErrorAction Stop
+    } Catch {
+        EXTERMINATE -ProcessName $dloServiceExe
+    }
+
+    #Stop DLO Client
+    EXTERMINATE -ProcessName $dloClientExe
+
+    #Clean Out DLO User Settings
+    Get-Item -Path "\\?\$Env:LOCALAPPDATA\*\DLO" | Remove-Item -Recurse -Force
+
+    #Start DLO Service
+    Start-Service -Name 'DLOChangeJournalSvc'
+
+    #Start DLO Client
+    Start-Process -FilePath $dloClient -ArgumentList $dloClientArguments
 }
 
-#Stop DLO Client
-EXTERMINATE -ProcessName $DLOClientEXE
-
-#Clean Out DLO User Settings
-Get-Item -Path "\\?\$Env:LOCALAPPDATA\*\DLO" | Remove-Item -Recurse -Force
-
-#Start DLO Service
-$DLOService | Start-Service
-
-#Start DLO Client
-Start-Process -FilePath $DLOClient -ArgumentList $DLOClientArguments
+Invoke-DloRestart

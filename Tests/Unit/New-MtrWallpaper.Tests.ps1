@@ -1,0 +1,123 @@
+Set-StrictMode -Version 3.0
+BeforeAll {
+    Import-Module "$PSScriptRoot/../TestHelpers.psm1" -Force
+    $script:ScriptPath = Resolve-ScriptUnderTest -Name $PSCommandPath
+    . (Get-ScriptFunctionDefinition -Path $script:ScriptPath)
+    $script:Root = 'C:\Mtr\LocalState'
+}
+
+Describe 'New-MtrWallpaper' {
+    BeforeEach {
+        $script:XmlText = [System.IO.StringWriter]::new()
+        $script:Images = @(
+            [pscustomobject]@{ Name = 'beach.jpg' }
+            [pscustomobject]@{ Name = 'forest.jpg' }
+        )
+        $script:Leftovers = @()
+
+        # Nothing here touches a disk: the file commands are mocked, and the settings file is
+        # written to a StringWriter that stands in for XmlTextWriter's file argument.
+        Mock Get-Item { if ($script:Leftovers -contains $Path) { [pscustomobject]@{ FullName = $Path } } }
+        Mock Remove-Item { }
+        Mock Get-ChildItem { $script:Images }
+        Mock Get-Random { $InputObject | Select-Object -Last 1 }
+        Mock Copy-Item { }
+        Mock New-Object {
+            $writer = [System.Xml.XmlTextWriter]::new($script:XmlText)
+            $writer
+        } -ParameterFilter { $TypeName -eq 'System.XMl.XmlTextWriter' }
+    }
+
+    It 'lists the .jpg files of the Wallpapers folder under the given root' {
+        New-MtrWallpaper -ThisRoot $script:Root
+        Should -Invoke Get-ChildItem -Times 1 -Exactly -ParameterFilter { $Path -eq 'C:\Mtr\LocalState\Wallpapers' -and $Filter -eq '*.jpg' }
+    }
+
+    It 'chooses the wallpaper at random from the images found' {
+        New-MtrWallpaper -ThisRoot $script:Root
+        Should -Invoke Get-Random -Times 1 -Exactly -ParameterFilter { @($InputObject).Count -eq 2 }
+    }
+
+    It 'copies the chosen image to wallpaper.jpg in the root, under that generic name' {
+        New-MtrWallpaper -ThisRoot $script:Root
+        Should -Invoke Copy-Item -Times 1 -Exactly -ParameterFilter {
+            $Path -eq 'C:\Mtr\LocalState\Wallpapers\forest.jpg' -and $Destination -eq 'C:\Mtr\LocalState\wallpaper.jpg'
+        }
+    }
+
+    It 'writes SkypeSettings.xml in the root' {
+        New-MtrWallpaper -ThisRoot $script:Root
+        Should -Invoke New-Object -Times 1 -Exactly -ParameterFilter {
+            $TypeName -eq 'System.XMl.XmlTextWriter' -and $ArgumentList[0] -eq 'C:\Mtr\LocalState\SkypeSettings.xml'
+        }
+    }
+
+    It 'writes settings that select the Custom theme with wallpaper.jpg and a grey colour' {
+        New-MtrWallpaper -ThisRoot $script:Root
+        $xml = [xml]$script:XmlText.ToString()
+        $theming = $xml.SkypeSettings.Theming
+        $theming.ThemeName | Should -Be 'Custom'
+        $theming.CustomThemeImageUrl | Should -Be 'wallpaper.jpg'
+        $theming.CustomThemeColor.RedComponent | Should -Be '100'
+        $theming.CustomThemeColor.GreenComponent | Should -Be '100'
+        $theming.CustomThemeColor.BlueComponent | Should -Be '100'
+    }
+
+    It 'indents the settings file with tabs' {
+        New-MtrWallpaper -ThisRoot $script:Root
+        $script:XmlText.ToString() | Should -Match "(?m)^\t<Theming>"
+    }
+
+    It 'deletes a wallpaper.jpg and a SkypeSettings.xml left from the last run' {
+        $script:Leftovers = @('C:\Mtr\LocalState\wallpaper.jpg', 'C:\Mtr\LocalState\SkypeSettings.xml')
+        New-MtrWallpaper -ThisRoot $script:Root
+        Should -Invoke Remove-Item -Times 1 -Exactly -ParameterFilter { $Path -eq 'C:\Mtr\LocalState\wallpaper.jpg' -and $Force }
+        Should -Invoke Remove-Item -Times 1 -Exactly -ParameterFilter { $Path -eq 'C:\Mtr\LocalState\SkypeSettings.xml' -and $Force }
+    }
+
+    It 'deletes only the leftover that exists' {
+        $script:Leftovers = @('C:\Mtr\LocalState\wallpaper.jpg')
+        New-MtrWallpaper -ThisRoot $script:Root
+        Should -Invoke Remove-Item -Times 1 -Exactly
+    }
+
+    It 'deletes nothing when no leftover exists' {
+        New-MtrWallpaper -ThisRoot $script:Root
+        Should -Invoke Remove-Item -Times 0 -Exactly
+    }
+
+    It 'reports the chosen image on the verbose stream and writes no output' {
+        $output = New-MtrWallpaper -ThisRoot $script:Root -Verbose 4>&1
+        @($output | Where-Object { $_ -isnot [System.Management.Automation.VerboseRecord] }) | Should -BeNullOrEmpty
+        @($output).Message | Should -Contain 'Chosen wallpaper is C:\Mtr\LocalState\Wallpapers\forest.jpg'
+    }
+
+    It 'writes nothing new, but still clears the leftovers, when Wallpapers holds no .jpg' {
+        $script:Images = @()
+        $script:Leftovers = @('C:\Mtr\LocalState\wallpaper.jpg', 'C:\Mtr\LocalState\SkypeSettings.xml')
+        Mock Get-Random { }
+        New-MtrWallpaper -ThisRoot $script:Root
+        Should -Invoke Remove-Item -Times 2 -Exactly
+        Should -Invoke Copy-Item -Times 0 -Exactly
+        Should -Invoke New-Object -Times 0 -Exactly -ParameterFilter { $TypeName -eq 'System.XMl.XmlTextWriter' }
+    }
+
+    It 'defaults to the LocalState folder of the Skype account''s Microsoft.SkypeRoomSystem package' {
+        New-MtrWallpaper
+        Should -Invoke Get-ChildItem -Times 1 -Exactly -ParameterFilter {
+            $Path -eq 'C:\Users\Skype\AppData\Local\Packages\Microsoft.SkypeRoomSystem_8wekyb3d8bbwe\LocalState\Wallpapers'
+        }
+    }
+}
+
+Describe 'New-MtrWallpaper.ps1' {
+    BeforeAll {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
+        $script:Top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
+    }
+
+    It 'ends by running New-MtrWallpaper once with no arguments' {
+        $script:Top.Count | Should -Be 1
+        "$($script:Top[0])" | Should -BeExactly 'New-MtrWallpaper'
+    }
+}
