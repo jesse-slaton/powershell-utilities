@@ -272,20 +272,18 @@ Describe 'Reset-AclInheritance on a real Windows folder' -Skip:(-not $script:OnW
         $folder = Join-Path -Path $TestDrive -ChildPath 'acl-reset'
         $null = [System.IO.Directory]::CreateDirectory($folder)
         try {
+            # The two Authenticated Users (AU) entries are the pair a folder gets from the root of C:. With
+            # RemoveAccessRule they left one entry that granted only Synchronize. $TestDrive does not
+            # inherit them, so they are set here.
             $acl = Get-Acl -LiteralPath $folder
-            $acl.SetAccessRuleProtection($true, $true)
-            $extraRule = [System.Security.AccessControl.FileSystemAccessRule]::new(
-                [System.Security.Principal.SecurityIdentifier]::new('S-1-1-0'),
-                [System.Security.AccessControl.FileSystemRights]::FullControl,
-                [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit',
-                [System.Security.AccessControl.PropagationFlags]::None,
-                [System.Security.AccessControl.AccessControlType]::Allow)
-            $acl.AddAccessRule($extraRule)
+            $acl.SetSecurityDescriptorSddlForm(
+                'D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x1301bf;;;AU)(A;OICIIO;SDGXGWGR;;;AU)(A;OICI;FA;;;WD)',
+                [System.Security.AccessControl.AccessControlSections]::Access)
             Set-Acl -LiteralPath $folder -AclObject $acl
 
             $before = Get-Acl -LiteralPath $folder
             $before.AreAccessRulesProtected | Should -BeTrue
-            @($before.GetAccessRules($true, $false, [System.Security.Principal.SecurityIdentifier])).Count | Should -BeGreaterThan 1
+            @($before.GetAccessRules($true, $false, [System.Security.Principal.SecurityIdentifier])).Count | Should -Be 5
 
             Reset-AclInheritance -Path $folder -Confirm:$false
 
