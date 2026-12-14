@@ -80,8 +80,9 @@ Describe 'Test-ConsoleNeeded' {
         @{ Name = 'a Medium confirm preference'; Confirm = 'Medium'; WhatIf = $false; Expected = $true }
         @{ Name = '-WhatIf'; Confirm = 'High'; WhatIf = $true; Expected = $true }
     ) {
-        $ConfirmPreference = $Confirm
-        $WhatIfPreference = $WhatIf
+        # These switches stop Set-Variable from obeying the preference being set.
+        Set-Variable -Name ConfirmPreference -Value $Confirm -WhatIf:$false -Confirm:$false
+        Set-Variable -Name WhatIfPreference -Value $WhatIf -WhatIf:$false -Confirm:$false
         Test-ConsoleNeeded | Should -Be $Expected
     }
 }
