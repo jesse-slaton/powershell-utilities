@@ -152,6 +152,41 @@ Describe 'Invoke-DloRestart' {
     }
 }
 
+Describe 'Invoke-DloRestart -Confirm' {
+    It 'asks once under -Confirm, and the answer <Answer> gives: <Expected>' -ForEach @(
+        @{ Answer = 'N'; Expected = '' }
+        @{ Answer = 'Y'; Expected = 'stop-service,terminate,remove-item,start-service,start-process' }
+    ) {
+        $child = Join-Path -Path $TestDrive -ChildPath "confirm-$Answer.ps1"
+        Set-Content -LiteralPath $child -Value @'
+param($Helpers, $Script)
+Import-Module $Helpers
+. (Get-ScriptFunctionDefinition -Path $Script)
+$env:SystemDrive = 'C:'
+$env:LOCALAPPDATA = 'C:\Users\jo\AppData\Local'
+function Get-Service { [CmdletBinding()] param($Name) [pscustomobject]@{ Name = $Name } }
+function Stop-Service { [CmdletBinding(SupportsShouldProcess)] param($Name, [switch]$Force) if ($PSCmdlet.ShouldProcess($Name)) { 'CALL:stop-service' } }
+function Start-Service { [CmdletBinding(SupportsShouldProcess)] param($Name) if ($PSCmdlet.ShouldProcess($Name)) { 'CALL:start-service' } }
+function Get-CimInstance { [CmdletBinding()] param($ClassName, $Filter) if ($Filter -eq "name='DLOClientu.exe'") { [pscustomobject]@{ ProcessId = 11 } } }
+function Invoke-CimMethod { [CmdletBinding(SupportsShouldProcess)] param($InputObject, $MethodName) if ($PSCmdlet.ShouldProcess($MethodName)) { 'CALL:terminate' } }
+function Get-Item {
+    [CmdletBinding()]
+    param($Path)
+    $item = [pscustomobject]@{ FullName = 'C:\Program Files\Veritas\DLO\DloClientu.exe'; VersionInfo = '20.1' }
+    $item | Add-Member -MemberType ScriptMethod -Name ToString -Value { $this.FullName } -Force
+    $item
+}
+function Remove-Item { [CmdletBinding(SupportsShouldProcess)] param([Parameter(ValueFromPipeline)]$InputObject, [switch]$Recurse, [switch]$Force) process { if ($PSCmdlet.ShouldProcess('remove-item')) { 'CALL:remove-item' } } }
+function Start-Process { [CmdletBinding(SupportsShouldProcess)] param($FilePath, $ArgumentList) if ($PSCmdlet.ShouldProcess('start-process')) { 'CALL:start-process' } }
+Invoke-DloRestart -Confirm
+'@
+        $shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+        $output = @($Answer, 'N', 'N', 'N' | & $shell -NoProfile -File $child "$PSScriptRoot/../TestHelpers.psm1" $script:ScriptPath) -join "`n"
+        # Only the first answer can be yes, so a second prompt would drop a call from this list.
+        ([regex]::Matches($output, 'CALL:([\w-]+)') | ForEach-Object { $_.Groups[1].Value }) -join ',' | Should -Be $Expected
+    }
+}
+
 Describe 'Restart-DLO.ps1' {
     BeforeAll {
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)

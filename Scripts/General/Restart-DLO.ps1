@@ -1,3 +1,5 @@
+#Requires -Version 7.0
+
 <#
 .SYNOPSIS
     Restarts the DLO (Desktop and Laptop Option) backup client and clears the current user's DLO settings.
@@ -18,6 +20,8 @@
 
     Terminate calls write their result objects to the output.
 
+    Supports -WhatIf and -Confirm: the whole restart is one confirmed operation.
+
 .EXAMPLE
     .\Restart-DLO.ps1
 
@@ -29,11 +33,13 @@
     DLO client installed (Get-Service writes an error if DLOChangeJournalSvc does not
     exist).
     Deletes user settings, so run it as the user whose DLO profile should be reset.
-    Uses the CIM cmdlets; runs on Windows PowerShell 5.1 and PowerShell 7.
+    Uses the CIM cmdlets; requires PowerShell 7.
 #>
 
 [CmdletBinding(SupportsShouldProcess)]
 param ()
+
+Set-StrictMode -Version 3.0
 
 function Invoke-DloProcessTerminate {
     <#
@@ -49,7 +55,7 @@ function Invoke-DloProcessTerminate {
     param(
         $Process
     )
-    Invoke-CimMethod -InputObject $Process -MethodName Terminate
+    Invoke-CimMethod -InputObject $Process -MethodName Terminate -Confirm:$false
 }
 
 Function EXTERMINATE {
@@ -94,7 +100,7 @@ function Invoke-DloRestart {
 
     #Stop DLO Service
     Try {
-        Stop-Service -Name 'DLOChangeJournalSvc' -Force -ErrorAction Stop
+        Stop-Service -Name 'DLOChangeJournalSvc' -Force -ErrorAction Stop -Confirm:$false
     } Catch {
         EXTERMINATE -ProcessName $dloServiceExe
     }
@@ -104,13 +110,13 @@ function Invoke-DloRestart {
 
     #Clean Out DLO User Settings
     # pattern-ok: nested-confirm the whole restart is gated by the ShouldProcess at the top of Invoke-DloRestart
-    Get-Item -Path "\\?\$Env:LOCALAPPDATA\*\DLO" | Remove-Item -Recurse -Force
+    Get-Item -Path "\\?\$Env:LOCALAPPDATA\*\DLO" | Remove-Item -Recurse -Force -Confirm:$false
 
     #Start DLO Service
-    Start-Service -Name 'DLOChangeJournalSvc'
+    Start-Service -Name 'DLOChangeJournalSvc' -Confirm:$false
 
     #Start DLO Client
-    Start-Process -FilePath $dloClient -ArgumentList $dloClientArguments
+    Start-Process -FilePath $dloClient -ArgumentList $dloClientArguments -Confirm:$false
 }
 
 Invoke-DloRestart

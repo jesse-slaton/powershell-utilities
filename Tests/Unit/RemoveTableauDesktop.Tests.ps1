@@ -114,6 +114,33 @@ Describe 'Remove-TableauDesktop' {
     }
 }
 
+Describe 'Remove-TableauDesktop -Confirm' {
+    It 'asks once under -Confirm, and the answer <Answer> gives: <Expected>' -ForEach @(
+        @{ Answer = 'N'; Expected = '' }
+        @{ Answer = 'Y'; Expected = 'start-process' }
+    ) {
+        $child = Join-Path -Path $TestDrive -ChildPath "confirm-$Answer.ps1"
+        Set-Content -LiteralPath $child -Value @'
+param($Helpers, $Script)
+Import-Module $Helpers
+. (Get-ScriptFunctionDefinition -Path $Script)
+function Start-Process {
+    [CmdletBinding(SupportsShouldProcess)]
+    param($FilePath, $ArgumentList, $WindowStyle, [switch]$Wait, [switch]$PassThru)
+    if ($PSCmdlet.ShouldProcess($FilePath)) {
+        [Console]::WriteLine('CALL:start-process')
+        [pscustomobject]@{ ExitCode = 0 }
+    }
+}
+Remove-TableauDesktop -UninstallString 'C:\Program Files\Tableau\uninstall.exe' -Confirm
+'@
+        $shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+        $output = @($Answer, 'N', 'N', 'N' | & $shell -NoProfile -File $child "$PSScriptRoot/../TestHelpers.psm1" $script:ScriptPath) -join "`n"
+        # Only the first answer can be yes, so a second prompt would drop a call from this list.
+        ([regex]::Matches($output, 'CALL:([\w-]+)') | ForEach-Object { $_.Groups[1].Value }) -join ',' | Should -Be $Expected
+    }
+}
+
 Describe 'RemoveTableauDesktop.ps1' {
     BeforeAll {
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
