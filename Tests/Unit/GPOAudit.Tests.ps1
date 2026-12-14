@@ -132,6 +132,38 @@ Describe 'Export-GPOAudit' {
         $script:Reported[0].Path | Should -BeExactly ([System.IO.Path]::Combine($script:Output, "$Name.html"))
     }
 
+    It 'cuts long names to fit a Windows path, keeps the id and keeps them apart' {
+        $long = 'x' * 255
+        Mock Get-GPO {
+            @(
+                [pscustomobject]@{ Id = $script:Guid1; DisplayName = $long }
+                [pscustomobject]@{ Id = $script:Guid2; DisplayName = $long }
+            )
+        }
+
+        Export-GPOAudit -OutputPath $script:Output
+
+        $script:Reported.Count | Should -Be 2
+        $script:Reported[0].Path | Should -BeLike "*xxx {$($script:Guid1)}.html"
+        $script:Reported[1].Path | Should -BeLike "*xxx {$($script:Guid2)}.html"
+        foreach ($path in $script:Reported.Path) {
+            $path.Length | Should -Be 259
+        }
+    }
+
+    It 'cuts a name only when the path would be too long: <Length> characters' -ForEach @(
+        @{ Length = 241; Cut = $false }
+        @{ Length = 242; Cut = $true }
+    ) {
+        $name = 'x' * $Length
+        Mock Get-GPO { @([pscustomobject]@{ Id = $script:Guid1; DisplayName = $name }) }
+
+        Export-GPOAudit
+
+        $script:Reported[0].Path.EndsWith("{$($script:Guid1)}.html") | Should -Be $Cut
+        $script:Reported[0].Path.Length | Should -BeLessOrEqual 259
+    }
+
     It 'gives every GPO its own file when a GPO is named like one with an id appended: <Order>' -ForEach @(
         @{ Order = 'changed name first'; Reverse = $false }
         @{ Order = 'literal name first'; Reverse = $true }

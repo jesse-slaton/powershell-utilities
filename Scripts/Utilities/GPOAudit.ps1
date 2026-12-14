@@ -10,10 +10,11 @@
 
     Characters that are invalid in Windows file names (< > : " / \ | ? * and control
     characters 0-31) are replaced with '_', and a name that Windows reserves for a device,
-    such as CON or LPT1, gets a '_' prefix. When this changes a name, or when
-    an earlier GPO already has the file name (compared without case), the GPO id is appended
-    as ' {<gpo id>}' before .html. A report that fails is reported as a non-terminating
-    error naming the GPO, and the remaining GPOs are still exported.
+    such as CON or LPT1, gets a '_' prefix. A name too long for a Windows path is cut. When
+    this changes a name, or when an earlier GPO already has the file name (compared without
+    case), the GPO id is appended as ' {<gpo id>}' before .html. A report that fails is
+    reported as a non-terminating error naming the GPO, and the remaining GPOs are still
+    exported.
 
     Supports -WhatIf and -Confirm: the whole export is one confirmed operation.
 
@@ -41,6 +42,23 @@ param (
 )
 
 Set-StrictMode -Version 3.0
+
+function Get-ShortenedName {
+    <#
+    .SYNOPSIS
+        Returns Name plus Suffix, cutting the end of Name so the result fits in MaxLength.
+    #>
+    [CmdletBinding()]
+    param (
+        [string]$Name,
+        [string]$Suffix,
+        [int]$MaxLength
+    )
+
+    # Keep the suffix whole, even in a folder whose path leaves no room for the name.
+    $room = [Math]::Max(0, $MaxLength - $Suffix.Length)
+    $Name.Substring(0, [Math]::Min($Name.Length, $room)) + $Suffix
+}
 
 function Export-GPOAudit {
     <#
@@ -79,15 +97,21 @@ function Export-GPOAudit {
     $invalidChars = '[<>:"/\\|?*\x00-\x1F]'
     # Reserved with or without an extension, so 'CON.policy' counts too.
     $reservedName = '^(CON|PRN|AUX|NUL|COM[1-9\u00B9\u00B2\u00B3]|LPT[1-9\u00B9\u00B2\u00B3])\s*(\.|$)'
+    # Get-GPOReport runs in Windows PowerShell, which allows 259 characters for the whole path.
+    # A file name alone can have 255. Both counts include the separator or '.html'.
+    $maxLength = [Math]::Min(255, 259 - $OutputPath.Length - 1) - '.html'.Length
     $usedNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($gpo in (Get-GPO -All)) {
         $displayName = [string]$gpo.DisplayName
         $safeName = $displayName -replace $invalidChars, '_'
         if ($safeName -match $reservedName) { $safeName = "_$safeName" }
-        $baseName = if ($safeName -cne $displayName) { "$safeName {$($gpo.Id)}" } else { $safeName }
+        $idSuffix = " {$($gpo.Id)}"
+        $suffix = if ($safeName -cne $displayName -or $safeName.Length -gt $maxLength) { $idSuffix } else { '' }
+        $baseName = Get-ShortenedName -Name $safeName -Suffix $suffix -MaxLength $maxLength
         # Reserve the final name: another GPO can be named like one with an id appended.
         while (-not $usedNames.Add($baseName)) {
-            $baseName = "$baseName {$($gpo.Id)}"
+            $suffix += $idSuffix
+            $baseName = Get-ShortenedName -Name $safeName -Suffix $suffix -MaxLength $maxLength
         }
         $fileName = "$baseName.html"
         $reportPath = [System.IO.Path]::Combine($OutputPath, $fileName)
