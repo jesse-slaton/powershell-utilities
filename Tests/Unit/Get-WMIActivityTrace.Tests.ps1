@@ -3,6 +3,8 @@ BeforeAll {
     Import-Module "$PSScriptRoot/../TestHelpers.psm1" -Force
     Register-CommandStub -Name Join-Object -Parameter Left, Right, LeftJoinProperty, RightJoinProperty, LeftProperties, RightProperties, Prefix, Type
     Register-CommandStub -Name Get-WinEvent -Parameter FilterHashtable -Switch Oldest
+    # Install-PSResource is missing from PowerShell 7 before 7.4, so stand it in for the mocks.
+    Register-CommandStub -Name Install-PSResource -Parameter Name, Repository -Switch TrustRepository, AcceptLicense, Confirm
     $script:ScriptPath = Resolve-ScriptUnderTest -Name $PSCommandPath
     . (Get-ScriptFunctionDefinition -Path $script:ScriptPath)
 
@@ -38,7 +40,7 @@ BeforeAll {
 }
 
 AfterAll {
-    Remove-CommandStub -Name Join-Object, Get-WinEvent
+    Remove-CommandStub -Name Join-Object, Get-WinEvent, Install-PSResource
 }
 
 Describe 'Get-ProcessFileName' {
@@ -298,5 +300,35 @@ Describe 'Invoke-WmiActivityTrace' {
         Should -Invoke Start-Sleep -Times 0 -Exactly
         Should -Invoke Get-WinEvent -Times 0 -Exactly
         Should -Invoke Join-Object -Times 0 -Exactly
+    }
+
+    It 'asks once under -Confirm, and the answer <Answer> runs: <Expected>' -ForEach @(
+        @{ Answer = 'N'; Expected = '' }
+        @{ Answer = 'Y'; Expected = 'install,log,log,registry,audit,audit,sleep,log,audit,audit,read,read,join' }
+    ) {
+        # A child process reads the answer from standard input, so the real prompt is used.
+        # Install-PSResource and New-ItemProperty support ShouldProcess here as the real ones
+        # do, so a missing -Confirm:$false would ask again. Nothing real is called.
+        $child = Join-Path -Path $TestDrive -ChildPath 'confirm.ps1'
+        Set-Content -LiteralPath $child -Value @'
+param($Helpers, $Script)
+Import-Module $Helpers
+. (Get-ScriptFunctionDefinition -Path $Script)
+function Add-Type { }
+function Get-Item { 'key' }
+function Get-Process { [pscustomobject]@{ Name = 'a.exe'; Id = 1; Path = 'C:\missing\a.exe'; PriorityClass = 'Idle' } }
+function Install-PSResource { [CmdletBinding(SupportsShouldProcess)] param($Name, $Repository, [switch]$TrustRepository, [switch]$AcceptLicense) if ($PSCmdlet.ShouldProcess($Name)) { Write-Host 'CALL:install' } }
+function New-ItemProperty { [CmdletBinding(SupportsShouldProcess)] param([Parameter(ValueFromPipeline)]$Key, $Name, $Value, $PropertyType, [switch]$Force) process { if ($PSCmdlet.ShouldProcess($Name)) { Write-Host 'CALL:registry' } } }
+function wevtutil { Write-Host 'CALL:log' }
+function auditpol.exe { Write-Host 'CALL:audit' }
+function Start-Sleep { Write-Host 'CALL:sleep' }
+function Get-WinEvent { Write-Host 'CALL:read' }
+function Join-Object { Write-Host 'CALL:join' }
+Invoke-WmiActivityTrace -Confirm
+'@
+        $shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+        $output = @($Answer, 'N', 'N', 'N' | & $shell -NoProfile -File $child "$PSScriptRoot/../TestHelpers.psm1" $script:ScriptPath) -join "`n"
+        [regex]::Matches($output, 'Performing the operation').Count | Should -Be 1
+        ([regex]::Matches($output, 'CALL:(\w+)') | ForEach-Object { $_.Groups[1].Value }) -join ',' | Should -Be $Expected
     }
 }
