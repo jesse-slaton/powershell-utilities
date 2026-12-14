@@ -1,4 +1,6 @@
-﻿<#
+﻿#Requires -Version 7.0
+
+<#
 .SYNOPSIS
     Defines Update-Modules, a function that updates installed PowerShell Gallery modules and removes older versions.
 
@@ -38,9 +40,27 @@
     Update-Modules requires administrator rights, PowerShellGet (Get-InstalledModule,
     Find-Module, Update-Module) and internet access to the PowerShell Gallery. Only
     modules installed with Install-Module are processed.
+
+    Under pwsh, PowerShellGet works on the PowerShell 7 module folders, so it does not
+    see or update modules installed for Windows PowerShell.
 #>
 
 # The comment-based help above describes this script, not the function below.
+function Test-IsAdministrator {
+    <#
+    .SYNOPSIS
+        Returns whether the current session is elevated.
+
+    .DESCRIPTION
+        Wrapped in its own function so tests can mock it; the Windows principal check
+        cannot run on a non-Windows host.
+    #>
+    [CmdletBinding()]
+    param ()
+
+    ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole] 'Administrator')
+}
+
 function Update-Modules {
     param (
         [switch]$AllowPrerelease,
@@ -50,7 +70,7 @@ function Update-Modules {
 
     # Test admin privileges without using -Requires RunAsAdministrator,
     # which causes a nasty error message, if trying to load the function within a PS profile but without admin privileges
-    if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]"Administrator")) {
+    if (-not (Test-IsAdministrator)) {
         Write-Warning ("Function {0} needs admin privileges. Break now." -f $MyInvocation.MyCommand)
         return
     }
@@ -89,7 +109,7 @@ function Update-Modules {
                 Update-Module -Name $Module.Name -AllowPrerelease:$AllowPrerelease -AcceptLicense -Scope:AllUsers -Force:$True -ErrorAction Stop -WhatIf:$WhatIf.IsPresent
             }
         } catch {
-            Write-Host ("{0$CounterLength} Error updating module {1}!" -f ' ', $Module.Name) -ForegroundColor Red
+            Write-Host ("{0,$CounterLength} Error updating module {1}!" -f ' ', $Module.Name) -ForegroundColor Red
         }
 
         # Retrieve newest version number and remove old(er) version(s) if any

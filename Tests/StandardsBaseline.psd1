@@ -578,17 +578,11 @@
     }
     'Scripts/System/RemoveWSUSSettings.ps1' = @{
         'FileName' = 1
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-        'ScriptShouldProcess' = 1
-        'SilentPreference' = 2
     }
     'Scripts/System/Reset-AclInheritance.ps1' = @{
         'KeywordCase' = 1
         'LocalCasing' = 2
         'MissingParamBlock' = 1
-        'MissingRequires' = 1
         'MissingStrictMode' = 1
     }
     'Scripts/System/ResetDisplay.ps1' = @{
@@ -604,7 +598,6 @@
         'KeywordCase' = 1
         'LocalCasing' = 14
         'MissingParamBlock' = 1
-        'MissingRequires' = 1
         'MissingStrictMode' = 1
         'PositionalArgument' = 1
         'PowerShellGetV2' = 2
