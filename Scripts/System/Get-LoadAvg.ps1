@@ -137,8 +137,11 @@ function Get-ComputerLoadAverage {
     $reachableComputers | ForEach-Object -Parallel {
         $sample = [scriptblock]::Create($using:SamplingDefinition)
         # relative-import-ok: $sample is a recreated script block, not a path
-        $average = & $sample $_
-        Write-Output -InputObject @("$_,", $average)
+        [pscustomobject]@{ ComputerName = $_; Average = & $sample $_ }
+    } | ForEach-Object {
+        # Split each pair here, not in the parallel block, where two computers could interleave.
+        "$($_.ComputerName),"
+        $_.Average
     }
 }
 

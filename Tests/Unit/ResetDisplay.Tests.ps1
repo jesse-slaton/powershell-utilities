@@ -59,4 +59,27 @@ Describe 'Reset-Display' {
         Should -Invoke Enable-PnpDevice -Times 0 -Exactly
         Should -Invoke Start-Sleep -Times 0 -Exactly
     }
+
+    It 'asks once under -Confirm, and the answer <Answer> gives: <Expected>' -ForEach @(
+        @{ Answer = 'N'; Expected = '' }
+        @{ Answer = 'Y'; Expected = 'disable,enable' }
+    ) {
+        # A child process reads the answer from standard input, so the real prompt is used.
+        # The stand-ins support ShouldProcess, so a missing -Confirm:$false would ask again.
+        $child = Join-Path -Path $TestDrive -ChildPath 'confirm.ps1'
+        Set-Content -LiteralPath $child -Value @'
+param($Helpers, $Script)
+Import-Module $Helpers
+. (Get-ScriptFunctionDefinition -Path $Script)
+function Get-CimInstance { [pscustomobject]@{ DeviceID = 'MONITOR\ABC'; Service = 'monitor' } }
+function Start-Sleep { }
+function Disable-PnpDevice { [CmdletBinding(SupportsShouldProcess)] param($InstanceId) if ($PSCmdlet.ShouldProcess($InstanceId)) { 'CALL:disable' } }
+function Enable-PnpDevice { [CmdletBinding(SupportsShouldProcess)] param($InstanceId) if ($PSCmdlet.ShouldProcess($InstanceId)) { 'CALL:enable' } }
+Reset-Display -Confirm
+'@
+        $shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+        $output = @($Answer, 'N', 'N', 'N' | & $shell -NoProfile -File $child "$PSScriptRoot/../TestHelpers.psm1" $script:ScriptPath) -join "`n"
+        [regex]::Matches($output, 'Performing the operation').Count | Should -Be 1
+        ([regex]::Matches($output, 'CALL:(\w+)') | ForEach-Object { $_.Groups[1].Value }) -join ',' | Should -Be $Expected
+    }
 }

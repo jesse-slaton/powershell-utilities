@@ -87,8 +87,30 @@ Describe 'Get-ComputerLoadAverage' {
         $result[1] | Should -Be 42
     }
 
-    It 'requires the ComputerNameFilter parameter' {
-        (Get-Command -Name Get-ComputerLoadAverage).Parameters['ComputerNameFilter'].Attributes |
+    It 'keeps each average next to its computer when samples finish at the same time' {
+        Mock Get-ADComputer { 1..100 | ForEach-Object { [pscustomobject]@{ DNSHostName = "$_" } } }
+        Mock Resolve-DnsName { [pscustomobject]@{ Name = $Name } }
+        # The barrier releases five samples (the default throttle) at once, so their output
+        # races. The timeout only stops a hang if a runspace never arrives.
+        [AppDomain]::CurrentDomain.SetData('LoadAvgBarrier', [System.Threading.Barrier]::new(5))
+        $sampling = 'param($c) $null = [AppDomain]::CurrentDomain.GetData("LoadAvgBarrier").SignalAndWait(2000); [int]$c'
+        try {
+            $result = @(Get-ComputerLoadAverage -ComputerNameFilter 'x' -ReachabilityDefinition 'param($c) $true' -SamplingDefinition $sampling)
+        } finally {
+            [AppDomain]::CurrentDomain.SetData('LoadAvgBarrier', $null)
+        }
+        $result.Count | Should -Be 200
+        for ($i = 0; $i -lt $result.Count; $i += 2) {
+            $result[$i] | Should -Be "$($result[$i + 1]),"
+        }
+    }
+
+    It 'requires -ComputerNameFilter on the <Target>' -ForEach @(
+        @{ Target = 'function' }
+        @{ Target = 'script' }
+    ) {
+        $command = Get-Command -Name $(if ($Target -eq 'script') { $script:ScriptPath } else { 'Get-ComputerLoadAverage' })
+        $command.Parameters['ComputerNameFilter'].Attributes |
             Where-Object { $_ -is [System.Management.Automation.ParameterAttribute] } |
             ForEach-Object { $_.Mandatory } | Should -BeTrue
     }
