@@ -1,0 +1,125 @@
+Set-StrictMode -Version 3.0
+BeforeAll {
+    Import-Module "$PSScriptRoot/../TestHelpers.psm1" -Force
+    Register-CommandStub -Name Get-Service -Parameter Name
+    Register-CommandStub -Name Set-Service -Parameter Name, StartupType, Status
+    $script:ScriptPath = Resolve-ScriptUnderTest -Name $PSCommandPath
+    . (Get-ScriptFunctionDefinition -Path $script:ScriptPath)
+    # A function shadows netsh.exe during command lookup, so netsh never runs.
+    function global:netsh {
+        $global:WiredLanTestNetshArgs = @($args)
+        $global:WiredLanTestNetshOutput
+    }
+    $global:WiredLanTestNetshArgs = @()
+    $global:WiredLanTestNetshOutput = @()
+    $script:NetshProfiles = @(
+        ''
+        'Profile on interface Ethernet:'
+        'Applied: Yes'
+        'Profile version            : 1'
+        '    Type                    : 802.1X'
+        'AutoConfig Version         : 1.0'
+        '802.1x                     : Enabled'
+        'Enforced 802.1x            : No'
+        'EAP type                   : Microsoft: Protected EAP (EAP-MSCHAP v2)'
+        '802.1X auth credential     : User'
+        'Cache user information     : Yes'
+        ''
+        'Profile on interface Ethernet 2:'
+        'Applied: No'
+        'Profile version            : 1'
+        '    Type                    : 802.1X'
+        'AutoConfig Version         : 1.0'
+        '802.1x                     : Enabled'
+        'Enforced 802.1x            : Yes'
+        'EAP type                   : None'
+        '802.1X auth credential     : Computer'
+        'Cache user information     : No'
+        ''
+    )
+}
+AfterAll {
+    Remove-CommandStub -Name Get-Service, Set-Service
+    Remove-Item -LiteralPath 'Function:\netsh'
+    Remove-Variable -Name WiredLanTestNetshArgs, WiredLanTestNetshOutput -Scope Global
+}
+Describe 'ConvertFrom-NetshProfiles' {
+    It 'parses real multi-line netsh output with blank lines into one object per profile' {
+        Set-StrictMode -Version 3.0
+        $profiles = @(ConvertFrom-NetshProfiles -Profiles $script:NetshProfiles)
+        $profiles.Count | Should -Be 2
+        $profiles[0].ProfileOnInterface | Should -BeExactly 'Ethernet:'
+        $profiles[0].Type | Should -BeExactly '802.1X'
+        $profiles[0].Enabled802_1x | Should -BeExactly 'Enabled'
+        $profiles[0].Enforced802_1x | Should -BeExactly 'No'
+        $profiles[0].EAPType | Should -BeExactly 'Microsoft: Protected EAP (EAP-MSCHAP v2)'
+        $profiles[0].AuthCredential802_1x | Should -BeExactly 'User'
+        $profiles[1].Enforced802_1x | Should -BeExactly 'Yes'
+    }
+    It 'accepts an empty collection and blank lines' {
+        @(ConvertFrom-NetshProfiles -Profiles @()) | Should -BeNullOrEmpty
+        @(ConvertFrom-NetshProfiles -Profiles @('', '   ', '')) | Should -BeNullOrEmpty
+    }
+}
+Describe 'Get-WiredLANProfile' {
+    BeforeEach {
+        $script:ServiceStatus = 'Running'
+        $script:Calls = [System.Collections.Generic.List[string]]::new()
+        Mock Get-Service { $script:Calls.Add('get'); [pscustomobject]@{ Status = $script:ServiceStatus } }
+        Mock Set-Service { $script:Calls.Add('set') }
+        $global:WiredLanTestNetshOutput = $script:NetshProfiles
+        $global:WiredLanTestNetshArgs = @()
+    }
+    It 'reads dot3svc and outputs the first profile as seven pipe-separated fields' {
+        $line = @(Get-WiredLANProfile)
+        $line.Count | Should -Be 1
+        $line[0] | Should -BeExactly 'Ethernet:|802.1X|Enabled|No|Microsoft: Protected EAP (EAP-MSCHAP v2)|User|Running'
+        Should -Invoke Get-Service -Times 1 -Exactly -ParameterFilter { $Name -eq 'dot3svc' }
+        Should -Invoke Set-Service -Times 0 -Exactly
+        $global:WiredLanTestNetshArgs | Should -Be @('lan', 'show', 'profiles')
+    }
+    It 'starts dot3svc when stopped, without error, and reports the status read before the start' {
+        $script:ServiceStatus = 'Stopped'
+        $line = @(Get-WiredLANProfile -ErrorAction Stop)
+        $line | Should -Be @('Ethernet:|802.1X|Enabled|No|Microsoft: Protected EAP (EAP-MSCHAP v2)|User|Stopped')
+        Should -Invoke Set-Service -Times 1 -Exactly -ParameterFilter {
+            $Name -eq 'dot3svc' -and "$StartupType" -eq 'Automatic' -and "$Status" -eq 'Running'
+        }
+        ($script:Calls -join ',') | Should -Be 'get,set'
+    }
+    It 'changes nothing under -WhatIf when dot3svc is stopped' {
+        $script:ServiceStatus = 'Stopped'
+        $warnings = @()
+        $output = @(Get-WiredLANProfile -WhatIf -WarningVariable warnings 3>$null)
+        $output | Should -BeNullOrEmpty
+        @($warnings).Count | Should -Be 0
+        Should -Invoke Set-Service -Times 0 -Exactly
+        $global:WiredLanTestNetshArgs | Should -BeNullOrEmpty
+    }
+    It 'throws when starting dot3svc fails' {
+        $script:ServiceStatus = 'Stopped'
+        Mock Set-Service { throw 'access denied' }
+        { Get-WiredLANProfile } | Should -Throw '*Check that dot3svc is running.*'
+        $global:WiredLanTestNetshArgs | Should -BeNullOrEmpty
+    }
+    It 'writes one warning and outputs nothing when there is no wired profile' {
+        Set-StrictMode -Version 3.0
+        $global:WiredLanTestNetshOutput = @('', 'There are no wired profiles on this system.', '')
+        $warnings = @()
+        $output = @(Get-WiredLANProfile -WarningVariable warnings 3>$null)
+        $output | Should -BeNullOrEmpty
+        @($warnings).Count | Should -Be 1
+        $warnings[0].Message | Should -BeExactly 'No wired LAN profile was found.'
+    }
+}
+Describe 'Get-WiredLANProfile.ps1' {
+    BeforeAll {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
+        $script:Top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
+    }
+    It 'ends by running Get-WiredLANProfile with no arguments' {
+        $calls = @($script:Top | Where-Object { "$_" -ne 'Set-StrictMode -Version 3.0' })
+        $calls.Count | Should -Be 1
+        "$($calls[0])" | Should -BeExactly 'Get-WiredLANProfile'
+    }
+}
