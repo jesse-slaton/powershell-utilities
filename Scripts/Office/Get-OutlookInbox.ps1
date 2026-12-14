@@ -1,3 +1,5 @@
+#Requires -Version 7.0
+
 <#
 .SYNOPSIS
     Defines Search-Office2016, which searches indexed Outlook items through Windows Search.
@@ -28,11 +30,42 @@
 
 .NOTES
     Requires the Windows Search service with Outlook items indexed, run as the user whose
-    mailbox is indexed. Uses System.Data.OleDb, which is part of .NET Framework; written
-    for Windows PowerShell 5.1.
+    mailbox is indexed. Uses System.Data.OleDb, which ships with PowerShell 7 on Windows.
+    Dot-sourcing the script sets strict mode -Version 3.0 in the caller's session.
 #>
 
-# The comment-based help above describes this script, not the function below.
+[CmdletBinding()]
+param()
+
+Set-StrictMode -Version 3.0
+
+# The comment-based help above describes this script, not the functions below.
+function Invoke-WindowsSearchQuery {
+    <#
+    .SYNOPSIS
+        Runs a Windows Search SQL query through the Search.CollatorDSO OLE DB provider.
+    .PARAMETER Query
+        Windows Search SQL query to run.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string] $Query
+    )
+
+    $provider = 'provider=Search.CollatorDSO.1;Extended Properties="Application=Windows"'
+
+    $adapter = [System.Data.OleDb.OleDbDataAdapter]::new($Query, $provider)
+    $dataSet = [System.Data.DataSet]::new()
+
+    $count = $adapter.Fill($dataSet)
+    Write-Verbose "Found $count results"
+
+    if ($count -gt 0) {
+        $dataSet.Tables[0].Rows
+    }
+}
+
 function Search-Office2016 {
     <#
     .SYNOPSIS
@@ -42,11 +75,8 @@ function Search-Office2016 {
         Builds a Windows Search SQL query for items in the given search store that CONTAIN the
         keyword, runs it through the Search.CollatorDSO OLE DB provider, and outputs objects
         with Store, DateReceived, Subject, FromAddress, FromName and Content (the indexed
-        auto-summary). The keyword is inserted into the query as-is, so a keyword with a
-        single quote breaks the query. Read-only.
-
-        The data adapter's Fill method is called twice into the same DataSet (once for the
-        verbose count and once in the if test), so results can be returned twice.
+        auto-summary). Single quotes in the keyword and store are doubled so the query stays
+        intact. Read-only.
 
     .PARAMETER Keyword
         Text to search for, used in a CONTAINS('<Keyword>') condition. Required.
@@ -67,52 +97,43 @@ function Search-Office2016 {
 
     .NOTES
         Requires the Windows Search service with Outlook items indexed. Uses
-        System.Data.OleDb (.NET Framework); written for Windows PowerShell 5.1.
+        System.Data.OleDb, which ships with PowerShell 7 on Windows.
     #>
     [CmdletBinding()]
-    Param(
+    param(
         [Parameter(Mandatory)]
         [string] $Keyword,
         # Change this according to your Outlook version
         [string] $Store = 'mapi16'
     )
 
-    $provider = 'provider=Search.CollatorDSO.1;Extended Properties="Application=Windows"'
-
-    $query = "SELECT System.Search.Store, System.Message.DateReceived, System.ItemName, System.Message.FromAddress, System.Message.FromName, System.Search.AutoSummary FROM SystemIndex WHERE CONTAINS('$Keyword') AND System.Search.Store = '$Store'"
+    $escapedKeyword = $Keyword.Replace("'", "''")
+    $escapedStore = $Store.Replace("'", "''")
+    $query = "SELECT System.Search.Store, System.Message.DateReceived, System.ItemName, System.Message.FromAddress, System.Message.FromName, System.Search.AutoSummary FROM SystemIndex WHERE CONTAINS('$escapedKeyword') AND System.Search.Store = '$escapedStore'"
     Write-Verbose "Searching using query: $query"
 
-    $adapter = [System.Data.OleDb.OleDbDataAdapter]::new($query, $provider)
-
-    $ds = New-Object System.Data.DataSet
-
-    $count = $adapter.Fill($ds)
-    Write-Verbose "Found $count results"
-
-    if ($adapter.Fill($ds) -gt 0) {
-        $ds.Tables[0] | Select-Object @{
-            Name = 'Store'
-            Expression = { $_.'System.Search.Store' }
-        },
-        @{
-            Name = 'DateReceived'
-            Expression = { $_.'System.Message.DateReceived' }
-        },
-        @{
-            Name = 'Subject'
-            Expression = { $_.'System.ItemName' }
-        },
-        @{
-            Name="FromAddress"
-            Expression = { [string]$_.'System.Message.FromAddress' }
-        },
-        @{
-            Name="FromName"
-            Expression = { [string]$_.'System.Message.FromName' }
-        },
-        @{
-            Name="Content"
-            Expression = { $_.'System.Search.Autosummary' }
-        }
+    Invoke-WindowsSearchQuery -Query $query | Select-Object @{
+        Name = 'Store'
+        Expression = { $_.'System.Search.Store' }
+    },
+    @{
+        Name = 'DateReceived'
+        Expression = { $_.'System.Message.DateReceived' }
+    },
+    @{
+        Name = 'Subject'
+        Expression = { $_.'System.ItemName' }
+    },
+    @{
+        Name = 'FromAddress'
+        Expression = { [string]$_.'System.Message.FromAddress' }
+    },
+    @{
+        Name = 'FromName'
+        Expression = { [string]$_.'System.Message.FromName' }
+    },
+    @{
+        Name = 'Content'
+        Expression = { $_.'System.Search.Autosummary' }
     }
 }
