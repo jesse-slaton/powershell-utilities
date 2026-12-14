@@ -45,6 +45,15 @@ Describe 'Get-AllWorkstationsOUs' {
         $script:UsedCutoff | Should -Be ([datetime]'2026-06-15T12:00:00').AddDays(-90)
     }
 
+    It 'compares the replicated LastLogonDate with the cutoff, not the per-controller lastLogon' {
+        Mock Get-ADComputer { $script:UsedFilter = "$Filter" }
+
+        Get-AllWorkstationsOUs -OutputPath (Join-Path -Path $TestDrive -ChildPath 'a.csv')
+
+        $script:UsedFilter | Should -Match '\bLastLogonDate -lt \$cutoff'
+        $script:UsedFilter | Should -Not -Match '\blastLogon\b'
+    }
+
     It 'queries Active Directory for every property and passes the filter through' {
         Mock Get-ADComputer { @() }
 

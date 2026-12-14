@@ -6,13 +6,17 @@
 
 .DESCRIPTION
     Queries Active Directory with Get-ADComputer for enabled computer accounts whose
-    OperatingSystem contains 'Windows' but not 'Windows Server' and whose lastLogon is
+    OperatingSystem contains 'Windows' but not 'Windows Server' and whose LastLogonDate is
     older than the cutoff, loading all properties (-Properties *). The cutoff is
     DaysInactive days in the past, so only computers that have been inactive that long
-    are listed. A computer whose lastLogon has no value is not matched, because the
-    comparison against the cutoff never succeeds for a missing date. lastLogon is written
-    by the domain controller that authenticated the computer and is not replicated, so it
-    can differ between domain controllers.
+    are listed. A computer with no LastLogonDate (it never logged on) is not listed.
+
+    LastLogonDate comes from lastLogonTimestamp, which is replicated to every domain
+    controller but updated only when it is older than the domain's sync interval (14 days
+    by default). It can therefore be up to about 14 days behind, so a computer close to
+    the cutoff may be listed although it logged on more recently. lastLogon is not used,
+    because each domain controller keeps its own value and an active computer can look
+    inactive on a controller that did not authenticate it.
 
     For each computer it writes a row with the columns Computer, Operating System, and
     OU (the distinguished name with its first component (the computer CN) removed) to
@@ -24,7 +28,7 @@
 
 .PARAMETER DaysInactive
     How many days without a logon before a computer counts as inactive. A computer is
-    listed when its lastLogon is older than this many days in the past. Defaults to 45.
+    listed when its LastLogonDate is older than this many days in the past. Defaults to 45.
 
 .EXAMPLE
     .\Get-AllWorkstationsOUs.ps1
@@ -73,7 +77,7 @@ function Get-AllWorkstationsOUs {
         OperatingSystem -notLike '*Windows Server*'
         -and OperatingSystem -like '*Windows*'
         -and Enabled -eq $true
-        -and lastLogon -lt $cutoff } -Properties *
+        -and LastLogonDate -lt $cutoff } -Properties *
 
     $rows = foreach ($workstation in $workstations) {
         [pscustomobject]@{
