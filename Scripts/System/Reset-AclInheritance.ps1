@@ -1,3 +1,5 @@
+#Requires -Version 7.0
+
 Function Reset-AclInheritance {
     <#
     .SYNOPSIS
@@ -58,7 +60,14 @@ Function Reset-AclInheritance {
 
     $acls = $security_descriptor.GetAccessRules($true, $false, [System.Security.Principal.NTAccount])
     foreach ($ace in $acls) {
-        $ace_string = "$($ace.IdentityReference.Value): $($ace.AccessControlType.ToString()) ($($ace.FileSystemRights.ToString()))"
+        $rights = if ($null -ne $ace.PSObject.Properties['FileSystemRights']) {
+            $ace.FileSystemRights
+        } elseif ($null -ne $ace.PSObject.Properties['RegistryRights']) {
+            $ace.RegistryRights
+        } else {
+            $ace.AccessMask
+        }
+        $ace_string = "$($ace.IdentityReference.Value): $($ace.AccessControlType.ToString()) ($($rights.ToString()))"
         Write-Verbose -Message "Removing non-inherited ACE at '$Path' - $ace_string"
         $result = $security_descriptor.RemoveAccessRule($ace)
         if (-not $result) {
@@ -71,7 +80,7 @@ Function Reset-AclInheritance {
     if ($changed) {
         if ($PSCmdlet.ShouldProcess($Path, "Persisting new security descriptor that has been reset")) {
             Write-Verbose -Message "Setting new security descriptor for item at '$Path'"
-            Set-Acl -LiteralPath $Path -AclObject $security_descriptor
+            Write-SecurityDescriptor -Path $Path -AclObject $security_descriptor
         } else {
             Write-Verbose -Message "What if: Setting new security descriptor for item at '$Path'"
         }
@@ -80,6 +89,51 @@ Function Reset-AclInheritance {
     }
 
     if (Test-Path -LiteralPath $Path -PathType Container) {
-        Get-ChildItem -LiteralPath $Path | ForEach-Object { Reset-AclInheritance -Path $_.FullName }
+        Get-ChildItem -LiteralPath $Path | ForEach-Object {
+            $childPath = if ($null -ne $_.PSObject.Properties['FullName']) { $_.FullName } else { $_.PSPath }
+            Reset-AclInheritance -Path $childPath
+        }
     }
+}
+
+function Write-SecurityDescriptor {
+    <#
+    .SYNOPSIS
+    Writes a security descriptor back to a path through Set-Acl.
+
+    .DESCRIPTION
+    Wraps Set-Acl so tests can replace it with a plain object: the real Set-Acl -AclObject
+    parameter is typed as System.Security.AccessControl.ObjectSecurity, which a fake
+    descriptor does not bind to. Reset-AclInheritance has already confirmed the change, so
+    this helper performs no ShouldProcess check of its own.
+
+    .PARAMETER Path
+    The path whose security descriptor is written.
+
+    .PARAMETER AclObject
+    The security descriptor to write.
+
+    .EXAMPLE
+    Write-SecurityDescriptor -Path 'C:\temp' -AclObject $descriptor
+
+    Writes the descriptor to the C:\temp ACL.
+
+    .EXAMPLE
+    Write-SecurityDescriptor -Path 'HKLM:\Software\Example' -AclObject $descriptor
+
+    Writes the descriptor to a registry key ACL.
+
+    .NOTES
+    Internal helper for Reset-AclInheritance.
+    #>
+    [CmdletBinding()]
+    param(
+        [string]$Path,
+        $AclObject
+    )
+    # Set-Acl -LiteralPath fails on a drive-qualified registry path (HKLM:\...) with "The registry
+    # key at the specified path does not exist"; the provider-qualified PSPath works for both.
+    $providerPath = (Get-Item -LiteralPath $Path -Force).PSPath
+    # The caller has confirmed the change, so Set-Acl must not prompt a second time.
+    Set-Acl -LiteralPath $providerPath -AclObject $AclObject -Confirm:$false
 }

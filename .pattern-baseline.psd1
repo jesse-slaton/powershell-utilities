@@ -86,9 +86,6 @@
     'Scripts/System/PSWindowsUpdateModule-Package.ps1' = @{
         'silentlycontinue-comment' = 1
     }
-    'Scripts/System/RemoveWSUSSettings.ps1' = @{
-        'silentlycontinue-comment' = 2
-    }
     'Scripts/System/Reset-AclInheritance.ps1' = @{
         'shouldprocess-try' = 1
     }
