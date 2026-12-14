@@ -9,7 +9,8 @@
     <OutputPath>\<GPO display name>.html. Produces no pipeline output.
 
     Characters that are invalid in Windows file names (< > : " / \ | ? * and control
-    characters 0-31) are replaced with '_'. When the replacement changes a name, or when
+    characters 0-31) are replaced with '_', and a name that Windows reserves for a device,
+    such as CON or LPT1, gets a '_' prefix. When this changes a name, or when
     an earlier GPO already has the file name (compared without case), the GPO id is appended
     as ' {<gpo id>}' before .html. A report that fails is reported as a non-terminating
     error naming the GPO, and the remaining GPOs are still exported.
@@ -76,10 +77,13 @@ function Export-GPOAudit {
 
     # Listed explicitly because [IO.Path]::GetInvalidFileNameChars() differs on macOS.
     $invalidChars = '[<>:"/\\|?*\x00-\x1F]'
+    # Reserved with or without an extension, so 'CON.policy' counts too.
+    $reservedName = '^(CON|PRN|AUX|NUL|COM[0-9\u00B9\u00B2\u00B3]|LPT[0-9\u00B9\u00B2\u00B3])\s*(\.|$)'
     $usedNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($gpo in (Get-GPO -All)) {
         $displayName = [string]$gpo.DisplayName
         $safeName = $displayName -replace $invalidChars, '_'
+        if ($safeName -match $reservedName) { $safeName = "_$safeName" }
         $baseName = if ($safeName -cne $displayName) { "$safeName {$($gpo.Id)}" } else { $safeName }
         # Reserve the final name: another GPO can be named like one with an id appended.
         while (-not $usedNames.Add($baseName)) {

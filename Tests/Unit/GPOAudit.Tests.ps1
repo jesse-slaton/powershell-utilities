@@ -105,6 +105,31 @@ Describe 'Export-GPOAudit' {
         )
     }
 
+    It 'prefixes a name Windows reserves for a device: <Name>' -ForEach @(
+        @{ Name = 'CON' }
+        @{ Name = 'CON.policy' }
+        @{ Name = 'lpt1' }
+        @{ Name = 'nul .x' }
+    ) {
+        Mock Get-GPO { @([pscustomobject]@{ Id = $script:Guid1; DisplayName = $Name }) }
+
+        Export-GPOAudit -OutputPath $script:Output
+
+        $script:Reported[0].Path | Should -BeExactly ([System.IO.Path]::Combine($script:Output, "_$Name {$($script:Guid1)}.html"))
+    }
+
+    It 'keeps a name that only starts like a device name: <Name>' -ForEach @(
+        @{ Name = 'Console policy' }
+        @{ Name = 'COM10' }
+        @{ Name = 'CON policy' }
+    ) {
+        Mock Get-GPO { @([pscustomobject]@{ Id = $script:Guid1; DisplayName = $Name }) }
+
+        Export-GPOAudit -OutputPath $script:Output
+
+        $script:Reported[0].Path | Should -BeExactly ([System.IO.Path]::Combine($script:Output, "$Name.html"))
+    }
+
     It 'gives every GPO its own file when a GPO is named like one with an id appended: <Order>' -ForEach @(
         @{ Order = 'changed name first'; Reverse = $false }
         @{ Order = 'literal name first'; Reverse = $true }
