@@ -5,7 +5,8 @@
 .DESCRIPTION
     This function validates that a file contains well-formed JSON by attempting to parse
     its contents using ConvertFrom-Json. Returns $true if the file is valid JSON, $false
-    otherwise. Supports pipeline input for processing multiple files at once.
+    otherwise. An empty or whitespace-only file, or a file that cannot be read, returns
+    $false. Supports pipeline input for processing multiple files at once.
 
 .PARAMETER Path
     The path to the JSON file(s) to test. Supports multiple paths and pipeline input.
@@ -27,11 +28,19 @@
     Author: System Administrator
     Purpose: JSON file validation
     Returns: Boolean ($true for valid JSON, $false for invalid)
+    Dot-sourcing the script sets strict mode -Version 3.0 in the caller's session.
 
 .LINK
     ConvertFrom-Json
     Test-XmlFile
 #>
+
+#Requires -Version 7.0
+[CmdletBinding()]
+param ()
+
+Set-StrictMode -Version 3.0
+
 function Test-JsonFile {
     [cmdletbinding()]
     param (
@@ -42,20 +51,22 @@ function Test-JsonFile {
     )
     begin {}
     process {
-        foreach ($File in $Path) {
-            if (Test-Path $File) {
+        foreach ($file in $Path) {
+            if (Test-Path -LiteralPath $file) {
                 try {
-                    $JsonFile = Get-Content -Path $File | ConvertFrom-Json -ErrorAction Stop
-                    if ($JsonFile) {
-                        Write-Verbose "$File is a valid json file"
-                        Write-Output $true
+                    $content = Get-Content -LiteralPath $file -Raw -ErrorAction Stop
+                    if ([string]::IsNullOrWhiteSpace($content)) {
+                        throw 'Empty JSON file.'
                     }
+                    $null = ConvertFrom-Json -InputObject $content -ErrorAction Stop
+                    Write-Verbose "$file is a valid json file"
+                    Write-Output $true
                 } catch {
-                    Write-Verbose "$File is not a valid json file"
+                    Write-Verbose "$file is not a valid json file"
                     Write-Output $false
                 }
             } else {
-                Write-Warning "$File does not exist"
+                Write-Warning "$file does not exist"
             }
         }
     }
