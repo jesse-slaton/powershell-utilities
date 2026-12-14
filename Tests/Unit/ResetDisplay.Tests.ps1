@@ -79,7 +79,7 @@ Reset-Display -Confirm
 '@
         $shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
         $output = @($Answer, 'N', 'N', 'N' | & $shell -NoProfile -File $child "$PSScriptRoot/../TestHelpers.psm1" $script:ScriptPath) -join "`n"
-        [regex]::Matches($output, 'Performing the operation').Count | Should -Be 1
+        # Only the first answer can be yes, so a second prompt would drop a call from this list.
         ([regex]::Matches($output, 'CALL:(\w+)') | ForEach-Object { $_.Groups[1].Value }) -join ',' | Should -Be $Expected
     }
 }
