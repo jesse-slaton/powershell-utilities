@@ -31,6 +31,7 @@
 .NOTES
     Requires the Windows Search service with Outlook items indexed, run as the user whose
     mailbox is indexed. Uses System.Data.OleDb, which ships with PowerShell 7 on Windows.
+    Dot-sourcing the script sets strict mode -Version 3.0 in the caller's session.
 #>
 
 [CmdletBinding()]

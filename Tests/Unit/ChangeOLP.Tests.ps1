@@ -72,7 +72,28 @@ Describe 'Invoke-OfficeLanguagePackSetup' {
         Should -Invoke Start-Process -Times 0 -Exactly
     }
 }
+Describe 'Test-ConsoleNeeded' {
+    It 'is <Expected> with <Name>' -ForEach @(
+        @{ Name = 'no switch'; Confirm = 'High'; WhatIf = $false; Expected = $false }
+        @{ Name = 'prompts turned off'; Confirm = 'None'; WhatIf = $false; Expected = $false }
+        @{ Name = '-Confirm'; Confirm = 'Low'; WhatIf = $false; Expected = $true }
+        @{ Name = 'a Medium confirm preference'; Confirm = 'Medium'; WhatIf = $false; Expected = $true }
+        @{ Name = '-WhatIf'; Confirm = 'High'; WhatIf = $true; Expected = $true }
+    ) {
+        $ConfirmPreference = $Confirm
+        $WhatIfPreference = $WhatIf
+        Test-ConsoleNeeded | Should -Be $Expected
+    }
+}
 Describe 'ChangeOLP.ps1' {
+    It 'hides the console only when it is not needed' {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
+        $hide = @($ast.FindAll({ "$($args[0])" -match '^\[Console\.Window\]::ShowWindow\(' -and $args[0] -is [System.Management.Automation.Language.InvokeMemberExpressionAst] }, $true))
+        $hide.Count | Should -Be 1
+        $parent = $hide[0].Parent
+        while ($parent -and $parent -isnot [System.Management.Automation.Language.IfStatementAst]) { $parent = $parent.Parent }
+        "$($parent.Clauses[0].Item1)" | Should -Be '-not (Test-ConsoleNeeded)'
+    }
     It 'calls the dialog function at the bottom' {
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
         $top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })

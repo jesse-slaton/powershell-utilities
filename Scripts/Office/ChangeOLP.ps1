@@ -22,7 +22,8 @@
     the console window.
 
     Supports -WhatIf and -Confirm: writing configure.xml and running setup.exe is one
-    confirmed operation.
+    confirmed operation. The console window then stays visible, because the prompt and the
+    -WhatIf message appear there.
 
 .EXAMPLE
     Set-Location 'C:\ODT'; .\ChangeOLP.ps1
@@ -103,19 +104,32 @@ function Invoke-OfficeLanguagePackSetup {
     $configurationXml | Out-File -LiteralPath $configPath -Encoding utf8 -Confirm:$false
     Start-Process -Wait -NoNewWindow -FilePath $setupPath -ArgumentList "/configure `"$configPath`"" -Confirm:$false
 }
+function Test-ConsoleNeeded {
+    <#
+    .SYNOPSIS
+        Returns $true when -WhatIf or -Confirm will use the console, so it must stay visible.
+    #>
+    [CmdletBinding()]
+    param()
+
+    # Setup has the default Medium impact, so it prompts at Low and Medium.
+    [bool]$WhatIfPreference -or $ConfirmPreference -in 'Low', 'Medium'
+}
 function Invoke-OfficeLanguagePackDialog {
     [CmdletBinding()]
     param()
 
-    # Hide PowerShell Console window.
-    Add-Type -Name Window -Namespace Console -MemberDefinition '
+    # Hide PowerShell Console window, unless a prompt or message will be shown there.
+    if (-not (Test-ConsoleNeeded)) {
+        Add-Type -Name Window -Namespace Console -MemberDefinition '
 [DllImport("Kernel32.dll")]
 public static extern IntPtr GetConsoleWindow();
 [DllImport("user32.dll")]
 public static extern bool ShowWindow(IntPtr hWnd, Int32 nCmdShow);
 '
-    $consolePtr = [Console.Window]::GetConsoleWindow()
-    [Console.Window]::ShowWindow($consolePtr, 0)
+        $consolePtr = [Console.Window]::GetConsoleWindow()
+        [Console.Window]::ShowWindow($consolePtr, 0)
+    }
 
     # Create main form.
     Add-Type -AssemblyName System.Windows.Forms
