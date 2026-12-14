@@ -301,19 +301,10 @@
         'PositionalArgument' = 2
         'SilentPreference' = 2
     }
-    'Scripts/ActiveDirectory/Get-AllWorkstationsOUs.ps1' = @{
-        'KeywordCase' = 1
-        'LocalCasing' = 4
-        'MissingCmdletBinding' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-        'PositionalArgument' = 1
-    }
     'Scripts/ActiveDirectory/Get-GPProcessingTime.ps1' = @{
         'KeywordCase' = 12
         'LocalCasing' = 9
         'MissingParamBlock' = 1
-        'MissingRequires' = 1
         'MissingStrictMode' = 1
         'PositionalArgument' = 1
         'PSAvoidUsingCmdletAliases' = 7
@@ -329,14 +320,6 @@
     }
     'Scripts/Application/RemoveTableauDesktop.ps1' = @{
         'FileName' = 1
-        'LocalCasing' = 3
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-        'PSAvoidUsingWriteHost' = 1
-        'ScriptShouldProcess' = 1
-        'SilentPreference' = 1
-        'SwitchCaseFallthrough' = 1
     }
     'Scripts/Development/Test-Threatpulse.ps1' = @{
         'KeywordCase' = 2

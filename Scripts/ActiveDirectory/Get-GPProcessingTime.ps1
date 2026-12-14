@@ -1,4 +1,6 @@
-﻿function Get-GPProcessingtime {
+﻿#Requires -Version 7.0
+
+function Get-GPProcessingtime {
     <#
 .Synopsis
    Get Group Policy Processing time from the Group Policy event log on local and remote computers
@@ -117,6 +119,15 @@
         $gpprocessresult = @()
 
         ForEach ($comp in $Computer) {
+            # Reset the per-computer values so a later computer never reports an earlier one's.
+            $udcname = $null
+            $uBandwidthInkbps = $null
+            $uIsSlowLink = $null
+            $cdcname = $null
+            $cBandwidthInkbps = $null
+            $cIsSlowLink = $null
+            $ueventXML = $null
+            $ceventXML = $null
             If (Test-Connection -ComputerName "$comp" -Count 1 -Quiet) {
                 $orgCulture = Get-Culture
                 [System.Threading.Thread]::CurrentThread.CurrentCulture = New-Object "System.Globalization.CultureInfo" "en-US"
@@ -178,7 +189,7 @@
                     $Query = ' <QueryList><Query Id="0" Path="Application"><Select Path="Microsoft-Windows-GroupPolicy/Operational">*[System/Correlation/@ActivityID="{CorrelationID}"] and *[System[(EventID="5314")]] </Select></Query></QueryList>'
                     $FilterXML = $Query.Replace("CorrelationID", $cevent.ActivityID)
                     $cnw = Get-WinEvent -FilterXml $FilterXML -ComputerName $comp -ErrorAction SilentlyContinue | select -First 1 -ErrorAction SilentlyContinue
-                    if (-not ([string]::IsNullOrEmpty($unw))) {
+                    if (-not ([string]::IsNullOrEmpty($cnw))) {
                         $cnwevent = [xml]$cnw.ToXml()
                         $cBandwidthInkbps = $cnwevent.event.EventData.Data[0]."#Text"
                         $cIsSlowLink = $cnwevent.event.EventData.Data[1]."#Text"

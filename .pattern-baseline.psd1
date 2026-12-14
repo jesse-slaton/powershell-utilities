@@ -55,9 +55,6 @@
     'Scripts/ActiveDirectory/Get-GPProcessingTime.ps1' = @{
         'silentlycontinue-comment' = 10
     }
-    'Scripts/Application/RemoveTableauDesktop.ps1' = @{
-        'silentlycontinue-comment' = 1
-    }
     'Scripts/Development/Test-Threatpulse.ps1' = @{
         'web-timeout' = 1
     }
