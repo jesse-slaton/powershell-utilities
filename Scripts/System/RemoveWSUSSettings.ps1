@@ -54,24 +54,23 @@ function Remove-WSUSSettings {
         return
     }
 
-    # -Confirm was answered above. Without this, each command below would prompt again, and
-    # declining one would leave the service stopped with the change half done.
-    $ConfirmPreference = 'None'
+    # -Confirm was answered above, so every command below passes -Confirm:$false. Otherwise each
+    # would prompt again, and declining one would leave the change half done.
 
     # Stop the Windows Update service
-    Stop-Service -Name wuauserv -ErrorAction Stop
+    Stop-Service -Name wuauserv -Confirm:$false -ErrorAction Stop
 
     # Delete the registry keys. Each value and the key are absent when the WSUS policy was
     # never set, which is not an error.
     $policyKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
-    Remove-ItemProperty -Path $policyKey -Name 'WUServer' -ErrorAction SilentlyContinue # absent when the policy was never set
-    Remove-ItemProperty -Path $policyKey -Name 'WUStatusServer' -ErrorAction SilentlyContinue # absent when the policy was never set
+    Remove-ItemProperty -Path $policyKey -Name 'WUServer' -Confirm:$false -ErrorAction SilentlyContinue # absent when the policy was never set
+    Remove-ItemProperty -Path $policyKey -Name 'WUStatusServer' -Confirm:$false -ErrorAction SilentlyContinue # absent when the policy was never set
     # pattern-ok: nested-confirm the whole change is gated by the ShouldProcess at the top of Remove-WSUSSettings
-    Remove-Item -LiteralPath $policyKey -Recurse -ErrorAction SilentlyContinue # absent when the policy was never set
+    Remove-Item -LiteralPath $policyKey -Recurse -Confirm:$false -ErrorAction SilentlyContinue # absent when the policy was never set
 
     # Reset the Windows Update service
-    Set-Service -Name wuauserv -StartupType Automatic -ErrorAction SilentlyContinue # best effort: the start below reports a service that cannot run
-    Start-Service -Name wuauserv -ErrorAction Stop
+    Set-Service -Name wuauserv -StartupType Automatic -Confirm:$false -ErrorAction SilentlyContinue # best effort: the start below reports a service that cannot run
+    Start-Service -Name wuauserv -Confirm:$false -ErrorAction Stop
 }
 
 Remove-WSUSSettings

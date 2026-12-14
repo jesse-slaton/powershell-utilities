@@ -1,8 +1,8 @@
 Set-StrictMode -Version 3.0
 BeforeAll {
     Import-Module "$PSScriptRoot/../TestHelpers.psm1" -Force
-    Register-CommandStub -Name Stop-Service, Start-Service -Parameter Name
-    Register-CommandStub -Name Set-Service -Parameter Name, StartupType
+    Register-CommandStub -Name Stop-Service, Start-Service -Parameter Name -Switch Confirm
+    Register-CommandStub -Name Set-Service -Parameter Name, StartupType -Switch Confirm
     $script:ScriptPath = Resolve-ScriptUnderTest -Name $PSCommandPath
     . (Get-ScriptFunctionDefinition -Path $script:ScriptPath)
 }
@@ -51,13 +51,13 @@ Describe 'Remove-WSUSSettings' {
     It 'does not let any command prompt again after the one confirmation' {
         $script:Seen = [System.Collections.Generic.List[string]]::new()
         foreach ($command in 'Stop-Service', 'Remove-ItemProperty', 'Remove-Item', 'Set-Service', 'Start-Service') {
-            Mock $command { $script:Seen.Add("$ConfirmPreference") }
+            Mock $command { $script:Seen.Add("$($PesterBoundParameters['Confirm'])") }
         }
 
         Remove-WSUSSettings
 
         $script:Seen.Count | Should -Be 6
-        $script:Seen | Select-Object -Unique | Should -Be 'None'
+        $script:Seen | Select-Object -Unique | Should -Be 'False'
     }
 
     It 'changes nothing under -WhatIf' {
