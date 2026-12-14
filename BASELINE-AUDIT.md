@@ -98,8 +98,9 @@ report must name the STIG version it used, and a result does not prove complianc
   Look again if PowerSTIG moves to it.
 - **OSConfig** has two separate paths, and neither covers the Windows versions needed here. The
   `Microsoft.OSConfig` module reports compliance with Microsoft's own baseline on Windows Server 2025
-  only. A CIS audit is in preview through Azure Policy; it covers level 1 on Server 2025 only, and the
-  computer must be an Azure virtual machine or connected with Azure Arc.
+  only. A CIS audit is in preview through Azure Policy. It covers level 1 on Server 2025 only, and the
+  computer must be an Azure virtual machine or connected with Azure Arc. Microsoft lists its benchmark
+  version as 1.0.0, one major version behind the 2.1.1 at CIS.
 
 SCC was not a candidate in #215, so it was not compared. #256 checks whether it is a better STIG audit
 source than PowerSTIG.
@@ -110,8 +111,10 @@ HardeningKitty:
 
 - Follow [STANDARDS.md](STANDARDS.md) as usual, with `#Requires -Version 7.0`.
 - An audit script uses `-Mode Audit` only. Only a script that applies settings may use `HailMary` mode.
-- `HailMary` mode stops on PowerShell 7 unless `-SkipRestorePoint` is used, because the cmdlet that makes
-  the restore point exists only in 5.1.
+- `HailMary` mode makes a restore point first, and stops if it cannot. That works only on a client
+  Windows version with Windows PowerShell 5.1: PowerShell 7 does not have the cmdlet, and Windows Server
+  does not support restore points. In both of those cases it needs `-SkipRestorePoint` and another
+  backup, such as a virtual machine snapshot or a system backup.
 
 PowerSTIG:
 
