@@ -539,16 +539,6 @@
         'MissingRequires' = 1
         'MissingStrictMode' = 1
     }
-    'Scripts/System/Get-WMIActivityTrace.ps1' = @{
-        'KeywordCase' = 21
-        'LocalCasing' = 26
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-        'PSAvoidUsingEmptyCatchBlock' = 5
-        'PSUseConsistentIndentation' = 1
-        'ScriptShouldProcess' = 1
-    }
     'Scripts/System/PSWindowsUpdateModule-Package.ps1' = @{
         'FileName' = 1
         'LocalCasing' = 1
