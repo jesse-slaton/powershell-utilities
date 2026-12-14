@@ -78,7 +78,7 @@ function Export-GPOAudit {
     # Listed explicitly because [IO.Path]::GetInvalidFileNameChars() differs on macOS.
     $invalidChars = '[<>:"/\\|?*\x00-\x1F]'
     # Reserved with or without an extension, so 'CON.policy' counts too.
-    $reservedName = '^(CON|PRN|AUX|NUL|COM[0-9\u00B9\u00B2\u00B3]|LPT[0-9\u00B9\u00B2\u00B3])\s*(\.|$)'
+    $reservedName = '^(CON|PRN|AUX|NUL|COM[1-9\u00B9\u00B2\u00B3]|LPT[1-9\u00B9\u00B2\u00B3])\s*(\.|$)'
     $usedNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($gpo in (Get-GPO -All)) {
         $displayName = [string]$gpo.DisplayName

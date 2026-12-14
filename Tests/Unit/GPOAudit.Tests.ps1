@@ -121,6 +121,8 @@ Describe 'Export-GPOAudit' {
     It 'keeps a name that only starts like a device name: <Name>' -ForEach @(
         @{ Name = 'Console policy' }
         @{ Name = 'COM10' }
+        @{ Name = 'COM0' }
+        @{ Name = 'LPT0' }
         @{ Name = 'CON policy' }
     ) {
         Mock Get-GPO { @([pscustomobject]@{ Id = $script:Guid1; DisplayName = $Name }) }
