@@ -38,7 +38,7 @@ paths = ['''^Scripts/General/Connect-Lidarr\.Tests\.ps1$''']
 [[rules]]
 id = "connection-string-password"
 description = "Password in a database connection string, after the server or user key"
-regex = '''(?i)(?:user\s*id|uid|server|data\s*source|initial\s*catalog|database)\s*=[^;\r\n]*;[^\r\n]*?\b(?:password|pwd)\s*=\s*(?:'((?:[^'\s+]|\+[^'\s$])[^'\r\n]{2,})'|"([^"\s+][^"\r\n]{2,})"|([^;'"\s]{3,}))'''
+regex = '''(?i)(?:user\s*id|uid|server|data\s*source|initial\s*catalog|database)\s*=[^;\r\n]*;[^\r\n]*?\b(?:password|pwd)\s*=\s*(?:'([^'\s+][^'\r\n]{2,}|\+[^'\s$][^'\r\n]{1,})'|"([^"\s+][^"\r\n]{2,})"|([^;'"\s]{3,}))'''
 [rules.allowlist]
 # The value may be 'quoted', "quoted" or bare. No secretGroup: gitleaks reports the first capture
 # group that matched. A quoted capture may not start with a space, so concatenation such as
@@ -50,7 +50,7 @@ regexes = ['''(?i)^(?:\{\d+\}|\$[\w:{}().$]+|REDACTED\w*|<[^>]+>|\*+|x{3,})$''']
 [[rules]]
 id = "connection-string-password-first"
 description = "Password in a database connection string, before the server or user key"
-regex = '''(?i)\b(?:password|pwd)\s*=\s*(?:'((?:[^'\s+]|\+[^'\s$])[^'\r\n]{2,})'|"([^"\s+][^"\r\n]{2,})"|([^;'"\s]{3,}))\s*;[^\r\n]*?\b(?:user\s*id|uid|server|data\s*source|initial\s*catalog|database)\s*='''
+regex = '''(?i)\b(?:password|pwd)\s*=\s*(?:'([^'\s+][^'\r\n]{2,}|\+[^'\s$][^'\r\n]{1,})'|"([^"\s+][^"\r\n]{2,})"|([^;'"\s]{3,}))\s*;[^\r\n]*?\b(?:user\s*id|uid|server|data\s*source|initial\s*catalog|database)\s*='''
 [rules.allowlist]
 regexes = ['''(?i)^(?:\{\d+\}|\$[\w:{}().$]+|REDACTED\w*|<[^>]+>|\*+|x{3,})$''']
 
