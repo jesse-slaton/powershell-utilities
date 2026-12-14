@@ -26,13 +26,61 @@ BeforeAll {
         throw 'git is not on PATH. Tests/Encoding.Tests.ps1 needs git ls-files to list tracked files.'
     }
 
+    # Runs git and returns its NUL-delimited output split into fields. The output is read from the
+    # process stream as UTF-8, never through & git: PowerShell splits native output on newlines and
+    # decodes it with the console code page, which would drop a newline or mangle a non-ASCII byte
+    # in a tracked path. -InputRecord, when given, goes to git's stdin NUL-delimited.
+    function Invoke-GitNulField {
+        param(
+            [Parameter(Mandatory)]
+            [string] $RepositoryRoot,
+
+            [Parameter(Mandatory)]
+            [string[]] $Argument,
+
+            [AllowEmptyCollection()]
+            [string[]] $InputRecord
+        )
+
+        $utf8 = [System.Text.UTF8Encoding]::new($false)
+        $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
+        $startInfo.FileName = 'git'
+        $startInfo.WorkingDirectory = $RepositoryRoot
+        $startInfo.RedirectStandardInput = $PSBoundParameters.ContainsKey('InputRecord')
+        $startInfo.RedirectStandardOutput = $true
+        $startInfo.RedirectStandardError = $true
+        $startInfo.StandardOutputEncoding = $utf8
+        $startInfo.StandardErrorEncoding = $utf8
+        $startInfo.UseShellExecute = $false
+        foreach ($item in $Argument) { $startInfo.ArgumentList.Add($item) }
+
+        $process = [System.Diagnostics.Process]::Start($startInfo)
+        try {
+            $outputTask = $process.StandardOutput.ReadToEndAsync()
+            $errorTask = $process.StandardError.ReadToEndAsync()
+            if ($startInfo.RedirectStandardInput) {
+                $inputBytes = $utf8.GetBytes((@($InputRecord) -join "`0") + "`0")
+                $process.StandardInput.BaseStream.Write($inputBytes, 0, $inputBytes.Length)
+                $process.StandardInput.BaseStream.Flush()
+                $process.StandardInput.Close()
+            }
+            $process.WaitForExit()
+            $outputText = $outputTask.GetAwaiter().GetResult()
+            $errorText = $errorTask.GetAwaiter().GetResult()
+            if ($process.ExitCode -ne 0) {
+                throw "git $($Argument -join ' ') failed with exit code $($process.ExitCode) in '$RepositoryRoot': $errorText"
+            }
+        } finally {
+            $process.Dispose()
+        }
+        $outputText -split "`0"
+    }
+
     # -z stops git quoting or escaping names with spaces or non-ASCII characters. :(icase) also
     # matches upper-case extensions such as .PS1.
-    $raw = & git -C $script:repoRoot ls-files -z -- ':(icase)*.ps1' ':(icase)*.psm1' ':(icase)*.psd1'
-    if ($LASTEXITCODE -ne 0) {
-        throw "git ls-files failed with exit code $LASTEXITCODE in '$($script:repoRoot)'."
-    }
-    $script:trackedFiles = @(($raw -join '') -split "`0" | Where-Object { $_ })
+    $script:trackedFiles = @(Invoke-GitNulField -RepositoryRoot $script:repoRoot -Argument @(
+            'ls-files', '-z', '--', ':(icase)*.ps1', ':(icase)*.psm1', ':(icase)*.psd1'
+        ) | Where-Object { $_ })
 
     function Get-TrackedEntry {
         param(
@@ -40,11 +88,7 @@ BeforeAll {
             [string] $RepositoryRoot
         )
 
-        $rawEntries = & git -C $RepositoryRoot ls-files -s -z
-        if ($LASTEXITCODE -ne 0) {
-            throw "git ls-files -s failed with exit code $LASTEXITCODE in '$RepositoryRoot'."
-        }
-        foreach ($record in (($rawEntries -join '') -split "`0" | Where-Object { $_ })) {
+        foreach ($record in (Invoke-GitNulField -RepositoryRoot $RepositoryRoot -Argument @('ls-files', '-s', '-z') | Where-Object { $_ })) {
             $separator = $record.IndexOf("`t")
             if ($separator -lt 0) {
                 throw "unexpected git ls-files -s record in '$RepositoryRoot': '$record'."
@@ -74,38 +118,7 @@ BeforeAll {
 
         # One git check-attr call for every path, with the paths NUL-delimited on stdin so names
         # with spaces, newlines or leading dashes need no quoting and no command-line limit.
-        $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
-        $startInfo.FileName = 'git'
-        $startInfo.WorkingDirectory = $RepositoryRoot
-        $startInfo.RedirectStandardInput = $true
-        $startInfo.RedirectStandardOutput = $true
-        $startInfo.RedirectStandardError = $true
-        $startInfo.UseShellExecute = $false
-        $startInfo.ArgumentList.Add('check-attr')
-        $startInfo.ArgumentList.Add('-z')
-        $startInfo.ArgumentList.Add('--stdin')
-        $startInfo.ArgumentList.Add('working-tree-encoding')
-
-        $process = [System.Diagnostics.Process]::Start($startInfo)
-        try {
-            $outputTask = $process.StandardOutput.ReadToEndAsync()
-            $errorTask = $process.StandardError.ReadToEndAsync()
-            $inputText = ($Path -join "`0") + "`0"
-            $inputBytes = [System.Text.Encoding]::UTF8.GetBytes($inputText)
-            $process.StandardInput.BaseStream.Write($inputBytes, 0, $inputBytes.Length)
-            $process.StandardInput.BaseStream.Flush()
-            $process.StandardInput.Close()
-            $process.WaitForExit()
-            $outputText = $outputTask.GetAwaiter().GetResult()
-            $errorText = $errorTask.GetAwaiter().GetResult()
-            if ($process.ExitCode -ne 0) {
-                throw "git check-attr failed with exit code $($process.ExitCode) in '$RepositoryRoot': $errorText"
-            }
-        } finally {
-            $process.Dispose()
-        }
-
-        $fields = $outputText -split "`0"
+        $fields = @(Invoke-GitNulField -RepositoryRoot $RepositoryRoot -Argument @('check-attr', '-z', '--stdin', 'working-tree-encoding') -InputRecord $Path)
         for ($index = 0; $index + 2 -lt $fields.Count; $index += 3) {
             $values[$fields[$index]] = $fields[$index + 2]
         }
@@ -240,6 +253,20 @@ Describe 'The UTF-16 byte order mark check in a disposable repository' {
 
         $entries = @(Get-TrackedEntry -RepositoryRoot $script:ScratchRepository)
         @(Get-Utf16BomOffender -RepositoryRoot $script:ScratchRepository -Entry $entries) | Should -BeNullOrEmpty
+    }
+
+    It 'keeps a newline inside a tracked path' {
+        $blob = 'text' | & git -C $script:ScratchRepository hash-object -w --stdin
+        if ($LASTEXITCODE -ne 0) { throw 'git hash-object failed for the disposable repository.' }
+        # Index entry only: Windows cannot create a file with a newline in its name, and Git for
+        # Windows refuses such a path unless core.protectNTFS is off.
+        & git -C $script:ScratchRepository -c core.protectNTFS=false update-index --add --cacheinfo 100644 $blob "notes`nutf16.txt"
+        if ($LASTEXITCODE -ne 0) { throw 'git update-index failed for the disposable repository.' }
+
+        $entries = @(Get-TrackedEntry -RepositoryRoot $script:ScratchRepository)
+        $entries.Path | Should -Contain "notes`nutf16.txt"
+        $offenders = @(Get-Utf16BomOffender -RepositoryRoot $script:ScratchRepository -Entry $entries)
+        $offenders | Should -Be @("notes`nutf16.txt (tracked file is missing from the working tree)")
     }
 
     It 'reports a missing tracked file with a clear message' {
