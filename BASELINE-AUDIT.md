@@ -6,7 +6,13 @@ why. This is the decision for
 [nsacyber/Windows-Secure-Host-Baseline](https://github.com/nsacyber/Windows-Secure-Host-Baseline),
 which has no successor.
 
-No script in this repository uses a baseline tool yet, so nothing here is a dependency.
+No script in this repository uses a baseline tool yet, so nothing here is a dependency. The scripts
+are planned in four issues:
+
+| Tool | Audit and report | Apply settings |
+|---|---|---|
+| HardeningKitty | [#254](https://github.com/jesse-slaton/powershell-utilities/issues/254) | [#255](https://github.com/jesse-slaton/powershell-utilities/issues/255) |
+| PowerSTIG | [#256](https://github.com/jesse-slaton/powershell-utilities/issues/256) | [#257](https://github.com/jesse-slaton/powershell-utilities/issues/257) |
 
 Versions were checked on 2026-12-14. Check them again before you rely on them.
 
@@ -33,8 +39,11 @@ The selection rule is to prefer a tool that runs on PowerShell 7, and to accept 
 |---|---|---|---|---|---|
 | HardeningKitty 0.9.4 (2026-07-21, MIT) | 5.1 or 7 | No | No | Yes for machine settings; run user settings as the user | No, with `-Mode Audit` |
 | PowerSTIG 4.30.0 (2026-06-19, MIT) | 5.1 | Yes, DSC 1.1 depends on it | DSC 1.1 Local Configuration Manager, plus PowerSTIG and the 14 modules it requires | Yes | No settings, with `Test-DscConfiguration -ReferenceConfiguration`; the modules must be installed |
-| ansible-lockdown Windows roles (MIT) | None of its own; an Ansible controller connects | Yes | No | Yes | The roles change settings; some have an optional audit that installs a scanner |
+| ansible-lockdown Windows roles (MIT) | 5.1, which Ansible's Windows hosts have by default | Yes, or SSH with Ansible 2.18 or later | No | Yes | No settings, with `audit_only`; a scanner is put on the target |
+| OSConfig (`Microsoft.OSConfig` module) | Version not stated | Not stated | No | Yes | No, with `Get-OSConfigDesiredConfiguration` |
 | DSC 3.3.0 (2026-09-17) | Not tied to a version | No | Its own `dsc` program | Depends on the resource | Not applicable: no baseline content found |
+
+ansible-lockdown also needs a controller that runs Ansible. The controller cannot be a Windows computer.
 
 ## How far the benchmarks are behind
 
@@ -64,7 +73,8 @@ HardeningKitty is one major version behind, and two for Server 2019.
 STIG Viewer still shows V3R8 for Server 2019, but the ansible-lockdown role is based on V3R9 of
 2026-07-01, so the table uses that.
 
-PowerSTIG is three or four releases behind. The issue said it matches DISA exactly and last had a
+PowerSTIG is four releases behind for Windows 11, three for Server 2022 and Server 2025, and at least
+one for Server 2019. The issue said it matches DISA exactly and last had a
 release in 2023; neither is true now. It had six releases between February 2025 and June 2026. A
 report must name the STIG version it used, and a result does not prove compliance with the current one.
 
@@ -79,20 +89,29 @@ report must name the STIG version it used, and a result does not prove complianc
 
 ## Why not the others
 
-- **ansible-lockdown** has the newest STIG content, but its own documentation calls it a remediation
-  tool and not an audit tool. It also needs an Ansible controller. It is an outside tool for people who
-  already run Ansible, and out of scope here.
+- **ansible-lockdown** can audit without changing settings. The Windows 11, Server 2022 and Server 2025
+  STIG roles run DISA's SCAP Compliance Checker (SCC) on the target, and the CIS roles have a beta audit
+  that uses a scanner named syver. It also has the newest STIG content. It is out of scope because it
+  needs an Ansible controller that is not Windows, a connection to each target, and a scanner copied
+  there. It suits people who already run Ansible.
 - **DSC v3** is an engine, not a baseline. No maintained set of STIG or CIS resources for it was found.
   Look again if PowerSTIG moves to it.
-- **OSConfig** (`Microsoft.OSConfig`) can report compliance, but only with Microsoft's own baseline and
-  only on Windows Server 2025.
+- **OSConfig** has two separate paths, and neither covers the Windows versions needed here. The
+  `Microsoft.OSConfig` module reports compliance with Microsoft's own baseline on Windows Server 2025
+  only. A CIS audit is in preview through Azure Policy; it covers level 1 on Server 2025 only, and the
+  computer must be an Azure virtual machine or connected with Azure Arc.
+
+SCC was not a candidate in #215, so it was not compared. #256 checks whether it is a better STIG audit
+source than PowerSTIG.
 
 ## Rules for a script that uses one of them
 
 HardeningKitty:
 
 - Follow [STANDARDS.md](STANDARDS.md) as usual, with `#Requires -Version 7.0`.
-- Call it with `-Mode Audit` only. `HailMary` mode changes the computer.
+- An audit script uses `-Mode Audit` only. Only a script that applies settings may use `HailMary` mode.
+- `HailMary` mode stops on PowerShell 7 unless `-SkipRestorePoint` is used, because the cmdlet that makes
+  the restore point exists only in 5.1.
 
 PowerSTIG:
 
@@ -100,12 +119,15 @@ PowerSTIG:
   `#Requires -PSEdition Desktop`. The first line alone sets a minimum, so PowerShell 7 would pass it.
 - Check the version and edition in the script as well, and stop with an error that names the host it
   needs. Test that check.
-- Call `Test-DscConfiguration -ReferenceConfiguration`, never `Start-DscConfiguration`.
+- An audit script calls `Test-DscConfiguration -ReferenceConfiguration`. Only a script that applies
+  settings may call `Start-DscConfiguration`.
 - The first such script also has to record the exception to the 7.0 rule in STANDARDS.md, check that its
   syntax parses on 5.1 (the `ps51-syntax` rule is off here), and run its tests on 5.1. CI has no 5.1 job.
 
 Both:
 
+- Keep the audit and the script that applies settings separate. The second one backs up the current
+  values first and supports `-WhatIf` and `-Confirm`.
 - Put the tool, the benchmark and the benchmark version in the output.
 - Stop with an error when the tool has no list for the Windows version, and do not use the nearest one.
 - Add the tool to [EXTERNAL_REPOS.txt](EXTERNAL_REPOS.txt) in the same pull request.
