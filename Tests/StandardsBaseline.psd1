@@ -321,13 +321,6 @@
     'Scripts/Application/RemoveTableauDesktop.ps1' = @{
         'FileName' = 1
     }
-    'Scripts/Development/Test-Threatpulse.ps1' = @{
-        'KeywordCase' = 2
-        'LocalCasing' = 1
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-    }
     'Scripts/FileSystem/Get-WiredLANProfile.ps1' = @{
         'KeywordCase' = 12
         'LocalCasing' = 3
@@ -568,10 +561,6 @@
     }
     'Scripts/Utilities/GPOAudit.ps1' = @{
         'FileName' = 1
-        'LocalCasing' = 1
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
     }
     'Tests/Analyze-HelpCoverage.Tests.ps1' = @{
         'LocalCasing' = 5

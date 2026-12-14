@@ -55,9 +55,6 @@
     'Scripts/ActiveDirectory/Get-GPProcessingTime.ps1' = @{
         'silentlycontinue-comment' = 10
     }
-    'Scripts/Development/Test-Threatpulse.ps1' = @{
-        'web-timeout' = 1
-    }
     'Scripts/FileSystem/Read-XmlFile.ps1' = @{
         'literal-path' = 2
     }

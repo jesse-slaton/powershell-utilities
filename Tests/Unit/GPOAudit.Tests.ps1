@@ -1,0 +1,181 @@
+Set-StrictMode -Version 3.0
+BeforeAll {
+    Import-Module "$PSScriptRoot/../TestHelpers.psm1" -Force
+    Register-CommandStub -Name Get-GPO -Switch All
+    Register-CommandStub -Name Get-GPOReport -Parameter Guid, ReportType, Path
+    $script:ScriptPath = Resolve-ScriptUnderTest -Name $PSCommandPath
+    . (Get-ScriptFunctionDefinition -Path $script:ScriptPath)
+    $script:Guid1 = '11111111-1111-1111-1111-111111111111'
+    $script:Guid2 = '22222222-2222-2222-2222-222222222222'
+    $script:Guid3 = '33333333-3333-3333-3333-333333333333'
+}
+
+AfterAll {
+    Remove-CommandStub -Name Get-GPO, Get-GPOReport
+}
+
+Describe 'Export-GPOAudit' {
+    BeforeEach {
+        $script:Output = [System.IO.Path]::Combine($TestDrive, 'gpo-export')
+        $script:Reported = [System.Collections.Generic.List[object]]::new()
+        Mock Get-GPO { @() }
+        Mock Get-GPOReport {
+            $script:Reported.Add([pscustomobject]@{ Guid = $Guid; ReportType = $ReportType; Path = $Path })
+        }
+    }
+
+    It 'exports an HTML report by GPO id to the display name in OutputPath' {
+        Mock Get-GPO {
+            @(
+                [pscustomobject]@{ Id = $script:Guid1; DisplayName = 'Default Domain Policy' }
+                [pscustomobject]@{ Id = $script:Guid2; DisplayName = 'Workstation Policy' }
+            )
+        }
+
+        Export-GPOAudit -OutputPath $script:Output
+
+        $script:Reported.Count | Should -Be 2
+        $script:Reported[0].Guid | Should -Be $script:Guid1
+        $script:Reported[0].ReportType | Should -Be 'HTML'
+        $script:Reported[0].Path | Should -Be ([System.IO.Path]::Combine($script:Output, 'Default Domain Policy.html'))
+        $script:Reported[1].Guid | Should -Be $script:Guid2
+        $script:Reported[1].Path | Should -Be ([System.IO.Path]::Combine($script:Output, 'Workstation Policy.html'))
+    }
+
+    It 'keeps the plain file name for an unchanged unique GPO name' {
+        Mock Get-GPO { @([pscustomobject]@{ Id = $script:Guid1; DisplayName = 'Plain Name' }) }
+
+        Export-GPOAudit -OutputPath $script:Output
+
+        $script:Reported[0].Path | Should -BeExactly ([System.IO.Path]::Combine($script:Output, 'Plain Name.html'))
+    }
+
+    It 'defaults OutputPath to C:\GPOExport' {
+        Mock Get-GPO { @([pscustomobject]@{ Id = $script:Guid1; DisplayName = 'Policy' }) }
+
+        Export-GPOAudit
+
+        $script:Reported[0].Path | Should -Be ([System.IO.Path]::Combine('C:\GPOExport', 'Policy.html'))
+    }
+
+    It 'replaces every character invalid in Windows file names and appends the GPO id' {
+        $invalidChars = @('<', '>', ':', '"', '/', '\', '|', '?', '*') + @(0..31 | ForEach-Object { [string][char]$_ })
+        $gpos = @()
+        $expected = @()
+        for ($index = 0; $index -lt $invalidChars.Count; $index++) {
+            $id = '00000000-0000-0000-0000-{0:D12}' -f ($index + 1)
+            $gpos += [pscustomobject]@{ Id = $id; DisplayName = "C$index$($invalidChars[$index])" }
+            $expected += [System.IO.Path]::Combine($script:Output, "C${index}_ {$id}.html")
+        }
+        Mock Get-GPO { $gpos }
+
+        Export-GPOAudit -OutputPath $script:Output
+
+        $script:Reported.Count | Should -Be $invalidChars.Count
+        @($script:Reported.Path) | Should -Be $expected
+    }
+
+    It 'appends the GPO id when a name was changed even if it is otherwise unique' {
+        Mock Get-GPO { @([pscustomobject]@{ Id = $script:Guid1; DisplayName = 'A:B' }) }
+
+        Export-GPOAudit -OutputPath $script:Output
+
+        $script:Reported[0].Path | Should -Be ([System.IO.Path]::Combine($script:Output, "A_B {$($script:Guid1)}.html"))
+    }
+
+    It 'appends the GPO id for duplicate names, ignoring case, and unchanged names that reuse a sanitized name' {
+        Mock Get-GPO {
+            @(
+                [pscustomobject]@{ Id = $script:Guid1; DisplayName = 'Same' }
+                [pscustomobject]@{ Id = $script:Guid2; DisplayName = 'Same' }
+                [pscustomobject]@{ Id = $script:Guid3; DisplayName = 'SAME' }
+                [pscustomobject]@{ Id = $script:Guid1; DisplayName = 'A:B' }
+                [pscustomobject]@{ Id = $script:Guid2; DisplayName = 'A_B' }
+            )
+        }
+
+        Export-GPOAudit -OutputPath $script:Output
+
+        @($script:Reported.Path) | Should -Be @(
+            [System.IO.Path]::Combine($script:Output, 'Same.html')
+            [System.IO.Path]::Combine($script:Output, "Same {$($script:Guid2)}.html")
+            [System.IO.Path]::Combine($script:Output, "SAME {$($script:Guid3)}.html")
+            [System.IO.Path]::Combine($script:Output, "A_B {$($script:Guid1)}.html")
+            [System.IO.Path]::Combine($script:Output, "A_B {$($script:Guid2)}.html")
+        )
+    }
+
+    It 'reports a failed report with the GPO name and exports the remaining GPOs' {
+        $script:Failed = $script:Guid1
+        Mock Get-GPO {
+            @(
+                [pscustomobject]@{ Id = $script:Guid1; DisplayName = 'Broken Policy' }
+                [pscustomobject]@{ Id = $script:Guid2; DisplayName = 'Good Policy' }
+            )
+        }
+        Mock Get-GPOReport {
+            if ($Guid -eq $script:Failed) { throw 'cannot read the GPO' }
+            $script:Reported.Add([pscustomobject]@{ Guid = $Guid; ReportType = $ReportType; Path = $Path })
+        }
+        $errorFile = [System.IO.Path]::Combine($TestDrive, 'gpo-error.txt')
+
+        Export-GPOAudit -OutputPath $script:Output 2>$errorFile
+
+        Get-Content -LiteralPath $errorFile -Raw | Should -Match 'Broken Policy'
+        $script:Reported.Count | Should -Be 1
+        $script:Reported[0].Guid | Should -Be $script:Guid2
+    }
+
+    It 'keeps going after a failure when $ErrorActionPreference is Stop' {
+        $ErrorActionPreference = 'Stop'
+        $script:Failed = $script:Guid1
+        Mock Get-GPO {
+            @(
+                [pscustomobject]@{ Id = $script:Guid1; DisplayName = 'Broken Policy' }
+                [pscustomobject]@{ Id = $script:Guid2; DisplayName = 'Good Policy' }
+            )
+        }
+        Mock Get-GPOReport {
+            if ($Guid -eq $script:Failed) { throw 'cannot read the GPO' }
+            $script:Reported.Add([pscustomobject]@{ Guid = $Guid; ReportType = $ReportType; Path = $Path })
+        }
+        $errorFile = [System.IO.Path]::Combine($TestDrive, 'gpo-stop-error.txt')
+
+        Export-GPOAudit -OutputPath $script:Output 2>$errorFile
+
+        Get-Content -LiteralPath $errorFile -Raw | Should -Match 'Broken Policy'
+        $script:Reported.Count | Should -Be 1
+        $script:Reported[0].Guid | Should -Be $script:Guid2
+    }
+
+    It 'changes nothing under -WhatIf' {
+        Mock Get-GPO { @([pscustomobject]@{ Id = $script:Guid1; DisplayName = 'Policy' }) }
+
+        Export-GPOAudit -OutputPath $script:Output -WhatIf *> $null
+
+        Should -Invoke Get-GPOReport -Times 0 -Exactly
+        $script:Reported.Count | Should -Be 0
+    }
+}
+
+Describe 'GPOAudit.ps1' {
+    BeforeAll {
+        $script:Ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
+        $script:Top = @($script:Ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
+    }
+
+    It 'declares OutputPath and SupportsShouldProcess on the script' {
+        $parameter = @($script:Ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'OutputPath' })
+        $parameter.Count | Should -Be 1
+        $parameter[0].DefaultValue.Extent.Text | Should -Be "'C:\GPOExport'"
+        $supports = @($script:Ast.ParamBlock.Attributes |
+                Where-Object { $_.TypeName.Name -eq 'CmdletBinding' } |
+                ForEach-Object { $_.NamedArguments } |
+                Where-Object { $_.ArgumentName -eq 'SupportsShouldProcess' })
+        $supports.Count | Should -Be 1
+    }
+
+    It 'ends by running Export-GPOAudit with the script OutputPath' {
+        "$($script:Top[-1])" | Should -BeExactly 'Export-GPOAudit -OutputPath $OutputPath'
+    }
+}
