@@ -494,18 +494,6 @@
     }
     'Scripts/Office/ChangeOLP.ps1' = @{
         'FileName' = 1
-        'LocalCasing' = 5
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-        'PositionalArgument' = 8
-        'ScriptShouldProcess' = 1
-    }
-    'Scripts/Office/Get-OutlookInbox.ps1' = @{
-        'KeywordCase' = 1
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
     }
     'Scripts/Office/Get-PowerShellType.ps1' = @{
         'LocalCasing' = 5

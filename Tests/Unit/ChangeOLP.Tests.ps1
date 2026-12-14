@@ -1,0 +1,81 @@
+Set-StrictMode -Version 3.0
+BeforeAll {
+    Import-Module "$PSScriptRoot/../TestHelpers.psm1" -Force
+    $script:ScriptPath = Resolve-ScriptUnderTest -Name $PSCommandPath
+    . (Get-ScriptFunctionDefinition -Path $script:ScriptPath)
+}
+Describe 'Get-OfficeLanguagePackAction' {
+    It 'returns <Expected> when the uninstall key exists is <Exists>' -ForEach @(
+        @{ Exists = $true; Expected = 'Remove' }
+        @{ Exists = $false; Expected = 'Add' }
+    ) {
+        Mock Test-Path { $Exists }
+        Get-OfficeLanguagePackAction -Language 'fr-fr' | Should -Be $Expected
+        Should -Invoke Test-Path -Times 1 -Exactly -ParameterFilter {
+            $LiteralPath -eq ('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall' + [System.IO.Path]::DirectorySeparatorChar + 'O365ProPlusRetail - fr-fr')
+        }
+    }
+}
+Describe 'ConvertTo-OfficeLanguagePackConfigurationXml' {
+    It 'builds a valid <Action> configuration' -ForEach @(
+        @{ Action = 'Add' }
+        @{ Action = 'Remove' }
+    ) {
+        [xml]$xml = ConvertTo-OfficeLanguagePackConfigurationXml -Action $Action -Language 'fr-fr'
+        $node = $xml.SelectSingleNode("/Configuration/$Action")
+        $node | Should -Not -BeNullOrEmpty
+        $node.OfficeClientEdition | Should -Be '64'
+        $node.SelectSingleNode('Product').ID | Should -Be 'LanguagePack'
+        $node.SelectSingleNode('Product/Language').ID | Should -Be 'fr-fr'
+        $node.SelectSingleNode('Property').Name | Should -Be 'FORCEAPPSHUTDOWN'
+        $node.SelectSingleNode('Property').Value | Should -Be 'TRUE'
+        $xml.SelectSingleNode('/Configuration/Display').Level | Should -Be 'Full'
+        $xml.SelectSingleNode('/Configuration/Display').AcceptEULA | Should -Be 'True'
+        $other = if ($Action -eq 'Add') { 'Remove' } else { 'Add' }
+        $xml.SelectSingleNode("/Configuration/$other") | Should -BeNullOrEmpty
+    }
+}
+Describe 'Invoke-OfficeLanguagePackSetup' {
+    BeforeEach {
+        $script:Directory = Join-Path -Path $TestDrive -ChildPath "Office Dir $([guid]::NewGuid())"
+        $null = New-Item -ItemType Directory -Path $script:Directory -Force
+        $script:ConfigPath = Join-Path -Path $script:Directory -ChildPath 'configure.xml'
+        $script:SetupPath = Join-Path -Path $script:Directory -ChildPath 'setup.exe'
+        Mock Start-Process {
+            $script:Started = [pscustomobject]@{ FilePath = $FilePath; ArgumentList = $ArgumentList; Wait = $Wait; NoNewWindow = $NoNewWindow }
+        }
+        Push-Location -LiteralPath $script:Directory
+    }
+    AfterEach {
+        Pop-Location
+    }
+    It 'writes a valid <Action> configure.xml and runs setup.exe with a quoted path' -ForEach @(
+        @{ Exists = $false; Action = 'Add'; Language = 'fr-fr' }
+        @{ Exists = $true; Action = 'Remove'; Language = 'de-de' }
+    ) {
+        Mock Test-Path { $Exists }
+        Invoke-OfficeLanguagePackSetup -Language $Language
+        [xml]$xml = Get-Content -LiteralPath $script:ConfigPath -Raw
+        $xml.SelectSingleNode("/Configuration/$Action/Product/Language").ID | Should -Be $Language
+        $xml.SelectSingleNode('/Configuration/Display').Level | Should -Be 'Full'
+        $script:Started.FilePath | Should -Be $script:SetupPath
+        $script:Started.ArgumentList | Should -Be "/configure `"$script:ConfigPath`""
+        ($script:Started.Wait -and $script:Started.NoNewWindow) | Should -BeTrue
+        $bytes = [System.IO.File]::ReadAllBytes($script:ConfigPath)
+        $expected = [System.Text.Encoding]::UTF8.GetBytes('<Configuration>')
+        $bytes[0..($expected.Length - 1)] | Should -Be $expected
+    }
+    It 'writes nothing and starts nothing under -WhatIf' {
+        Mock Test-Path { $false }
+        Invoke-OfficeLanguagePackSetup -Language 'fr-fr' -WhatIf
+        [System.IO.File]::Exists($script:ConfigPath) | Should -BeFalse
+        Should -Invoke Start-Process -Times 0 -Exactly
+    }
+}
+Describe 'ChangeOLP.ps1' {
+    It 'calls the dialog function at the bottom' {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
+        $top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
+        "$($top[-1])" | Should -BeExactly 'Invoke-OfficeLanguagePackDialog'
+    }
+}
