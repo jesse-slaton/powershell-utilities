@@ -525,13 +525,6 @@
         'MissingRequires' = 1
         'MissingStrictMode' = 1
     }
-    'Scripts/System/Get-LoadAvg.ps1' = @{
-        'KeywordCase' = 2
-        'LocalCasing' = 10
-        'MissingParamBlock' = 1
-        'MissingStrictMode' = 1
-        'PositionalArgument' = 1
-    }
     'Scripts/System/Get-OSArchitecture.ps1' = @{
         'KeywordCase' = 4
         'LocalCasing' = 2
@@ -560,11 +553,6 @@
     }
     'Scripts/System/ResetDisplay.ps1' = @{
         'FileName' = 1
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-        'PSAvoidUsingWriteHost' = 1
-        'ScriptShouldProcess' = 1
     }
     'Scripts/System/UpdatePSModules.ps1' = @{
         'FileName' = 1

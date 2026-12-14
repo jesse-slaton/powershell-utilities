@@ -1,3 +1,5 @@
+#Requires -Version 7.0
+
 <#
 .SYNOPSIS
     Disables and re-enables every monitor device to reset the displays.
@@ -6,12 +8,13 @@
     Finds all Win32_PnPEntity devices whose Service is "monitor". For each one it runs
     Disable-PnpDevice, waits 2 seconds, then runs Enable-PnpDevice (both with
     -Confirm:$false). Screens may go blank briefly while this runs. Writes
-    "Monitor reset process completed." with Write-Host when done.
+    "Monitor reset process completed." to the verbose stream when done. Supports -WhatIf
+    and -Confirm.
 
 .EXAMPLE
     .\ResetDisplay.ps1
 
-    Monitor reset process completed.
+    Resets every monitor device.
 
 .NOTES
     Requires administrator rights (Disable-PnpDevice and Enable-PnpDevice) and the
@@ -19,21 +22,44 @@
     state.
 #>
 
-# Get all monitor instances
-$monitors = Get-CimInstance -Namespace root\CIMV2 -ClassName Win32_PnPEntity | Where-Object { $_.Service -eq "monitor" }
+[CmdletBinding(SupportsShouldProcess)]
+param()
 
-foreach ($monitor in $monitors) {
-    # Get the monitor's device ID
-    $deviceId = $monitor.DeviceID
+Set-StrictMode -Version 3.0
 
-    # Disable the monitor
-    Disable-PnpDevice -InstanceId $deviceId -Confirm:$false
+function Reset-Display {
+    <#
+    .SYNOPSIS
+        Disables and re-enables every monitor device to reset the displays.
 
-    # Wait for a moment
-    Start-Sleep -Seconds 2
+    .DESCRIPTION
+        Disables and re-enables each Win32_PnPEntity device whose Service is "monitor",
+        waiting 2 seconds between the two calls. Supports -WhatIf and -Confirm.
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param()
 
-    # Re-enable the monitor
-    Enable-PnpDevice -InstanceId $deviceId -Confirm:$false
+    try {
+        if (-not $PSCmdlet.ShouldProcess('the monitor devices', 'disable and re-enable every monitor device')) {
+            return
+        }
+    } catch {
+        # A non-interactive -Confirm cannot prompt; report it and change nothing.
+        Write-Error -ErrorRecord $_
+        return
+    }
+
+    $monitors = Get-CimInstance -Namespace root\CIMV2 -ClassName Win32_PnPEntity |
+        Where-Object { $_.Service -eq 'monitor' }
+
+    foreach ($monitor in $monitors) {
+        $deviceId = $monitor.DeviceID
+        Disable-PnpDevice -InstanceId $deviceId -Confirm:$false
+        Start-Sleep -Seconds 2
+        Enable-PnpDevice -InstanceId $deviceId -Confirm:$false
+    }
+
+    Write-Verbose 'Monitor reset process completed.'
 }
 
-Write-Host "Monitor reset process completed."
+Reset-Display
