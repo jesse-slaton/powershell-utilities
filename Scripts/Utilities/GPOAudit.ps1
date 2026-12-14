@@ -10,7 +10,7 @@
 
     Characters that are invalid in Windows file names (< > : " / \ | ? * and control
     characters 0-31) are replaced with '_'. When the replacement changes a name, or when
-    two GPOs would have the same file name (compared without case), the GPO id is appended
+    an earlier GPO already has the file name (compared without case), the GPO id is appended
     as ' {<gpo id>}' before .html. A report that fails is reported as a non-terminating
     error naming the GPO, and the remaining GPOs are still exported.
 
@@ -80,12 +80,12 @@ function Export-GPOAudit {
     foreach ($gpo in (Get-GPO -All)) {
         $displayName = [string]$gpo.DisplayName
         $safeName = $displayName -replace $invalidChars, '_'
-        $alreadyUsed = -not $usedNames.Add($safeName)
-        if ($safeName -cne $displayName -or $alreadyUsed) {
-            $fileName = "$safeName {$($gpo.Id)}.html"
-        } else {
-            $fileName = "$safeName.html"
+        $baseName = if ($safeName -cne $displayName) { "$safeName {$($gpo.Id)}" } else { $safeName }
+        # Reserve the final name: another GPO can be named like one with an id appended.
+        while (-not $usedNames.Add($baseName)) {
+            $baseName = "$baseName {$($gpo.Id)}"
         }
+        $fileName = "$baseName.html"
         $reportPath = [System.IO.Path]::Combine($OutputPath, $fileName)
         try {
             Get-GPOReport -Guid $gpo.Id -ReportType HTML -Path $reportPath -ErrorAction Stop

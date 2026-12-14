@@ -83,7 +83,7 @@ Describe 'Export-GPOAudit' {
         $script:Reported[0].Path | Should -Be ([System.IO.Path]::Combine($script:Output, "A_B {$($script:Guid1)}.html"))
     }
 
-    It 'appends the GPO id for duplicate names, ignoring case, and unchanged names that reuse a sanitized name' {
+    It 'appends the GPO id for duplicate names, ignoring case, and keeps a name that is still free' {
         Mock Get-GPO {
             @(
                 [pscustomobject]@{ Id = $script:Guid1; DisplayName = 'Same' }
@@ -101,8 +101,25 @@ Describe 'Export-GPOAudit' {
             [System.IO.Path]::Combine($script:Output, "Same {$($script:Guid2)}.html")
             [System.IO.Path]::Combine($script:Output, "SAME {$($script:Guid3)}.html")
             [System.IO.Path]::Combine($script:Output, "A_B {$($script:Guid1)}.html")
-            [System.IO.Path]::Combine($script:Output, "A_B {$($script:Guid2)}.html")
+            [System.IO.Path]::Combine($script:Output, 'A_B.html')
         )
+    }
+
+    It 'gives every GPO its own file when a GPO is named like one with an id appended: <Order>' -ForEach @(
+        @{ Order = 'changed name first'; Reverse = $false }
+        @{ Order = 'literal name first'; Reverse = $true }
+    ) {
+        $gpos = @(
+            [pscustomobject]@{ Id = $script:Guid1; DisplayName = 'A:B' }
+            [pscustomobject]@{ Id = $script:Guid2; DisplayName = "A_B {$($script:Guid1)}" }
+        )
+        if ($Reverse) { [array]::Reverse($gpos) }
+        Mock Get-GPO { $gpos }
+
+        Export-GPOAudit -OutputPath $script:Output
+
+        $script:Reported.Count | Should -Be 2
+        @($script:Reported.Path | Sort-Object -Unique).Count | Should -Be 2
     }
 
     It 'reports a failed report with the GPO name and exports the remaining GPOs' {
