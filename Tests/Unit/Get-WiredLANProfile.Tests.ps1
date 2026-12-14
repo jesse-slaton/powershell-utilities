@@ -122,4 +122,23 @@ Describe 'Get-WiredLANProfile.ps1' {
         $calls.Count | Should -Be 1
         "$($calls[0])" | Should -BeExactly 'Get-WiredLANProfile'
     }
+    It 'runs with <Arguments> and dot3svc stopped, answer <Answer>: <Expected>' -ForEach @(
+        @{ Arguments = '-WhatIf'; Answer = 'Y'; Expected = 'get' }
+        @{ Arguments = '-Confirm'; Answer = 'N'; Expected = 'get' }
+        @{ Arguments = '-Confirm'; Answer = 'Y'; Expected = 'get,set,netsh' }
+    ) {
+        # A child process runs the real script and reads the answer from standard input.
+        # The Set-Service stand-in supports ShouldProcess, so a second prompt would drop its call.
+        $child = Join-Path -Path $TestDrive -ChildPath 'run-script.ps1'
+        Set-Content -LiteralPath $child -Value @"
+param(`$Script)
+function Get-Service { Write-Host 'CALL:get'; [pscustomobject]@{ Status = 'Stopped' } }
+function Set-Service { [CmdletBinding(SupportsShouldProcess)] param(`$Name, `$StartupType, `$Status) if (`$PSCmdlet.ShouldProcess(`$Name)) { Write-Host 'CALL:set' } }
+function netsh { Write-Host 'CALL:netsh' }
+& `$Script $Arguments
+"@
+        $shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+        $output = @($Answer, 'N', 'N', 'N' | & $shell -NoProfile -File $child $script:ScriptPath) -join "`n"
+        ([regex]::Matches($output, 'CALL:(\w+)') | ForEach-Object { $_.Groups[1].Value }) -join ',' | Should -Be $Expected
+    }
 }

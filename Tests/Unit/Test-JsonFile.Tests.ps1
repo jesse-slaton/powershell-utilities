@@ -33,6 +33,14 @@ Describe 'Test-JsonFile' {
         $path = New-TestJsonFile -Directory $TestDrive -Name 'invalid.json' -Content '{"name":'
         Test-JsonFile -Path $path | Should -BeFalse
     }
+    It 'takes wildcard characters in the path literally' {
+        $path = New-TestJsonFile -Directory $TestDrive -Name 'literal[1].json' -Content '{"a":1}'
+        # Read as a wildcard, the path would match this invalid file instead.
+        $null = New-TestJsonFile -Directory $TestDrive -Name 'literal1.json' -Content '{'
+        $result = @(Test-JsonFile -Path $path)
+        $result.Count | Should -Be 1
+        $result[0] | Should -BeTrue
+    }
     It 'returns false for a file that cannot be read' {
         $path = New-TestJsonFile -Directory $TestDrive -Name 'unreadable.json' -Content '{}'
         Mock Get-Content { Write-Error 'Access denied' }
