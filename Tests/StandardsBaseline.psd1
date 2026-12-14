@@ -321,21 +321,7 @@
     'Scripts/Application/RemoveTableauDesktop.ps1' = @{
         'FileName' = 1
     }
-    'Scripts/FileSystem/Get-WiredLANProfile.ps1' = @{
-        'KeywordCase' = 12
-        'LocalCasing' = 3
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-        'ScriptShouldProcess' = 1
-    }
     'Scripts/FileSystem/Read-XmlFile.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-    }
-    'Scripts/FileSystem/Test-JsonFile.ps1' = @{
-        'LocalCasing' = 2
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1

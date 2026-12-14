@@ -58,9 +58,6 @@
     'Scripts/FileSystem/Read-XmlFile.ps1' = @{
         'literal-path' = 2
     }
-    'Scripts/FileSystem/Test-JsonFile.ps1' = @{
-        'literal-path' = 2
-    }
     'Scripts/FileSystem/Test-XmlFile.ps1' = @{
         'literal-path' = 1
     }
