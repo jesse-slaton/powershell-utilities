@@ -2,7 +2,7 @@ Set-StrictMode -Version 3.0
 BeforeAll {
     Import-Module "$PSScriptRoot/../TestHelpers.psm1" -Force
     Register-CommandStub -Name Get-Acl -Parameter LiteralPath
-    Register-CommandStub -Name Set-Acl -Parameter LiteralPath, AclObject
+    Register-CommandStub -Name Set-Acl -Parameter LiteralPath, AclObject -Switch Confirm
     $script:ScriptPath = Resolve-ScriptUnderTest -Name $PSCommandPath
     . (Get-ScriptFunctionDefinition -Path $script:ScriptPath)
 
@@ -179,6 +179,15 @@ Describe 'Reset-AclInheritance' {
 }
 
 Describe 'Write-SecurityDescriptor' {
+    It 'does not let Set-Acl prompt again' {
+        Mock Get-Item { [pscustomobject]@{ PSPath = 'p' } }
+        Mock Set-Acl { } -RemoveParameterType AclObject
+
+        Write-SecurityDescriptor -Path 'C:\temp' -AclObject 'descriptor'
+
+        Should -Invoke Set-Acl -Times 1 -Exactly -ParameterFilter { $PesterBoundParameters.ContainsKey('Confirm') -and -not $PesterBoundParameters['Confirm'] }
+    }
+
     It 'writes through the provider-qualified path, which Set-Acl needs for a registry key' {
         $providerPath = 'Microsoft.PowerShell.Core\Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Example'
         Mock Get-Item { [pscustomobject]@{ PSPath = $providerPath } } -ParameterFilter { $LiteralPath -eq 'HKLM:\SOFTWARE\Example' }

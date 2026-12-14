@@ -48,6 +48,18 @@ Describe 'Remove-WSUSSettings' {
         Should -Invoke Start-Service -Times 1 -Exactly -ParameterFilter { $Name -eq 'wuauserv' }
     }
 
+    It 'does not let any command prompt again after the one confirmation' {
+        $script:Seen = [System.Collections.Generic.List[string]]::new()
+        foreach ($command in 'Stop-Service', 'Remove-ItemProperty', 'Remove-Item', 'Set-Service', 'Start-Service') {
+            Mock $command { $script:Seen.Add("$ConfirmPreference") }
+        }
+
+        Remove-WSUSSettings
+
+        $script:Seen.Count | Should -Be 6
+        $script:Seen | Select-Object -Unique | Should -Be 'None'
+    }
+
     It 'changes nothing under -WhatIf' {
         Remove-WSUSSettings -WhatIf
         Should -Invoke Stop-Service -Times 0 -Exactly

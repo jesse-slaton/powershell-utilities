@@ -54,6 +54,10 @@ function Remove-WSUSSettings {
         return
     }
 
+    # -Confirm was answered above. Without this, each command below would prompt again, and
+    # declining one would leave the service stopped with the change half done.
+    $ConfirmPreference = 'None'
+
     # Stop the Windows Update service
     Stop-Service -Name wuauserv -ErrorAction Stop
 
