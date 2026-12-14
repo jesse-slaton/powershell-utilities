@@ -58,7 +58,7 @@ Function Reset-AclInheritance {
         $changed = $true
     }
 
-    $acls = $security_descriptor.GetAccessRules($true, $false, [System.Security.Principal.NTAccount])
+    $acls = @($security_descriptor.GetAccessRules($true, $false, [System.Security.Principal.NTAccount]))
     foreach ($ace in $acls) {
         $rights = if ($null -ne $ace.PSObject.Properties['FileSystemRights']) {
             $ace.FileSystemRights
@@ -69,12 +69,23 @@ Function Reset-AclInheritance {
         }
         $ace_string = "$($ace.IdentityReference.Value): $($ace.AccessControlType.ToString()) ($($rights.ToString()))"
         Write-Verbose -Message "Removing non-inherited ACE at '$Path' - $ace_string"
-        $result = $security_descriptor.RemoveAccessRule($ace)
-        if (-not $result) {
-            Write-Error -Message "Failed to remove non-inherited ACE at '$Path' - $ace_string"
+        $security_descriptor.RemoveAccessRuleSpecific($ace)
+    }
+
+    $remainingAcls = @($security_descriptor.GetAccessRules($true, $false, [System.Security.Principal.NTAccount]))
+    foreach ($ace in $remainingAcls) {
+        $rights = if ($null -ne $ace.PSObject.Properties['FileSystemRights']) {
+            $ace.FileSystemRights
+        } elseif ($null -ne $ace.PSObject.Properties['RegistryRights']) {
+            $ace.RegistryRights
         } else {
-            $changed = $true
+            $ace.AccessMask
         }
+        $aceString = "$($ace.IdentityReference.Value): $($ace.AccessControlType.ToString()) ($($rights.ToString()))"
+        Write-Error -ErrorAction Continue -Message "Failed to remove non-inherited ACE at '$Path' - $aceString"
+    }
+    if ($acls.Count -gt $remainingAcls.Count) {
+        $changed = $true
     }
 
     if ($changed) {

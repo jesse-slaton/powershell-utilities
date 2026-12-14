@@ -81,7 +81,7 @@ function Remove-TableauDesktop {
     $uninstaller = $null
     $startError = ''
     try {
-        $uninstaller = Start-Process -FilePath $uninstallerPath -ArgumentList $arguments -WindowStyle Hidden -Wait -ErrorAction Stop -PassThru
+        $uninstaller = Start-Process -FilePath $uninstallerPath -ArgumentList $arguments -WindowStyle Hidden -Wait -ErrorAction Stop -PassThru -Confirm:$false
     } catch {
         $startError = " $($_.Exception.Message)"
     }

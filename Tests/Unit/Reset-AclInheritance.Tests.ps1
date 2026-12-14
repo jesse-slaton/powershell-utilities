@@ -1,4 +1,7 @@
 Set-StrictMode -Version 3.0
+BeforeDiscovery {
+    $script:OnWindows = $env:OS -eq 'Windows_NT'
+}
 BeforeAll {
     Import-Module "$PSScriptRoot/../TestHelpers.psm1" -Force
     Register-CommandStub -Name Get-Acl -Parameter LiteralPath
@@ -10,13 +13,17 @@ BeforeAll {
         param(
             [bool]$Protected = $true,
             [object[]]$Aces = @(),
-            [bool]$RemoveResult = $true
+            [object[]]$UnremovableAces = @(),
+            [bool]$LeaveSynchronizeRule = $false
         )
 
+        $aceList = [System.Collections.Generic.List[object]]::new()
+        foreach ($ace in $Aces) { $aceList.Add($ace) }
         $descriptor = [pscustomobject]@{
             AreAccessRulesProtected = $Protected
-            Aces                    = @($Aces)
-            RemoveResult            = $RemoveResult
+            Aces                    = $aceList
+            UnremovableAces         = @($UnremovableAces)
+            LeaveSynchronizeRule    = $LeaveSynchronizeRule
             RemovedAces             = [System.Collections.Generic.List[object]]::new()
             ProtectionChanged       = $false
             ProtectionArgs          = @()
@@ -28,12 +35,44 @@ BeforeAll {
         }
         $descriptor | Add-Member -MemberType ScriptMethod -Name GetAccessRules -Value {
             param($includeExplicit, $includeInherited, $targetType)
-            , $this.Aces
+            , @($this.Aces)
+        }
+        $descriptor | Add-Member -MemberType ScriptMethod -Name RemoveAccessRuleSpecific -Value {
+            param($rule)
+            $this.RemovedAces.Add($rule)
+            foreach ($unremovable in $this.UnremovableAces) {
+                if ([object]::ReferenceEquals($unremovable, $rule)) { return }
+            }
+            for ($index = $this.Aces.Count - 1; $index -ge 0; $index--) {
+                if ([object]::ReferenceEquals($this.Aces[$index], $rule)) {
+                    $this.Aces.RemoveAt($index)
+                    break
+                }
+            }
         }
         $descriptor | Add-Member -MemberType ScriptMethod -Name RemoveAccessRule -Value {
             param($rule)
             $this.RemovedAces.Add($rule)
-            $this.RemoveResult
+            if ($this.LeaveSynchronizeRule) {
+                for ($index = 0; $index -lt $this.Aces.Count; $index++) {
+                    if ([object]::ReferenceEquals($this.Aces[$index], $rule)) {
+                        $this.Aces[$index] = [pscustomobject]@{
+                            IdentityReference = $rule.IdentityReference
+                            AccessControlType = $rule.AccessControlType
+                            FileSystemRights  = [System.Security.AccessControl.FileSystemRights]::Synchronize
+                        }
+                        break
+                    }
+                }
+                return $true
+            }
+            for ($index = $this.Aces.Count - 1; $index -ge 0; $index--) {
+                if ([object]::ReferenceEquals($this.Aces[$index], $rule)) {
+                    $this.Aces.RemoveAt($index)
+                    break
+                }
+            }
+            return $true
         }
         $descriptor
     }
@@ -100,21 +139,71 @@ Describe 'Reset-AclInheritance' {
         Should -Invoke Write-SecurityDescriptor -Times 0 -Exactly
     }
 
-    It 'writes an error and persists nothing when a RemoveAccessRule returns false' {
+    It 'writes an error and persists nothing when a rule is left behind' {
         $ace = [pscustomobject]@{
             IdentityReference = [pscustomobject]@{ Value = 'Everyone' }
             AccessControlType = [System.Security.AccessControl.AccessControlType]::Allow
             FileSystemRights  = [System.Security.AccessControl.FileSystemRights]::FullControl
         }
-        $descriptor = New-TestDescriptor -Protected $false -Aces @($ace) -RemoveResult $false
+        $descriptor = New-TestDescriptor -Protected $false -Aces @($ace) -UnremovableAces @($ace)
         Mock Get-Acl { $descriptor }
         Mock Test-Path { $true }
         Mock Get-ChildItem { }
 
         Reset-AclInheritance -Path 'C:\temp'
 
-        Should -Invoke Write-Error -Times 1 -Exactly
+        Should -Invoke Write-Error -Times 1 -Exactly -ParameterFilter {
+            $Message -eq "Failed to remove non-inherited ACE at 'C:\temp' - Everyone: Allow (FullControl)"
+        }
         Should -Invoke Write-SecurityDescriptor -Times 0 -Exactly
+    }
+
+    It 'writes one error per rule left behind and persists the successful removals' {
+        $removedAce = [pscustomobject]@{
+            IdentityReference = [pscustomobject]@{ Value = 'Everyone' }
+            AccessControlType = [System.Security.AccessControl.AccessControlType]::Allow
+            FileSystemRights  = [System.Security.AccessControl.FileSystemRights]::FullControl
+        }
+        $leftModifyAce = [pscustomobject]@{
+            IdentityReference = [pscustomobject]@{ Value = 'Everyone' }
+            AccessControlType = [System.Security.AccessControl.AccessControlType]::Allow
+            FileSystemRights  = [System.Security.AccessControl.FileSystemRights]::Modify
+        }
+        $leftReadAce = [pscustomobject]@{
+            IdentityReference = [pscustomobject]@{ Value = 'Everyone' }
+            AccessControlType = [System.Security.AccessControl.AccessControlType]::Allow
+            FileSystemRights  = [System.Security.AccessControl.FileSystemRights]::ReadAndExecute
+        }
+        $descriptor = New-TestDescriptor -Protected $false -Aces @($removedAce, $leftModifyAce, $leftReadAce) -UnremovableAces @($leftModifyAce, $leftReadAce)
+        Mock Get-Acl { $descriptor }
+        Mock Test-Path { $true }
+        Mock Get-ChildItem { }
+
+        Reset-AclInheritance -Path 'C:\temp'
+
+        Should -Invoke Write-Error -Times 2 -Exactly
+        Should -Invoke Write-Error -Times 1 -Exactly -ParameterFilter { $Message -like '*Allow (Modify)*' }
+        Should -Invoke Write-Error -Times 1 -Exactly -ParameterFilter { $Message -like '*Allow (ReadAndExecute)*' }
+        $descriptor.Aces.Count | Should -Be 2
+        Should -Invoke Write-SecurityDescriptor -Times 1 -Exactly
+    }
+
+    It 'removes the matching entry exactly when RemoveAccessRule would leave a Synchronize-only rule' {
+        $ace = [pscustomobject]@{
+            IdentityReference = [pscustomobject]@{ Value = 'Everyone' }
+            AccessControlType = [System.Security.AccessControl.AccessControlType]::Allow
+            FileSystemRights  = [System.Security.AccessControl.FileSystemRights]::FullControl
+        }
+        $descriptor = New-TestDescriptor -Protected $true -Aces @($ace) -LeaveSynchronizeRule $true
+        Mock Get-Acl { $descriptor }
+        Mock Test-Path { $true }
+        Mock Get-ChildItem { }
+
+        Reset-AclInheritance -Path 'C:\temp'
+
+        $descriptor.Aces.Count | Should -Be 0
+        Should -Invoke Write-Error -Times 0 -Exactly
+        Should -Invoke Write-SecurityDescriptor -Times 1 -Exactly -ParameterFilter { $Path -eq 'C:\temp' }
     }
 
     It 'recurses into file system children by FullName' {
@@ -175,6 +264,50 @@ Describe 'Reset-AclInheritance' {
         Reset-AclInheritance -Path 'C:\temp' -WhatIf
 
         Should -Invoke Write-SecurityDescriptor -Times 0 -Exactly
+    }
+}
+
+Describe 'Reset-AclInheritance on a real Windows folder' -Skip:(-not $script:OnWindows) {
+    It 'removes every explicit ACE and re-enables inheritance in one run' {
+        $folder = Join-Path -Path $TestDrive -ChildPath 'acl-reset'
+        $null = [System.IO.Directory]::CreateDirectory($folder)
+        try {
+            $acl = Get-Acl -LiteralPath $folder
+            $acl.SetAccessRuleProtection($true, $true)
+            $extraRule = [System.Security.AccessControl.FileSystemAccessRule]::new(
+                [System.Security.Principal.SecurityIdentifier]::new('S-1-1-0'),
+                [System.Security.AccessControl.FileSystemRights]::FullControl,
+                [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit',
+                [System.Security.AccessControl.PropagationFlags]::None,
+                [System.Security.AccessControl.AccessControlType]::Allow)
+            $acl.AddAccessRule($extraRule)
+            Set-Acl -LiteralPath $folder -AclObject $acl
+
+            $before = Get-Acl -LiteralPath $folder
+            $before.AreAccessRulesProtected | Should -BeTrue
+            @($before.GetAccessRules($true, $false, [System.Security.Principal.SecurityIdentifier])).Count | Should -BeGreaterThan 1
+
+            Reset-AclInheritance -Path $folder -Confirm:$false
+
+            $after = Get-Acl -LiteralPath $folder
+            $after.AreAccessRulesProtected | Should -BeFalse
+            @($after.GetAccessRules($true, $false, [System.Security.Principal.SecurityIdentifier])).Count | Should -Be 0
+        } finally {
+            # Restore full control before cleanup so the folder can always be deleted, even if the reset failed.
+            if ([System.IO.Directory]::Exists($folder)) {
+                $restoreAcl = Get-Acl -LiteralPath $folder
+                $restoreAcl.SetAccessRuleProtection($false, $true)
+                $restoreRule = [System.Security.AccessControl.FileSystemAccessRule]::new(
+                    [System.Security.Principal.WindowsIdentity]::GetCurrent().User,
+                    [System.Security.AccessControl.FileSystemRights]::FullControl,
+                    [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit',
+                    [System.Security.AccessControl.PropagationFlags]::None,
+                    [System.Security.AccessControl.AccessControlType]::Allow)
+                $restoreAcl.AddAccessRule($restoreRule)
+                Set-Acl -LiteralPath $folder -AclObject $restoreAcl
+                Remove-Item -LiteralPath $folder -Recurse -Force
+            }
+        }
     }
 }
 
