@@ -292,6 +292,21 @@ Describe 'Invoke-WmiActivityTrace' {
         $queryGroup.Group[0].ProcessName | Should -Be 'gone.exe'
     }
 
+    It 'reads the path of a running process before the trace, since it is lost on exit' {
+        $script:GonePath = Join-Path -Path $TestDrive -ChildPath 'gone.exe'
+        Set-Content -LiteralPath $script:GonePath -Value 'x'
+        Mock Start-Sleep { $script:GonePath = $null }
+        Mock Get-Process {
+            $script:ProcessCalls++
+            # Like the real object, Path is looked up on each read and is empty after the exit.
+            [pscustomobject]@{ Name = 'gone'; Id = 999 } |
+                Add-Member -MemberType ScriptProperty -Name Path -Value { $script:GonePath } -PassThru
+        } -ParameterFilter { $script:ProcessCalls -eq 0 }
+        $result = @(Invoke-WmiActivityTrace)
+        $queryGroup = @($result | Where-Object { $_.Name -eq $script:Query })[0]
+        $queryGroup.Group[0].ProcessName | Should -Be 'gone.exe'
+    }
+
     It 'changes nothing under -WhatIf' {
         Invoke-WmiActivityTrace -WhatIf *> $null
         Should -Invoke Get-Process -Times 0 -Exactly

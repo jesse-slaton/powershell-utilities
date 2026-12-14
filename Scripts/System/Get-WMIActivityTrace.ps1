@@ -353,7 +353,8 @@ function Invoke-WmiActivityTrace {
     $startTime = Get-Date
     $wmiTracingLog = 'Microsoft-Windows-WMI-Activity/Trace'
 
-    $beforeProcesses = Get-Process
+    # Path is looked up when it is read and is lost once a process exits, so read it now.
+    $beforeProcesses = Get-Process | Select-Object -Property Id, Name, Path
 
     Enable-WmiActivityTrace -LogName $wmiTracingLog
     Start-Sleep -Seconds 180
