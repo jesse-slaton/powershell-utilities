@@ -1,0 +1,113 @@
+Set-StrictMode -Version 3.0
+BeforeAll {
+    Import-Module "$PSScriptRoot/../TestHelpers.psm1" -Force
+    $script:ScriptPath = Resolve-ScriptUnderTest -Name $PSCommandPath
+    . (Get-ScriptFunctionDefinition -Path $script:ScriptPath)
+}
+
+Describe 'Remove-TableauDesktop' {
+    It 'URL-decodes the uninstaller path' {
+        Mock Start-Process { [pscustomobject]@{ ExitCode = 0 } }
+        Mock Invoke-TableauDesktopFailure { }
+
+        Remove-TableauDesktop -UninstallString 'C%3A%5CProgram%20Files%5CTableau%5Cuninstall.exe'
+
+        Should -Invoke Start-Process -Times 1 -Exactly -ParameterFilter { $FilePath -eq 'C:\Program Files\Tableau\uninstall.exe' }
+    }
+
+    It 'removes a trailing " /modify" from the uninstaller path' {
+        Mock Start-Process { [pscustomobject]@{ ExitCode = 0 } }
+        Mock Invoke-TableauDesktopFailure { }
+
+        Remove-TableauDesktop -UninstallString 'C:\Program Files\Tableau\uninstall.exe /modify'
+
+        Should -Invoke Start-Process -Times 1 -Exactly -ParameterFilter { $FilePath -eq 'C:\Program Files\Tableau\uninstall.exe' }
+    }
+
+    It 'starts the uninstaller silently with /uninstall /quiet, hidden, and waits' {
+        Mock Start-Process { [pscustomobject]@{ ExitCode = 0 } }
+        Mock Invoke-TableauDesktopFailure { }
+
+        Remove-TableauDesktop -UninstallString 'C:\Program Files\Tableau\uninstall.exe'
+
+        Should -Invoke Start-Process -Times 1 -Exactly -ParameterFilter {
+            $ArgumentList -eq '/uninstall /quiet' -and $WindowStyle -eq 'Hidden' -and $Wait -and $PassThru
+        }
+    }
+
+    It 'accepts the uninstaller positionally' {
+        Mock Start-Process { [pscustomobject]@{ ExitCode = 0 } }
+        Mock Invoke-TableauDesktopFailure { }
+
+        Remove-TableauDesktop 'C:\Program Files\Tableau\uninstall.exe'
+
+        Should -Invoke Start-Process -Times 1 -Exactly -ParameterFilter { $FilePath -eq 'C:\Program Files\Tableau\uninstall.exe' }
+    }
+
+    It 'reports success and no failure for exit code <Code>' -TestCases @(
+        @{ Code = 0 }
+        @{ Code = 1605 }
+        @{ Code = 3010 }
+    ) {
+        Mock Start-Process { [pscustomobject]@{ ExitCode = $Code } }
+        Mock Invoke-TableauDesktopFailure { }
+
+        $result = Remove-TableauDesktop -UninstallString 'C:\Program Files\Tableau\uninstall.exe'
+
+        $result | Should -Be 'Removed Tableau Desktop'
+        Should -Invoke Invoke-TableauDesktopFailure -Times 0 -Exactly
+    }
+
+    It 'signals failure and reports it for a non-success exit code' {
+        Mock Start-Process { [pscustomobject]@{ ExitCode = 1618 } }
+        Mock Invoke-TableauDesktopFailure { }
+
+        Remove-TableauDesktop -UninstallString 'C:\Program Files\Tableau\uninstall.exe' -ErrorVariable errorRecords 2>$null
+
+        Should -Invoke Invoke-TableauDesktopFailure -Times 1 -Exactly
+        $errorRecords.Count | Should -Be 1
+        $errorRecords[0].Exception.Message | Should -Be 'The Tableau Desktop uninstaller failed with exit code 1618.'
+    }
+
+    It 'signals failure when Start-Process returns no process' {
+        Mock Start-Process { }
+        Mock Invoke-TableauDesktopFailure { }
+
+        Remove-TableauDesktop -UninstallString 'C:\Program Files\Tableau\uninstall.exe' -ErrorVariable errorRecords 2>$null
+
+        Should -Invoke Invoke-TableauDesktopFailure -Times 1 -Exactly
+        $errorRecords.Count | Should -Be 1
+        $errorRecords[0].Exception.Message | Should -Be 'The Tableau Desktop uninstaller could not be started.'
+    }
+
+    It 'changes nothing under -WhatIf' {
+        Mock Start-Process { [pscustomobject]@{ ExitCode = 0 } }
+        Mock Invoke-TableauDesktopFailure { }
+
+        Remove-TableauDesktop -UninstallString 'C:\Program Files\Tableau\uninstall.exe' -WhatIf *> $null
+
+        Should -Invoke Start-Process -Times 0 -Exactly
+        Should -Invoke Invoke-TableauDesktopFailure -Times 0 -Exactly
+    }
+}
+
+Describe 'RemoveTableauDesktop.ps1' {
+    BeforeAll {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
+        $script:Top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
+    }
+
+    It 'declares the uninstaller as a positional parameter' {
+        $parameter = @($ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'UninstallString' })
+        $parameter.Count | Should -Be 1
+        $position = @($parameter[0].Attributes |
+                Where-Object { $_.TypeName.Name -eq 'Parameter' } |
+                ForEach-Object { $_.NamedArguments } |
+                Where-Object { $_.ArgumentName -eq 'Position' })
+        $position[0].Argument.Extent.Text | Should -Be '0'
+    }
+
+    It 'ends by running Remove-TableauDesktop with the argument' {
+        "$($script:Top[-1])" | Should -BeExactly 'Remove-TableauDesktop -UninstallString $UninstallString'
+    }
+}
