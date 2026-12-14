@@ -80,6 +80,29 @@ Describe 'Remove-TableauDesktop' {
         $errorRecords[0].Exception.Message | Should -Be 'The Tableau Desktop uninstaller could not be started.'
     }
 
+    It 'reports why the uninstaller could not be started' {
+        Mock Start-Process { throw 'file not found' }
+        Mock Invoke-TableauDesktopFailure { }
+
+        Remove-TableauDesktop -UninstallString 'C:\missing.exe' -ErrorVariable errorRecords 2>$null
+
+        Should -Invoke Invoke-TableauDesktopFailure -Times 1 -Exactly
+        $errorRecords[-1].Exception.Message | Should -Be 'The Tableau Desktop uninstaller could not be started. file not found'
+    }
+
+    It 'still signals failure when the caller sets ErrorActionPreference to Stop: <Case>' -TestCases @(
+        @{ Case = 'failing exit code'; Start = { [pscustomobject]@{ ExitCode = 1618 } } }
+        @{ Case = 'failed start'; Start = { throw 'file not found' } }
+    ) {
+        $ErrorActionPreference = 'Stop'
+        Mock Start-Process $Start
+        Mock Invoke-TableauDesktopFailure { }
+
+        { Remove-TableauDesktop -UninstallString 'C:\x.exe' 2>$null } | Should -Not -Throw
+
+        Should -Invoke Invoke-TableauDesktopFailure -Times 1 -Exactly
+    }
+
     It 'changes nothing under -WhatIf' {
         Mock Start-Process { [pscustomobject]@{ ExitCode = 0 } }
         Mock Invoke-TableauDesktopFailure { }

@@ -76,11 +76,18 @@ function Remove-TableauDesktop {
     $uninstallerPath = [System.Uri]::UnescapeDataString($UninstallString).Replace(' /modify', '')
     $arguments = '/uninstall /quiet'
 
-    # A failed start returns $null with -PassThru; that failure is reported below.
-    $uninstaller = Start-Process -FilePath $uninstallerPath -ArgumentList $arguments -WindowStyle Hidden -Wait -ErrorAction SilentlyContinue -PassThru
+    # The errors below use -ErrorAction Continue so that a caller with $ErrorActionPreference = 'Stop'
+    # still reaches the failure exit code.
+    $uninstaller = $null
+    $startError = ''
+    try {
+        $uninstaller = Start-Process -FilePath $uninstallerPath -ArgumentList $arguments -WindowStyle Hidden -Wait -ErrorAction Stop -PassThru
+    } catch {
+        $startError = " $($_.Exception.Message)"
+    }
 
     if ($null -eq $uninstaller) {
-        Write-Error 'The Tableau Desktop uninstaller could not be started.'
+        Write-Error -Message "The Tableau Desktop uninstaller could not be started.$startError" -ErrorAction Continue
         Invoke-TableauDesktopFailure
         return
     }
@@ -88,7 +95,7 @@ function Remove-TableauDesktop {
     if ($uninstaller.ExitCode -in 0, 1605, 3010) {
         Write-Output 'Removed Tableau Desktop'
     } else {
-        Write-Error "The Tableau Desktop uninstaller failed with exit code $($uninstaller.ExitCode)."
+        Write-Error -Message "The Tableau Desktop uninstaller failed with exit code $($uninstaller.ExitCode)." -ErrorAction Continue
         Invoke-TableauDesktopFailure
     }
 }
