@@ -5,7 +5,7 @@ name: Gitleaks
 # That event is safe here because no PR code ever runs: the PR's commits are fetched as git objects
 # and only read by gitleaks, never checked out, built or executed. The token is read-only
 # (contents: read), no secret is used, and the rules come from the base (see .gitleaks.toml).
-on:
+on: # zizmor: ignore[dangerous-triggers] no PR code is checked out or run, only read as git objects, see the note above
   pull_request_target:
   push:
     branches: [main]
@@ -60,7 +60,7 @@ jobs:
           fi
 
       - name: Install gitleaks
-        run: |
+        run: | # zizmor: ignore[github-env] appends a path built from RUNNER_TEMP and constants only, never PR content; the binary is sha256-verified first
           set -euo pipefail
           dir="$RUNNER_TEMP/gitleaks"
           mkdir -p "$dir"
@@ -124,8 +124,8 @@ jobs:
           fi
           echo "Range ${range}: ${count} commits"
 
-          # Rules come from the base, not from the change under scan, so a change cannot weaken
-          # its own scan (see the trust model in .gitleaks.toml).
+          # Scan 1 (gates every change): rules come from the base, not from the change under scan,
+          # so a change cannot weaken its own scan (see the trust model in .gitleaks.toml).
           config="$RUNNER_TEMP/gitleaks.toml"
           # A base without .gitleaks.toml gets the built-in gitleaks rules, never the scanned
           # change's copy, which that change controls.
@@ -147,7 +147,115 @@ jobs:
           # first-parent: git log -p shows no diff for a merge commit, so without it a secret
           # added in a merge commit would not be scanned.
           log_opts="--diff-merges=first-parent ${range}"
-          echo "Scanning: git log ${log_opts}"
-          gitleaks git --no-banner --redact --exit-code 1 \
-            --config "$config" --ignore-gitleaks-allow --gitleaks-ignore-path "$ignore" \
-            --log-opts="${log_opts}" .
+
+          # --verbose prints each finding's rule ID, file, line and commit; without it a failure
+          # says only "leaks found". --redact masks the secret value in that output.
+          run_scan() {
+            echo "Scanning: git log ${log_opts} (rules: $1)"
+            gitleaks git --no-banner --verbose --redact --exit-code 1 \
+              --config "$2" --ignore-gitleaks-allow --gitleaks-ignore-path "$ignore" \
+              --log-opts="${log_opts}" .
+          }
+
+          status=0
+
+          # UTF-16 check (the Pester test in Tests/Encoding.Tests.ps1 is the fast local check; this
+          # is the enforcement). Byte-based scanners cannot read UTF-16, and the Pester test sees
+          # only the final tree and runs from the PR's own workflow. This reads only git objects of
+          # every commit in the range, diffed against the first parent like the gitleaks scan, and
+          # runs from the base checkout, so nothing from the change is executed. It fails for any
+          # added, modified or type-changed file (for example a symlink replaced by a regular file)
+          # of ANY type that starts with a UTF-16 byte order mark (FF FE or FE FF), because secret
+          # scanners cannot read UTF-16 in any file, and for a .ps1, .psm1 or .psd1 file that holds
+          # a NUL byte (UTF-16 without a BOM; other files such as images hold NULs legitimately).
+          # File contents are never printed, and paths are shell-quoted (printf %q) so a control
+          # character in a name stays on one line.
+          blobs="$RUNNER_TEMP/range-blobs.txt"
+          : > "$blobs"
+          for c in $(git rev-list "$range"); do
+            if git rev-parse --verify --quiet "${c}^1" > /dev/null; then
+              tree_args=("${c}^1" "$c")
+            else
+              tree_args=(--root "$c")
+            fi
+            git diff-tree -r -z --no-commit-id --no-renames --diff-filter=AMT "${tree_args[@]}" |
+              while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
+                # meta is ":<old mode> <new mode> <old sha> <new sha> <status>"
+                read -r _ new_mode _ new_sha _ <<< "$meta"
+                # Skip submodule entries (mode 160000); they are not blobs.
+                [ "$new_mode" = "160000" ] && continue
+                # Decide ps/other here, while the path is still NUL-delimited and intact. The
+                # record then holds no raw path: a newline in a file name must not split it or
+                # lose the .ps1 association. The escaped name is for messages only.
+                lower=$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')
+                case "$lower" in
+                  *.ps1 | *.psm1 | *.psd1) kind='ps' ;;
+                  *) kind=other ;;
+                esac
+                printf '%s %s %s %q\n' "$new_sha" "$c" "$kind" "$path" >> "$blobs"
+              done
+          done
+          verdicts="$RUNNER_TEMP/blob-verdicts.txt"
+          : > "$verdicts"
+          cut -d' ' -f1 "$blobs" | sort -u | while read -r blob; do
+            head2=$(git cat-file blob "$blob" | head -c2 | od -An -tx1 | tr -d ' \n' || true)
+            case "$head2" in
+              fffe) echo "$blob UTF-16LE byte order mark" >> "$verdicts" ;;
+              feff) echo "$blob UTF-16BE byte order mark" >> "$verdicts" ;;
+              *)
+                size=$(git cat-file -s "$blob")
+                nonnul=$(git cat-file blob "$blob" | LC_ALL=C tr -d '\000' | wc -c)
+                if [ "$size" -ne "$nonnul" ]; then
+                  echo "$blob NUL byte" >> "$verdicts"
+                fi
+                ;;
+            esac
+          done
+          utf16_bad=0
+          while read -r blob c kind path; do
+            reason=$(grep "^${blob} " "$verdicts" | head -n1 | cut -d' ' -f2- || true)
+            [ -z "$reason" ] && continue
+            if [ "$reason" = "NUL byte" ]; then
+              [ "$kind" = ps ] || continue
+              reason="NUL byte in a PowerShell file (UTF-16 without a byte order mark?); PowerShell files must be UTF-8, because secret scanners cannot read UTF-16"
+            else
+              reason="${reason} at the start of a file; files must be UTF-8, because secret scanners cannot read UTF-16 in any file type"
+            fi
+            echo "::error::${path} at commit ${c}: ${reason}"
+            utf16_bad=1
+          done < "$blobs"
+          if [ "$utf16_bad" -ne 0 ]; then status=1; fi
+          run_scan "base .gitleaks.toml at ${config_sha}" "$config" || status=$?
+
+          # Scan 2 (can only add findings): the same range once more for every OTHER version of
+          # .gitleaks.toml that exists at any commit in the range, not just the tip. A change that
+          # adds a rule and a matching secret in one commit, then restores the base file in a
+          # later commit, is still scanned with the rule. Without these scans, the change that
+          # adds the file would only ever be scanned with built-in rules. Scan 1 still gates, so a
+          # change cannot weaken its own scan. gitleaks only parses these TOML files; the shell
+          # never executes anything from them. A malformed copy makes gitleaks error, which fails
+          # the job.
+          base_blob=$(git rev-parse --verify --quiet "${config_sha}:.gitleaks.toml" || true)
+          versions="$RUNNER_TEMP/config-versions.txt"
+          : > "$versions"
+          for c in $(git rev-list "$range"); do
+            blob=$(git rev-parse --verify --quiet "${c}:.gitleaks.toml" || true)
+            if [ -n "$blob" ] && [ "$blob" != "$base_blob" ]; then
+              echo "$blob $c" >> "$versions"
+            fi
+          done
+          # One line per distinct blob, keeping the first commit it appears in.
+          sort -u -k1,1 "$versions" > "$versions.uniq"
+          if [ ! -s "$versions.uniq" ]; then
+            echo "No .gitleaks.toml version in ${range} differs from the base; one scan is enough"
+          fi
+          while read -r blob c; do
+            own_config="$RUNNER_TEMP/gitleaks.${blob}.toml"
+            git cat-file blob "$blob" > "$own_config"
+            run_scan "change's own .gitleaks.toml, blob ${blob} (first seen at ${c})" "$own_config" || status=$?
+          done < "$versions.uniq"
+
+          if [ "$status" -ne 0 ]; then
+            echo "::error::gitleaks found leaks or failed (exit ${status}); see the scan output above"
+          fi
+          exit "$status"

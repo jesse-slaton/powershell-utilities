@@ -127,8 +127,13 @@ Some scripts depend on external repositories. See `EXTERNAL_REPOS.txt` for:
 4. Run PSScriptAnalyzer before committing
 5. Create feature branches for changes
 6. Save PowerShell files (`.ps1`, `.psm1`, `.psd1`) as UTF-8. A BOM is allowed but not
-   required. Never UTF-16: secret scanners cannot read it. `Tests/Encoding.Tests.ps1` fails on a tracked UTF-16 file, and the Gitleaks workflow
-   scans the new commits of each pull request and of each push to `main` for credentials.
+   required. Never UTF-16: secret scanners cannot read it. `Tests/Encoding.Tests.ps1` fails on a
+   tracked UTF-16 file, and the Gitleaks workflow scans the new commits of each pull request and
+   of each push to `main` for credentials.
+7. Keep UTF-16 out of every file type. Any added or changed file that starts with a UTF-16 byte
+   order mark fails, and PowerShell files must be UTF-8 and never UTF-16 without a byte order
+   mark. The Gitleaks workflow checks every commit, so re-encoding the file in a later commit
+   does not clear it.
 
 ### Comment-based help standard
 

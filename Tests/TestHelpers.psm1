@@ -304,13 +304,13 @@ function Get-PowerShellEncodingProblem {
 
     .DESCRIPTION
         The rule (issue #108): no UTF-16, valid UTF-8 only, and no control character other than
-        tab, LF, FF and CR. A byte order mark is allowed but not required; PowerShell 7 reads
-        BOM-less UTF-8, and Windows PowerShell 5.1 is no longer supported (#145).
+        tab, LF, FF and CR (DEL and the C1 controls U+007F to U+009F are rejected too). A byte
+        order mark is allowed but not required; PowerShell 7 reads BOM-less UTF-8, and Windows
+        PowerShell 5.1 is no longer supported (#145).
 
         Every check runs on the decoded string with regular expressions rather than a loop over
         the bytes: an interpreted per-byte loop over the whole repo took over 100 s on Windows
-        PowerShell 5.1 (issue #126). A byte above 0x7F in valid UTF-8 always decodes to a
-        character above U+007F, so the non-ASCII check on the text matches the byte check exactly.
+        PowerShell 5.1 (issue #126).
 
     .PARAMETER Bytes
         The file's raw bytes.
@@ -331,11 +331,39 @@ function Get-PowerShellEncodingProblem {
     $strictUtf8 = New-Object System.Text.UTF8Encoding -ArgumentList $false, $true
     try { $text = $strictUtf8.GetString($Bytes) } catch [System.Text.DecoderFallbackException] { return 'not valid UTF-8 (UTF-16 without a byte order mark?)' }
 
-    # A byte below 0x20 is never part of a multi-byte UTF-8 sequence, so matching the decoded
-    # text finds every such byte. NUL is the usual sign of BOM-less UTF-16.
-    if ($text -match '[\x00-\x08\x0B\x0E-\x1F]') {
+    # A byte below 0x20 or equal to 0x7F is never part of a multi-byte UTF-8 sequence, so matching
+    # the decoded text finds every such byte. NUL is the usual sign of BOM-less UTF-16. The range
+    # \x7F-\x9F adds DEL and the C1 controls (U+0080 to U+009F, bytes C2 80 to C2 9F in UTF-8);
+    # .NET regex reads \xNN as the UTF-16 code unit U+00NN.
+    if ($text -match '[\x00-\x08\x0B\x0E-\x1F\x7F-\x9F]') {
         return 'control character other than tab, LF, FF or CR (UTF-16 without a byte order mark?)'
     }
+}
+
+function Get-Utf16ByteOrderMark {
+    <#
+    .SYNOPSIS
+        Returns 'UTF-16LE' or 'UTF-16BE' when the bytes start with that byte order mark, otherwise nothing.
+
+    .DESCRIPTION
+        Only the first two bytes matter, so a caller may pass just those (read with a FileStream)
+        instead of a whole file. A UTF-8 BOM (EF BB BF), an empty array and a single byte are not
+        UTF-16.
+
+    .PARAMETER Bytes
+        The file's first bytes (at least two to get a verdict).
+
+    .EXAMPLE
+        Get-Utf16ByteOrderMark -Bytes ([byte[]](0xFF, 0xFE))
+    #>
+    [CmdletBinding()]
+    param (
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [byte[]]$Bytes
+    )
+    if ($Bytes.Length -ge 2 -and $Bytes[0] -eq 0xFF -and $Bytes[1] -eq 0xFE) { return 'UTF-16LE' }
+    if ($Bytes.Length -ge 2 -and $Bytes[0] -eq 0xFE -and $Bytes[1] -eq 0xFF) { return 'UTF-16BE' }
 }
 
 function Get-RejectedCharacterName {
@@ -604,4 +632,4 @@ function Get-RejectedTextCharacter {
 # Vendored emoji ranges, loaded once per session (#193).
 $script:EmojiData = Import-PowerShellDataFile -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath 'EmojiData.psd1')
 
-Export-ModuleMember -Function Get-RepoRoot, Get-TrackedScript, Resolve-ScriptUnderTest, Get-ScriptFunctionDefinition, Register-CommandStub, Remove-CommandStub, Get-PowerShellEncodingProblem, Get-RejectedCharacterName, Get-TextFileContent, Get-EmojiExcludePattern, Test-ExcludedPath, Get-RejectedTextCharacter
+Export-ModuleMember -Function Get-RepoRoot, Get-TrackedScript, Resolve-ScriptUnderTest, Get-ScriptFunctionDefinition, Register-CommandStub, Remove-CommandStub, Get-PowerShellEncodingProblem, Get-Utf16ByteOrderMark, Get-RejectedCharacterName, Get-TextFileContent, Get-EmojiExcludePattern, Test-ExcludedPath, Get-RejectedTextCharacter
