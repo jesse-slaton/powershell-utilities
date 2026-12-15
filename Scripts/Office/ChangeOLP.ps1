@@ -177,9 +177,9 @@ public static extern bool ShowWindow(IntPtr hWnd, Int32 nCmdShow);
     $selectLanguage.location = [System.Drawing.Point]::new(150, 40)
     $selectLanguage.Font = 'Microsoft Sans Serif,10'
 
-    # Add buton with click event. Export xml and owerwrite if it already exists.
-    # Start-Process with -Wait so that the forms window will not be selectable while installtion is running.
-    # use $this.Text to update the button once installtion finishes.
+    # Add button with click event. Export xml and overwrite if it already exists.
+    # Start-Process with -Wait so that the forms window will not be selectable while installation is running.
+    # use $this.Text to update the button once installation finishes.
     $close = New-Object -TypeName system.Windows.Forms.Button
     $close.text = "Install / Uninstall"
     $close.width = 120

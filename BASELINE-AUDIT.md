@@ -10,7 +10,7 @@ No script in this repository uses a baseline tool yet, so nothing here is a depe
 are planned in four issues:
 
 | Tool | Audit and report | Apply settings |
-|---|---|---|
+| --- | --- | --- |
 | HardeningKitty | [#254](https://github.com/jesse-slaton/powershell-utilities/issues/254) | [#255](https://github.com/jesse-slaton/powershell-utilities/issues/255) |
 | PowerSTIG | [#256](https://github.com/jesse-slaton/powershell-utilities/issues/256) | [#257](https://github.com/jesse-slaton/powershell-utilities/issues/257) |
 
@@ -19,7 +19,7 @@ Versions were checked on 2026-12-14. Check them again before you rely on them.
 ## Decision
 
 | Baseline | Tool | Runs on |
-|---|---|---|
+| --- | --- | --- |
 | CIS Benchmarks | [HardeningKitty](https://github.com/scipag/HardeningKitty) | PowerShell 7 or Windows PowerShell 5.1 |
 | Microsoft security baselines | HardeningKitty | PowerShell 7 or Windows PowerShell 5.1 |
 | DISA STIG | [PowerSTIG](https://github.com/microsoft/PowerStig) | Windows PowerShell 5.1 only |
@@ -36,7 +36,7 @@ The selection rule is to prefer a tool that runs on PowerShell 7, and to accept 
 ## What each tool needs on the target
 
 | Tool | PowerShell | WinRM | DSC | Elevation | Changes the target in an audit |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
 | HardeningKitty 0.9.4 (2026-07-21, MIT) | 5.1 or 7 | No | No | Yes for machine settings; run user settings as the user | No, with `-Mode Audit` |
 | PowerSTIG 4.30.0 (2026-06-19, MIT) | 5.1 | Yes, DSC 1.1 depends on it | DSC 1.1 Local Configuration Manager, plus PowerSTIG and the 14 modules it requires | Yes | No settings, with `Test-DscConfiguration -ReferenceConfiguration`; the modules must be installed |
 | ansible-lockdown Windows roles (MIT) | 5.1, which Ansible's Windows hosts have by default | Yes, or SSH with Ansible 2.18 or later | No | Yes | No settings, with `audit_only`; a scanner is put on the target |
@@ -53,7 +53,7 @@ versions come from [STIG Viewer](https://www.stigviewer.com/stigs), a copy kept 
 ### CIS
 
 | Product | CIS | HardeningKitty 0.9.4 | ansible-lockdown |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Windows 11 Enterprise | 5.1.1 | 4.0.0 | 3.0.0 |
 | Windows Server 2019 | 5.0.1 | 3.0.0 | 4.0.0 |
 | Windows Server 2022 | 5.1.0 | 4.0.0 | 4.0.0 |
@@ -64,7 +64,7 @@ HardeningKitty is one major version behind, and two for Server 2019.
 ### DISA STIG
 
 | Product | DISA | PowerSTIG 4.30.0 | HardeningKitty 0.9.4 | ansible-lockdown |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | Windows 11 | V2R11 | V2R7 | None | V2R9 |
 | Windows Server 2019 | V3R9 or later | V3R8 | V2R1 | V3R9 |
 | Windows Server 2022 | V2R11 | V2R8 | None | V2R10 |
@@ -81,7 +81,7 @@ report must name the STIG version it used, and a result does not prove complianc
 ### Microsoft
 
 | Baseline | In the Security Compliance Toolkit | HardeningKitty 0.9.4 |
-|---|---|---|
+| --- | --- | --- |
 | Windows 11 | 26H2 | 25H2 |
 | Windows Server 2025 | Version not stated | 2602 |
 | Microsoft 365 Apps | 2512 | 2512 |

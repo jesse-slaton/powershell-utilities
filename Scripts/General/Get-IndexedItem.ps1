@@ -93,7 +93,7 @@ Function Get-IndexedItem {
         .EXAMPLE
            Get-IndexedItem -path c:\ -recurse  -Filter cameramaker=pentax* -Property focallength | group focallength -no | sort -property @{e={[double]$_.name}}
            Gets all the items which have a the camera maker set to pentax, anywhere on the C: driv
-           but ONLY get thier focallength property, and return a sorted count of how many of each focal length there are.
+           but ONLY get their focallength property, and return a sorted count of how many of each focal length there are.
         .NOTES
             Requires Windows with the Windows Search service running; the query goes through its
             OLE DB provider (Search.CollatorDSO). Searching a remote computer needs a UNC path to a
@@ -114,7 +114,7 @@ Function Get-IndexedItem {
         [Switch]$list,
         [Switch]$NoFiles)
 
-    #Alias definitions take the form  AliasName = "Full.Cannonical.Name" ;
+    #Alias definitions take the form  AliasName = "Full.Canonical.Name" ;
     #Any defined here will be accepted as input field names in -filter and -OrderBy parameters
     #and will be added to output objects as AliasProperties.
     $PropertyAliases = @{Width         ="System.Image.HorizontalSize"; Height        = "System.Image.VerticalSize"; Name    = "System.FileName" ;
@@ -164,7 +164,7 @@ Function Get-IndexedItem {
         $sql += " FROM $($matches[1]).SYSTEMINDEX WHERE "
     } else { $sql += " FROM SYSTEMINDEX WHERE " }
 
-    #If a WHERE condidtion was provided via -Filter, add it now
+    #If a WHERE condition was provided via -Filter, add it now
 
     if ($Filter) {
         #Convert * to %
@@ -205,7 +205,7 @@ Function Get-IndexedItem {
     # For each entry in the PROPERTYALIASES Hash table look for the KEY part being used as a field name
     # and replace it with the associated value. The operation becomes
     # $SQL  -replace "(?<=\s)CreationTime(?=\s*(=|\>|\<|,|Like))","System.DateCreated"
-    # This translates to "Look for 'CreationTime' preceeded by a space and followed by ( optionally ) some spaces, and then
+    # This translates to "Look for 'CreationTime' preceded by a space and followed by ( optionally ) some spaces, and then
     # any of '=', '>' , '<', ',' or 'Like' (Looking for these prevents matching if the word is a search term, rather than a field name)
     # If you find it, replace it with "System.DateCreated"
 
@@ -213,7 +213,7 @@ Function Get-IndexedItem {
 
     # Now a similar process for all the field prefixes: this time the regular expression becomes for example,
     # $SQL -replace "(?<!\s)(?=(Dimensions|HorizontalSize|VerticalSize))","System.Image."
-    # This translates to: "Look for a place which is preceeded by space and  followed by 'Dimensions' or 'HorizontalSize'
+    # This translates to: "Look for a place which is preceded by space and  followed by 'Dimensions' or 'HorizontalSize'
     # just select the place (unlike aliases, don't select the fieldname here) and put the prefix at that point.
     foreach ($type in $fieldTypes) {
         $fields = (get-variable "$($type)Fields").value

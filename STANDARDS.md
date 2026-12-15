@@ -35,7 +35,7 @@ Every rule below names the check that enforces it. The checks landed in four par
    analyzer cannot): legacy APIs, module management, `switch` vs `if`.
 4. #155: file-name, strict-mode and casing checks.
 
-#156 added the comment-based help grade to the gate, so every rule has a running check.
+\#156 added the comment-based help grade to the gate, so every rule has a running check.
 
 ## 1. File names
 

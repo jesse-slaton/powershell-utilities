@@ -16,7 +16,7 @@ Every script here needs the Altiris (Symantec ITMS) agent's COM classes or WMI c
 and the agent is no longer deployed. Last commit that has them: `38099f6cd88a`.
 
 | Path | What it did |
-|---|---|
+| --- | --- |
 | `Scripts/ActiveDirectory/AD Query - Altiris Primary User Details.ps1` | Outputs Active Directory details for the Altiris primary user of this computer. |
 | `Scripts/ActiveDirectory/AD Query - Altiris Primary User Group Member.ps1` | Reports whether the Altiris primary user of this computer is in a matching AD group. |
 | `Scripts/ActiveDirectory/AD Query - Altiris Primary User Manager.ps1` | Reports whether the manager of the Altiris primary user matches a given name. |
@@ -32,7 +32,7 @@ These scripts import a module that is not in this repository and never was, so t
 cannot run. Last commit that has them: `293649f0ab13`.
 
 | Path | What it did |
-|---|---|
+| --- | --- |
 | `Scripts/System/MainCleanupScript.ps1` | Ran recycle bin, temporary file, DISM and CCM cache cleanup as a timed background job. Every cleanup step lived in `CleanupFunctions.psm1`, which was never committed, and no copy survives outside the repo either (a search of the original Windows machine found none), so the script cannot be ported. |
 
 ## Superseded by the OfficeC2R module (#45, 2026-11)
@@ -41,7 +41,7 @@ These scripts did the same job as a function in `Modules/OfficeC2R`, so they wer
 rather than ported. Last commit that has them: `741cebd003d0`.
 
 | Path | What it did | Use instead |
-|---|---|---|
+| --- | --- | --- |
 | `Scripts/Office/GetOffice365Channel-Package.ps1` | Output the Office Click-to-Run update channel name from CDNBaseUrl, relaunching itself in 64-bit Windows PowerShell when started from 32-bit PowerShell. | `Get-OfficeC2RChannel`, which reads the 64-bit registry view directly and also knows DevMain Channel. |
 
 ## Retired with the SecurityPosture module (#46, 2026-11)
@@ -50,7 +50,7 @@ These scripts were not ported to `Modules/SecurityPosture`: one did nothing, the
 wrapped a program that is not in this repository. Last commit that has them: `b57268c28050`.
 
 | Path | What it did | Use instead |
-|---|---|---|
+| --- | --- | --- |
 | `Scripts/Security/GetBitlockerProtectionStatus.ps1` | Ran an in-house BitlockerProtection.exe (not in this repository) from the current directory and appended its output, with a timestamp, to BitlockerStatus.csv. | `Get-BitLockerVolumeStatus` in `Modules/SecurityPosture`, which reads BitLocker volume state through CIM. |
 | `Scripts/Security/TestDeviceGuardStatus.ps1` | Read Win32_DeviceGuard and defined lookup tables, but wrote no output. | `Get-DeviceGuardStatus` and `Get-DeviceGuardSecurityProperty` in `Modules/SecurityPosture`. |
 
@@ -60,7 +60,7 @@ One-off workarounds for old Google Chrome builds, retired instead of being folde
 `ChromeProfile` module. Last commit that has them: `65206d766586`.
 
 | Path | What it did |
-|---|---|
+| --- | --- |
 | `Scripts/General/Create-ChromeTestShortcut.ps1` | Created a "Test Chrome" Desktop shortcut that starts the 32-bit (x86) Chrome install with the audio service sandbox disabled. |
 | `Scripts/General/Fix-Chrome77JumpList.ps1` | Copied Chrome's jump list file so a pinned Chrome taskbar icon shows its jump list again after the Chrome 77 change. |
 
@@ -70,7 +70,7 @@ This script was not ported to `Modules/StorageHealth`: it compiled the SSD check
 ran them, and `Test-SSD` now runs the same checks. Last commit that has it: `278a9a725d8e`.
 
 | Path | What it did | Use instead |
-|---|---|---|
+| --- | --- | --- |
 | `Scripts/System/DetectSSD.ps1` | Compiled a C# class with a seek-penalty and a rotation-rate SSD check, but never called either. | `Test-SSD` in `Modules/StorageHealth`, which runs both checks (it replaces `Scripts/System/TestSSD.ps1`). |
 
 ## Retired scripts (#134, 2026-11)
@@ -79,7 +79,7 @@ These scripts were retired because the product or workaround they served is gone
 they cannot run as written. Last commit that has them: `7d81d42125ed`.
 
 | Path | What it did |
-|---|---|
+| --- | --- |
 | `Scripts/ActiveDirectory/GetLastUserDetails-Package.ps1` | Tried to report the most recent logon and elapsed time per user; the output line could not be produced and the per-user logic never worked. |
 | `Scripts/ActiveDirectory/Test-InteractiveLogonUser.ps1` | Defined a function that inferred an interactive logon from the explorer process; it called an undefined Test-Process command, so it could not run anywhere. |
 | `Scripts/Application/Remove-IntelDCHDriver.ps1` | One-time migration that removed legacy Intel display devices and their driver packages for the DCH driver move; depended on a devcon.exe that is not shipped. |
@@ -95,7 +95,7 @@ near-duplicate supersedes them, or because the product they targeted is gone. La
 has them: `62aa6bae2a98`.
 
 | Path | What it did |
-|---|---|
+| --- | --- |
 | `Scripts/FileSystem/FindPSTFiles-Package.ps1` | Tried to list .pst files on local drives as JSON; the list was wrong (one file per drive, empty path field). |
 | `Scripts/Utilities/FindPSTSensor.ps1` | Printed the PST inventory JSON as pipe-delimited lines; its only input came from FindPSTFiles-Package.ps1, so it read a file nothing produces. |
 | `Scripts/FileSystem/Get-8021x_Profiles.ps1` | Parsed netsh lan profiles and printed the first profile's 802.1X settings; a near-duplicate of Get-WiredLANProfile.ps1, which uses the same parser and also reports and starts the dot3svc service. |
@@ -109,7 +109,7 @@ These scripts were retired because a near-duplicate supersedes them, because the
 written, or because the product they targeted is gone. Last commit that has them: `05bd0b1caecf`.
 
 | Path | What it did |
-|---|---|
+| --- | --- |
 | `Scripts/General/GetExplorerArch-Package.ps1` | Reported whether one hard-coded browser was 32-bit or 64-bit; a misnamed near-duplicate of the kept binary-type sensor, which takes the target as a parameter. |
 | `Scripts/General/ArchTest-Package.ps1` | Template stub whose only real logic was a relaunch pinned to Windows PowerShell 5.1; the body was a placeholder. |
 | `Scripts/General/Find-Hack-Run-Sensor.ps1` | Listed a suspicious file name and hash in users' legacy browser cache folder (obsolete product, that browser is retired). |
@@ -122,7 +122,7 @@ targeted is obsolete, or because they were unfinished demos. Last commit that ha
 `dff278add585`.
 
 | Path | What it did |
-|---|---|
+| --- | --- |
 | `Scripts/General/move_win10.ps1` | Moved a hard-coded list of computers into a staging OU for a past Windows 10 rollout (one-time migration). |
 | `Scripts/General/Test-MIAVC-Sensor.ps1` | Compared the installed VPN client version to a reference; hard-coded to one VPN client's 4.7 version (obsolete product, renamed since) and the comparison never matched. |
 | `Scripts/General/test-UIforPS7.ps1` | Throwaway demo window with a button that filled a text box; incomplete, with no function, and it depended on an unmaintained third-party UI toolkit. |
@@ -133,7 +133,7 @@ These scripts were retired because they were org-specific, because they cannot r
 or because the product they targeted is obsolete. Last commit that has them: `4d4706693435`.
 
 | Path | What it did |
-|---|---|
+| --- | --- |
 | `Scripts/General/Create-PAXInstallShortCut.ps1` | Created a Desktop shortcut to an internally staged installer under a hard-coded support-tools folder (org-specific). |
 | `Scripts/General/Import-WindowsErrorCode.ps1` | Scraped Windows error codes from a retired documentation site into objects; it depended on removed DOM parsing and on that site's old page layouts. Get-WindowsErrorCodeInfo.ps1 covers the lookup use and stays. |
 | `Scripts/General/Set-URLInfoAbout-Package.ps1` | Rewrote uninstall-entry support links to one endpoint product's 8.5 documentation (obsolete product, org-specific deployment tweak). |
@@ -146,7 +146,7 @@ These scripts were retired because the products or features they targeted are ob
 because they were broken. Last commit that has them: `14ab2eda3e19`.
 
 | Path | What it did |
-|---|---|
+| --- | --- |
 | `Scripts/Network/Debloat Windows.ps1` | Removed AppX packages named in a Windows 10 era sponsored-app list and purged everything outside an allowlist (obsolete product, destructive). |
 | `Scripts/Network/Disable Cortana.ps1` | Set per-user registry values to disable a discontinued assistant (obsolete product). |
 | `Scripts/Network/Enable Cortana.ps1` | Set per-user registry values to enable a discontinued assistant (obsolete product). |
@@ -162,7 +162,7 @@ These scripts were retired because they were broken or incomplete, superseded, o
 migrations, or targeted an obsolete product. Last commit that has them: `6944d130da9e`.
 
 | Path | What it did |
-|---|---|
+| --- | --- |
 | `Scripts/Network/ExportandUploadApplicationCrashEvtxToS3Bucket.ps1` | Exported 7 days of application crash events and meant to upload them to a remote bucket; the zip step always failed, so nothing was ever uploaded (broken/incomplete, near-duplicate of the Security variant). |
 | `Scripts/Network/ExportandUploadSecurityEvtxToS3Bucket.ps1` | Exported 7 days of the Security log and meant to upload it to a remote bucket; the zip step always failed, so nothing was ever uploaded (broken/incomplete, near-duplicate of the crash-event variant). |
 | `Scripts/Network/WPRtoS3Upload.ps1` | Meant to install the recorder, record 5 minutes and upload the zip to a remote bucket; it never produced an ETL file (superseded by StartWPRSession-Sensor.ps1, now in jesse-slaton/tanium-powershell). |
@@ -177,7 +177,7 @@ These scripts were retired because they were broken or incomplete, one-time migr
 targeted an obsolete or organization-specific product. Last commit that has them: `2d5263d3e119`.
 
 | Path | What it did |
-|---|---|
+| --- | --- |
 | `Scripts/Office/Get-ProcessBitness-Sensor.ps1` | Defined a function to detect 32-bit and 64-bit processes, but depended on an undefined Test-Process helper and never ran as committed (broken/incomplete). |
 | `Scripts/Office/MigrateOffice.ps1` | Built a deployment config and installed Office as 64-bit; a one-time migration from the MSI build to the click-to-run build and from 32-bit to 64-bit, with a hard-coded organization Company value. |
 | `Scripts/Office/Set-OneBaseRetrievalButtonValue.ps1` | Edited a third-party document-management add-in's Office 2016 integration folder to disable one button (obsolete product, org-specific setting). |
@@ -189,7 +189,7 @@ targeted an obsolete or organization-specific product. Last commit that has them
 These scripts were retired because they targeted an obsolete product. Last commit that has them: `c29f6bb7ba2a`.
 
 | Path | What it did |
-|---|---|
+| --- | --- |
 | `Scripts/Security/Get-BitlockerCompliance.ps1` | Joined a legacy client-management inventory database, directory data and disk-encryption recovery IDs into spreadsheet-ready CSVs; it depended on a third-party disk-encryption product and its columns had been frozen since 2019 (obsolete product). |
 | `Tests/Unit/Get-BitlockerCompliance.Tests.ps1` | Unit tests that covered the retired compliance script. |
 
@@ -200,7 +200,7 @@ packages, or because the product they target is obsolete, and they hard-code int
 or log paths. Last commit that has them: `0f8d15f407fe`.
 
 | Path | What it did |
-|---|---|
+| --- | --- |
 | `Scripts/System/Remove_All_Versions_of_Microstrategy-Package.ps1` | Silently uninstalled every version of an analytics platform's deployment package; org-specific, with hard-coded internal tooling log paths and broken multi-match logic. |
 | `Scripts/System/Remove_All_Versions_of_TM1_Add-in_for_Excel.ps1` | Uninstalled a planning add-in for spreadsheet software and its leftovers; org-specific, a one-vendor removal package for an internal deployment with hard-coded install paths. |
 | `Scripts/System/Remove_All_Versions_of_Zoom_Outlook_Plugin-Package.ps1` | Silently uninstalled every version of a conferencing product's mail-client plugin; the vendor retired the plugin in favour of an add-in, and the script hard-coded internal log paths. |
@@ -212,7 +212,7 @@ hard-code internal computer names, registry keys, tooling log paths, or VPN sett
 that has them: `b526c9d88c5b`.
 
 | Path | What it did |
-|---|---|
+| --- | --- |
 | `Scripts/System/getfailedinstalllogs.ps1` | Listed non-empty install logs and probed one hard-coded internal host; org-specific, with a hard-coded internal computer name and an internal tooling log path. |
 | `Scripts/System/HWImageInfoSensor.ps1` | Reported imaging details from a registry key written only by an internal imaging process (org-specific). |
 | `Scripts/System/parseCBSCSV.ps1` | Converted a parsed servicing CSV into pipe-delimited age lines; broken/incomplete, it consumed a hard-coded CSV produced by a parser that is not in this repository. |
@@ -226,7 +226,7 @@ from here on: change them there, not here. Each row gives the path there and the
 has the file.
 
 | Path | Now in tanium-powershell | Last commit here |
-|---|---|---|
+| --- | --- | --- |
 | `Scripts/ActiveDirectory/Get-OfficeAddIns-Sensor.ps1` | `Sensors/Get-OfficeAddIns-Sensor.ps1` | `0067638` |
 | `Scripts/ActiveDirectory/Get-OfficeCOMAddins-Sensor.ps1` | `Sensors/Get-OfficeCOMAddins-Sensor.ps1` | `0067638` |
 | `Scripts/FileSystem/Get-DriveHealthStats2-Sensor.ps1` | `Packages/FileSystem/Export-DriveHealthStats2-Package.ps1` and `Sensors/Get-DriveHealthStats2-Sensor.ps1` | `759837f` |

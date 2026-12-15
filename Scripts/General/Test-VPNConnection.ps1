@@ -28,7 +28,7 @@
     Matches on the network adapter Default Gateway field using wild card matching. Precedence order: 4.
 
 .PARAMETER DisplayNetworkAdapterTable
-    Logs the full list of network adapters and also the filterd list of possible VPN connection
+    Logs the full list of network adapters and also the filtered list of possible VPN connection
      network adapters.
 
 .EXAMPLE

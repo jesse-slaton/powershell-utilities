@@ -55,7 +55,7 @@ function Get-GPProcessingTime {
     This cmdlet does not rely on Windows PowerShell remoting. You can use the ComputerName parameter even
     if your computer is not configured to run remote commands.
 .PARAMETER ShowDetails
-    The ShowDetails switch is optional, when set, additonal Group Policy processing information is listed
+    The ShowDetails switch is optional, when set, additional Group Policy processing information is listed
     such as the type of the Group Policy processing event (periodic, manual) the Activity ID
     Network Bandwidth and the domain controller being contacted.
 
