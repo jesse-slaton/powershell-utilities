@@ -292,9 +292,9 @@ Describe 'Get-StigDefinition' {
         $archiveDir = Join-Path -Path (Join-Path -Path (Join-Path -Path $script:ModuleBase -ChildPath 'StigData') -ChildPath 'Archive') -ChildPath 'Windows.Client'
         $null = New-Item -ItemType Directory -Path $processedDir, $archiveDir -Force
         $utf8 = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false
-        $processed = '<DISASTIG fullversion="2.7" releaseinfo="Release: 7 Benchmark Date: 01 Apr 2026 3.5.2 1.10.0" title="Microsoft Windows 11 Security Technical Implementation Guide" filename="U_MS_Windows_11_STIG_V2R7_Manual-xccdf.xml"><RegistryRule><Rule id="V-100.a" severity="high" dscresource="RegistryPolicyFile"><Ensure>Present</Ensure><Key>HKLM\Software\Test</Key><ValueData>1</ValueData><ValueName>TestValue</ValueName><ValueType>Dword</ValueType><LegacyId>V-93001</LegacyId><IsNullOrEmpty>False</IsNullOrEmpty><OrganizationValueRequired>False</OrganizationValueRequired><DuplicateOf /></Rule><Rule id="V-100.b" severity="high" dscresource="RegistryPolicyFile"><Ensure>Present</Ensure><Key>HKLM\Software\Test</Key><ValueData>2</ValueData><ValueName>SecondValue</ValueName><ValueType>Dword</ValueType><OrganizationValueRequired>False</OrganizationValueRequired><DuplicateOf /></Rule></RegistryRule><AccountPolicyRule><Rule id="V-300" severity="medium" dscresource="AccountPolicy"><PolicyName>Lockout</PolicyName><PolicyValue></PolicyValue><OrganizationValueRequired>True</OrganizationValueRequired><DuplicateOf /></Rule></AccountPolicyRule><RootCertificateRule><Rule id="V-301.a" severity="medium" dscresource="RootCertificate"><Location></Location><Thumbprint>AAAA</Thumbprint><OrganizationValueRequired>True</OrganizationValueRequired><DuplicateOf /></Rule><Rule id="V-301.b" severity="medium" dscresource="RootCertificate"><Location>Cert:\LocalMachine\Root</Location><Thumbprint>BBBB</Thumbprint><OrganizationValueRequired>False</OrganizationValueRequired><DuplicateOf /></Rule></RootCertificateRule><ManualRule><Rule id="V-200" severity="medium" dscresource="None"><DuplicateOf /></Rule></ManualRule><DocumentRule><Rule id="V-201" severity="low" dscresource="None"><DuplicateOf /></Rule></DocumentRule></DISASTIG>'
+        $processed = '<DISASTIG fullversion="2.7" releaseinfo="Release: 7 Benchmark Date: 01 Apr 2026 3.5.2 1.10.0" title="Microsoft Windows 11 Security Technical Implementation Guide" filename="U_MS_Windows_11_STIG_V2R7_Manual-xccdf.xml"><RegistryRule><Rule id="V-100.a" severity="high" dscresource="RegistryPolicyFile"><Ensure>Present</Ensure><Key>HKLM\Software\Test</Key><ValueData>1</ValueData><ValueName>TestValue</ValueName><ValueType>Dword</ValueType><LegacyId>V-93001</LegacyId><IsNullOrEmpty>False</IsNullOrEmpty><OrganizationValueRequired>False</OrganizationValueRequired><DuplicateOf /></Rule><Rule id="V-100.b" severity="high" dscresource="RegistryPolicyFile"><Ensure>Present</Ensure><Key>HKLM\Software\Test</Key><ValueData>2</ValueData><ValueName>SecondValue</ValueName><ValueType>Dword</ValueType><OrganizationValueRequired>False</OrganizationValueRequired><DuplicateOf /></Rule></RegistryRule><AccountPolicyRule><Rule id="V-300" severity="medium" dscresource="AccountPolicy"><PolicyName>Lockout</PolicyName><PolicyValue></PolicyValue><OrganizationValueRequired>True</OrganizationValueRequired><DuplicateOf /></Rule></AccountPolicyRule><RootCertificateRule><Rule id="V-301.a" severity="medium" dscresource="RootCertificate"><Location></Location><Thumbprint>AAAA</Thumbprint><OrganizationValueRequired>True</OrganizationValueRequired><DuplicateOf /></Rule><Rule id="V-301.b" severity="medium" dscresource="RootCertificate"><Location>Cert:\LocalMachine\Root</Location><Thumbprint>BBBB</Thumbprint><OrganizationValueRequired>False</OrganizationValueRequired><DuplicateOf /></Rule></RootCertificateRule><WindowsFeatureRule><Rule id="V-500" severity="medium" dscresource="WindowsFeature"><Name>SimpleTCP</Name><Ensure>Absent</Ensure><OrganizationValueRequired>False</OrganizationValueRequired><DuplicateOf /></Rule></WindowsFeatureRule><ManualRule><Rule id="V-200" severity="medium" dscresource="None"><DuplicateOf /></Rule></ManualRule><DocumentRule><Rule id="V-201" severity="low" dscresource="None"><DuplicateOf /></Rule></DocumentRule></DISASTIG>'
         $orgDefault = '<OrganizationalSettings fullversion="2.7"><OrganizationalSetting id="V-300" PolicyValue="15" /><OrganizationalSetting id="V-301.a" Location="" /></OrganizationalSettings>'
-        $xccdf = '<Benchmark xmlns="http://checklists.nist.gov/xccdf/1.1" id="Microsoft_Windows_11_STIG"><Group id="V-100"><title>SRG-OS-1</title><Rule id="SV-100r1_rule" severity="high"><title>Automated rule one</title></Rule></Group><Group id="V-200"><title>SRG-OS-2</title><Rule id="SV-200r1_rule" severity="medium"><title>Manual rule two</title></Rule></Group><Group id="V-201"><title>SRG-OS-3</title><Rule id="SV-201r1_rule" severity="low"><title>Document rule three</title></Rule></Group><Group id="V-300"><title>SRG-OS-4</title><Rule id="SV-300r1_rule" severity="medium"><title>Organizational rule four</title></Rule></Group><Group id="V-301"><title>SRG-OS-5</title><Rule id="SV-301r1_rule" severity="medium"><title>Root certificate rule five</title></Rule></Group></Benchmark>'
+        $xccdf = '<Benchmark xmlns="http://checklists.nist.gov/xccdf/1.1" id="Microsoft_Windows_11_STIG"><Group id="V-100"><title>SRG-OS-1</title><Rule id="SV-100r1_rule" severity="high"><title>Automated rule one</title></Rule></Group><Group id="V-200"><title>SRG-OS-2</title><Rule id="SV-200r1_rule" severity="medium"><title>Manual rule two</title></Rule></Group><Group id="V-201"><title>SRG-OS-3</title><Rule id="SV-201r1_rule" severity="low"><title>Document rule three</title></Rule></Group><Group id="V-300"><title>SRG-OS-4</title><Rule id="SV-300r1_rule" severity="medium"><title>Organizational rule four</title></Rule></Group><Group id="V-301"><title>SRG-OS-5</title><Rule id="SV-301r1_rule" severity="medium"><title>Root certificate rule five</title></Rule></Group><Group id="V-500"><title>SRG-OS-6</title><Rule id="SV-500r1_rule" severity="medium"><title>Feature rule six</title></Rule></Group></Benchmark>'
         [System.IO.File]::WriteAllText((Join-Path -Path $processedDir -ChildPath 'WindowsClient-11-2.7.xml'), $processed, $utf8)
         [System.IO.File]::WriteAllText((Join-Path -Path $processedDir -ChildPath 'WindowsClient-11-2.7.org.default.xml'), $orgDefault, $utf8)
         [System.IO.File]::WriteAllText((Join-Path -Path $archiveDir -ChildPath 'U_MS_Windows_11_STIG_V2R7_Manual-xccdf.xml'), $xccdf, $utf8)
@@ -309,7 +309,7 @@ Describe 'Get-StigDefinition' {
     }
     It 'reads human names, severity, manual rules, sub-rules and recommended values' {
         $rules = @($script:Definition.Rules)
-        $rules.Count | Should -Be 5
+        $rules.Count | Should -Be 6
         $split = $rules | Where-Object { $_.Id -eq 'V-100' }
         $split.Name | Should -Be 'Automated rule one'
         $split.Severity | Should -Be 'High'
@@ -341,6 +341,8 @@ Describe 'Get-StigDefinition' {
         $org.SubRules[0].ResourceName | Should -Be 'AccountPolicy'
         @($org.SubRules[0].Properties.Keys | Sort-Object) | Should -Be @('PolicyName', 'PolicyValue')
         $org.SubRules[0].Properties['PolicyValue'] | Should -Be '15'
+        # PowerSTIG's WindowsClient composite applies WindowsFeatureRule entries with WindowsOptionalFeature.
+        ($rules | Where-Object { $_.Id -eq 'V-500' }).SubRules[0].ResourceName | Should -Be 'WindowsOptionalFeature'
         foreach ($key in $metadata) { $org.SubRules[0].Properties.ContainsKey($key) | Should -BeFalse }
     }
     It 'turns fullversion into V<version>R<release> without dropping a trailing zero' {
@@ -534,7 +536,7 @@ Describe 'ConvertFrom-StigDscResult' {
         Should -Invoke Invoke-DscResource -Times 0 -Exactly -ParameterFilter { $Method -eq 'Set' }
         Should -Invoke Get-DscResource -Times 1 -Exactly -ParameterFilter { $Name -eq 'Registry' }
     }
-    It 'calls Get only for allow-listed resource types and resolves each distinct resource module once' {
+    It 'calls Get only for allow-listed resource types, not AuditSetting, and resolves each distinct resource module once' {
         $definition = [pscustomobject]@{
             Benchmark = 'Windows 11 STIG'; BenchmarkVersion = 'V2R7'
             Rules = @(
@@ -565,14 +567,12 @@ Describe 'ConvertFrom-StigDscResult' {
         ($results | Where-Object { $_.Id -eq 'V-400' }).Result | Should -Be 'Passed'
         ($results | Where-Object { $_.Id -eq 'V-400' }).CurrentValue | Should -BeNullOrEmpty
         ($results | Where-Object { $_.Id -eq 'V-401' }).CurrentValue | Should -BeNullOrEmpty
-        ($results | Where-Object { $_.Id -eq 'V-402' }).CurrentValue | Should -Be 'DesiredValue=NTFS|ReFS; Property=FileSystem'
+        ($results | Where-Object { $_.Id -eq 'V-402' }).CurrentValue | Should -BeNullOrEmpty
         ($results | Where-Object { $_.Id -eq 'V-403' }).CurrentValue | Should -Be 'ValueName=Test'
-        Should -Invoke Get-DscResource -Times 0 -Exactly -ParameterFilter { $Name -eq 'RegistryPolicyFile' -or $Name -eq 'AccountPolicy' }
-        Should -Invoke Get-DscResource -Times 1 -Exactly -ParameterFilter { $Name -eq 'AuditSetting' }
+        Should -Invoke Get-DscResource -Times 0 -Exactly -ParameterFilter { $Name -eq 'RegistryPolicyFile' -or $Name -eq 'AccountPolicy' -or $Name -eq 'AuditSetting' }
         Should -Invoke Get-DscResource -Times 1 -Exactly -ParameterFilter { $Name -eq 'Registry' }
-        Should -Invoke Invoke-DscResource -Times 1 -Exactly -ParameterFilter { $Method -eq 'Get' -and $Name -eq 'AuditSetting' -and ("$($ModuleName.ModuleName)$($ModuleName.Name)" -eq 'AuditSystemDsc') -and ("$($ModuleName.ModuleVersion)$($ModuleName.Version)" -eq '1.1.0') }
         Should -Invoke Invoke-DscResource -Times 1 -Exactly -ParameterFilter { $Method -eq 'Get' -and $Name -eq 'Registry' -and ("$($ModuleName.ModuleName)$($ModuleName.Name)" -eq 'PSDscResources') -and ("$($ModuleName.ModuleVersion)$($ModuleName.Version)" -eq '2.12.0.0') }
-        Should -Invoke Invoke-DscResource -Times 0 -Exactly -ParameterFilter { $Name -eq 'RegistryPolicyFile' -or $Name -eq 'AccountPolicy' }
+        Should -Invoke Invoke-DscResource -Times 0 -Exactly -ParameterFilter { $Name -eq 'RegistryPolicyFile' -or $Name -eq 'AccountPolicy' -or $Name -eq 'AuditSetting' }
     }
     It 'skips Get for a skipped sub-rule and prefixes sub-rule IDs on a multi-sub-rule CurrentValue' {
         $definition = [pscustomobject]@{

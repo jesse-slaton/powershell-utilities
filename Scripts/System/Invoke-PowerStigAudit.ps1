@@ -8,7 +8,7 @@
     Resolves the running Windows version and role to the matching PowerSTIG 4.30.0 STIG, compiles a
     DSC configuration to a unique temp folder, and tests the computer with
     Test-DscConfiguration -ReferenceConfiguration. For supported automated rules (Registry,
-    AuditSetting, WindowsFeature, and WindowsOptionalFeature) it reads the current value with
+    WindowsFeature, and WindowsOptionalFeature) it reads the current value with
     Invoke-DscResource -Method Get and leaves CurrentValue null for other resource types; it
     never asks for Method Set. CurrentValue lists Name=Value pairs joined by '; '; a value
     containing ';', '=', or a double quote is wrapped in double quotes with embedded quotes
@@ -312,7 +312,11 @@ function Get-StigDefinition {
                     if (-not $value -and $null -ne $org -and $org.ContainsKey($node.LocalName)) { $value = ([string]$org[$node.LocalName]).Trim() }
                     $properties[$node.LocalName] = $value
                 }
-                $subRules += [pscustomobject]@{ Id = $entry.RuleId; ResourceName = [string]$entry.RuleNode.GetAttribute('dscresource'); Properties = $properties; Skipped = [bool]$entry.IsSkipped }
+                $resourceName = [string]$entry.RuleNode.GetAttribute('dscresource')
+                # PowerSTIG's WindowsClient composite applies WindowsFeatureRule entries with
+                # WindowsOptionalFeature (WindowsFeature is the server-only resource).
+                if ($Target.Technology -eq 'WindowsClient' -and $resourceName -eq 'WindowsFeature') { $resourceName = 'WindowsOptionalFeature' }
+                $subRules += [pscustomobject]@{ Id = $entry.RuleId; ResourceName = $resourceName; Properties = $properties; Skipped = [bool]$entry.IsSkipped }
             }
         }
         $recommended = ''
@@ -380,8 +384,9 @@ function Get-StigResourceCurrentValue {
     # PowerSTIG 4.30.0 passes the processed XML properties unchanged only for these resource
     # types; RegistryPolicyFile, AccountPolicy, SecurityOption, Service, and CertificateImport
     # transform or rename them, so they keep CurrentValue null instead of calling Get with the
-    # wrong properties.
-    if (@('Registry', 'AuditSetting', 'WindowsFeature', 'WindowsOptionalFeature') -notcontains $resourceName) { return $null }
+    # wrong properties. AuditSetting is left out too: its Get echoes DesiredValue rather than
+    # reporting the observed value, so it would show the target as the current state.
+    if (@('Registry', 'WindowsFeature', 'WindowsOptionalFeature') -notcontains $resourceName) { return $null }
     $properties = @{}
     $propertiesProperty = $Resource.PSObject.Properties['Properties']
     if ($null -ne $propertiesProperty -and $null -ne $propertiesProperty.Value) { $properties = $propertiesProperty.Value }
