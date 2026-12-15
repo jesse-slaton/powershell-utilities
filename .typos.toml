@@ -1,0 +1,51 @@
+# Spelling check (typos). The pre-commit hook, the local gate and CI use this file; the
+# tool version is pinned in .lint-tools.toml. Every permanent entry carries a one-line reason:
+# list only a token that is valid where it appears, never a real misspelling.
+#
+# extend-words is case-insensitive and global (listing ACI would also hide "aci" everywhere), so
+# valid tokens use the case-sensitive extend-identifiers table or a narrow extend-ignore-re.
+
+[files]
+# Hidden files and folders (.github, .claude) are checked too, so the whole-tree runs (gate, CI)
+# agree with the hook, which is handed explicit paths. Only git's own folder and the generated
+# npm lockfile (integrity hashes, not prose) and its installed packages are skipped.
+ignore-hidden = false
+extend-exclude = [".git/", "Tools/Lint/package-lock.json", "Tools/Lint/node_modules/"]
+
+[default]
+extend-ignore-re = [
+    # Example bad file name in the naming rules in STANDARDS.md.
+    "get_installed_softwares",
+    # Git commit id in ARCHIVED.md.
+    "c29f6bb7ba2a",
+    # PowerShell escapes `n and `r followed by text, so "`nnot" reads as newline + "not".
+    "`nnot-a-rule",
+    # Test fixture in Tests/TestHelpers.Tests.ps1: 'caf' + U+00E9, non-ASCII input.
+    "'[Cc]af'",
+    # Test fixtures that build "caf" + U+00E9 with a char cast (non-ASCII input).
+    "caf\\$\\(\\[char\\]",
+    # Valid hyphenated compound: mis- prefix + nests.
+    "mis-nests",
+    # Abbreviated parameter example in a pattern-gate comment.
+    "\\(-fo\\)",
+    # Win32_PnPEntity WMI class name (plug and play), not the word "on".
+    "Win32_PnPEntity",
+    # PnP device abbreviation (plug and play), not the word "on".
+    "\\bPnP\\b",
+    # PnpDevice cmdlet noun (plug and play), not the word "on".
+    "PnpDevice",
+    # SDDL trustee alias for the built-in Administrators group.
+    ";;;BA\\)",
+    # PowerShell comparison operator name in the pattern rules.
+    "'Ine'",
+    # PowerShell operator name: -ccontains.
+    "-ccontains",
+]
+
+[default.extend-identifiers]
+# Symantec ITMS product name in ARCHIVED.md.
+ITMS = "ITMS"
+# Security Content Automation Protocol acronym in BASELINE-AUDIT.md.
+SCAP = "SCAP"
+# SMART attribute name exactly as smartctl prints it (test fixture of its output).
+Reported_Uncorrect = "Reported_Uncorrect"

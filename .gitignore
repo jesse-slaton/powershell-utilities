@@ -2,6 +2,9 @@
 *.ps1xml
 pester-tests.xml
 
+# Lint tools installed by npm ci --prefix Tools/Lint
+Tools/Lint/node_modules/
+
 # Build artifacts
 bin/
 obj/

@@ -75,6 +75,7 @@ top of the settings file shows the local command.
 | `Analyze-HelpCoverage.Tests.ps1` | Tests for the root `Analyze-HelpCoverage.ps1` help-coverage report, against fixture scripts written to `$TestDrive` and only parsed. |
 | `Install-TestDependencies.ps1` | Installs and imports the pinned Pester and PSScriptAnalyzer versions (see Running). |
 | `Install-TestDependencies.Tests.ps1` | Tests for the installer, with the install commands mocked. |
+| `GitHooks.Tests.ps1` | Tests for the pre-commit hook, its installer and the shared hook helpers, in throwaway repositories under `$TestDrive`. |
 | `TestHelpers.psm1` | Shared helpers: `Resolve-ScriptUnderTest`, `Get-ScriptFunctionDefinition`, `Register-CommandStub`, `Remove-CommandStub`, `Get-TrackedScript`, `Get-PowerShellEncodingProblem`, `Get-RejectedTextCharacter`. |
 | `TestHelpers.Tests.ps1` | Self-tests for the helpers, including proof that coverage of AST-loaded functions maps to the original file and lines. |
 | `Fixtures/` | Sample scripts the self-tests load. Never run them. |
