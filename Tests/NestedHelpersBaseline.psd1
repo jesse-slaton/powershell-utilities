@@ -4,10 +4,4 @@
 # covered here, and any entry that matches nothing as stale; both fail -FailOnIncomplete and
 # the standards gate. Remove an entry when its function moves to Private/ or is unwrapped.
 # The baseline only shrinks.
-@{
-    'Scripts/Network/Find-WMIPigs.ps1' = @(
-        'Join-Object/AddItemProperties'
-        'Join-Object/TranslateProperties'
-        'Join-Object/WriteJoinObjectOutput'
-    )
-}
+@{}

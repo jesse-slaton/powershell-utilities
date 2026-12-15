@@ -40,63 +40,47 @@ Describe 'Find-WMIPigs.ps1' {
     }
 }
 
-Describe 'Join-Object' {
+Describe 'Find-WMIPigs.ps1 capture timing' {
     BeforeAll {
-        $script:Left = @(
-            [pscustomobject]@{ Id = 1; Name = 'one' }
-            [pscustomobject]@{ Id = 2; Name = 'two' }
-        )
-        $script:Right = @(
-            [pscustomobject]@{ Id = 2; Name = 'second'; Extra = 'x' }
-            [pscustomobject]@{ Id = 3; Name = 'third'; Extra = 'y' }
-        )
+        Register-CommandStub -Name Get-WinEvent -Parameter FilterHashtable -Switch Oldest
     }
 
-    It 'keeps every left row and fills the right-hand columns only where an Id matches (AllInLeft)' {
-        $result = @(Join-Object -Left $script:Left -Right $script:Right -LeftJoinProperty Id -RightJoinProperty Id -Prefix r_ -Type AllInLeft)
-        $result.Count | Should -Be 2
-        $one = $result | Where-Object { $_.Id -eq 1 }
-        $two = $result | Where-Object { $_.Id -eq 2 }
-        $one.r_Name | Should -BeNullOrEmpty
-        $two.r_Name | Should -Be 'second'
-        $two.r_Extra | Should -Be 'x'
+    AfterAll {
+        Remove-CommandStub -Name Get-WinEvent
     }
 
-    It 'keeps only rows that match on both sides (OnlyIfInBoth)' {
-        $result = @(Join-Object -Left $script:Left -Right $script:Right -LeftJoinProperty Id -RightJoinProperty Id -Prefix r_ -Type OnlyIfInBoth)
-        $result.Count | Should -Be 1
-        $result[0].Id | Should -Be 2
+    BeforeEach {
+        Mock Start-WmiTrace { }
+        Mock Stop-WmiTrace { }
+        Mock Start-Sleep { }
+        Mock Get-WinEvent { @() }
+        Mock Export-WmiUsageReport { }
     }
 
-    It 'keeps unmatched rows from both sides (AllInBoth)' {
-        $result = @(Join-Object -Left $script:Left -Right $script:Right -LeftJoinProperty Id -RightJoinProperty Id -Prefix r_ -Type AllInBoth)
-        $result.Count | Should -Be 3
+    It 'waits five seconds when -DurationSeconds is omitted' {
+        & $script:ScriptPath
+        Should -Invoke Start-Sleep -Times 1 -Exactly -ParameterFilter { $Seconds -eq 5 }
     }
 
-    It 'lists left columns first, then the prefixed right columns' {
-        $result = @(Join-Object -Left $script:Left -Right $script:Right -LeftJoinProperty Id -RightJoinProperty Id -Prefix sec_)
-        $result[0].PSObject.Properties.Name | Should -Be @('Id', 'Name', 'sec_Id', 'sec_Name', 'sec_Extra')
+    It 'passes -DurationSeconds to Start-Sleep' {
+        & $script:ScriptPath -DurationSeconds 12
+        Should -Invoke Start-Sleep -Times 1 -Exactly -ParameterFilter { $Seconds -eq 12 }
     }
 
-    It 'repeats a left row once per matching right row' {
-        $many = @(
-            [pscustomobject]@{ Id = 2; Name = 'a' }
-            [pscustomobject]@{ Id = 2; Name = 'b' }
-        )
-        $result = @(Join-Object -Left $script:Left -Right $many -LeftJoinProperty Id -RightJoinProperty Id -Prefix r_ -Type OnlyIfInBoth)
-        $result.Count | Should -Be 2
-        ($result.r_Name | Sort-Object) | Should -Be @('a', 'b')
-    }
-
-    It 'rejects a calculated property that has no name' {
-        { Join-Object -Left $script:Left -Right $script:Right -LeftJoinProperty Id -RightJoinProperty Id -LeftProperties @{ Expression = { 1 } } } |
-            Should -Throw '*Property is missing a name*'
+    It 'rejects a -DurationSeconds outside 1 to 3600' {
+        { & $script:ScriptPath -DurationSeconds 0 } | Should -Throw
+        { & $script:ScriptPath -DurationSeconds 3601 } | Should -Throw
+        Should -Invoke Start-Sleep -Times 0 -Exactly
     }
 }
 
 Describe 'ConvertFrom-WmiActivityEvent' {
     BeforeAll {
         $script:Query = 'Start IWbemServices::ExecQuery - root\cimv2 : SELECT * FROM Win32_Process'
+    }
+
+    BeforeEach {
+        $script:WmiProcessNameCache = @{}
     }
 
     It 'reads the client process, operation, namespace and query of an ExecQuery event' {
@@ -126,6 +110,16 @@ Describe 'ConvertFrom-WmiActivityEvent' {
         $result.OperationStartTime | Should -Be ([datetime]'2026-12-11T10:00:00.0000000Z')
     }
 
+    # Real WMI-Activity events can lack the timing attributes; under strict mode a missing
+    # property read throws, so the parser must treat them as zero.
+    It 'treats missing kernel and user time as zero' {
+        Mock Get-Process { throw 'gone' }
+        $xml = '<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><System><TimeCreated SystemTime="2026-12-11T10:00:00.0000000Z"/><Execution ProcessID="4" ThreadID="8"/></System><UserData><Operation_New xmlns="http://manifests.microsoft.com/win/2006/windows/WMI"><ClientProcessId>7</ClientProcessId><Operation>x</Operation></Operation_New></UserData></Event>'
+        $result = ConvertFrom-WmiActivityEvent -Entry (New-EventStub -Xml $xml)
+        $result.OperationElapsedTime | Should -Be 0
+        $result.ProcessID | Should -Be '7'
+    }
+
     It 'names the process by the file name of its path' {
         $exe = Join-Path -Path $TestDrive -ChildPath 'wmiclient.exe'
         Set-Content -LiteralPath $exe -Value 'x'
@@ -139,6 +133,17 @@ Describe 'ConvertFrom-WmiActivityEvent' {
         Mock Get-Process { throw 'Cannot find a process with the process identifier 4321.' }
         $result = ConvertFrom-WmiActivityEvent -Entry (New-WmiEventStub -ClientProcessId 4321 -Operation $script:Query)
         $result.ProcessName | Should -BeNullOrEmpty
+    }
+
+    It 'calls Get-Process once for two events with the same process ID' {
+        $exe = Join-Path -Path $TestDrive -ChildPath 'shared.exe'
+        Set-Content -LiteralPath $exe -Value 'x'
+        Mock Get-Process { [pscustomobject]@{ Path = $exe } } -ParameterFilter { $Id -eq '5678' }
+        $first = ConvertFrom-WmiActivityEvent -Entry (New-WmiEventStub -ClientProcessId 5678 -Operation $script:Query)
+        $second = ConvertFrom-WmiActivityEvent -Entry (New-WmiEventStub -ClientProcessId 5678 -Operation $script:Query)
+        $first.ProcessName | Should -BeExactly 'shared.exe'
+        $second.ProcessName | Should -BeExactly 'shared.exe'
+        Should -Invoke Get-Process -Times 1 -Exactly -ParameterFilter { $Id -eq '5678' }
     }
 
     It 'outputs one record with the eight documented properties' {
@@ -187,12 +192,14 @@ Describe 'ConvertFrom-ProcessAuditEvent' {
     }
 
     It 'matches the WMI record on ProcessID, so a decimal client process ID joins to a hex NewProcessId' {
+        $script:WmiProcessNameCache = @{}
         Mock Get-Process { throw 'gone' }
         $wmi = ConvertFrom-WmiActivityEvent -Entry (New-WmiEventStub -ClientProcessId 1234 -Operation 'Start IWbemServices::ExecQuery - root\cimv2 : SELECT 1')
         $sec = ConvertFrom-ProcessAuditEvent -AuditEvent (New-AuditEventStub -Data @{ NewProcessId = '0x4d2'; NewProcessName = 'C:\Missing\a.exe'; CommandLine = 'a.exe' })
-        $joined = @(Join-Object -Left @($wmi) -Right @($sec) -LeftJoinProperty ProcessID -RightJoinProperty ProcessID -Prefix sec_ -Type AllInLeft)
-        $joined.Count | Should -Be 1
-        $joined[0].sec_CommandLine | Should -BeExactly 'a.exe'
+        $rows = @(ConvertTo-WmiUsageRow -WmiRecords @($wmi) -SecurityRecords @($sec))
+        $rows.Count | Should -Be 1
+        $rows[0].'Process ID' | Should -BeExactly '1234'
+        $rows[0].'Command Line' | Should -BeExactly 'a.exe'
     }
 }
 
@@ -200,25 +207,33 @@ Describe 'ConvertTo-WmiUsageRow' {
     BeforeAll {
         $script:Start = [datetime]'2026-12-11T10:00:00'
         $script:Stop = [datetime]'2026-12-11T10:00:01'
-        function New-Joined {
-            param ($SecName, $SecTime)
+        function New-WmiRecord {
+            param ([string]$ProcessId = '10', [string]$ProcessName = 'wmi.exe', [string]$Operation = 'op')
             [pscustomobject]@{
-                ProcessID = '10'; ProcessName = 'wmi.exe'; OperationStartTime = $script:Start; OperationStopTime = $script:Stop
-                OperationElapsedTime = 1000.0; Operation = 'op'; Namespace = 'root\cimv2'; Query = 'SELECT 1'
-                sec_TimeCreated = $SecTime; sec_ProcessName = $SecName; sec_ParentProcessName = 'parent.exe'; sec_CommandLine = 'cmd /c x'
+                ProcessID = $ProcessId; ProcessName = $ProcessName
+                OperationStartTime = $script:Start; OperationStopTime = $script:Stop; OperationElapsedTime = 1000.0
+                Operation = $Operation; Namespace = 'root\cimv2'; Query = 'SELECT 1'
+            }
+        }
+
+        function New-SecurityRecord {
+            param ([string]$ProcessId = '10', [string]$ProcessName = 'sec.exe', [string]$TimeCreated = '12/11/2026 10:00 AM', [string]$ParentProcessName = 'parent.exe', [string]$CommandLine = 'cmd /c x')
+            [pscustomobject]@{
+                TimeCreated = $TimeCreated; ProcessID = $ProcessId; ProcessName = $ProcessName
+                ParentProcessName = $ParentProcessName; CommandLine = $CommandLine
             }
         }
     }
 
     It 'outputs the eleven report columns in order' {
-        $row = ConvertTo-WmiUsageRow -CombinedObject (New-Joined -SecName 'sec.exe' -SecTime '12/11/2026 10:00 AM')
+        $row = ConvertTo-WmiUsageRow -WmiRecords @(New-WmiRecord) -SecurityRecords @(New-SecurityRecord)
         $row.PSObject.Properties.Name | Should -Be @(
             'Time Created', 'Process ID', 'Process Name', 'Operation', 'WMI Namespace', 'WMI Query',
             'WMI Operation Start Time', 'WMI Operation Stop Time', 'WMI Operation Elapsed Time (ms)', 'Command Line', 'Parent Process Name')
     }
 
-    It 'fills the columns from the joined record' {
-        $row = ConvertTo-WmiUsageRow -CombinedObject (New-Joined -SecName 'sec.exe' -SecTime '12/11/2026 10:00 AM')
+    It 'fills the columns from matching WMI and Security records' {
+        $row = ConvertTo-WmiUsageRow -WmiRecords @(New-WmiRecord) -SecurityRecords @(New-SecurityRecord)
         $row.'Time Created' | Should -Be '12/11/2026 10:00 AM'
         $row.'Process ID' | Should -Be '10'
         $row.'WMI Namespace' | Should -Be 'root\cimv2'
@@ -228,20 +243,41 @@ Describe 'ConvertTo-WmiUsageRow' {
         $row.'Parent Process Name' | Should -Be 'parent.exe'
     }
 
-    It 'prefers the Security log process name and falls back to the Get-Process name' {
-        (ConvertTo-WmiUsageRow -CombinedObject (New-Joined -SecName 'sec.exe' -SecTime 'x')).'Process Name' | Should -Be 'sec.exe'
-        (ConvertTo-WmiUsageRow -CombinedObject (New-Joined -SecName '' -SecTime 'x')).'Process Name' | Should -Be 'wmi.exe'
+    It 'prefers the Security log process name and falls back to the WMI process name' {
+        (ConvertTo-WmiUsageRow -WmiRecords @(New-WmiRecord) -SecurityRecords @(New-SecurityRecord -ProcessName 'sec.exe')).'Process Name' | Should -Be 'sec.exe'
+        (ConvertTo-WmiUsageRow -WmiRecords @(New-WmiRecord) -SecurityRecords @(New-SecurityRecord -ProcessName '')).'Process Name' | Should -Be 'wmi.exe'
     }
 
-    It 'keeps a WMI operation that has no Security match, with empty Security columns' {
-        $row = ConvertTo-WmiUsageRow -CombinedObject (New-Joined -SecName $null -SecTime $null)
+    It 'keeps a WMI operation that has no Security match, with empty Security columns and null Time Created' {
+        $row = ConvertTo-WmiUsageRow -WmiRecords @(New-WmiRecord) -SecurityRecords @()
         $row.'Process Name' | Should -Be 'wmi.exe'
+        ($null -eq $row.'Time Created') | Should -BeTrue
         $row.'Time Created' | Should -BeNullOrEmpty
+        ($null -eq $row.'Command Line') | Should -BeTrue
+        ($null -eq $row.'Parent Process Name') | Should -BeTrue
         $row.Operation | Should -Be 'op'
     }
 
+    It 'emits one row per matching Security record' {
+        $security = @(
+            New-SecurityRecord -TimeCreated 'first'
+            New-SecurityRecord -TimeCreated 'second' -CommandLine 'cmd /c y'
+            New-SecurityRecord -ProcessId '99' -TimeCreated 'other'
+        )
+        $rows = @(ConvertTo-WmiUsageRow -WmiRecords @(New-WmiRecord -ProcessId '10') -SecurityRecords $security)
+        $rows.Count | Should -Be 2
+        $rows[0].'Time Created' | Should -Be 'first'
+        $rows[1].'Time Created' | Should -Be 'second'
+        $rows[1].'Command Line' | Should -Be 'cmd /c y'
+    }
+
+    It 'joins process IDs case-insensitively' {
+        $row = ConvertTo-WmiUsageRow -WmiRecords @(New-WmiRecord -ProcessId '1A') -SecurityRecords @(New-SecurityRecord -ProcessId '1a' -CommandLine 'mixed')
+        $row.'Command Line' | Should -Be 'mixed'
+    }
+
     It 'outputs nothing for an empty join' {
-        @(ConvertTo-WmiUsageRow -CombinedObject @()) | Should -BeNullOrEmpty
+        @(ConvertTo-WmiUsageRow -WmiRecords @() -SecurityRecords @()) | Should -BeNullOrEmpty
     }
 }
 
@@ -262,32 +298,32 @@ Describe 'Export-WmiUsageReport' {
         $script:JsonText = $null
         Mock Export-Csv { $script:CsvPath = $Path; $script:CsvRows.Add($InputObject) }
         Mock Out-File { $script:JsonPath = $FilePath; $script:JsonText = $InputObject }
-        $script:Joined = @(
-            [pscustomobject]@{ ProcessID = '10'; ProcessName = 'a.exe'; OperationStartTime = [datetime]'2026-12-11T10:00:00'; OperationStopTime = [datetime]'2026-12-11T10:00:01'; OperationElapsedTime = 1000.0; Operation = 'op1'; Namespace = 'ns'; Query = 'q1'; sec_TimeCreated = 't1'; sec_ProcessName = ''; sec_ParentProcessName = 'p1'; sec_CommandLine = 'c1' }
-            [pscustomobject]@{ ProcessID = '11'; ProcessName = 'b.exe'; OperationStartTime = [datetime]'2026-12-11T10:00:00'; OperationStopTime = [datetime]'2026-12-11T10:00:02'; OperationElapsedTime = 2000.0; Operation = 'op2'; Namespace = 'ns'; Query = 'q2'; sec_TimeCreated = 't2'; sec_ProcessName = ''; sec_ParentProcessName = 'p2'; sec_CommandLine = 'c2' }
+        $script:Rows = @(
+            [pscustomobject]@{ 'Time Created' = 't1'; 'Process ID' = '10'; 'Process Name' = 'a.exe'; 'Operation' = 'op1'; 'WMI Namespace' = 'ns'; 'WMI Query' = 'q1'; 'WMI Operation Start Time' = [datetime]'2026-12-11T10:00:00'; 'WMI Operation Stop Time' = [datetime]'2026-12-11T10:00:01'; 'WMI Operation Elapsed Time (ms)' = 1000.0; 'Command Line' = 'c1'; 'Parent Process Name' = 'p1' }
+            [pscustomobject]@{ 'Time Created' = 't2'; 'Process ID' = '11'; 'Process Name' = 'b.exe'; 'Operation' = 'op2'; 'WMI Namespace' = 'ns'; 'WMI Query' = 'q2'; 'WMI Operation Start Time' = [datetime]'2026-12-11T10:00:00'; 'WMI Operation Stop Time' = [datetime]'2026-12-11T10:00:02'; 'WMI Operation Elapsed Time (ms)' = 2000.0; 'Command Line' = 'c2'; 'Parent Process Name' = 'p2' }
         )
     }
 
     It 'names the CSV and JSON files alike, with underscores in place of the spaces' {
-        Export-WmiUsageReport -CombinedObject $script:Joined -LogStartTime '2026-12-11_10-15' 3> $null
+        Export-WmiUsageReport -Rows $script:Rows -LogStartTime '2026-12-11_10-15' 3> $null
         $script:CsvPath | Should -BeExactly 'C:\DesktopSupportTools\WMIUsage-PC01_2026-12-11_10-15.csv'
         $script:JsonPath | Should -BeExactly 'C:\DesktopSupportTools\WMIUsage-PC01_2026-12-11_10-15.json'
     }
 
     It 'writes the CSV without type information, forced over an existing file' {
-        Export-WmiUsageReport -CombinedObject $script:Joined -LogStartTime '2026-12-11_10-15' 3> $null
+        Export-WmiUsageReport -Rows $script:Rows -LogStartTime '2026-12-11_10-15' 3> $null
         Should -Invoke Export-Csv -ParameterFilter { $NoTypeInformation -and $Force }
     }
 
-    It 'writes one CSV row per joined record, with the report columns' {
-        Export-WmiUsageReport -CombinedObject $script:Joined -LogStartTime '2026-12-11_10-15' 3> $null
+    It 'writes one CSV row per report row, with the report columns' {
+        Export-WmiUsageReport -Rows $script:Rows -LogStartTime '2026-12-11_10-15' 3> $null
         $script:CsvRows.Count | Should -Be 2
         $script:CsvRows[0].'Process Name' | Should -Be 'a.exe'
         $script:CsvRows[1].Operation | Should -Be 'op2'
     }
 
     It 'writes the same rows to the JSON file' {
-        Export-WmiUsageReport -CombinedObject $script:Joined -LogStartTime '2026-12-11_10-15' 3> $null
+        Export-WmiUsageReport -Rows $script:Rows -LogStartTime '2026-12-11_10-15' 3> $null
         $json = @($script:JsonText | ConvertFrom-Json)
         $json.Count | Should -Be 2
         $json[0].'WMI Query' | Should -Be 'q1'
@@ -295,7 +331,7 @@ Describe 'Export-WmiUsageReport' {
     }
 
     It 'does not touch the pipeline' {
-        @(Export-WmiUsageReport -CombinedObject $script:Joined -LogStartTime '2026-12-11_10-15' 3> $null) | Should -BeNullOrEmpty
+        @(Export-WmiUsageReport -Rows $script:Rows -LogStartTime '2026-12-11_10-15' 3> $null) | Should -BeNullOrEmpty
     }
 }
 
