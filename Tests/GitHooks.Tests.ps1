@@ -1191,6 +1191,28 @@ Describe 'pre-commit spelling, Markdown and grammar checks' {
     }
 }
 
+Describe 'Find-HookTool' {
+    BeforeAll {
+        Import-Module -Name (Join-Path -Path $script:SourceRoot -ChildPath 'Tools/Hooks/GitHooks.psm1') -Force
+    }
+
+    It 'prefers a project-local install over PATH and ignores a missing one' {
+        $local = Join-Path -Path $TestDrive -ChildPath 'node_modules/.bin/markdownlint-cli2'
+        [void](New-Item -ItemType Directory -Path (Split-Path -Path $local -Parent) -Force)
+        [System.IO.File]::WriteAllText($local, "stub`n")
+        $missing = Join-Path -Path $TestDrive -ChildPath 'absent/markdownlint-cli2'
+        $saved = $env:PSU_TEST_UNSET_TOOL_VAR
+        try {
+            $env:PSU_TEST_UNSET_TOOL_VAR = $null
+            $found = Find-HookTool -Name 'markdownlint-cli2' -EnvVar 'PSU_TEST_UNSET_TOOL_VAR' -LocalPath @($missing, $local)
+            $found.Bad | Should -BeNullOrEmpty
+            $found.Path | Should -Be (Resolve-Path -LiteralPath $local).ProviderPath
+        } finally {
+            $env:PSU_TEST_UNSET_TOOL_VAR = $saved
+        }
+    }
+}
+
 Describe 'Invoke-HookTool environment handling' {
     BeforeAll {
         Import-Module -Name (Join-Path -Path $script:SourceRoot -ChildPath 'Tools/Hooks/GitHooks.psm1') -Force

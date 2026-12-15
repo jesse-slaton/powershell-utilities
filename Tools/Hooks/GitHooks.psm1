@@ -251,17 +251,24 @@ function Resolve-HookPath {
 function Find-HookTool {
     <#
     .SYNOPSIS
-        Finds a tool: the override variable when set, else PATH. Returns Path and Bad. A set
-        override that is not a file is Bad (a blocking error, never a silent skip).
+        Finds a tool: the override variable when set, else the first existing LocalPath (a
+        project-local install), else PATH. Returns Path and Bad. A set override that is not a
+        file is Bad (a blocking error, never a silent skip).
     #>
     [CmdletBinding()]
-    param ([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][string]$EnvVar)
+    param ([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][string]$EnvVar, [string[]]$LocalPath = @())
     $override = [System.Environment]::GetEnvironmentVariable($EnvVar)
     if ($override) {
         # Resolve now: the tool is started from a temporary folder, where a relative path breaks.
         $abs = Resolve-HookPath -Path $override -Leaf
         if ($abs) { return [pscustomobject]@{ Path = $abs; Bad = $null } }
         return [pscustomobject]@{ Path = $null; Bad = "$EnvVar is set to '$override', which is not a file" }
+    }
+    # A project-local install (npm ci in Tools/Lint) uses the lockfile and its overrides, so it
+    # wins over a global copy on PATH.
+    foreach ($candidate in $LocalPath) {
+        $abs = Resolve-HookPath -Path $candidate -Leaf
+        if ($abs) { return [pscustomobject]@{ Path = $abs; Bad = $null } }
     }
     # Test seam: the hook tests set this so a tool installed on the developer machine is never reached.
     if ($env:PSU_HOOK_NO_PATH_LOOKUP) { return [pscustomobject]@{ Path = $null; Bad = $null } }
@@ -319,8 +326,8 @@ function Get-LintToolPath {
     # that is set but missing, or a tool that will not run, blocks. A version that differs from
     # the pin prints a notice only.
     [CmdletBinding()]
-    param ([string]$Tool, [string]$EnvVar, [string]$Hint, [string]$RepoRoot, [string]$Root)
-    $found = Find-HookTool -Name $Tool -EnvVar $EnvVar
+    param ([string]$Tool, [string]$EnvVar, [string]$Hint, [string]$RepoRoot, [string]$Root, [string[]]$LocalPath = @())
+    $found = Find-HookTool -Name $Tool -EnvVar $EnvVar -LocalPath $LocalPath
     if ($found.Bad) { Write-HookNotice "$Tool cannot run: $($found.Bad)."; return [pscustomobject]@{ Path = $null; Blocked = $true } }
     if (-not $found.Path) {
         Write-HookNotice "$Tool not found; its check is skipped here (nothing blocks on it). Install: $Hint"
@@ -467,7 +474,11 @@ function Invoke-StagedLintCheck {
         }
 
         if ($markdown.Count -gt 0) {
-            $mdl = Get-LintToolPath -Tool 'markdownlint-cli2' -EnvVar 'MARKDOWNLINT_CLI2_BIN' -Hint 'npm install --global markdownlint-cli2' -RepoRoot $RepoRoot -Root $tree
+            # The lockfile install in Tools/Lint carries the katex security override; a global
+            # npm install would not, so the hint points there.
+            $mdlBin = Join-Path -Path $RepoRoot -ChildPath 'Tools/Lint/node_modules/.bin'
+            $mdlLocal = @(if ($env:OS -eq 'Windows_NT') { Join-Path -Path $mdlBin -ChildPath 'markdownlint-cli2.cmd' } else { Join-Path -Path $mdlBin -ChildPath 'markdownlint-cli2' })
+            $mdl = Get-LintToolPath -Tool 'markdownlint-cli2' -EnvVar 'MARKDOWNLINT_CLI2_BIN' -Hint 'npm ci --prefix Tools/Lint (installs the locked version)' -RepoRoot $RepoRoot -Root $tree -LocalPath $mdlLocal
             if ($mdl.Blocked) { $blocked = $true }
             elseif ($mdl.Path) {
                 # The tree holds only staged files, so the glob lints exactly the staged Markdown

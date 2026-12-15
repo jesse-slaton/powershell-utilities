@@ -142,9 +142,10 @@ The hook judges staged (index) content, not the working tree:
   `http://localhost:8081`); proxy variables are cleared for the client. The grammar check does
   not run in CI or the local gate.
 
-Install `typos` from <https://github.com/crate-ci/typos> and the pinned `markdownlint-cli2` with
-`npm install --global markdownlint-cli2@0.24.2` (or `npm ci` in `Tools/Lint`). Tool versions are
-pinned in `.lint-tools.toml`.
+Install `typos` from <https://github.com/crate-ci/typos>, and the pinned `markdownlint-cli2` with
+`npm ci --prefix Tools/Lint`. That install uses the lockfile and its security overrides, and the
+hook finds it there before any copy on `PATH`; a global npm install skips both. Tool versions
+are pinned in `.lint-tools.toml`.
 To skip the hook once, use `git commit --no-verify`; an automated agent must fix the failure
 instead.
 
