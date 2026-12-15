@@ -163,7 +163,8 @@ Rules:
   without running any script. Run it locally before opening a PR; CI fails on anything outside
   `Tests/**` graded below Complete and on any function nested inside another function, which is
   reported as an ungraded nested helper. The three helpers that predate that check are listed in
-  `Tests/NestedHelpersBaseline.psd1`.
+  `Tests/NestedHelpersBaseline.psd1`, each as `EnclosingFunction/NestedFunction`; an entry that
+  no longer matches a helper fails the check too.
 
 ### Module layout standard
 

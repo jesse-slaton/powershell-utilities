@@ -116,6 +116,26 @@ __HELP__
     $script:NestedReport = Get-Content -LiteralPath $nestedReportPath -Raw | ConvertFrom-Json
     $script:CleanReport = Get-Content -LiteralPath $cleanReportPath -Raw | ConvertFrom-Json
 
+    # A baseline fixture: Get-Outer/Get-Inner is listed and covered; a second Get-Inner nested in
+    # Get-Other is not; and Get-Gone/Get-Missing matches nothing, so it is stale.
+    $script:BaselineFixtureRoot = Join-Path -Path $TestDrive -ChildPath 'baseline-repo'
+    $baselineDir = Join-Path -Path $script:BaselineFixtureRoot -ChildPath 'Scripts/Fixture'
+    $baselineTestsDir = Join-Path -Path $script:BaselineFixtureRoot -ChildPath 'Tests'
+    New-Item -ItemType Directory -Path $baselineDir, $baselineTestsDir -Force | Out-Null
+    $otherFunction = $nestedFunction.Replace('Get-Outer', 'Get-Other').Replace('__HELP__', $outerHelp.Replace('Get-Outer', 'Get-Other'))
+    Set-Content -Path (Join-Path -Path $baselineDir -ChildPath 'Library-Nested.ps1') -Value ($nestedFunction.Replace('__HELP__', $outerHelp) + "`n" + $otherFunction)
+    Set-Content -Path (Join-Path -Path $baselineTestsDir -ChildPath 'NestedHelpersBaseline.psd1') -Value @'
+@{
+    'Scripts/Fixture/Library-Nested.ps1' = @(
+        'Get-Outer/Get-Inner'
+        'Get-Gone/Get-Missing'
+    )
+}
+'@
+    $baselineReportPath = Join-Path -Path $TestDrive -ChildPath 'baseline-report.json'
+    & $script:analyzer -RepoRoot $script:BaselineFixtureRoot -OutputPath $baselineReportPath 6>$null | Out-Null
+    $script:BaselineReport = Get-Content -LiteralPath $baselineReportPath -Raw | ConvertFrom-Json
+
     # Callers wrap this in @(): a function returning a one-item array unrolls it to a single
     # object, and on Windows PowerShell 5.1 a lone [pscustomobject] has no .Count.
     function Get-ReportItem([string]$Name) {
@@ -205,7 +225,7 @@ Describe 'Analyze-HelpCoverage.ps1' {
     }
 
     It 'keeps the report shape' {
-        $script:report.PSObject.Properties.Name | Should -Be @('Standard', 'FilesScanned', 'ItemsGraded', 'Complete', 'Partial', 'None', 'UngradedNestedHelpers', 'Items')
+        $script:report.PSObject.Properties.Name | Should -Be @('Standard', 'FilesScanned', 'ItemsGraded', 'Complete', 'Partial', 'None', 'UngradedNestedHelpers', 'StaleNestedHelperEntries', 'Items')
         $script:report.FilesScanned | Should -Be 9
         $script:report.ItemsGraded | Should -Be 10
     }
@@ -216,6 +236,37 @@ Describe 'Analyze-HelpCoverage.ps1' {
         $nested[0].File | Should -Be 'Scripts/Fixture/Library-Nested.ps1'
         $nested[0].Function | Should -Be 'Get-Inner'
         $nested[0].EnclosingFunction | Should -Be 'Get-Outer'
+    }
+
+    It 'covers only the baselined helper inside its own enclosing function' {
+        $nested = @($script:BaselineReport.UngradedNestedHelpers)
+        $nested.Count | Should -Be 1
+        $nested[0].Function | Should -Be 'Get-Inner'
+        $nested[0].EnclosingFunction | Should -Be 'Get-Other'
+    }
+
+    It 'reports a baseline entry that matches no nested helper as stale' {
+        $stale = @($script:BaselineReport.StaleNestedHelperEntries)
+        $stale.Count | Should -Be 1
+        $stale[0].File | Should -Be 'Scripts/Fixture/Library-Nested.ps1'
+        $stale[0].Entry | Should -Be 'Get-Gone/Get-Missing'
+    }
+
+    It 'fails -FailOnIncomplete when only a stale baseline entry remains' {
+        $staleRoot = Join-Path -Path $TestDrive -ChildPath 'stale-repo'
+        Copy-Item -Path $script:CleanFixtureRoot -Destination $staleRoot -Recurse
+        $null = New-Item -ItemType Directory -Path (Join-Path -Path $staleRoot -ChildPath 'Tests') -Force
+        Set-Content -Path (Join-Path -Path $staleRoot -ChildPath 'Tests/NestedHelpersBaseline.psd1') -Value "@{ 'Scripts/Fixture/Library-Clean.ps1' = @('Get-Outer/Get-Inner') }"
+        $previous = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            $output = & $script:HostExecutable -NoProfile -File $script:analyzer -RepoRoot $staleRoot -OutputPath '' -FailOnIncomplete 2>&1
+            $exitCode = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $previous
+        }
+        $exitCode | Should -Not -Be 0
+        ($output -join "`n") | Should -Match 'stale nested-helper baseline'
     }
 
     It 'reports no ungraded nested helpers for a file with only top-level functions' {

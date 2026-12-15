@@ -1384,7 +1384,15 @@ function Get-HelpViolation {
             Path    = $nested.File
             Line    = $nested.Line
             Rule    = 'HelpGrade'
-            Message = "function $($nested.Function) is nested inside $($nested.EnclosingFunction) and is not graded; move it to Private/ or list it in Tests/NestedHelpersBaseline.psd1"
+            Message = "function $($nested.Function) is nested inside $($nested.EnclosingFunction) and is not graded; move it to Private/ or list it in Tests/NestedHelpersBaseline.psd1 as '$($nested.EnclosingFunction)/$($nested.Function)'"
+        }
+    }
+    foreach ($stale in @($coverage.StaleNestedHelperEntries)) {
+        [pscustomobject]@{
+            Path    = 'Tests/NestedHelpersBaseline.psd1'
+            Line    = 0
+            Rule    = 'HelpGrade'
+            Message = "entry '$($stale.Entry)' for $($stale.File) matches no nested helper; remove it"
         }
     }
 }

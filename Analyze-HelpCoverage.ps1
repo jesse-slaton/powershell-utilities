@@ -32,7 +32,10 @@
     graded at file level, so the scan also reports every such nested function in an
     "ungraded nested helpers" list. Known nested helpers that predate the check are listed
     in Tests/NestedHelpersBaseline.psd1; the list and -FailOnIncomplete cover only the
-    nested helpers not in that baseline.
+    nested helpers not in that baseline. Each baseline entry names one helper as
+    'EnclosingFunction/NestedFunction', so it matches only that helper inside that function;
+    list an entry twice to cover two such definitions. An entry that matches nothing is
+    reported as stale and fails -FailOnIncomplete too, so the baseline only shrinks.
 
     Each item is Complete (meets every rule), Partial (has a .SYNOPSIS but misses at
     least one rule), or None (no .SYNOPSIS). Tests/ is exempt and never scanned. The
@@ -47,8 +50,8 @@
     file is gitignored). Pass an empty string to skip writing the report.
 
 .PARAMETER FailOnIncomplete
-    Exit with code 1 when any item is not Complete or the ungraded nested helpers list
-    is not empty. Use this once help coverage is meant to be a blocking CI check.
+    Exit with code 1 when any item is not Complete, the ungraded nested helpers list is
+    not empty, or a nested-helper baseline entry is stale. Use this once help coverage is meant to be a blocking CI check.
 
 .EXAMPLE
     .\Analyze-HelpCoverage.ps1
@@ -156,9 +159,10 @@ function Get-HelpCoverage {
         Repository root that contains Scripts/ and Modules/.
 
     .OUTPUTS
-        An object with FilesScanned, Items and UngradedNestedHelpers. Each item has File,
-        Function, Grade and Missing. Each ungraded nested helper has File, Function,
-        EnclosingFunction and Line.
+        An object with FilesScanned, Items, UngradedNestedHelpers and
+        StaleNestedHelperEntries. Each item has File, Function, Grade and Missing. Each
+        ungraded nested helper has File, Function, EnclosingFunction and Line. Each stale
+        entry has File and Entry.
     #>
     [CmdletBinding()]
     param(
@@ -169,17 +173,23 @@ function Get-HelpCoverage {
     $root = (Resolve-Path -LiteralPath $RepoRoot -ErrorAction Stop).ProviderPath.TrimEnd('\', '/')
     $scanRoots = @('Scripts', 'Modules') | ForEach-Object { Join-Path $root $_ } | Where-Object { Test-Path $_ }
     if (@($scanRoots).Count -eq 0) {
-        return [pscustomobject]@{ FilesScanned = 0; Items = @(); UngradedNestedHelpers = @() }
+        return [pscustomobject]@{ FilesScanned = 0; Items = @(); UngradedNestedHelpers = @(); StaleNestedHelperEntries = @() }
     }
 
-    # Known nested helpers that predate the check: file -> list of nested function names.
+    # Known nested helpers that predate the check: file -> list of 'Enclosing/Nested' entries.
+    # Each entry is a count, so it covers exactly as many definitions as it is listed.
     $nestedBaseline = @{}
     $nestedBaselinePath = Join-Path -Path $root -ChildPath 'Tests/NestedHelpersBaseline.psd1'
     if (Test-Path -LiteralPath $nestedBaselinePath) {
         $baselineData = Import-PowerShellDataFile -LiteralPath $nestedBaselinePath
         foreach ($baselineFile in $baselineData.Keys) {
-            foreach ($baselineName in @($baselineData[$baselineFile])) {
-                $nestedBaseline["$baselineFile|$baselineName"] = $true
+            foreach ($baselineEntry in @($baselineData[$baselineFile])) {
+                $baselineKey = "$baselineFile|$baselineEntry"
+                if ($nestedBaseline.ContainsKey($baselineKey)) {
+                    $nestedBaseline[$baselineKey]++
+                } else {
+                    $nestedBaseline[$baselineKey] = 1
+                }
             }
         }
     }
@@ -208,7 +218,13 @@ function Get-HelpCoverage {
                 }
                 $parent = $parent.Parent
             }
-            if ($enclosing -and -not $nestedBaseline.ContainsKey("$relative|$($function.Name)")) {
+            if (-not $enclosing) {
+                continue
+            }
+            $baselineKey = "$relative|$($enclosing.Name)/$($function.Name)"
+            if ($nestedBaseline.ContainsKey($baselineKey) -and $nestedBaseline[$baselineKey] -gt 0) {
+                $nestedBaseline[$baselineKey]--
+            } else {
                 $nestedHelpers += [pscustomobject]@{
                     File              = $relative
                     Function          = $function.Name
@@ -277,10 +293,19 @@ function Get-HelpCoverage {
         }
     }
 
+    # An entry still holding a count matched no definition: the helper moved or was renamed.
+    $staleEntries = @(foreach ($baselineKey in @($nestedBaseline.Keys | Sort-Object)) {
+            for ($i = 0; $i -lt $nestedBaseline[$baselineKey]; $i++) {
+                $parts = $baselineKey -split '\|', 2
+                [pscustomobject]@{ File = $parts[0]; Entry = $parts[1] }
+            }
+        })
+
     [pscustomobject]@{
-        FilesScanned          = $files.Count
-        Items                 = @($items)
-        UngradedNestedHelpers = @($nestedHelpers)
+        FilesScanned             = $files.Count
+        Items                    = @($items)
+        UngradedNestedHelpers    = @($nestedHelpers)
+        StaleNestedHelperEntries = $staleEntries
     }
 }
 
@@ -297,6 +322,7 @@ if ($MyInvocation.InvocationName -ne '.') {
     $filesScanned = $coverage.FilesScanned
     $items = @($coverage.Items)
     $nestedHelpers = @($coverage.UngradedNestedHelpers)
+    $staleEntries = @($coverage.StaleNestedHelperEntries)
 
     $total = $items.Count
     $byGrade = @{}
@@ -323,6 +349,15 @@ if ($MyInvocation.InvocationName -ne '.') {
         }
     }
 
+    Write-Output "`n=== Stale nested-helper baseline entries ==="
+    if ($staleEntries.Count -eq 0) {
+        Write-Output 'None.'
+    } else {
+        foreach ($stale in $staleEntries) {
+            Write-Output ("{0}: '{1}' matches no nested helper; remove it from Tests/NestedHelpersBaseline.psd1" -f $stale.File, $stale.Entry)
+        }
+    }
+
     if ($OutputPath) {
         [ordered]@{
             Standard              = 'README.md#comment-based-help-standard'
@@ -332,16 +367,18 @@ if ($MyInvocation.InvocationName -ne '.') {
             Partial               = $byGrade.Partial.Count
             None                  = $byGrade.None.Count
             UngradedNestedHelpers = $nestedHelpers
+            StaleNestedHelperEntries = $staleEntries
             Items                 = $items
         } | ConvertTo-Json -Depth 4 | Set-Content -Path $OutputPath -Encoding UTF8
         Write-Host "`nReport written to: $OutputPath" -ForegroundColor Green
     }
 
     $incomplete = $byGrade.Partial.Count + $byGrade.None.Count
-    if ($FailOnIncomplete -and ($incomplete -gt 0 -or $nestedHelpers.Count -gt 0)) {
+    if ($FailOnIncomplete -and ($incomplete -gt 0 -or $nestedHelpers.Count -gt 0 -or $staleEntries.Count -gt 0)) {
         $messages = @()
         if ($incomplete -gt 0) { $messages += "$incomplete item(s) do not meet the help standard." }
         if ($nestedHelpers.Count -gt 0) { $messages += "$($nestedHelpers.Count) ungraded nested helper(s) remain." }
+        if ($staleEntries.Count -gt 0) { $messages += "$($staleEntries.Count) stale nested-helper baseline entr(ies) remain." }
         Write-Error ($messages -join ' ')
         exit 1
     }
