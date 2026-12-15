@@ -8,7 +8,9 @@ This repository was created from a reorganization of a monolithic PowerShell scr
 That cleanup is finished (milestones M1 to M9 are closed):
 
 - Every script and exported function has comment-based help, and legacy WMI calls are replaced
-  with CIM.
+  with CIM. `Analyze-HelpCoverage.ps1` still grades one script (`Scripts/Network/GetLocation.ps1`)
+  and some private module helpers below Complete; `Tests/StandardsBaseline.psd1` lists them and
+  #262 clears them.
 - Related scripts are consolidated into the modules below
   ([#2](https://github.com/jesse-slaton/powershell-utilities/issues/2)).
 - Scripts that the PowerShell 7 inventory ([MIGRATION.md](MIGRATION.md)) marked retire are
