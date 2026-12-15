@@ -2,8 +2,8 @@
 
 PowerShell 7 scripts and modules for Windows system administration: Active Directory and Group
 Policy, networking and time, Office, storage health, security posture, and everyday helpers.
-Every script and command carries comment-based help, and every one has Pester behavior tests that
-run in CI on each pull request.
+Every script and every exported module command carries comment-based help, and every one has
+Pester behavior tests that run in CI on each pull request.
 
 ## Requirements
 
