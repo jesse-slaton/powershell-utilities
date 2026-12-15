@@ -1,4 +1,5 @@
 #Requires -Version 7.0
+Set-StrictMode -Version 3.0
 # Pester shard coverage check for Tests/shards.psd1 (issue #279).
 # The PowerShell 7 Pester CI job runs as shards whose explicit path lists live in
 # Tests/shards.psd1. This test asserts that every Tests/**/*.Tests.ps1 is listed in exactly one
@@ -11,11 +12,11 @@
 # working.
 
 BeforeAll {
-    $script:repoRoot = Split-Path -Parent $PSScriptRoot
-    $script:shardData = Import-PowerShellDataFile -LiteralPath (Join-Path -Path $script:repoRoot -ChildPath 'Tests/shards.psd1')
-    $script:shardList = @($script:shardData.Shards)
-    $script:selfPath = 'Tests/Shards.Tests.ps1'
-    $script:workflowText = [System.IO.File]::ReadAllText((Join-Path -Path $script:repoRoot -ChildPath '.github/workflows/test.yml'))
+    $script:RepoRoot = Split-Path -Parent $PSScriptRoot
+    $script:ShardData = Import-PowerShellDataFile -LiteralPath (Join-Path -Path $script:RepoRoot -ChildPath 'Tests/shards.psd1')
+    $script:ShardList = @($script:ShardData.Shards)
+    $script:SelfPath = 'Tests/Shards.Tests.ps1'
+    $script:WorkflowText = [System.IO.File]::ReadAllText((Join-Path -Path $script:RepoRoot -ChildPath '.github/workflows/test.yml'))
 
     # Returns every Tests/**/*.Tests.ps1 path relative to the repo root with forward slashes.
     function Get-RepositoryTestPath {
@@ -41,10 +42,10 @@ BeforeAll {
             [Parameter(Mandatory)][AllowEmptyCollection()][string[]]$ShardPath
         )
         $normalizedShard = @($ShardPath | ForEach-Object { ConvertTo-ShardPath -Path $_ })
-        $missing = @($TestPath | Where-Object { $_ -cne $script:selfPath -and $_ -cnotin $normalizedShard })
+        $missing = @($TestPath | Where-Object { $_ -cne $script:SelfPath -and $_ -cnotin $normalizedShard })
         foreach ($path in $missing) { "missing: $path" }
 
-        $seen = New-Object 'System.Collections.Generic.Dictionary[string, int]' ([System.StringComparer]::Ordinal)
+        $seen = New-Object -TypeName 'System.Collections.Generic.Dictionary[string, int]' -ArgumentList ([System.StringComparer]::Ordinal)
         foreach ($path in $normalizedShard) {
             if ($seen.ContainsKey($path)) { $seen[$path]++ } else { $seen[$path] = 1 }
         }
@@ -52,14 +53,14 @@ BeforeAll {
             if ($seen[$path] -gt 1) { "duplicate: $path" }
         }
 
-        $unknown = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+        $unknown = New-Object -TypeName 'System.Collections.Generic.HashSet[string]' -ArgumentList ([System.StringComparer]::Ordinal)
         foreach ($path in $normalizedShard) {
-            if ($path -ceq $script:selfPath) { continue }
+            if ($path -ceq $script:SelfPath) { continue }
             if ($TestPath -cnotcontains $path) { $null = $unknown.Add($path) }
         }
         foreach ($path in @($unknown | Sort-Object)) { "unknown: $path" }
 
-        if ($normalizedShard -ccontains $script:selfPath) { "self-listed: $script:selfPath already runs in every shard" }
+        if ($normalizedShard -ccontains $script:SelfPath) { "self-listed: $script:SelfPath already runs in every shard" }
     }
 
     # Returns the names in each flow-style `shard: [a, b]` matrix line of a workflow, one array
@@ -95,12 +96,12 @@ BeforeAll {
 
 Describe 'Pester shards: Tests/shards.psd1' {
     It 'defines at least one shard' {
-        $script:shardList.Count | Should -BeGreaterThan 0 -Because 'an empty shard list would leave every test out of CI'
+        $script:ShardList.Count | Should -BeGreaterThan 0 -Because 'an empty shard list would leave every test out of CI'
     }
 
     It 'gives every shard a unique name and at least one path' {
-        $importedNames = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
-        foreach ($shard in $script:shardList) {
+        $importedNames = New-Object -TypeName 'System.Collections.Generic.HashSet[string]' -ArgumentList ([System.StringComparer]::OrdinalIgnoreCase)
+        foreach ($shard in $script:ShardList) {
             [string]::IsNullOrWhiteSpace([string]$shard.Name) | Should -BeFalse -Because 'every shard needs a name for the workflow matrix'
             $importedNames.Add([string]$shard.Name) | Should -BeTrue -Because "shard name '$($shard.Name)' must be unique"
             @($shard.Paths).Count | Should -BeGreaterThan 0 -Because "shard '$($shard.Name)' lists no test paths"
@@ -108,16 +109,16 @@ Describe 'Pester shards: Tests/shards.psd1' {
     }
 
     It 'lists every Tests/**/*.Tests.ps1 in exactly one shard' {
-        $testPaths = @(Get-RepositoryTestPath -Root $script:repoRoot)
+        $testPaths = @(Get-RepositoryTestPath -Root $script:RepoRoot)
         $testPaths.Count | Should -BeGreaterThan 0 -Because 'no test files were found under Tests/'
-        $shardPaths = @($script:shardList | ForEach-Object { @($_.Paths) })
+        $shardPaths = @($script:ShardList | ForEach-Object { @($_.Paths) })
         $problem = @(Get-ShardCoverageProblem -TestPath $testPaths -ShardPath $shardPaths)
         $problem | Should -BeNullOrEmpty -Because ('Tests/shards.psd1 must list every test file once: ' + ($problem -join '; '))
     }
 
     It 'names exactly the Tests/shards.psd1 shards in the workflow Pester matrix' {
-        $matrix = @(Get-WorkflowShardMatrix -Text $script:workflowText)
-        $names = @($script:shardList | ForEach-Object { [string]$_.Name })
+        $matrix = @(Get-WorkflowShardMatrix -Text $script:WorkflowText)
+        $names = @($script:ShardList | ForEach-Object { [string]$_.Name })
         $problem = @(Get-ShardMatrixProblem -Matrix $matrix -ShardName $names -ExpectedMatrixCount 1)
         $problem | Should -BeNullOrEmpty -Because ('.github/workflows/test.yml must run every shard in the PowerShell 7 Pester matrix: ' + ($problem -join '; '))
     }

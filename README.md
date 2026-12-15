@@ -248,8 +248,8 @@ Manifest rules:
 | `RequiredModules` | Declared, `@()` when there are none |
 
 Module behavior tests live in `Tests/Unit/` with the script tests rather than inside the module
-folder: CI runs `./Tests` on PowerShell 7, the shared harness is there, and the orphaned-test check
-covers them. A test imports the manifest (importing only defines
+folder: CI runs the test files listed in `Tests/shards.psd1` on PowerShell 7, the shared harness
+is there, and the orphaned-test check covers them. A test imports the manifest (importing only defines
 functions) and mocks with `-ModuleName <Name>`; wrap COM, registry, network and other
 machine-touching calls in a `Private/` helper so they can be mocked on any OS. A test that must use
 the real Windows-only object (for example the Windows Installer COM object) goes in the same file,

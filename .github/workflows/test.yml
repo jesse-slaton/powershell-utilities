@@ -71,17 +71,20 @@ jobs:
           $config.TestResult.Enabled = $true
           $config.TestResult.OutputFormat = 'JUnitXml'
           $config.TestResult.OutputPath = 'test-results.xml'
-          # Line coverage of Scripts/ and Modules/ as JaCoCo. Informational: the
+          # Line coverage of Scripts/ and Modules/ as JaCoCo, in the rest shard only: the
+          # git-hooks and standards tests run fixture repositories, never that code, so their
+          # coverage would be empty and only slow the longest shard. Informational: the
           # coverage percentage never fails the build (no target is set). An error
           # while writing coverage.xml still fails this step.
-          $config.CodeCoverage.Enabled = $true
+          $config.CodeCoverage.Enabled = $env:PESTER_SHARD -eq 'rest'
           $config.CodeCoverage.Path = @('./Scripts', './Modules')
           $config.CodeCoverage.OutputFormat = 'JaCoCo'
           $config.CodeCoverage.OutputPath = 'coverage.xml'
           Invoke-Pester -Configuration $config
 
       - name: Help coverage report (informational)
-        if: always()
+        # The same report in every shard, so it runs once, with the coverage.
+        if: always() && matrix.shard == 'rest'
         continue-on-error: true
         run: ./Analyze-HelpCoverage.ps1
 
