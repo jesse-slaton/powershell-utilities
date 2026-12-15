@@ -10,6 +10,8 @@ Pester behavior tests that run in CI on each pull request.
 - PowerShell 7.0 or later. Windows PowerShell 5.1 is not supported.
 - Windows for most scripts. Each script's `.NOTES` help names what else it needs: admin rights,
   RSAT (`ActiveDirectory`, `GroupPolicy`), Office, or a vendor agent.
+- Optional, for the Markdown check in the [git hooks](#git-hooks): Node.js 22 or later (with
+  npm), which the pinned `markdownlint-cli2` requires.
 
 ## Getting started
 
@@ -129,7 +131,8 @@ removes only its own shim. The logic lives in `Tools/Hooks/` and updates with th
 The hook judges staged (index) content, not the working tree:
 
 - **PowerShell checks** run on staged `.ps1`, `.psm1` and `.psd1` files: the encoding rule
-  (`Get-PowerShellEncodingProblem` in `Tests/TestHelpers.psm1`), formatting with
+  (the same rule as `Get-PowerShellEncodingProblem` in `Tests/TestHelpers.psm1`; the hook keeps
+  its own copy in `Tools/Hooks/GitHooks.psm1`, so it never loads test code), formatting with
   `Invoke-Formatter` (`PSScriptAnalyzerSettings.psd1`), and PSScriptAnalyzer. On a formatting
   failure run `pwsh -NoProfile -File Tools/Hooks/Invoke-PreCommit.ps1 -Fix`, then `git add` the files.
 - **Text checks** run on every commit that stages text, including a docs-only commit, before the
@@ -143,9 +146,10 @@ The hook judges staged (index) content, not the working tree:
   not run in CI or the local gate.
 
 Install `typos` from <https://github.com/crate-ci/typos>, and the pinned `markdownlint-cli2` with
-`npm ci --prefix Tools/Lint`. That install uses the lockfile and its security overrides, and the
-hook finds it there before any copy on `PATH`; a global npm install skips both. Tool versions
-are pinned in `.lint-tools.toml`.
+`npm ci --prefix Tools/Lint`, which needs Node.js 22 or later (its `engines` requirement).
+That install uses the lockfile and its security overrides, and the hook finds it there before
+any copy on `PATH`; a global npm install skips both. Tool versions are pinned in
+`.lint-tools.toml`.
 To skip the hook once, use `git commit --no-verify`; an automated agent must fix the failure
 instead.
 

@@ -164,6 +164,7 @@ exit 0
     }
 
     function script:New-HookRepo {
+        param ([string]$SourceRoot = $script:SourceRoot)
         $script:RepoCounter++
         $repo = Join-Path -Path $TestDrive -ChildPath "repo$($script:RepoCounter)"
         [void](New-Item -ItemType Directory -Path $repo)
@@ -171,9 +172,13 @@ exit 0
         [void](Invoke-Git -Repo $repo -GitArgs @('config', 'user.email', 'test@example.invalid'))
         [void](Invoke-Git -Repo $repo -GitArgs @('config', 'user.name', 'Hook Test'))
         [void](New-Item -ItemType Directory -Path (Join-Path -Path $repo -ChildPath 'Tests'))
-        Copy-Item -LiteralPath (Join-Path -Path $script:SourceRoot -ChildPath 'Tools') -Destination $repo -Recurse
+        Copy-Item -LiteralPath (Join-Path -Path $SourceRoot -ChildPath 'Tools') -Destination $repo -Recurse
+        # A developer's `npm ci --prefix Tools/Lint` leaves a real markdownlint-cli2 there, which the
+        # hook prefers over the stubs and over "not installed"; the throwaway repo must not have it.
+        $nodeModules = Join-Path -Path $repo -ChildPath 'Tools/Lint/node_modules'
+        if (Test-Path -LiteralPath $nodeModules) { Remove-Item -LiteralPath $nodeModules -Recurse -Force }
         foreach ($f in 'TestHelpers.psm1', 'Install-TestDependencies.ps1', 'EmojiData.psd1') {
-            Copy-Item -LiteralPath (Join-Path -Path $script:SourceRoot -ChildPath "Tests/$f") -Destination (Join-Path -Path $repo -ChildPath 'Tests')
+            Copy-Item -LiteralPath (Join-Path -Path $SourceRoot -ChildPath "Tests/$f") -Destination (Join-Path -Path $repo -ChildPath 'Tests')
         }
         $repo
     }
@@ -741,6 +746,92 @@ Describe 'pre-commit reads its configuration from the index' {
     }
 }
 
+Describe 'pre-commit encoding check does not depend on the test helpers' {
+    BeforeEach {
+        $script:Repo = New-HookRepo
+        (Install-Hooks $script:Repo).Code | Should -Be 0
+        # Track the helper (committed, so it is not itself a new staged file), as in the real repo.
+        [void](Invoke-Git -Repo $script:Repo -GitArgs @('add', 'Tests/TestHelpers.psm1'))
+        (Invoke-Git -Repo $script:Repo -GitArgs @('commit', '-q', '--no-verify', '-m', 'helpers')).Code | Should -Be 0
+        $script:Utf16 = [byte[]]@(0xFF, 0xFE) + [System.Text.Encoding]::Unicode.GetBytes($script:GoodFormat)
+    }
+
+    It 'ignores a staged change to Get-PowerShellEncodingProblem' {
+        # The staged helper (also the working copy) now passes every file with a sentinel reason.
+        $helper = Join-Path -Path $script:Repo -ChildPath 'Tests/TestHelpers.psm1'
+        $line = "    if (`$Bytes.Length -ge 2 -and `$Bytes[0] -eq 0xFF -and `$Bytes[1] -eq 0xFE) { return 'UTF-16LE byte order mark' }"
+        $text = [System.IO.File]::ReadAllText($helper)
+        $text.Contains($line) | Should -BeTrue
+        [System.IO.File]::WriteAllText($helper, $text.Replace($line, "    return 'HELPER-SENTINEL'`n$line"))
+        [void](Invoke-Git -Repo $script:Repo -GitArgs @('add', 'Tests/TestHelpers.psm1'))
+        Write-RepoFile -Repo $script:Repo -Name 'u16.ps1' -Bytes $script:Utf16
+        [void](Invoke-Git -Repo $script:Repo -GitArgs @('add', 'u16.ps1'))
+        $r = Invoke-Git -Repo $script:Repo -GitArgs @('commit', '-q', '-m', 'x')
+        $r.Code | Should -Not -Be 0
+        $r.Text | Should -Match 'u16\.ps1: encoding: UTF-16LE byte order mark'
+        $r.Text | Should -Not -Match 'HELPER-SENTINEL'
+    }
+
+    It 'checks the same way when the helper is staged for deletion, kept or removed in the working tree' {
+        (Invoke-Git -Repo $script:Repo -GitArgs @('rm', '-q', '--cached', 'Tests/TestHelpers.psm1')).Code | Should -Be 0
+        Write-RepoFile -Repo $script:Repo -Name 'u16.ps1' -Bytes $script:Utf16
+        Write-RepoFile -Repo $script:Repo -Name 'Foo.ps1' -Bytes (ConvertTo-Bytes $script:GoodFormat)
+        [void](Invoke-Git -Repo $script:Repo -GitArgs @('add', 'u16.ps1', 'Foo.ps1'))
+        $kept = Invoke-Git -Repo $script:Repo -GitArgs @('commit', '-q', '-m', 'x')
+        $kept.Code | Should -Not -Be 0
+        $kept.Text | Should -Match 'u16\.ps1: encoding: UTF-16LE byte order mark'
+
+        Remove-Item -LiteralPath (Join-Path -Path $script:Repo -ChildPath 'Tests/TestHelpers.psm1')
+        $removed = Invoke-Git -Repo $script:Repo -GitArgs @('commit', '-q', '-m', 'x')
+        $removed.Code | Should -Not -Be 0
+        $removed.Text | Should -Match 'u16\.ps1: encoding: UTF-16LE byte order mark'
+        $removed.Text | Should -Not -Match 'TestHelpers'
+
+        # With the bad file unstaged, the rest of the commit passes without the helper.
+        (Invoke-Git -Repo $script:Repo -GitArgs @('rm', '-q', '--cached', 'u16.ps1')).Code | Should -Be 0
+        $clean = Invoke-Git -Repo $script:Repo -GitArgs @('commit', '-q', '-m', 'x')
+        $clean.Code | Should -Be 0 -Because $clean.Text
+    }
+}
+
+Describe 'Get-HookEncodingProblem matches Get-PowerShellEncodingProblem' {
+    # The hook keeps its own copy of the encoding rule so it never loads test code; this keeps the
+    # two copies from drifting apart.
+    BeforeAll {
+        Import-Module -Name (Join-Path -Path $script:SourceRoot -ChildPath 'Tools/Hooks/GitHooks.psm1') -Force
+        Import-Module -Name (Join-Path -Path $script:SourceRoot -ChildPath 'Tests/TestHelpers.psm1') -Force
+    }
+
+    It 'agrees on <Case>' -TestCases @(
+        @{ Case = 'an empty file'; Hex = '' }
+        @{ Case = 'pure ASCII with tab, CR, LF and FF'; Hex = '57 72 69 74 65 09 0D 0A 0C' }
+        @{ Case = 'only a UTF-8 BOM'; Hex = 'EF BB BF' }
+        @{ Case = 'ASCII with a UTF-8 BOM'; Hex = 'EF BB BF 41 0A' }
+        @{ Case = 'non-ASCII UTF-8 without a BOM'; Hex = '63 61 66 C3 A9 0A' }
+        @{ Case = 'non-ASCII UTF-8 with a BOM'; Hex = 'EF BB BF 63 61 66 C3 A9 0A' }
+        @{ Case = 'a four-byte UTF-8 character'; Hex = 'F0 9F 98 80' }
+        @{ Case = 'U+00A0, just past the C1 range'; Hex = '41 C2 A0 42' }
+        @{ Case = 'UTF-16LE with a BOM'; Hex = 'FF FE 41 00' }
+        @{ Case = 'UTF-16BE with a BOM'; Hex = 'FE FF 00 41' }
+        @{ Case = 'a lone 0xFF byte'; Hex = 'FF' }
+        @{ Case = 'BOM-less UTF-16LE text'; Hex = '70 00 61 00 72 00' }
+        @{ Case = 'a truncated multi-byte sequence'; Hex = '41 C3' }
+        @{ Case = 'an invalid continuation byte'; Hex = '41 C3 28' }
+        @{ Case = 'an overlong encoding'; Hex = 'C0 AF' }
+        @{ Case = 'an encoded surrogate'; Hex = 'ED A0 80' }
+        @{ Case = 'a NUL byte'; Hex = '41 00 42' }
+        @{ Case = 'a vertical tab'; Hex = '41 0B 42' }
+        @{ Case = 'a DEL byte'; Hex = '41 7F 42' }
+        @{ Case = 'the C1 control U+0085'; Hex = 'EF BB BF 41 C2 85 42' }
+        @{ Case = 'the C1 control U+009F'; Hex = '41 C2 9F' }
+    ) {
+        $bytes = [byte[]]@(if ($Hex) { $Hex -split ' ' | ForEach-Object { [System.Convert]::ToByte($_, 16) } })
+        $expected = Get-PowerShellEncodingProblem -Bytes $bytes
+        $actual = Get-HookEncodingProblem -Bytes $bytes
+        $actual | Should -BeExactly $expected
+    }
+}
+
 Describe 'pre-commit spelling, Markdown and grammar checks' {
     BeforeEach {
         $script:Repo = New-HookRepo
@@ -892,6 +983,35 @@ Describe 'pre-commit spelling, Markdown and grammar checks' {
         $r = Invoke-Git -Repo $script:Repo -GitArgs @('commit', '-q', '-m', 'no mdl')
         $r.Code | Should -Be 0
         $r.Text | Should -Match 'markdownlint-cli2 not found; its check is skipped here'
+    }
+
+    It 'never reaches a markdownlint-cli2 that npm installed in the source checkout' {
+        # A source tree under $TestDrive stands in for a checkout where `npm ci --prefix Tools/Lint`
+        # ran, so nothing is written to the real worktree. Its fake tool records any call.
+        $source = Join-Path -Path $TestDrive -ChildPath "npm-source$($script:RepoCounter)"
+        [void](New-Item -ItemType Directory -Path (Join-Path -Path $source -ChildPath 'Tests') -Force)
+        Copy-Item -LiteralPath (Join-Path -Path $script:SourceRoot -ChildPath 'Tools') -Destination $source -Recurse
+        foreach ($f in 'TestHelpers.psm1', 'Install-TestDependencies.ps1', 'EmojiData.psd1') {
+            Copy-Item -LiteralPath (Join-Path -Path $script:SourceRoot -ChildPath "Tests/$f") -Destination (Join-Path -Path $source -ChildPath 'Tests')
+        }
+        $bin = Join-Path -Path $source -ChildPath 'Tools/Lint/node_modules/.bin'
+        [void](New-Item -ItemType Directory -Path $bin -Force)
+        $marker = Join-Path -Path $TestDrive -ChildPath "npm-tool-used$($script:RepoCounter).txt"
+        $unixTool = Join-Path -Path $bin -ChildPath 'markdownlint-cli2'
+        [System.IO.File]::WriteAllText($unixTool, "#!/bin/sh`necho used > '$marker'`necho 'markdownlint-cli2 v0.24.2'`nexit 1`n")
+        if ($env:OS -ne 'Windows_NT') { Set-Executable -Path $unixTool }
+        [System.IO.File]::WriteAllText((Join-Path -Path $bin -ChildPath 'markdownlint-cli2.cmd'), "@echo used> `"$marker`"`r`n@echo markdownlint-cli2 v0.24.2`r`n@exit /b 1`r`n")
+
+        $repo = New-HookRepo -SourceRoot $source
+        Test-Path -LiteralPath (Join-Path -Path $repo -ChildPath 'Tools/Lint/node_modules') | Should -BeFalse
+        (Install-Hooks $repo).Code | Should -Be 0
+        $env:MARKDOWNLINT_CLI2_BIN = $null
+        Write-RepoFile -Repo $repo -Name 'a.md' -Bytes (ConvertTo-Bytes "# A`n`nBROKEN-MD`n")
+        [void](Invoke-Git -Repo $repo -GitArgs @('add', 'a.md'))
+        $r = Invoke-Git -Repo $repo -GitArgs @('commit', '-q', '-m', 'no mdl')
+        $r.Code | Should -Be 0 -Because $r.Text
+        $r.Text | Should -Match 'markdownlint-cli2 not found; its check is skipped here'
+        Test-Path -LiteralPath $marker | Should -BeFalse
     }
 
     It 'uses the staged tool pins, not an unstaged edit' {

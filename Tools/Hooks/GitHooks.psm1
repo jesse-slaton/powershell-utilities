@@ -145,6 +145,31 @@ function ConvertFrom-HookBytes {
     if ($text.Length -gt 0 -and $text[0] -eq [char]0xFEFF) { $text.Substring(1) } else { $text }
 }
 
+function Get-HookEncodingProblem {
+    <#
+    .SYNOPSIS
+        Returns why staged PowerShell bytes break the repo's encoding rule, or nothing if they pass.
+
+    .DESCRIPTION
+        A copy of Get-PowerShellEncodingProblem in Tests/TestHelpers.psm1 (the rule from issue
+        #108: no UTF-16, valid UTF-8 only, no control character other than tab, LF, FF and CR).
+        The hook keeps its own copy so it never loads test code from the working tree, which
+        may differ from the commit being checked. Tests/GitHooks.Tests.ps1 asserts that the two
+        agree, so change both together.
+    #>
+    [CmdletBinding()]
+    param ([Parameter(Mandatory)][AllowEmptyCollection()][byte[]]$Bytes)
+    if ($Bytes.Length -ge 2 -and $Bytes[0] -eq 0xFF -and $Bytes[1] -eq 0xFE) { return 'UTF-16LE byte order mark' }
+    if ($Bytes.Length -ge 2 -and $Bytes[0] -eq 0xFE -and $Bytes[1] -eq 0xFF) { return 'UTF-16BE byte order mark' }
+    # Strict decoder: throws on invalid UTF-8 instead of substituting U+FFFD.
+    $strictUtf8 = New-Object System.Text.UTF8Encoding -ArgumentList $false, $true
+    try { $text = $strictUtf8.GetString($Bytes) } catch [System.Text.DecoderFallbackException] { return 'not valid UTF-8 (UTF-16 without a byte order mark?)' }
+    # Bytes below 0x20, DEL and the C1 controls (U+0080 to U+009F); see the helper for details.
+    if ($text -match '[\x00-\x08\x0B\x0E-\x1F\x7F-\x9F]') {
+        return 'control character other than tab, LF, FF or CR (UTF-16 without a byte order mark?)'
+    }
+}
+
 function Get-StagedChange {
     <#
     .SYNOPSIS
@@ -478,7 +503,7 @@ function Invoke-StagedLintCheck {
             # npm install would not, so the hint points there.
             $mdlBin = Join-Path -Path $RepoRoot -ChildPath 'Tools/Lint/node_modules/.bin'
             $mdlLocal = @(if ($env:OS -eq 'Windows_NT') { Join-Path -Path $mdlBin -ChildPath 'markdownlint-cli2.cmd' } else { Join-Path -Path $mdlBin -ChildPath 'markdownlint-cli2' })
-            $mdl = Get-LintToolPath -Tool 'markdownlint-cli2' -EnvVar 'MARKDOWNLINT_CLI2_BIN' -Hint 'npm ci --prefix Tools/Lint (installs the locked version)' -RepoRoot $RepoRoot -Root $tree -LocalPath $mdlLocal
+            $mdl = Get-LintToolPath -Tool 'markdownlint-cli2' -EnvVar 'MARKDOWNLINT_CLI2_BIN' -Hint 'npm ci --prefix Tools/Lint (needs Node.js 22 or later; installs the locked version)' -RepoRoot $RepoRoot -Root $tree -LocalPath $mdlLocal
             if ($mdl.Blocked) { $blocked = $true }
             elseif ($mdl.Path) {
                 # The tree holds only staged files, so the glob lints exactly the staged Markdown
@@ -550,5 +575,5 @@ function Invoke-StagedLintCheck {
 
 Export-ModuleMember -Function Get-HookBypassText, Invoke-GitRaw, Get-HookRepoRoot, Get-StagedPowerShellFile,
 Get-StagedBlobBytes, Get-PinnedScriptAnalyzerVersion, Import-PinnedScriptAnalyzer,
-Get-HookFormatterSettings, Get-StagedConfigText, Export-StagedSettingsFile, ConvertFrom-HookBytes, Get-StagedChange, Get-LintPin, Find-HookTool,
+Get-HookFormatterSettings, Get-StagedConfigText, Export-StagedSettingsFile, ConvertFrom-HookBytes, Get-HookEncodingProblem, Get-StagedChange, Get-LintPin, Find-HookTool,
 Invoke-HookTool, Invoke-StagedLintCheck, Get-BlobBytesBySha, Get-IndexEntrySha, Test-PathInHead, Resolve-HookPath, Get-LintToolPath, Test-LocalProseServer

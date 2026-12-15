@@ -41,9 +41,6 @@ try {
         exit 0
     }
 
-    $helpers = Join-Path -Path $root -ChildPath 'Tests/TestHelpers.psm1'
-    if (-not (Test-Path -LiteralPath $helpers)) { throw "Missing $helpers (owns the encoding rule)." }
-    Import-Module -Name $helpers -Force
     Import-PinnedScriptAnalyzer -RepoRoot $root
     # The staged settings, not the working-tree file: the hook checks the commit being made.
     $stagedSettingsFile = Export-StagedSettingsFile -RepoRoot $root
@@ -63,7 +60,7 @@ try {
         # Read the blob by the index entry's id, and keep that id for the -Fix write check.
         $bytes = Get-BlobBytesBySha -Sha $sha
         $validatedShas[$file] = $sha
-        $encoding = Get-PowerShellEncodingProblem -Bytes $bytes
+        $encoding = Get-HookEncodingProblem -Bytes $bytes
         if ($encoding) {
             # Formatting a file with a broken encoding is meaningless, so skip the other checks.
             $problems.Add("  ${file}: encoding: $encoding")
