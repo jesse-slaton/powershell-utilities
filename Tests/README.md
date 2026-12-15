@@ -40,7 +40,8 @@ and Markdown checks at the versions in `.lint-tools.toml`.
 ### Coverage
 
 CI writes JaCoCo line coverage of `Scripts/` and `Modules/` to `coverage.xml` in the
-`test-results-*` artifact. To get the same locally:
+`test-results-powershell-7-rest` artifact. Only the `rest` shard measures it: the `git-hooks`
+and `standards` tests run fixture repositories, never that code. To get the same locally:
 
 ```powershell
 $config = New-PesterConfiguration
@@ -75,6 +76,8 @@ top of the settings file shows the local command.
 | `StandardsBaseline.psd1` | The layout violations that predate the gate, one entry per file and rule. The gate fails on an unlisted violation and on a stale entry, so it only shrinks. |
 | `NestedHelpersBaseline.psd1` | Known functions nested inside other functions that the help coverage scan does not grade, one `EnclosingFunction/NestedFunction` entry per definition. New nested helpers fail the scan until moved to `Private/`, and an entry that matches nothing fails it as stale. |
 | `PatternPolicy.Tests.ps1` | Tests for `Tools/Test-ScriptPatterns.ps1`: every rule (failing and passing fixture), suppression with and without a reason, the TOML subset, glob matching and the shrinking baseline. Parses fixtures, never runs them. |
+| `Shards.Tests.ps1` | Shard coverage check for the PowerShell 7 Pester CI job: every test file is in exactly one list in `shards.psd1`, the workflow matrix matches the shard names, and each check has a planted fixture. Runs in every shard and is not listed in `shards.psd1`. |
+| `shards.psd1` | Shard names and explicit test path lists the PowerShell 7 Pester CI job passes to `Invoke-Pester`. Data only. |
 | `TextCharacters.Tests.ps1` | Every tracked text file is free of emoji, zero-width and bidirectional controls, no-break spaces, stray byte-order marks, and typographic quotes or dashes outside Markdown prose. Emoji ranges come from `EmojiData.psd1`; `.emoji-allow.toml` lists vendored exceptions. |
 | `EmojiData.psd1` | Unicode emoji ranges vendored from `emoji-data.txt` 17.0, with the source URL and version. Data only. |
 | `Analyze-HelpCoverage.Tests.ps1` | Tests for the root `Analyze-HelpCoverage.ps1` help-coverage report, against fixture scripts written to `$TestDrive` and only parsed. |
@@ -85,7 +88,7 @@ top of the settings file shows the local command.
 | `TestHelpers.psm1` | Shared helpers: `Resolve-ScriptUnderTest`, `Get-ScriptFunctionDefinition`, `Register-CommandStub`, `Remove-CommandStub`, `Get-TrackedScript`, `Get-PowerShellEncodingProblem`, `Get-RejectedTextCharacter`. |
 | `TestHelpers.Tests.ps1` | Self-tests for the helpers, including proof that coverage of AST-loaded functions maps to the original file and lines. |
 | `Fixtures/` | Sample scripts the self-tests load. Never run them. |
-| `Unit/<Name>.Tests.ps1` | Behavior tests for one script or module, named after it (`Unit/MsiTools.Tests.ps1` covers `Modules/MsiTools`). |
+| `Unit/<Name>.Tests.ps1` | Behavior tests for one script or module, named after it (`Unit/MsiTools.Tests.ps1` covers `Modules/MsiTools`). Add each new test file to the `rest` list in `shards.psd1`, or `Shards.Tests.ps1` fails. |
 
 ## Writing a behavior test
 

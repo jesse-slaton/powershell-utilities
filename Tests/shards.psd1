@@ -1,0 +1,95 @@
+# Shard definitions for the PowerShell 7 Pester CI job (issue #279).
+# The workflow reads this file to set Invoke-Pester Run.Path for each shard. The matrix shard
+# names in .github/workflows/test.yml must match the names here, and Tests/Shards.Tests.ps1
+# fails when they do not. That test also asserts that every other Tests/**/*.Tests.ps1 appears
+# in exactly one list; it is not listed itself, because the workflow runs it in every shard.
+# The split comes from the per-file suite times in the latest green main run at 93d2a35
+# (run 49648702591, PowerShell 7 leg):
+#   git-hooks  182.01 s  GitHooks.Tests.ps1 alone
+#   standards  120.79 s  Standards.Tests.ps1 alone
+#   rest        85.79 s  everything else
+@{
+    Shards = @(
+        @{
+            Name = 'git-hooks'
+            Paths = @(
+                './Tests/GitHooks.Tests.ps1'
+            )
+        }
+        @{
+            Name = 'standards'
+            Paths = @(
+                './Tests/Standards.Tests.ps1'
+            )
+        }
+        @{
+            Name = 'rest'
+            Paths = @(
+                './Tests/Analyze-HelpCoverage.Tests.ps1'
+                './Tests/Encoding.Tests.ps1'
+                './Tests/Install-TestDependencies.Tests.ps1'
+                './Tests/LintTools.Tests.ps1'
+                './Tests/Modules.Tests.ps1'
+                './Tests/PatternPolicy.Tests.ps1'
+                './Tests/Repository.Tests.ps1'
+                './Tests/Smoke.Tests.ps1'
+                './Tests/TestHelpers.Tests.ps1'
+                './Tests/TextCharacters.Tests.ps1'
+                './Tests/Unit/BaselineAudit.Tests.ps1'
+                './Tests/Unit/ChangeOLP.Tests.ps1'
+                './Tests/Unit/CheckDomainTrust.Tests.ps1'
+                './Tests/Unit/ChromeProfile.Tests.ps1'
+                './Tests/Unit/CreateSupportPath.Tests.ps1'
+                './Tests/Unit/DSQuery Shortcut.Tests.ps1'
+                './Tests/Unit/DisableNetBIOS.Tests.ps1'
+                './Tests/Unit/EnableNTPClient.Tests.ps1'
+                './Tests/Unit/EnableTimeZoneUpdate.Tests.ps1'
+                './Tests/Unit/Find-WMIPigs.Tests.ps1'
+                './Tests/Unit/GPOAudit.Tests.ps1'
+                './Tests/Unit/Get-AllWorkstationsOUs.Tests.ps1'
+                './Tests/Unit/Get-COMObject.Tests.ps1'
+                './Tests/Unit/Get-CrestronAPIData.Tests.ps1'
+                './Tests/Unit/Get-GPProcessingTime.Tests.ps1'
+                './Tests/Unit/Get-IndexedItem.Tests.ps1'
+                './Tests/Unit/Get-LoadAvg.Tests.ps1'
+                './Tests/Unit/Get-OSArchitecture.Tests.ps1'
+                './Tests/Unit/Get-OutlookInbox.Tests.ps1'
+                './Tests/Unit/Get-PowerShellType.Tests.ps1'
+                './Tests/Unit/Get-ServiceNowUserList.Tests.ps1'
+                './Tests/Unit/Get-WMIActivityTrace.Tests.ps1'
+                './Tests/Unit/Get-Weather.Tests.ps1'
+                './Tests/Unit/Get-WindowsErrorCodeInfo.Tests.ps1'
+                './Tests/Unit/Get-WiredLANProfile.Tests.ps1'
+                './Tests/Unit/GetLastComputerPolicyRefresh.Tests.ps1'
+                './Tests/Unit/GetLocation.Tests.ps1'
+                './Tests/Unit/GetTZConfiguration.Tests.ps1'
+                './Tests/Unit/Invoke-HardeningKittyAudit.Tests.ps1'
+                './Tests/Unit/Invoke-PowerStigAudit.Tests.ps1'
+                './Tests/Unit/MsiTools.Tests.ps1'
+                './Tests/Unit/New-MtrWallpaper.Tests.ps1'
+                './Tests/Unit/OfficeC2R.Tests.ps1'
+                './Tests/Unit/PSWindowsUpdateModule-Package.Tests.ps1'
+                './Tests/Unit/PathRepair.Tests.ps1'
+                './Tests/Unit/Read-XmlFile.Tests.ps1'
+                './Tests/Unit/RemoveTableauDesktop.Tests.ps1'
+                './Tests/Unit/RemoveWSUSSettings.Tests.ps1'
+                './Tests/Unit/Reset-AclInheritance.Tests.ps1'
+                './Tests/Unit/ResetDisplay.Tests.ps1'
+                './Tests/Unit/Restart-DLO.Tests.ps1'
+                './Tests/Unit/Search-WindowsIndex.Tests.ps1'
+                './Tests/Unit/SearchableLog.Tests.ps1'
+                './Tests/Unit/SecurityPosture.Tests.ps1'
+                './Tests/Unit/Set-ProperCase.Tests.ps1'
+                './Tests/Unit/StorageHealth.Tests.ps1'
+                './Tests/Unit/Test-Command.Tests.ps1'
+                './Tests/Unit/Test-JsonFile.Tests.ps1'
+                './Tests/Unit/Test-SoapData.Tests.ps1'
+                './Tests/Unit/Test-Threatpulse.Tests.ps1'
+                './Tests/Unit/Test-VPNConnection.Tests.ps1'
+                './Tests/Unit/Test-XmlFile.Tests.ps1'
+                './Tests/Unit/UpdatePSModules.Tests.ps1'
+                './Tests/Unit/multipleips.Tests.ps1'
+            )
+        }
+    )
+}
