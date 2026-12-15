@@ -31,6 +31,7 @@ BeforeAll {
         PSU_HOOK_TEST_BARRIER = $env:PSU_HOOK_TEST_BARRIER
         PSU_HOOK_TEST_LOCK_BARRIER = $env:PSU_HOOK_TEST_LOCK_BARRIER
         PSU_HOOK_TEST_SIDECAR_BARRIER = $env:PSU_HOOK_TEST_SIDECAR_BARRIER
+        PSU_HOOK_TEST_MODE_BARRIER = $env:PSU_HOOK_TEST_MODE_BARRIER
     }
     $script:GlobalConfig = Join-Path -Path $TestDrive -ChildPath 'global.gitconfig'
     Set-Content -LiteralPath $script:GlobalConfig -Value '' -Encoding ascii
@@ -108,6 +109,7 @@ exit 0
     $env:PSU_HOOK_TEST_BARRIER = $null
     $env:PSU_HOOK_TEST_LOCK_BARRIER = $null
     $env:PSU_HOOK_TEST_SIDECAR_BARRIER = $null
+    $env:PSU_HOOK_TEST_MODE_BARRIER = $null
     $env:TYPOS_BIN = $null
     $env:MARKDOWNLINT_CLI2_BIN = $null
     $env:PROSE_TOOLING_DIR = $null
@@ -239,18 +241,19 @@ exit 0
     function script:Start-FixJob {
         # Starts -Fix in the background with the test barrier set, so a test can race the index or
         # working copy between the hook's checks and its write.
-        param ([string]$Repo, [string]$Barrier = '', [string]$LockBarrier = '', [string]$SidecarBarrier = '')
+        param ([string]$Repo, [string]$Barrier = '', [string]$LockBarrier = '', [string]$SidecarBarrier = '', [string]$ModeBarrier = '')
         Start-Job -ScriptBlock {
-            param ($JobRepo, $JobBarrier, $JobLockBarrier, $JobSidecarBarrier)
+            param ($JobRepo, $JobBarrier, $JobLockBarrier, $JobSidecarBarrier, $JobModeBarrier)
             $ErrorActionPreference = 'Continue'
             if ($JobBarrier) { $env:PSU_HOOK_TEST_BARRIER = $JobBarrier }
             if ($JobLockBarrier) { $env:PSU_HOOK_TEST_LOCK_BARRIER = $JobLockBarrier }
             if ($JobSidecarBarrier) { $env:PSU_HOOK_TEST_SIDECAR_BARRIER = $JobSidecarBarrier }
+            if ($JobModeBarrier) { $env:PSU_HOOK_TEST_MODE_BARRIER = $JobModeBarrier }
             Set-Location -LiteralPath $JobRepo
             $out = & pwsh -NoProfile -File 'Tools/Hooks/Invoke-PreCommit.ps1' '-Fix' 2>&1
             $code = $LASTEXITCODE
             [pscustomobject]@{ Code = $code; Text = (($out | ForEach-Object { "$_" }) -join "`n") }
-        } -ArgumentList @($Repo, $Barrier, $LockBarrier, $SidecarBarrier)
+        } -ArgumentList @($Repo, $Barrier, $LockBarrier, $SidecarBarrier, $ModeBarrier)
     }
 
     function script:Wait-HookBarrier {
@@ -799,6 +802,38 @@ Describe 'pre-commit hook' {
         $fix.Code | Should -Be 0 -Because $fix.Text
         Test-Path -LiteralPath "$path.formatted" | Should -BeTrue
         Get-HookUnixMode -Path "$path.formatted" | Should -Be '755'
+    }
+
+    It '-Fix sets the sidecar mode through its handle, so a link swapped in for the sidecar is not followed' {
+        if ($env:OS -eq 'Windows_NT') { Set-ItResult -Skipped -Because 'Windows rewrites the file in place and writes no .formatted file'; return }
+        if (-not ('System.IO.UnixFileMode' -as [type])) { Set-ItResult -Skipped -Because 'this runtime has no handle-based mode change'; return }
+        Write-RepoFile -Repo $script:Repo -Name 'Run.ps1' -Bytes (ConvertTo-Bytes $script:BadFormat)
+        $path = Join-Path -Path $script:Repo -ChildPath 'Run.ps1'
+        & chmod '755' $path
+        $LASTEXITCODE | Should -Be 0
+        [void](Invoke-Git -Repo $script:Repo -GitArgs @('add', 'Run.ps1'))
+        $outside = Join-Path -Path $TestDrive -ChildPath ('outside-' + [guid]::NewGuid().ToString('N') + '.txt')
+        [System.IO.File]::WriteAllText($outside, 'outside')
+        & chmod '600' $outside
+        $LASTEXITCODE | Should -Be 0
+        $barrier = Join-Path -Path $TestDrive -ChildPath ('mode-barrier-' + [guid]::NewGuid().ToString('N'))
+        $job = Start-FixJob -Repo $script:Repo -ModeBarrier $barrier
+        $result = $null
+        try {
+            Wait-HookBarrier -Barrier $barrier -Job $job
+            Test-Path -LiteralPath "$barrier.ready" | Should -BeTrue
+            # Replace the sidecar path with a link to a file outside the repository.
+            Remove-Item -LiteralPath "$path.formatted"
+            [void](New-Item -ItemType SymbolicLink -Path "$path.formatted" -Target $outside)
+            [System.IO.File]::WriteAllText("$barrier.go", '')
+            Wait-Job -Job $job -Timeout 30 | Out-Null
+            $result = Receive-Job -Job $job
+        } finally {
+            if ($job.State -eq 'Running' -or $job.State -eq 'NotStarted') { Stop-Job -Job $job }
+            Remove-Job -Job $job -Force
+        }
+        $result.Code | Should -Be 0 -Because $result.Text
+        Get-HookUnixMode -Path $outside | Should -Be '600'
     }
 
     It '-Fix refuses a working-tree path that is a symbolic link on Windows' {

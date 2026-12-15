@@ -181,27 +181,45 @@ try {
                     $refused = $true
                     continue
                 }
-                try { $output.Write($fixedBytes, 0, $fixedBytes.Length) } finally { $output.Dispose() }
                 # The README tells the user to move the sidecar over the original, so keep the
-                # source's Unix mode: the default 0644 would silently drop an executable bit.
+                # source's Unix mode: the default 0644 would silently drop an executable bit. Set it
+                # through the open handle, before it is closed: a path-based change after Dispose
+                # would follow a symbolic link that another process swapped in for the sidecar.
+                $modeError = $null
                 try {
-                    $unixModeType = 'System.IO.UnixFileMode' -as [type]
-                    if ($unixModeType) {
-                        [System.IO.File]::SetUnixFileMode($outputPath, [System.IO.File]::GetUnixFileMode($workPath))
-                    } else {
-                        # PowerShell 7.2 runs on .NET 6, which has no UnixFileMode; read the mode with
-                        # stat (GNU form, then the BSD form macOS uses) and apply it with chmod.
-                        $modeText = & stat '-c' '%a' -- $workPath 2>$null
-                        if ($LASTEXITCODE -ne 0 -or -not $modeText) { $modeText = & stat '-f' '%Lp' -- $workPath 2>$null }
-                        $modeText = [string]@($modeText)[0]
-                        if ($LASTEXITCODE -ne 0 -or -not $modeText) { throw "could not read the Unix mode of ${workPath} to preserve it on ${outputPath}" }
-                        & chmod -- $modeText $outputPath
-                        if ($LASTEXITCODE -ne 0) { throw "chmod $modeText failed on $outputPath" }
+                    $output.Write($fixedBytes, 0, $fixedBytes.Length)
+                    # Test seam: lets the tests swap the sidecar path for a link before the mode change.
+                    if ($env:PSU_HOOK_TEST_MODE_BARRIER) {
+                        [System.IO.File]::WriteAllText("$($env:PSU_HOOK_TEST_MODE_BARRIER).ready", '')
+                        $deadline = [DateTime]::UtcNow.AddSeconds(30)
+                        while (-not (Test-Path -LiteralPath "$($env:PSU_HOOK_TEST_MODE_BARRIER).go") -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 25 }
                     }
-                } catch {
+                    try {
+                        $unixModeType = 'System.IO.UnixFileMode' -as [type]
+                        if ($unixModeType) {
+                            [System.IO.File]::SetUnixFileMode($output.SafeFileHandle, [System.IO.File]::GetUnixFileMode($workPath))
+                        } else {
+                            # PowerShell 7.2 runs on .NET 6, which has neither UnixFileMode nor a
+                            # handle-based mode change; read the mode with stat (GNU form, then the
+                            # BSD form macOS uses) and apply it with chmod. Accepted residual risk on
+                            # that runtime only: chmod goes by path, so the swap above is not caught.
+                            $modeText = & stat '-c' '%a' -- $workPath 2>$null
+                            if ($LASTEXITCODE -ne 0 -or -not $modeText) { $modeText = & stat '-f' '%Lp' -- $workPath 2>$null }
+                            $modeText = [string]@($modeText)[0]
+                            if ($LASTEXITCODE -ne 0 -or -not $modeText) { throw "could not read the Unix mode of ${workPath} to preserve it on ${outputPath}" }
+                            & chmod -- $modeText $outputPath
+                            if ($LASTEXITCODE -ne 0) { throw "chmod $modeText failed on $outputPath" }
+                        }
+                    } catch {
+                        $modeError = $_.Exception.Message
+                    }
+                } finally {
+                    $output.Dispose()
+                }
+                if ($modeError) {
                     # Do not leave a sidecar the next run would refuse as already existing.
                     try { [System.IO.File]::Delete($outputPath) } catch { Write-HookError "pre-commit -Fix: could not delete $outputPath ($($_.Exception.Message))" }
-                    Write-HookError "pre-commit -Fix: ${file}: could not preserve the Unix mode on $file.formatted ($($_.Exception.Message)); removed the sidecar. Re-run -Fix."
+                    Write-HookError "pre-commit -Fix: ${file}: could not preserve the Unix mode on $file.formatted ($modeError); removed the sidecar. Re-run -Fix."
                     $refused = $true
                     continue
                 }
