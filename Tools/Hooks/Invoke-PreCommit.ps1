@@ -226,9 +226,9 @@ try {
                     $output.Dispose()
                 }
                 if ($modeError) {
-                    # Do not leave a sidecar the next run would refuse as already existing.
-                    try { [System.IO.File]::Delete($outputPath) } catch { Write-HookError "pre-commit -Fix: could not delete $outputPath ($($_.Exception.Message))" }
-                    Write-HookError "pre-commit -Fix: ${file}: could not preserve the Unix mode on $file.formatted ($modeError); removed the sidecar. Re-run -Fix."
+                    # Leave the sidecar rather than delete it by path: a parent directory swapped for a
+                    # link after CreateNew would redirect the delete to a file outside the repository.
+                    Write-HookError "pre-commit -Fix: ${file}: could not preserve the Unix mode on $file.formatted ($modeError). Delete $file.formatted, then re-run -Fix."
                     $refused = $true
                     continue
                 }
