@@ -195,7 +195,7 @@ function ConvertFrom-ProcessAuditEvent {
     $xmlEvent = ([xml]$AuditEvent.ToXml()).Event
     $eventData = @{}
     foreach ($node in $xmlEvent.EventData.Data) {
-        $eventData[$node.Name] = $node.'#text'
+        $eventData[$node.Name] = $node.InnerText
     }
     [string]$hexPid = $eventData['NewProcessId']
     [string]$processId = if ($hexPid.Length -gt 1) { [System.Convert]::ToInt64($hexPid, 16) } else { '' }

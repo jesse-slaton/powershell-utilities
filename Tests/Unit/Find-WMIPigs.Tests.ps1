@@ -209,6 +209,14 @@ Describe 'ConvertFrom-ProcessAuditEvent' {
         $result.CommandLine | Should -BeNullOrEmpty
     }
 
+    It 'reads an empty CommandLine element as an empty string without throwing' {
+        Set-StrictMode -Version 3.0
+        $event = New-AuditEventStub -Data @{ NewProcessId = '0x10'; NewProcessName = 'C:\Missing\tool.exe'; CommandLine = '' }
+        $script:CommandLineResult = $null
+        { $script:CommandLineResult = ConvertFrom-ProcessAuditEvent -AuditEvent $event } | Should -Not -Throw
+        $script:CommandLineResult.CommandLine | Should -BeExactly ''
+    }
+
     It 'matches the WMI record on ProcessID, so a decimal client process ID joins to a hex NewProcessId' {
         $script:WmiProcessNameCache = @{}
         Mock Get-Process { throw 'gone' }
