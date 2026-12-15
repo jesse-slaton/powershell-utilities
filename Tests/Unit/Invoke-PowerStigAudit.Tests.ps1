@@ -512,7 +512,7 @@ Describe 'Invoke-StigAudit' {
 
 Describe 'Clear-StigChecklistCache' {
     It 'resets the cached DSC result inside the loaded PowerSTIG module' {
-        $stale = New-Module -Name PowerSTIG -ScriptBlock { $script:allResources = @('stale'); function Get-StaleChecklistCache { $script:allResources }; Export-ModuleMember -Function Get-StaleChecklistCache } | Import-Module -PassThru
+        $stale = New-Module -Name PowerSTIG -ScriptBlock { Set-Variable -Name 'allResources' -Scope Script -Value @('stale'); function Get-StaleChecklistCache { Get-Variable -Name 'allResources' -Scope Script -ValueOnly }; Export-ModuleMember -Function Get-StaleChecklistCache } | Import-Module -PassThru
         try {
             Get-StaleChecklistCache | Should -Be 'stale'
             Clear-StigChecklistCache

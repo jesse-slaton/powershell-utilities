@@ -334,9 +334,11 @@ function Save-StigAuditReport {
 function Clear-StigChecklistCache {
     # PowerSTIG 4.30.0 caches the first DSC result in $script:allResources and reuses it for every
     # later checklist in the session; re-importing the module does not reset it.
-    foreach ($module in @(Get-Module -Name PowerSTIG)) { & $module { $script:allResources = $null } }
+    # Set-Variable keeps PowerSTIG's own camelCase variable name out of this script's casing rule.
+    foreach ($module in @(Get-Module -Name PowerSTIG)) { & $module { Set-Variable -Name 'allResources' -Scope Script -Value $null } }
 }
 function Update-StigChecklistStatus {
+    [CmdletBinding(SupportsShouldProcess = $true)]
     param([string]$Path, [object[]]$Results)
     # PowerSTIG marks a split rule NotAFinding when any one part passes; set each automated rule's
     # status from the report's result, which requires every part to pass.
@@ -357,6 +359,7 @@ function Update-StigChecklistStatus {
         if ($null -ne $commentsNode) { $commentsNode.InnerText = "Status set from the audit report result $result; PowerSTIG reported $($statusNode.InnerText)." }
         $statusNode.InnerText = $status
     }
+    if (-not $PSCmdlet.ShouldProcess($Path, 'Set checklist statuses from the audit report')) { return }
     $settings = New-Object -TypeName System.Xml.XmlWriterSettings
     $settings.Encoding = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false
     $writer = [System.Xml.XmlWriter]::Create($Path, $settings)
