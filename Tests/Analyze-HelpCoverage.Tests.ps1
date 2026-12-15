@@ -254,7 +254,7 @@ Describe 'Analyze-HelpCoverage.ps1' {
 
     It 'fails -FailOnIncomplete when only a stale baseline entry remains' {
         $staleRoot = Join-Path -Path $TestDrive -ChildPath 'stale-repo'
-        Copy-Item -Path $script:CleanFixtureRoot -Destination $staleRoot -Recurse
+        Copy-Item -LiteralPath $script:CleanFixtureRoot -Destination $staleRoot -Recurse
         $null = New-Item -ItemType Directory -Path (Join-Path -Path $staleRoot -ChildPath 'Tests') -Force
         Set-Content -Path (Join-Path -Path $staleRoot -ChildPath 'Tests/NestedHelpersBaseline.psd1') -Value "@{ 'Scripts/Fixture/Library-Clean.ps1' = @('Get-Outer/Get-Inner') }"
         $previous = $ErrorActionPreference
