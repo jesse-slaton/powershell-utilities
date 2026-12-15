@@ -29,6 +29,8 @@ BeforeAll {
         PROSE_LINT_SERVER = $env:PROSE_LINT_SERVER
         HTTP_PROXY = $env:HTTP_PROXY
         PSU_HOOK_TEST_BARRIER = $env:PSU_HOOK_TEST_BARRIER
+        PSU_HOOK_TEST_LOCK_BARRIER = $env:PSU_HOOK_TEST_LOCK_BARRIER
+        PSU_HOOK_TEST_SIDECAR_BARRIER = $env:PSU_HOOK_TEST_SIDECAR_BARRIER
     }
     $script:GlobalConfig = Join-Path -Path $TestDrive -ChildPath 'global.gitconfig'
     Set-Content -LiteralPath $script:GlobalConfig -Value '' -Encoding ascii
@@ -104,6 +106,8 @@ exit 0
     # Default for every test: nothing real is ever reached. All three checks are absent.
     $env:PSU_HOOK_NO_PATH_LOOKUP = '1'
     $env:PSU_HOOK_TEST_BARRIER = $null
+    $env:PSU_HOOK_TEST_LOCK_BARRIER = $null
+    $env:PSU_HOOK_TEST_SIDECAR_BARRIER = $null
     $env:TYPOS_BIN = $null
     $env:MARKDOWNLINT_CLI2_BIN = $null
     $env:PROSE_TOOLING_DIR = $null
@@ -163,6 +167,33 @@ exit 0
         Invoke-Native -Command 'git' -Arguments (@('-C', $Repo) + $GitArgs)
     }
 
+    function script:New-HookHardLink {
+        # Creates a hard link, or returns $false where the platform or filesystem refuses one.
+        # New-Item supports HardLink on Windows and on Unix in PowerShell 7; Windows PowerShell
+        # 5.1 falls back to mklink /H, which needs no elevation for a hard link.
+        param ([string]$Path, [string]$Target)
+        try {
+            [void](New-Item -ItemType HardLink -Path $Path -Target $Target -ErrorAction Stop)
+            return $true
+        } catch {
+            if ($env:OS -eq 'Windows_NT') {
+                $r = Invoke-Native -Command 'cmd' -Arguments @('/c', 'mklink', '/H', $Path, $Target)
+                if ($r.Code -eq 0) { return $true }
+            }
+            return $false
+        }
+    }
+
+    function script:Get-HookUnixMode {
+        # Reads a file's permission bits with stat, which needs no PowerShell 7 API. GNU first
+        # (Linux), then the BSD form macOS uses; $null when neither works.
+        param ([string]$Path)
+        $modeText = & stat '-c' '%a' $Path 2>$null
+        if ($LASTEXITCODE -ne 0 -or -not $modeText) { $modeText = & stat '-f' '%Lp' $Path 2>$null }
+        if ($LASTEXITCODE -ne 0 -or -not $modeText) { return $null }
+        [string]@($modeText)[0]
+    }
+
     function script:New-HookRepo {
         param ([string]$SourceRoot = $script:SourceRoot)
         $script:RepoCounter++
@@ -208,16 +239,18 @@ exit 0
     function script:Start-FixJob {
         # Starts -Fix in the background with the test barrier set, so a test can race the index or
         # working copy between the hook's checks and its write.
-        param ([string]$Repo, [string]$Barrier)
+        param ([string]$Repo, [string]$Barrier = '', [string]$LockBarrier = '', [string]$SidecarBarrier = '')
         Start-Job -ScriptBlock {
-            param ($JobRepo, $JobBarrier)
+            param ($JobRepo, $JobBarrier, $JobLockBarrier, $JobSidecarBarrier)
             $ErrorActionPreference = 'Continue'
-            $env:PSU_HOOK_TEST_BARRIER = $JobBarrier
+            if ($JobBarrier) { $env:PSU_HOOK_TEST_BARRIER = $JobBarrier }
+            if ($JobLockBarrier) { $env:PSU_HOOK_TEST_LOCK_BARRIER = $JobLockBarrier }
+            if ($JobSidecarBarrier) { $env:PSU_HOOK_TEST_SIDECAR_BARRIER = $JobSidecarBarrier }
             Set-Location -LiteralPath $JobRepo
             $out = & pwsh -NoProfile -File 'Tools/Hooks/Invoke-PreCommit.ps1' '-Fix' 2>&1
             $code = $LASTEXITCODE
             [pscustomobject]@{ Code = $code; Text = (($out | ForEach-Object { "$_" }) -join "`n") }
-        } -ArgumentList @($Repo, $Barrier)
+        } -ArgumentList @($Repo, $Barrier, $LockBarrier, $SidecarBarrier)
     }
 
     function script:Wait-HookBarrier {
@@ -514,6 +547,24 @@ Describe 'pre-commit hook' {
         (Invoke-Git -Repo $script:Repo -GitArgs @('commit', '-q', '-m', 'add foo')).Code | Should -Be 0
     }
 
+    It 'reports mixed line endings as a finding instead of failing the hook' {
+        $mixed = "function Get-Thing {`r`n    Write-Output 1`n}`r`n"
+        Write-RepoFile -Repo $script:Repo -Name 'Mixed.ps1' -Bytes (ConvertTo-Bytes $mixed)
+        [void](Invoke-Git -Repo $script:Repo -GitArgs @('add', 'Mixed.ps1'))
+        $r = Invoke-Git -Repo $script:Repo -GitArgs @('commit', '-q', '-m', 'mixed')
+        $r.Code | Should -Not -Be 0
+        $r.Text | Should -Match 'Mixed\.ps1: mixed line endings'
+        $r.Text | Should -Not -Match 'hook failed'
+    }
+
+    It 'reports mixed line endings in a whitespace-only file' {
+        Write-RepoFile -Repo $script:Repo -Name 'Blank.ps1' -Bytes (ConvertTo-Bytes "`r`n`n")
+        [void](Invoke-Git -Repo $script:Repo -GitArgs @('add', 'Blank.ps1'))
+        $r = Invoke-Git -Repo $script:Repo -GitArgs @('commit', '-q', '-m', 'blank')
+        $r.Code | Should -Not -Be 0
+        $r.Text | Should -Match 'Blank\.ps1: mixed line endings \(CRLF and LF\)'
+    }
+
     It 'keeps a trailing space in the checkout path' {
         if ($env:OS -eq 'Windows_NT') { Set-ItResult -Skipped -Because 'a Windows path cannot end in a space'; return }
         $repo = New-HookRepo
@@ -623,6 +674,61 @@ Describe 'pre-commit hook' {
         [System.IO.File]::ReadAllText((Join-Path -Path $script:Repo -ChildPath 'Foo.ps1')) | Should -Be $newFormat
     }
 
+    It '-Fix does not write a sidecar when the staged blob changes before the sidecar is created on macOS and Linux' {
+        if ($env:OS -eq 'Windows_NT') { Set-ItResult -Skipped -Because 'Windows rewrites the file in place and writes no .formatted file'; return }
+        Write-RepoFile -Repo $script:Repo -Name 'Foo.ps1' -Bytes (ConvertTo-Bytes $script:BadFormat)
+        [void](Invoke-Git -Repo $script:Repo -GitArgs @('add', 'Foo.ps1'))
+        $barrier = Join-Path -Path $TestDrive -ChildPath ('sidecar-barrier-' + [guid]::NewGuid().ToString('N'))
+        $job = Start-FixJob -Repo $script:Repo -SidecarBarrier $barrier
+        $result = $null
+        try {
+            Wait-HookBarrier -Barrier $barrier -Job $job
+            Test-Path -LiteralPath "$barrier.ready" | Should -BeTrue
+            $newFormat = "function Get-Other{`nWrite-Output 2`n}`n"
+            Write-RepoFile -Repo $script:Repo -Name 'Foo.ps1' -Bytes (ConvertTo-Bytes $newFormat)
+            [void](Invoke-Git -Repo $script:Repo -GitArgs @('add', 'Foo.ps1'))
+            [System.IO.File]::WriteAllText("$barrier.go", '')
+            Wait-Job -Job $job -Timeout 30 | Out-Null
+            $result = Receive-Job -Job $job
+        } finally {
+            if ($job.State -eq 'Running' -or $job.State -eq 'NotStarted') { Stop-Job -Job $job }
+            Remove-Job -Job $job -Force
+        }
+        $result.Code | Should -Be 1
+        $result.Text | Should -Match 'staged content changed'
+        $result.Text | Should -Match 're-run'
+        Test-Path -LiteralPath (Join-Path -Path $script:Repo -ChildPath 'Foo.ps1.formatted') | Should -BeFalse
+        [System.IO.File]::ReadAllText((Join-Path -Path $script:Repo -ChildPath 'Foo.ps1')) | Should -Be $newFormat
+    }
+
+    It '-Fix does not rewrite a Windows file when the staged blob changes after the lock is taken' {
+        if ($env:OS -ne 'Windows_NT') { Set-ItResult -Skipped -Because 'only Windows -Fix rewrites the working file in place'; return }
+        Write-RepoFile -Repo $script:Repo -Name 'Foo.ps1' -Bytes (ConvertTo-Bytes $script:BadFormat)
+        [void](Invoke-Git -Repo $script:Repo -GitArgs @('add', 'Foo.ps1'))
+        $barrier = Join-Path -Path $TestDrive -ChildPath ('lock-barrier-' + [guid]::NewGuid().ToString('N'))
+        $job = Start-FixJob -Repo $script:Repo -LockBarrier $barrier
+        $result = $null
+        try {
+            Wait-HookBarrier -Barrier $barrier -Job $job
+            Test-Path -LiteralPath "$barrier.ready" | Should -BeTrue
+            $newFormat = "function Get-Other{`nWrite-Output 2`n}`n"
+            $newBlob = Join-Path -Path $TestDrive -ChildPath ('blob-' + [guid]::NewGuid().ToString('N') + '.txt')
+            [System.IO.File]::WriteAllBytes($newBlob, (ConvertTo-Bytes $newFormat))
+            $newSha = (Invoke-Git -Repo $script:Repo -GitArgs @('hash-object', '-w', $newBlob)).Text.Trim()
+            (Invoke-Git -Repo $script:Repo -GitArgs @('update-index', '--cacheinfo', "100644,$newSha,Foo.ps1")).Code | Should -Be 0
+            [System.IO.File]::WriteAllText("$barrier.go", '')
+            Wait-Job -Job $job -Timeout 30 | Out-Null
+            $result = Receive-Job -Job $job
+        } finally {
+            if ($job.State -eq 'Running' -or $job.State -eq 'NotStarted') { Stop-Job -Job $job }
+            Remove-Job -Job $job -Force
+        }
+        $result.Code | Should -Be 1
+        $result.Text | Should -Match 'staged content changed'
+        $result.Text | Should -Match 're-run'
+        [System.IO.File]::ReadAllText((Join-Path -Path $script:Repo -ChildPath 'Foo.ps1')) | Should -Be $script:BadFormat
+    }
+
     It '-Fix does not overwrite a working-copy edit saved during the run' {
         Write-RepoFile -Repo $script:Repo -Name 'Foo.ps1' -Bytes (ConvertTo-Bytes $script:BadFormat)
         [void](Invoke-Git -Repo $script:Repo -GitArgs @('add', 'Foo.ps1'))
@@ -660,6 +766,72 @@ Describe 'pre-commit hook' {
         $fix.Code | Should -Be 1
         $fix.Text | Should -Match 'Foo\.ps1\.formatted already exists'
         [System.IO.File]::ReadAllText($path) | Should -Be $script:BadFormat
+    }
+
+    It '-Fix refuses a working-tree path under a symbolic link on macOS and Linux' {
+        if ($env:OS -eq 'Windows_NT') { Set-ItResult -Skipped -Because 'Windows rewrites the file in place and writes no .formatted file'; return }
+        Write-RepoFile -Repo $script:Repo -Name 'link/Foo.ps1' -Bytes (ConvertTo-Bytes $script:BadFormat)
+        [void](Invoke-Git -Repo $script:Repo -GitArgs @('add', 'link/Foo.ps1'))
+        # Replace the staged regular file's directory with a link to a directory outside the
+        # repository: $workPath.formatted would then be created out there.
+        $outside = Join-Path -Path $TestDrive -ChildPath ('outside-dir-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $outside)
+        [System.IO.File]::WriteAllBytes((Join-Path -Path $outside -ChildPath 'Foo.ps1'), (ConvertTo-Bytes $script:BadFormat))
+        $link = Join-Path -Path $script:Repo -ChildPath 'link'
+        Remove-Item -LiteralPath $link -Recurse -Force
+        try { [void](New-Item -ItemType SymbolicLink -Path $link -Target $outside) }
+        catch { Set-ItResult -Skipped -Because "symbolic links cannot be created on this platform: $($_.Exception.Message)"; return }
+        $fix = Invoke-FixCommand $script:Repo
+        $fix.Code | Should -Be 1
+        $fix.Text | Should -Match 'Foo\.ps1 is a symbolic link, junction or other reparse point \(or sits under one\); -Fix will not rewrite it\.'
+        Test-Path -LiteralPath (Join-Path -Path $outside -ChildPath 'Foo.ps1.formatted') | Should -BeFalse
+        [System.IO.File]::ReadAllText((Join-Path -Path $outside -ChildPath 'Foo.ps1')) | Should -Be $script:BadFormat
+    }
+
+    It '-Fix keeps the Unix executable bit on the .formatted sidecar' {
+        if ($env:OS -eq 'Windows_NT') { Set-ItResult -Skipped -Because 'Windows rewrites the file in place and writes no .formatted file'; return }
+        Write-RepoFile -Repo $script:Repo -Name 'Run.ps1' -Bytes (ConvertTo-Bytes $script:BadFormat)
+        $path = Join-Path -Path $script:Repo -ChildPath 'Run.ps1'
+        & chmod '755' $path
+        $LASTEXITCODE | Should -Be 0
+        [void](Invoke-Git -Repo $script:Repo -GitArgs @('add', 'Run.ps1'))
+        $fix = Invoke-FixCommand $script:Repo
+        $fix.Code | Should -Be 0 -Because $fix.Text
+        Test-Path -LiteralPath "$path.formatted" | Should -BeTrue
+        Get-HookUnixMode -Path "$path.formatted" | Should -Be '755'
+    }
+
+    It '-Fix refuses a working-tree path that is a symbolic link on Windows' {
+        if ($env:OS -ne 'Windows_NT') { Set-ItResult -Skipped -Because 'only Windows -Fix rewrites the working file in place'; return }
+        Write-RepoFile -Repo $script:Repo -Name 'Foo.ps1' -Bytes (ConvertTo-Bytes $script:BadFormat)
+        [void](Invoke-Git -Repo $script:Repo -GitArgs @('add', 'Foo.ps1'))
+        $outside = Join-Path -Path $TestDrive -ChildPath ('outside-' + [guid]::NewGuid().ToString('N') + '.ps1')
+        [System.IO.File]::WriteAllBytes($outside, (ConvertTo-Bytes $script:BadFormat))
+        $path = Join-Path -Path $script:Repo -ChildPath 'Foo.ps1'
+        Remove-Item -LiteralPath $path
+        try { [void](New-Item -ItemType SymbolicLink -Path $path -Target $outside) }
+        catch { Set-ItResult -Skipped -Because "symbolic links cannot be created on this platform: $($_.Exception.Message)"; return }
+        $fix = Invoke-FixCommand $script:Repo
+        $fix.Code | Should -Be 1
+        $fix.Text | Should -Match 'Foo\.ps1 is a symbolic link, junction or other reparse point \(or sits under one\); -Fix will not rewrite it\. Fix it by hand, then re-run\.'
+        [System.IO.File]::ReadAllBytes($outside) | Should -Be (ConvertTo-Bytes $script:BadFormat)
+    }
+
+    It '-Fix refuses a hard-linked working file on Windows' {
+        if ($env:OS -ne 'Windows_NT') { Set-ItResult -Skipped -Because 'the Unix -Fix path writes a sidecar and never rewrites the original file'; return }
+        Write-RepoFile -Repo $script:Repo -Name 'Foo.ps1' -Bytes (ConvertTo-Bytes $script:BadFormat)
+        [void](Invoke-Git -Repo $script:Repo -GitArgs @('add', 'Foo.ps1'))
+        $outside = Join-Path -Path $TestDrive -ChildPath ('outside-' + [guid]::NewGuid().ToString('N') + '.ps1')
+        [System.IO.File]::WriteAllBytes($outside, (ConvertTo-Bytes $script:BadFormat))
+        $path = Join-Path -Path $script:Repo -ChildPath 'Foo.ps1'
+        Remove-Item -LiteralPath $path
+        if (-not (New-HookHardLink -Path $path -Target $outside)) {
+            Set-ItResult -Skipped -Because 'hard links cannot be created on this platform or filesystem'; return
+        }
+        $fix = Invoke-FixCommand $script:Repo
+        $fix.Code | Should -Be 1
+        $fix.Text | Should -Match 'hard-linked'
+        [System.IO.File]::ReadAllBytes($outside) | Should -Be (ConvertTo-Bytes $script:BadFormat)
     }
 
     It '-Fix refuses a staged PowerShell path containing a backslash on Unix' {
@@ -743,6 +915,33 @@ Describe 'pre-commit reads its configuration from the index' {
         $r = Invoke-Git -Repo $script:Repo -GitArgs @('commit', '-q', '-m', 'x')
         $r.Code | Should -Be 0 -Because $r.Text
         @(Get-ChildItem -LiteralPath ([System.IO.Path]::GetTempPath()) -Filter 'powershell-utilities-hook-*.psd1').Count | Should -Be $before
+    }
+
+    It 'rejects a staged symbolic-link configuration entry, naming the file' {
+        Write-RepoFile -Repo $script:Repo -Name 'target.txt' -Bytes (ConvertTo-Bytes "link target`n")
+        $sha = (Invoke-Git -Repo $script:Repo -GitArgs @('hash-object', '-w', 'target.txt')).Text.Trim()
+        Remove-Item -LiteralPath (Join-Path -Path $script:Repo -ChildPath 'target.txt')
+        [void](Invoke-Git -Repo $script:Repo -GitArgs @('update-index', '--add', '--cacheinfo', "120000,$sha,PSScriptAnalyzerSettings.psd1"))
+        Write-RepoFile -Repo $script:Repo -Name 'Foo.ps1' -Bytes (ConvertTo-Bytes $script:GoodFormat)
+        [void](Invoke-Git -Repo $script:Repo -GitArgs @('add', 'Foo.ps1'))
+        $r = Invoke-Git -Repo $script:Repo -GitArgs @('commit', '-q', '-m', 'link config')
+        $r.Code | Should -Not -Be 0
+        $r.Text | Should -Match 'PSScriptAnalyzerSettings\.psd1'
+        $r.Text | Should -Match 'symbolic link'
+        $r.Text | Should -Match 'not a regular file'
+    }
+
+    It 'rejects a staged submodule configuration entry, naming the file' {
+        Write-RepoFile -Repo $script:Repo -Name 'seed.ps1' -Bytes (ConvertTo-Bytes $script:GoodFormat)
+        $sha = (Invoke-Git -Repo $script:Repo -GitArgs @('hash-object', '-w', 'seed.ps1')).Text.Trim()
+        [void](Invoke-Git -Repo $script:Repo -GitArgs @('update-index', '--add', '--cacheinfo', "160000,$sha,PSScriptAnalyzerSettings.psd1"))
+        Write-RepoFile -Repo $script:Repo -Name 'Foo.ps1' -Bytes (ConvertTo-Bytes $script:GoodFormat)
+        [void](Invoke-Git -Repo $script:Repo -GitArgs @('add', 'Foo.ps1'))
+        $r = Invoke-Git -Repo $script:Repo -GitArgs @('commit', '-q', '-m', 'submodule config')
+        $r.Code | Should -Not -Be 0
+        $r.Text | Should -Match 'PSScriptAnalyzerSettings\.psd1'
+        $r.Text | Should -Match 'submodule'
+        $r.Text | Should -Match 'not a regular file'
     }
 }
 
@@ -1308,6 +1507,99 @@ Describe 'pre-commit spelling, Markdown and grammar checks' {
         $fix.Text | Should -Not -Match 'typos'
         (Invoke-Git -Repo $script:Repo -GitArgs @('diff', '--cached', '--name-status')).Text | Should -Be $before
         (Invoke-Git -Repo $script:Repo -GitArgs @('ls-files', '--stage', '--', 'Foo.ps1', 'a.md')).Text | Should -Be $beforeBlobs
+    }
+}
+
+Describe 'Get-HookRepoRoot' {
+    BeforeAll {
+        Import-Module -Name (Join-Path -Path $script:SourceRoot -ChildPath 'Tools/Hooks/GitHooks.psm1') -Force
+    }
+    # An earlier Describe may already have removed the module; that is not a failure.
+    AfterAll { Remove-Module -Name GitHooks -Force -ErrorAction SilentlyContinue }
+
+    It 'removes exactly one line terminator, keeping the path own trailing carriage returns' {
+        # Git appends one CRLF on Windows and one LF on Unix. TrimEnd([char[]]"`r`n") removed
+        # every trailing CR and LF, including characters that belong to the path, so only one
+        # terminator may go: CRLF on Windows, LF elsewhere.
+        Mock -ModuleName GitHooks Invoke-GitRaw { , [System.Text.Encoding]::UTF8.GetBytes("/work/runner`r`r`n") }
+        $expected = if ($env:OS -eq 'Windows_NT') { "/work/runner`r" } else { "/work/runner`r`r" }
+        & (Get-Module GitHooks) { Get-HookRepoRoot } | Should -Be $expected
+    }
+
+    It 'keeps a trailing carriage return in a path on non-Windows' {
+        if ($env:OS -eq 'Windows_NT') { Set-ItResult -Skipped -Because 'git appends CRLF on Windows, so a trailing CR is part of the line terminator'; return }
+        Mock -ModuleName GitHooks Invoke-GitRaw { , [System.Text.Encoding]::UTF8.GetBytes("/work/runner`r`n") }
+        & (Get-Module GitHooks) { Get-HookRepoRoot } | Should -Be "/work/runner`r"
+    }
+}
+
+Describe 'Get-HookFileLinkCount' {
+    BeforeAll {
+        Import-Module -Name (Join-Path -Path $script:SourceRoot -ChildPath 'Tools/Hooks/GitHooks.psm1') -Force
+    }
+    # An earlier Describe may already have removed the module; that is not a failure.
+    AfterAll { Remove-Module -Name GitHooks -Force -ErrorAction SilentlyContinue }
+
+    It 'counts every hard link to a file' {
+        $source = Join-Path -Path $TestDrive -ChildPath ('hardlink-source-' + [guid]::NewGuid().ToString('N'))
+        $link = "$source.link"
+        [System.IO.File]::WriteAllText($source, "Write-Output 1`n")
+        if (-not (New-HookHardLink -Path $link -Target $source)) {
+            Set-ItResult -Skipped -Because 'hard links cannot be created on this platform or filesystem'
+            return
+        }
+        Get-HookFileLinkCount -Path $source | Should -Be 2
+        Get-HookFileLinkCount -Path $link | Should -Be 2
+    }
+
+    It 'counts the links of a file whose name starts with a dash on macOS and Linux' {
+        if ($env:OS -eq 'Windows_NT') { Set-ItResult -Skipped -Because 'Windows counts links on a handle, not by parsing the path with stat'; return }
+        $dir = Join-Path -Path $TestDrive -ChildPath ('dash-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $dir)
+        [System.IO.File]::WriteAllText((Join-Path -Path $dir -ChildPath '-dash.ps1'), "Write-Output 1`n")
+        Push-Location -LiteralPath $dir
+        try {
+            Get-HookFileLinkCount -Path '-dash.ps1' | Should -Be 1
+        } finally { Pop-Location }
+    }
+}
+
+Describe 'Test-HookPathReparsePoint' -Skip:($PSVersionTable.PSVersion.Major -lt 7) {
+    BeforeAll {
+        Import-Module -Name (Join-Path -Path $script:SourceRoot -ChildPath 'Tools/Hooks/GitHooks.psm1') -Force
+    }
+    # An earlier Describe may already have removed the module; that is not a failure.
+    AfterAll { Remove-Module -Name GitHooks -Force -ErrorAction SilentlyContinue }
+
+    It 'returns false for a plain file in the repository' {
+        $root = Join-Path -Path $TestDrive -ChildPath ('reparse-plain-' + [guid]::NewGuid().ToString('N'))
+        $path = Join-Path -Path $root -ChildPath 'Sensors/Nested/Foo.ps1'
+        [void](New-Item -ItemType Directory -Path (Split-Path -Path $path -Parent) -Force)
+        [System.IO.File]::WriteAllText($path, "Write-Output 1`n")
+        Test-HookPathReparsePoint -Root $root -Path $path | Should -BeFalse
+    }
+
+    It 'returns true for a symbolic link to a file' {
+        $root = Join-Path -Path $TestDrive -ChildPath ('reparse-file-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $root)
+        $target = Join-Path -Path $TestDrive -ChildPath ('reparse-target-' + [guid]::NewGuid().ToString('N') + '.ps1')
+        [System.IO.File]::WriteAllText($target, "Write-Output 1`n")
+        $link = Join-Path -Path $root -ChildPath 'Foo.ps1'
+        try { [void](New-Item -ItemType SymbolicLink -Path $link -Target $target) }
+        catch { Set-ItResult -Skipped -Because "symbolic links cannot be created on this platform: $($_.Exception.Message)"; return }
+        Test-HookPathReparsePoint -Root $root -Path $link | Should -BeTrue
+    }
+
+    It 'returns true for a file under a symbolic link to a directory' {
+        $root = Join-Path -Path $TestDrive -ChildPath ('reparse-dir-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $root)
+        $realDir = Join-Path -Path $TestDrive -ChildPath ('reparse-realdir-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $realDir)
+        [System.IO.File]::WriteAllText((Join-Path -Path $realDir -ChildPath 'Foo.ps1'), "Write-Output 1`n")
+        $linkDir = Join-Path -Path $root -ChildPath 'Sensors'
+        try { [void](New-Item -ItemType SymbolicLink -Path $linkDir -Target $realDir) }
+        catch { Set-ItResult -Skipped -Because "symbolic links cannot be created on this platform: $($_.Exception.Message)"; return }
+        Test-HookPathReparsePoint -Root $root -Path (Join-Path -Path $linkDir -ChildPath 'Foo.ps1') | Should -BeTrue
     }
 }
 
