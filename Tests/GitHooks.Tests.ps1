@@ -804,6 +804,31 @@ Describe 'pre-commit hook' {
         Get-HookUnixMode -Path "$path.formatted" | Should -Be '755'
     }
 
+    It '-Fix leaves the sidecar and refuses the file, instead of deleting it by path, when the source mode cannot be read' {
+        if ($env:OS -eq 'Windows_NT') { Set-ItResult -Skipped -Because 'Windows rewrites the file in place and writes no .formatted file'; return }
+        Write-RepoFile -Repo $script:Repo -Name 'Run.ps1' -Bytes (ConvertTo-Bytes $script:BadFormat)
+        $path = Join-Path -Path $script:Repo -ChildPath 'Run.ps1'
+        [void](Invoke-Git -Repo $script:Repo -GitArgs @('add', 'Run.ps1'))
+        $barrier = Join-Path -Path $TestDrive -ChildPath ('mode-barrier-' + [guid]::NewGuid().ToString('N'))
+        $job = Start-FixJob -Repo $script:Repo -ModeBarrier $barrier
+        $result = $null
+        try {
+            Wait-HookBarrier -Barrier $barrier -Job $job
+            # Remove the source so reading its mode fails after the sidecar is written.
+            Remove-Item -LiteralPath $path
+            [System.IO.File]::WriteAllText("$barrier.go", '')
+            Wait-Job -Job $job -Timeout 30 | Out-Null
+            $result = Receive-Job -Job $job
+        } finally {
+            if ($job.State -eq 'Running' -or $job.State -eq 'NotStarted') { Stop-Job -Job $job }
+            Remove-Job -Job $job -Force
+        }
+        $result.Code | Should -Be 1 -Because $result.Text
+        $result.Text | Should -Match 'could not preserve the Unix mode on Run\.ps1\.formatted'
+        $result.Text | Should -Match 'Delete Run\.ps1\.formatted, then re-run -Fix\.'
+        Test-Path -LiteralPath "$path.formatted" | Should -BeTrue
+    }
+
     It '-Fix sets the sidecar mode through its handle, so a link swapped in for the sidecar is not followed' {
         if ($env:OS -eq 'Windows_NT') { Set-ItResult -Skipped -Because 'Windows rewrites the file in place and writes no .formatted file'; return }
         if (-not ('System.IO.UnixFileMode' -as [type])) { Set-ItResult -Skipped -Because 'this runtime has no handle-based mode change'; return }
