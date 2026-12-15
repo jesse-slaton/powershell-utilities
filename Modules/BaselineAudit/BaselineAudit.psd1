@@ -4,7 +4,7 @@
     GUID                 = '5c124dea-9764-40f9-aa1c-b2412c443099'
     Author               = 'powershell-utilities contributors'
     Description          = 'Reads, summarises and renders the shared baseline audit result that the HardeningKitty and PowerSTIG audit scripts write.'
-    PowerShellVersion    = '7.5'
+    PowerShellVersion    = '7.0'
     CompatiblePSEditions = @('Core')
     RequiredModules      = @()
     FunctionsToExport    = @('Export-BaselineAuditHtml', 'Get-BaselineAuditSummary', 'Read-BaselineAuditResult')
