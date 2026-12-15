@@ -160,7 +160,9 @@ Rules:
   this help, so the help stays the single source.
 - `Analyze-HelpCoverage.ps1` grades every file against this standard (Complete, Partial or None)
   without running any script. Run it locally before opening a PR; CI fails on anything outside
-  `Tests/**` graded below Complete, with today's offenders listed in `Tests/StandardsBaseline.psd1`.
+  `Tests/**` graded below Complete and on any function nested inside another function, which is
+  reported as an ungraded nested helper. The three helpers that predate that check are listed in
+  `Tests/NestedHelpersBaseline.psd1`.
 
 ### Module layout standard
 

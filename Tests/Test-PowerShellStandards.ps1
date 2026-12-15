@@ -1363,7 +1363,8 @@ function Get-HelpViolation {
         $null = $tracked.Add(($relative -replace '\\', '/'))
     }
 
-    foreach ($item in (Get-HelpCoverage -RepoRoot $RepositoryRoot).Items) {
+    $coverage = Get-HelpCoverage -RepoRoot $RepositoryRoot
+    foreach ($item in $coverage.Items) {
         if ($item.Grade -eq 'Complete' -or -not $tracked.Contains($item.File)) {
             continue
         }
@@ -1373,6 +1374,17 @@ function Get-HelpViolation {
             Line    = 0
             Rule    = 'HelpGrade'
             Message = '{0} graded {1}; missing {2}' -f $subject, $item.Grade, ($item.Missing -join ', ')
+        }
+    }
+    foreach ($nested in @($coverage.UngradedNestedHelpers)) {
+        if (-not $tracked.Contains($nested.File)) {
+            continue
+        }
+        [pscustomobject]@{
+            Path    = $nested.File
+            Line    = $nested.Line
+            Rule    = 'HelpGrade'
+            Message = "function $($nested.Function) is nested inside $($nested.EnclosingFunction) and is not graded; move it to Private/ or list it in Tests/NestedHelpersBaseline.psd1"
         }
     }
 }

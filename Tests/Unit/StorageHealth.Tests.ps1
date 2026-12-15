@@ -640,3 +640,35 @@ Describe 'Invoke-SsdNativeCheck (private)' {
         { InModuleScope StorageHealth { Invoke-SsdNativeCheck -Check 'Bogus' -DriveString '\\.\PhysicalDrive0' } } | Should -Throw
     }
 }
+
+Describe 'ConvertTo-DriveHealthRecord (private)' {
+    It 'maps the SMART attribute values into the named columns' {
+        $disk = [pscustomobject]@{
+            FriendlyName    = 'Disk A'
+            SerialNumber    = 'SN-A'
+            BusType         = 'SATA'
+            FirmwareVersion = '1.0'
+        }
+        $values = @{ 5 = 100; 187 = 99; 188 = 98; 197 = 97; 198 = 96 }
+        $result = InModuleScope StorageHealth -Parameters @{ Disk = $disk; Values = $values } {
+            param($Disk, $Values)
+            ConvertTo-DriveHealthRecord -DriveLetter 'C:' -Disk $Disk -Values $Values
+        }
+        $result.DriveLetter | Should -Be 'C:'
+        $result.FriendlyName | Should -Be 'Disk A'
+        @($result.ReallocatedSectorsCount, $result.ReportedUncorrectableErrors, $result.CommandTimeout, $result.CurrentPendingSectorCount, $result.UncorrectableSectorCount) |
+            Should -Be @(100, 99, 98, 97, 96)
+    }
+
+    It 'leaves attributes that are absent as $null' {
+        $disk = [pscustomobject]@{ FriendlyName = 'Disk B'; SerialNumber = 'SN-B'; BusType = 'NVMe'; FirmwareVersion = '2.0' }
+        $values = @{ 5 = 80 }
+        $result = InModuleScope StorageHealth -Parameters @{ Disk = $disk; Values = $values } {
+            param($Disk, $Values)
+            ConvertTo-DriveHealthRecord -DriveLetter $null -Disk $Disk -Values $Values
+        }
+        $result.DriveLetter | Should -BeNullOrEmpty
+        $result.ReallocatedSectorsCount | Should -Be 80
+        $result.ReportedUncorrectableErrors | Should -BeNullOrEmpty
+    }
+}

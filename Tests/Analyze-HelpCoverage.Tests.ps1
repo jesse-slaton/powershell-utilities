@@ -5,6 +5,7 @@
 
 BeforeAll {
     $script:analyzer = Join-Path (Split-Path -Parent $PSScriptRoot) 'Analyze-HelpCoverage.ps1'
+    $script:HostExecutable = (Get-Process -Id $PID).Path
     $script:fixtureRoot = Join-Path $TestDrive 'repo'
     $script:marker = Join-Path $TestDrive 'executed.txt'
     $scriptsDir = Join-Path $script:fixtureRoot 'Scripts/Fixture'
@@ -63,6 +64,57 @@ __HELP__
     $reportPath = Join-Path $TestDrive 'report.json'
     & $script:analyzer -RepoRoot $script:fixtureRoot -OutputPath $reportPath 6>$null | Out-Null
     $script:report = Get-Content -Path $reportPath -Raw | ConvertFrom-Json
+
+    # Nested-helper fixtures live in their own repositories so the main fixture counts stay fixed.
+    $script:NestedFixtureRoot = Join-Path -Path $TestDrive -ChildPath 'nested-repo'
+    $script:CleanFixtureRoot = Join-Path -Path $TestDrive -ChildPath 'clean-repo'
+    $nestedDir = Join-Path -Path $script:NestedFixtureRoot -ChildPath 'Scripts/Fixture'
+    $cleanDir = Join-Path -Path $script:CleanFixtureRoot -ChildPath 'Scripts/Fixture'
+    New-Item -ItemType Directory -Path $nestedDir, $cleanDir -Force | Out-Null
+
+    $outerHelp = @'
+<#
+.SYNOPSIS
+    Returns the value it is given.
+.DESCRIPTION
+    Writes the value to the pipeline without changing it.
+.PARAMETER Name
+    The value to return.
+.EXAMPLE
+    Get-Outer -Name World
+.EXAMPLE
+    Get-Outer -Name 'World'
+.NOTES
+    None.
+#>
+'@
+    $nestedFunction = @'
+function Get-Outer {
+__HELP__
+    param([string]$Name)
+    function Get-Inner {
+        param([string]$Value)
+        $Value
+    }
+    Get-Inner -Value $Name
+}
+'@
+    $cleanFunction = @'
+function Get-Outer {
+__HELP__
+    param([string]$Name)
+    $Name
+}
+'@
+    Set-Content -Path (Join-Path -Path $nestedDir -ChildPath 'Library-Nested.ps1') -Value $nestedFunction.Replace('__HELP__', $outerHelp)
+    Set-Content -Path (Join-Path -Path $cleanDir -ChildPath 'Library-Clean.ps1') -Value $cleanFunction.Replace('__HELP__', $outerHelp)
+
+    $nestedReportPath = Join-Path -Path $TestDrive -ChildPath 'nested-report.json'
+    $cleanReportPath = Join-Path -Path $TestDrive -ChildPath 'clean-report.json'
+    & $script:analyzer -RepoRoot $script:NestedFixtureRoot -OutputPath $nestedReportPath 6>$null | Out-Null
+    & $script:analyzer -RepoRoot $script:CleanFixtureRoot -OutputPath $cleanReportPath 6>$null | Out-Null
+    $script:NestedReport = Get-Content -LiteralPath $nestedReportPath -Raw | ConvertFrom-Json
+    $script:CleanReport = Get-Content -LiteralPath $cleanReportPath -Raw | ConvertFrom-Json
 
     # Callers wrap this in @(): a function returning a one-item array unrolls it to a single
     # object, and on Windows PowerShell 5.1 a lone [pscustomobject] has no .Count.
@@ -153,8 +205,44 @@ Describe 'Analyze-HelpCoverage.ps1' {
     }
 
     It 'keeps the report shape' {
-        $script:report.PSObject.Properties.Name | Should -Be @('Standard', 'FilesScanned', 'ItemsGraded', 'Complete', 'Partial', 'None', 'Items')
+        $script:report.PSObject.Properties.Name | Should -Be @('Standard', 'FilesScanned', 'ItemsGraded', 'Complete', 'Partial', 'None', 'UngradedNestedHelpers', 'Items')
         $script:report.FilesScanned | Should -Be 9
         $script:report.ItemsGraded | Should -Be 10
+    }
+
+    It 'reports a function nested inside another function as an ungraded nested helper' {
+        $nested = @($script:NestedReport.UngradedNestedHelpers)
+        $nested.Count | Should -Be 1
+        $nested[0].File | Should -Be 'Scripts/Fixture/Library-Nested.ps1'
+        $nested[0].Function | Should -Be 'Get-Inner'
+        $nested[0].EnclosingFunction | Should -Be 'Get-Outer'
+    }
+
+    It 'reports no ungraded nested helpers for a file with only top-level functions' {
+        @($script:CleanReport.UngradedNestedHelpers).Count | Should -Be 0
+    }
+
+    It 'fails -FailOnIncomplete when a nested helper is reported' {
+        $previous = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            $null = & $script:HostExecutable -NoProfile -File $script:analyzer -RepoRoot $script:NestedFixtureRoot -OutputPath '' -FailOnIncomplete 2>&1
+            $exitCode = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $previous
+        }
+        $exitCode | Should -Not -Be 0
+    }
+
+    It 'passes -FailOnIncomplete when no nested helper is reported' {
+        $previous = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            $null = & $script:HostExecutable -NoProfile -File $script:analyzer -RepoRoot $script:CleanFixtureRoot -OutputPath '' -FailOnIncomplete 2>&1
+            $exitCode = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $previous
+        }
+        $exitCode | Should -Be 0
     }
 }

@@ -79,6 +79,13 @@ function Write-OfficeC2RConfigurationValue {
     .EXAMPLE
         Write-OfficeC2RConfigurationValue -Name UpdateChannel -Value 'http://officecdn.microsoft.com/pr/492350f6-3a01-4f97-b9c0-c7c6ddf67d60'
 
+        Sets the Office update channel to Current Channel.
+
+    .EXAMPLE
+        Write-OfficeC2RConfigurationValue -Name Platform -Value 'x64'
+
+        Stores Platform as x64 in the Click-to-Run Configuration key.
+
     .NOTES
         Windows only. Requires administrator rights (writes HKLM).
     #>

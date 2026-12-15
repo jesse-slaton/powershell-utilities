@@ -4,8 +4,8 @@
 #
 # Rules: layout (2, 10, 12), output, aliases, errors, ShouldProcess and header (3, 6, 7, 8),
 # legacy APIs, module management and branching (4, 5, 13), file names, strict mode and
-# casing (1, 9, 11). HelpGrade is rule 8: one occurrence per file whose comment-based help
-# is graded below Complete, so a second such item in the same file still fails (#156).
+# casing (1, 9, 11). Comment-based help (rule 8) has no baseline entries; any item graded
+# below Complete fails the gate (#156).
 # The layout reformat in #152 took 1,437 violations to a handful; the entries from that
 # part are the backtick pipelines in two legacy scripts and SecurityPosture.Tests.ps1,
 # where reformatting mis-nests a pipeline.
@@ -24,7 +24,6 @@
     }
     'Modules/ChromeProfile/Private/ChromeBackupZip.ps1' = @{
         'FileName' = 1
-        'HelpGrade' = 4
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
@@ -32,7 +31,6 @@
     }
     'Modules/ChromeProfile/Private/ChromePaths.ps1' = @{
         'FileName' = 1
-        'HelpGrade' = 1
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
@@ -82,7 +80,6 @@
     }
     'Modules/MsiTools/Private/MsiComHelpers.ps1' = @{
         'FileName' = 1
-        'HelpGrade' = 1
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
@@ -109,7 +106,6 @@
     }
     'Modules/OfficeC2R/Private/OfficeC2RRegistry.ps1' = @{
         'FileName' = 1
-        'HelpGrade' = 1
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
@@ -152,7 +148,6 @@
     }
     'Modules/PathRepair/Private/PathHelpers.ps1' = @{
         'FileName' = 1
-        'HelpGrade' = 1
         'LocalCasing' = 3
         'MissingParamBlock' = 1
         'MissingRequires' = 1
@@ -207,7 +202,6 @@
     }
     'Modules/SecurityPosture/Private/BitLockerHelpers.ps1' = @{
         'FileName' = 1
-        'HelpGrade' = 3
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
@@ -241,7 +235,6 @@
     }
     'Modules/StorageHealth/Private/ShadowCim.ps1' = @{
         'FileName' = 1
-        'HelpGrade' = 2
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
@@ -249,7 +242,6 @@
     }
     'Modules/StorageHealth/Private/SsdNativeMethods.ps1' = @{
         'FileName' = 1
-        'HelpGrade' = 1
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
@@ -456,7 +448,6 @@
     }
     'Scripts/Network/GetLocation.ps1' = @{
         'FileName' = 1
-        'HelpGrade' = 1
         'LocalCasing' = 14
         'MissingRequires' = 1
         'MissingStrictMode' = 1

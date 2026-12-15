@@ -50,22 +50,6 @@ function Get-DriveHealth {
         [string]$Source = 'Wmi'
     )
 
-    function ConvertTo-DriveHealthRecord {
-        param($DriveLetter, $Disk, [hashtable]$Values)
-        [pscustomobject]@{
-            DriveLetter                 = $DriveLetter
-            FriendlyName                = $Disk.FriendlyName
-            SerialNumber                = $Disk.SerialNumber
-            BusType                     = $Disk.BusType
-            FirmwareVersion             = $Disk.FirmwareVersion
-            ReallocatedSectorsCount     = $Values[5]
-            ReportedUncorrectableErrors = $Values[187]
-            CommandTimeout              = $Values[188]
-            CurrentPendingSectorCount   = $Values[197]
-            UncorrectableSectorCount    = $Values[198]
-        }
-    }
-
     if ($Source -eq 'Wmi') {
         $smartData = @(Get-CimInstance -Namespace 'root\WMI' -ClassName MSStorageDriver_FailurePredictData -ErrorAction Stop)
         $busTypes = 'ATA', 'SATA', 'RAID', 'NVMe', 'USB', 'SAS'

@@ -189,9 +189,9 @@ function Send-EnvironmentChange {
 
     .DESCRIPTION
         Broadcasts WM_SETTINGCHANGE with lParam "Environment" to every top-level window
-        (SendMessageTimeout to HWND_BROADCAST, SMTO_ABORTIFHUNG, 1 second per window, as
-        .NET uses), as [Environment]::SetEnvironmentVariable does for the User scope, so
-        Explorer hands the new PATH to programs started after it. The P/Invoke type is
+        (SendMessageTimeout to HWND_BROADCAST, SMTO_ABORTIFHUNG, 1 second per window, the same
+        way the .NET runtime does), as [Environment]::SetEnvironmentVariable does for the
+        User scope, so Explorer hands the new PATH to programs started after it. The P/Invoke type is
         compiled with Add-Type once per process, and a re-imported module reuses it. Never
         throws, because it runs after a completed write: when this is not Windows, when
         Add-Type or the call fails, or when the broadcast times out, it writes one warning
@@ -200,8 +200,12 @@ function Send-EnvironmentChange {
     .EXAMPLE
         Send-EnvironmentChange
 
+        Tells running programs that the environment variables changed.
+
     .EXAMPLE
         Write-UserEnvironmentValue -Name PATH -Value $new -Kind $kind; Send-EnvironmentChange
+
+        Writes the new User PATH, then tells running programs about it.
 
     .NOTES
         In a remote session the broadcast reaches only that session's windows, not the

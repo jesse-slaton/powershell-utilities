@@ -327,8 +327,10 @@ How it is checked:
   Update-FormatData, Update-TypeData and Start-Sleep.
 - Help grade: `Analyze-HelpCoverage.ps1` grades every file, and
   `Tests/Test-PowerShellStandards.ps1` fails on any item outside `Tests/**` graded below Complete.
-  The files below Complete today are listed in `Tests/StandardsBaseline.psd1`, one occurrence per
-  file, so a second item in the same file still fails (#156).
+  The baseline has no comment-based help entries, so every item must be Complete (#156).
+  Functions nested inside another function are reported as ungraded nested helpers and also fail
+  the check; the three existing ones in `Scripts/Network/Find-WMIPigs.ps1` are listed in
+  `Tests/NestedHelpersBaseline.psd1` (#265).
 
 ## 9. Strict mode
 

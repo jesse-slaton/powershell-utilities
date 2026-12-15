@@ -70,48 +70,6 @@ function Get-OfficeC2RVersion {
     [OutputType([pscustomobject])]
     param()
 
-    function Get-OfficeC2RFeedValue {
-        # Strict mode throws on a missing property; this returns $null instead.
-        param($Object, [string]$Name)
-        $property = $Object.PSObject.Properties[$Name]
-        if ($null -eq $property) {
-            return $null
-        }
-        $property.Value
-    }
-
-    function ConvertTo-OfficeC2RDate {
-        # The UTC calendar date of a feed date. ConvertFrom-Json on PowerShell 7 already turns
-        # ISO 8601 strings into [datetime] (Local when the text has an offset); Windows
-        # PowerShell 5.1 leaves them as strings. Both give the same date here. Returns '' for
-        # null, empty or the year-one placeholder; throws for text that is not a date.
-        param($Value, [string]$Name)
-        $utc = [datetime]::MinValue
-        if ($null -eq $Value) {
-            return ''
-        } elseif ($Value -is [datetimeoffset]) {
-            $utc = $Value.UtcDateTime
-        } elseif ($Value -is [datetime]) {
-            $utc = $Value
-            if ($utc.Kind -ne [System.DateTimeKind]::Unspecified) {
-                $utc = $utc.ToUniversalTime()
-            }
-        } else {
-            $text = ([string]$Value).Trim()
-            if ($text.Length -eq 0) {
-                return ''
-            }
-            $styles = [System.Globalization.DateTimeStyles]::AdjustToUniversal -bor [System.Globalization.DateTimeStyles]::AssumeUniversal
-            if (-not [datetime]::TryParse($text, [System.Globalization.CultureInfo]::InvariantCulture, $styles, [ref]$utc)) {
-                throw "The Office release feed has $Name '$text', which is not a date."
-            }
-        }
-        if ($utc.Year -eq 1) {
-            return ''
-        }
-        [datetime]::SpecifyKind($utc.Date, [System.DateTimeKind]::Utc)
-    }
-
     try {
         $config = Get-OfficeC2RConfigurationValue -Name 'VersionToReport' -ErrorAction Stop
     } catch {
