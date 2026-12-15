@@ -2,15 +2,23 @@
 
 ## Status
 
-**Cleanup in progress: modules built, retired scripts being archived**
+**Cleanup done: scripts documented, tested and on PowerShell 7**
 
 This repository was created from a reorganization of a monolithic PowerShell script collection.
-Every script has comment-based help, legacy WMI calls are replaced with CIM, and the modules below
-are built from the related scripts (#2 stays open for its module acceptance checks). Scripts that
-the PowerShell 7 inventory ([MIGRATION.md](MIGRATION.md)) marks retire are now being archived
-(milestone M5), and behavior tests for the scripts that remain come next (M7); see the tracking
-issues [#2 (modules)](https://github.com/jesse-slaton/powershell-utilities/issues/2) and [#1 (tests
-and CI)](https://github.com/jesse-slaton/powershell-utilities/issues/1).
+That cleanup is finished (milestones M1 to M9 are closed):
+
+- Every script and exported function has comment-based help, and legacy WMI calls are replaced
+  with CIM.
+- Related scripts are consolidated into the modules below
+  ([#2](https://github.com/jesse-slaton/powershell-utilities/issues/2)).
+- Scripts that the PowerShell 7 inventory ([MIGRATION.md](MIGRATION.md)) marked retire are
+  archived ([ARCHIVED.md](ARCHIVED.md)), and the rest run on PowerShell 7.
+- Every remaining script and module has Pester behavior tests, run in CI on every pull request
+  ([#1](https://github.com/jesse-slaton/powershell-utilities/issues/1)).
+
+Planned: a documentation site generated from the help
+([#261](https://github.com/jesse-slaton/powershell-utilities/issues/261)), and CIS, Microsoft and
+DISA STIG baseline audits ([BASELINE-AUDIT.md](BASELINE-AUDIT.md), #254 to #257).
 
 > **Note**: Path Commander (the Windows PATH TUI manager) has been moved to its own repository:
 > https://github.com/jesse-slaton/cli-tools
@@ -24,18 +32,39 @@ General-purpose PowerShell utilities for system administration
 - [x] Initial import complete
 - [x] VBScript dependencies removed
 - [x] Comment-based help on every script (#4)
-- [ ] Real Pester tests and CI (#1)
-- [ ] Related scripts consolidated into modules (#2)
+- [x] Real Pester tests and CI (#1)
+- [x] Related scripts consolidated into modules (#2)
 - [x] `Get-WmiObject` replaced with CIM cmdlets (#3)
+- [x] Retired scripts archived, the rest moved to PowerShell 7 (M5, M8)
+- [x] Coding standard written and checked in CI (M6)
+- [ ] Documentation site (#261)
 
 ## Structure
 
 ```
 powershell-utilities/
-  Scripts/       # Scripts grouped by category (ActiveDirectory, Network, System, ...)
+  Scripts/       # Scripts grouped by category (see "Scripts" below)
   Modules/       # PowerShell modules, one folder per module (see "Modules" below)
-  Tests/         # Pester tests
+  Tests/         # Pester tests: Tests/Unit for behavior, repository-wide checks at the top
+  Tools/         # Test-ScriptPatterns.ps1, the AST pattern gate (rules in .pattern-gate.toml)
+  .github/       # CI: tests, pattern check, gitleaks, pull request label and milestone checks
 ```
+
+## Scripts
+
+| Category | Scripts |
+| --- | --- |
+| `ActiveDirectory` | `Get-AllWorkstationsOUs`, `Get-GPProcessingTime`, `GetLastComputerPolicyRefresh` |
+| `Application` | `RemoveTableauDesktop` |
+| `Development` | `Test-Threatpulse` |
+| `FileSystem` | `Get-WiredLANProfile`, `Read-XmlFile`, `Test-JsonFile`, `Test-XmlFile` |
+| `General` | `CreateSupportPath`, `DSQuery Shortcut`, `Get-COMObject`, `get-indexedItem`, `Get-ServiceNowUserList`, `Get-Weather`, `Get-WindowsErrorCodeInfo`, `New-MtrWallpaper`, `Restart-DLO`, `Search-WindowsIndex`, `Set-ProperCase`, `Test-VPNConnection` |
+| `Network` | `CheckDomainTrust`, `DisableNetBIOS`, `EnableNTPClient`, `EnableTimeZoneUpdate`, `Find-WMIPigs`, `Get-CrestronAPIData`, `GetLocation`, `GetTZConfiguration`, `multipleips` |
+| `Office` | `ChangeOLP`, `Get-OutlookInbox`, `Get-PowerShellType`, `Test-Command`, `Test-SoapData` |
+| `System` | `Get-LoadAvg`, `Get-OSArchitecture`, `Get-WMIActivityTrace`, `PSWindowsUpdateModule-Package`, `RemoveWSUSSettings`, `Reset-AclInheritance`, `ResetDisplay`, `UpdatePSModules` |
+| `Utilities` | `GPOAudit` |
+
+Read any script's help with `Get-Help ./Scripts/<Category>/<Name>.ps1 -Full`.
 
 ## Modules
 
@@ -104,6 +133,12 @@ is set in `BeforeDiscovery`.
 
 ## Prerequisites
 
+PowerShell 7.0 or later. Windows PowerShell 5.1 is not supported (#145): module manifests
+require 7.0, and the scripts are written and tested for PowerShell 7 only. Some scripts still
+lack the `#Requires -Version 7.0` line the standard asks for; `Tests/StandardsBaseline.psd1` lists
+them, and #262 clears them. Most scripts are Windows-only; each script's `.NOTES` help names its
+own prerequisites (admin rights, RSAT, a vendor agent).
+
 ### Required PowerShell Modules
 
 ```powershell
@@ -124,7 +159,8 @@ Some scripts depend on external repositories. See `EXTERNAL_REPOS.txt` for:
 1. Follow the [PowerShell coding standard](./STANDARDS.md), including approved PowerShell verbs (`Get-Verb`) for new script and function names
 2. Write tests for all new scripts
 3. Add comment-based help that meets the standard below
-4. Run PSScriptAnalyzer before committing
+4. Run the local gate before pushing: the Pester suite (it includes the analyzer and standards
+   checks) and `Tools/Test-ScriptPatterns.ps1`, as listed in `.gates.toml`
 5. Create feature branches for changes
 6. Save PowerShell files (`.ps1`, `.psm1`, `.psd1`) as UTF-8. A BOM is allowed but not
    required. Never UTF-16: secret scanners cannot read it. `Tests/Encoding.Tests.ps1` fails on a
@@ -162,6 +198,9 @@ Rules:
 ## Documentation
 
 - [STANDARDS.md](./STANDARDS.md) - The PowerShell coding standard: naming, output, errors, style and how each rule is checked
+- [Tests/README.md](./Tests/README.md) - How the test suite is organized and run
+- [MIGRATION.md](./MIGRATION.md) - The PowerShell 7 inventory: which scripts were kept, moved or retired
+- [SECURITY.md](./SECURITY.md) - How to report a vulnerability
 - [EXTERNAL_REPOS.txt](./EXTERNAL_REPOS.txt) - Upstream sources for archived and vendored scripts
 - [BASELINE-AUDIT.md](./BASELINE-AUDIT.md) - Which CIS, Microsoft and STIG baseline audit tool to use
 - [ARCHIVED.md](./ARCHIVED.md) - First-party scripts removed from main, and where to find them in git history
