@@ -85,6 +85,16 @@ function Export-BaselineAuditHtml {
     if ([string]::Equals($outputFullPath, $sourcePath, $pathComparison)) {
         throw "The -OutputPath '$outputFullPath' is the audit result file itself. Pass a different path so the result is not overwritten."
     }
+    # A path can still reach the result through a linked folder, a hard link or another alias that
+    # text comparison cannot see. If the output already exists with the result's exact bytes,
+    # treat it as the result itself and refuse.
+    $sourceBytes = [System.IO.File]::ReadAllBytes($sourcePath)
+    if ([System.IO.File]::Exists($outputFullPath) -and ([System.IO.FileInfo]::new($outputFullPath).Length -eq $sourceBytes.Length)) {
+        $outputBytes = [System.IO.File]::ReadAllBytes($outputFullPath)
+        if ([System.Linq.Enumerable]::SequenceEqual($outputBytes, $sourceBytes)) {
+            throw "The -OutputPath '$outputFullPath' holds the same bytes as the audit result file, so it is the result or a copy of it. Pass a different path so the result is not overwritten."
+        }
+    }
 
     $html = New-Object System.Text.StringBuilder
     $null = $html.AppendLine('<!DOCTYPE html>')

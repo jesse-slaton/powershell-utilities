@@ -548,16 +548,37 @@ Describe 'Export-BaselineAuditHtml' {
         [System.IO.File]::ReadAllText($script:HtmlPath) | Should -BeExactly $before
     }
 
-    It 'leaves the result intact when -OutputPath is a hard link to it' -Skip:$IsWindows {
+    It 'refuses an -OutputPath that reaches the result through a linked folder' -Skip:$IsWindows {
+        $realFolder = Join-Path -Path $TestDrive -ChildPath 'real-folder'
+        $null = New-Item -ItemType Directory -Path $realFolder
+        $source = Join-Path -Path $realFolder -ChildPath 'result.json'
+        Copy-Item -LiteralPath $script:HtmlPath -Destination $source
+        $before = [System.IO.File]::ReadAllText($source)
+        $linkFolder = Join-Path -Path $TestDrive -ChildPath 'link-folder'
+        $null = New-Item -ItemType SymbolicLink -Path $linkFolder -Target $realFolder
+
+        { Export-BaselineAuditHtml -Path $source -OutputPath (Join-Path -Path $linkFolder -ChildPath 'result.json') } | Should -Throw -ExpectedMessage '*same bytes as the audit result*'
+        [System.IO.File]::ReadAllText($source) | Should -BeExactly $before
+    }
+
+    It 'refuses an -OutputPath that is a hard link to the result and leaves the result intact' -Skip:$IsWindows {
         $source = Write-AuditJson -Name 'linked.json' -Document (New-AuditDocument -Results $script:HtmlRows)
         $before = [System.IO.File]::ReadAllText($source)
         $link = Join-Path -Path $TestDrive -ChildPath 'linked.html'
         $null = New-Item -ItemType HardLink -Path $link -Target $source
 
-        $null = Export-BaselineAuditHtml -Path $source -OutputPath $link
+        { Export-BaselineAuditHtml -Path $source -OutputPath $link } | Should -Throw -ExpectedMessage '*same bytes as the audit result*'
 
         [System.IO.File]::ReadAllText($source) | Should -BeExactly $before
-        [System.IO.File]::ReadAllText($link) | Should -Match '<!DOCTYPE html>'
+    }
+
+    It 'replaces an existing different file at -OutputPath' {
+        $output = Join-Path -Path $TestDrive -ChildPath 'old-report.html'
+        [System.IO.File]::WriteAllText($output, 'old report')
+
+        $null = Export-BaselineAuditHtml -Path $script:HtmlPath -OutputPath $output
+
+        [System.IO.File]::ReadAllText($output) | Should -Match '<!DOCTYPE html>'
     }
 
     It 'treats a different-case name as a different file on Linux' -Skip:(-not $IsLinux) {
