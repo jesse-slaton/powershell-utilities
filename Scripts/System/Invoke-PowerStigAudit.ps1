@@ -7,10 +7,14 @@
 .DESCRIPTION
     Resolves the running Windows version and role to the matching PowerSTIG 4.30.0 STIG, compiles a
     DSC configuration to a unique temp folder, and tests the computer with
-    Test-DscConfiguration -ReferenceConfiguration. It reads each automated rule's current value
-    with Invoke-DscResource -Method Get and never asks for Method Set. It never calls
-    Start-DscConfiguration and changes no settings. The shared contract JSON is UTF-8 without a
-    BOM; an optional STIG Viewer checklist
+    Test-DscConfiguration -ReferenceConfiguration. For supported automated rules (Registry,
+    AuditSetting, WindowsFeature, and WindowsOptionalFeature) it reads the current value with
+    Invoke-DscResource -Method Get and leaves CurrentValue null for other resource types; it
+    never asks for Method Set. CurrentValue lists Name=Value pairs joined by '; '; a value
+    containing ';', '=', or a double quote is wrapped in double quotes with embedded quotes
+    doubled, and array values are joined with ', '. It never calls Start-DscConfiguration and
+    changes no settings. The shared contract JSON is UTF-8 without a BOM; an optional STIG
+    Viewer checklist
     is created with New-StigCheckList, and each automated rule's checklist status is then set from
     the report's result. Manual rules are Manual, missing results NotRead, and nothing unread is
     Passed. A rule PowerSTIG skips because its organizational value is empty is NotRead. On a
@@ -29,8 +33,9 @@
     .\Invoke-PowerStigAudit.ps1 -OutputPath C:\Temp\stig-audit.json -ChecklistPath C:\Temp\stig-audit.ckl -Verbose
     Also writes a STIG Viewer checklist and prints the STIG version and release.
 .NOTES
-    Windows PowerShell 5.1 (Desktop edition) only; PowerShell 7 is refused. Requires administrator
-    elevation, a running WinRM service, and PowerSTIG 4.30.0 with its 14 required modules installed
+    Windows PowerShell 5.1 (Desktop edition, 64-bit) only; PowerShell 7 and a 32-bit process on
+    64-bit Windows are refused. Requires administrator elevation, a running WinRM service, and
+    PowerSTIG 4.30.0 with its 14 required modules installed
     outside this repository. From an elevated PowerShell 7 session, save PowerSTIG and the exact
     versions of its 14 required modules listed in the 4.30.0 manifest RequiredModules with
     Save-PSResource -Path "$env:ProgramFiles\WindowsPowerShell\Modules" (the LCM runs as SYSTEM and
@@ -38,13 +43,16 @@
 
     The DSC Local Configuration Manager runs as SYSTEM and uses the machine-wide execution policy
     (MachinePolicy Group Policy first, then LocalMachine), not the caller's Process or CurrentUser
-    policy. On a client with both machine scopes unset the policy is Restricted. The audit stops
-    before compiling when that effective machine policy is Restricted or AllSigned. Fix LocalMachine
-    with Set-ExecutionPolicy -Scope LocalMachine RemoteSigned from an elevated Windows PowerShell
-    5.1 session; when MachinePolicy Group Policy sets it, have an administrator change the computer
-    Group Policy to allow the modules (Set-ExecutionPolicy -Scope LocalMachine cannot override it).
-    Applies no configuration. Standalone servers use the MS STIG. The report names the STIG version
-    used.
+    policy. A scope value of Default counts as unset. On a client with both machine scopes unset
+    the policy is Restricted. The audit stops before compiling when that effective machine policy
+    cannot be determined or is anything other than RemoteSigned, Unrestricted, or Bypass. Fix
+    LocalMachine with Set-ExecutionPolicy -Scope LocalMachine RemoteSigned from an elevated 64-bit
+    Windows PowerShell 5.1 session; when MachinePolicy Group Policy sets it, have an administrator
+    change the computer Group Policy to allow the modules (Set-ExecutionPolicy -Scope LocalMachine
+    cannot override it). SYSTEM's own CurrentUser policy and a machine-wide
+    PSExecutionPolicyPreference environment variable are not checked; a mismatch shows as a DSC
+    error, never a false Passed. Applies no configuration. Standalone servers use the MS STIG. The
+    report names the STIG version used.
 #>
 [CmdletBinding()]
 param(
@@ -54,9 +62,17 @@ param(
 )
 Set-StrictMode -Version 3.0
 function Test-StigAuditHost {
-    param([string]$Edition = $PSVersionTable.PSEdition, [version]$PSVersion = $PSVersionTable.PSVersion)
+    param(
+        [string]$Edition = $PSVersionTable.PSEdition,
+        [version]$PSVersion = $PSVersionTable.PSVersion,
+        [bool]$Is64BitOperatingSystem = [Environment]::Is64BitOperatingSystem,
+        [bool]$Is64BitProcess = [Environment]::Is64BitProcess
+    )
     if ($Edition -ne 'Desktop' -or $PSVersion.Major -ne 5 -or $PSVersion.Minor -ne 1) {
         throw ("This script requires Windows PowerShell 5.1 (Desktop edition). The current host is PowerShell {0} ({1} edition)." -f $PSVersion, $Edition)
+    }
+    if ($Is64BitOperatingSystem -and -not $Is64BitProcess) {
+        throw 'This script requires 64-bit Windows PowerShell 5.1: a 32-bit process on 64-bit Windows reads a WOW64-redirected HKLM\SOFTWARE\Microsoft\PowerShell\1\ShellIds key. Run the 64-bit Windows PowerShell 5.1 host.'
     }
 }
 function Test-StigAuditElevated {
@@ -79,7 +95,7 @@ function Get-StigMachineExecutionPolicy {
         if ($scopeName -and $policyName) { $byScope[$scopeName] = $policyName }
     }
     foreach ($scope in @('MachinePolicy', 'LocalMachine')) {
-        if ($byScope.ContainsKey($scope) -and $byScope[$scope] -ne 'Undefined') {
+        if ($byScope.ContainsKey($scope) -and $byScope[$scope] -notin @('Undefined', 'Default')) {
             return [pscustomobject]@{ Policy = $byScope[$scope]; Source = $scope; Detail = '' }
         }
     }
@@ -140,12 +156,14 @@ function Get-StigMissingPrerequisite {
     if ($null -ne $winRm -and $winRm.Status -ne 'Running') { $missing += "WinRM service (status $($winRm.Status))" }
     $machinePolicy = Get-StigMachineExecutionPolicy
     if (-not $machinePolicy.Policy) {
-        $missing += 'Machine execution policy (could not be determined)'
-    } elseif ($machinePolicy.Policy -in @('Restricted', 'AllSigned')) {
+        $detail = $machinePolicy.Detail
+        if (-not $detail) { $detail = 'no error detail from Get-ExecutionPolicy or Win32_OperatingSystem' }
+        $missing += "Machine execution policy (could not be determined: $detail)"
+    } elseif ($machinePolicy.Policy -notin @('RemoteSigned', 'Unrestricted', 'Bypass')) {
         if ($machinePolicy.Source -eq 'MachinePolicy') {
             $missing += "Machine execution policy $($machinePolicy.Policy) (MachinePolicy Group Policy); ask an administrator to set the computer execution policy GPO to RemoteSigned (Set-ExecutionPolicy -Scope LocalMachine cannot override Group Policy)"
         } else {
-            $missing += "Machine execution policy $($machinePolicy.Policy) ($($machinePolicy.Source)); run Set-ExecutionPolicy -Scope LocalMachine RemoteSigned from an elevated Windows PowerShell 5.1 session"
+            $missing += "Machine execution policy $($machinePolicy.Policy) ($($machinePolicy.Source)); run Set-ExecutionPolicy -Scope LocalMachine RemoteSigned from an elevated 64-bit Windows PowerShell 5.1 session"
         }
     }
     $powerStig = @(Get-Module -ListAvailable -Name PowerSTIG)
@@ -311,12 +329,17 @@ function Get-StigResultRuleId {
     if ($match.Success) { return $match.Groups[1].Value }
     return ''
 }
+# CurrentValue text joins 'Name=Value' pairs with '; '. Base-resource members and null values are
+# skipped; a value containing ';', '=', a double quote, or a newline is wrapped in double quotes
+# with embedded double quotes doubled so the text stays unambiguous.
 function ConvertTo-StigCurrentValueText {
     param($Value)
     if ($null -eq $Value) { return $null }
     $pairs = @()
     if ($Value -is [System.Collections.IDictionary]) {
         foreach ($key in @($Value.Keys)) { $pairs += [pscustomobject]@{ Name = [string]$key; Value = $Value[$key] } }
+    } elseif ($Value -is [System.Array] -or $Value -is [string] -or $Value -is [ValueType]) {
+        return $null
     } else {
         $cimProperties = $Value.PSObject.Properties['CimInstanceProperties']
         if ($null -ne $cimProperties -and $null -ne $cimProperties.Value) {
@@ -327,47 +350,64 @@ function ConvertTo-StigCurrentValueText {
                 if ($null -ne $item.PSObject.Properties['Value']) { $itemValue = $item.Value }
                 if ($name) { $pairs += [pscustomobject]@{ Name = $name; Value = $itemValue } }
             }
-        } else {
-            $skipNames = @('PSComputerName', 'PSShowComputerName', 'CimClass', 'CimInstanceProperties', 'CimSystemProperties', 'CimOptions', 'CimInstanceId', 'IgnoredProperties')
+        } elseif ($Value -is [System.Management.Automation.PSCustomObject]) {
             foreach ($property in @($Value.PSObject.Properties)) {
-                if ($skipNames -contains $property.Name) { continue }
                 $pairs += [pscustomobject]@{ Name = [string]$property.Name; Value = $property.Value }
             }
+        } else {
+            return $null
         }
     }
+    $skipNames = @('PSComputerName', 'PSShowComputerName', 'CimClass', 'CimInstanceProperties', 'CimSystemProperties', 'CimOptions', 'CimInstanceId', 'IgnoredProperties', 'ConfigurationName', 'DependsOn', 'ModuleName', 'ModuleVersion', 'PsDscRunAsCredential', 'ResourceId', 'SourceInfo')
     $parts = @()
-    foreach ($pair in @($pairs | Sort-Object -Property Name)) {
+    foreach ($pair in @($pairs | Where-Object { $skipNames -notcontains $_.Name -and $null -ne $_.Value } | Sort-Object -Property Name)) {
         $text = ''
-        if ($null -ne $pair.Value) {
-            if ($pair.Value -is [System.Array]) { $text = (@($pair.Value) | ForEach-Object { [string]$_ }) -join ', ' }
-            else { $text = [string]$pair.Value }
-        }
+        if ($pair.Value -is [System.Array]) { $text = (@($pair.Value) | ForEach-Object { [string]$_ }) -join ', ' }
+        else { $text = [string]$pair.Value }
+        if ($text -match '[;="\r\n]') { $text = '"' + ($text -replace '"', '""') + '"' }
         $parts += ('{0}={1}' -f $pair.Name, $text)
     }
     if ($parts.Count -eq 0) { return $null }
     return ($parts -join '; ')
 }
 function Get-StigResourceCurrentValue {
-    param($Resource)
+    param($Resource, [hashtable]$ResourceCache = @{})
     if ($null -eq $Resource) { return $null }
     $resourceName = ''
     $nameProperty = $Resource.PSObject.Properties['ResourceName']
     if ($null -ne $nameProperty) { $resourceName = [string]$nameProperty.Value }
     if (-not $resourceName) { return $null }
+    # PowerSTIG 4.30.0 passes the processed XML properties unchanged only for these resource
+    # types; RegistryPolicyFile, AccountPolicy, SecurityOption, Service, and CertificateImport
+    # transform or rename them, so they keep CurrentValue null instead of calling Get with the
+    # wrong properties.
+    if (@('Registry', 'AuditSetting', 'WindowsFeature', 'WindowsOptionalFeature') -notcontains $resourceName) { return $null }
     $properties = @{}
     $propertiesProperty = $Resource.PSObject.Properties['Properties']
     if ($null -ne $propertiesProperty -and $null -ne $propertiesProperty.Value) { $properties = $propertiesProperty.Value }
+    if (-not $ResourceCache.ContainsKey($resourceName)) {
+        $ResourceCache[$resourceName] = $null
+        try {
+            $ResourceCache[$resourceName] = @(Get-DscResource -Name $resourceName -ErrorAction Stop) | Select-Object -First 1
+        } catch {
+            return $null
+        }
+    }
+    $dscResource = $ResourceCache[$resourceName]
+    if ($null -eq $dscResource) { return $null }
     try {
-        $dscResource = @(Get-DscResource -Name $resourceName -ErrorAction Stop) | Select-Object -First 1
-        if ($null -eq $dscResource) { return $null }
         $moduleName = ''
+        $moduleVersion = ''
         $moduleProperty = $dscResource.PSObject.Properties['Module']
         if ($null -ne $moduleProperty -and $null -ne $moduleProperty.Value) {
             $moduleNameProperty = $moduleProperty.Value.PSObject.Properties['Name']
             if ($null -ne $moduleNameProperty) { $moduleName = [string]$moduleNameProperty.Value }
+            $moduleVersionProperty = $moduleProperty.Value.PSObject.Properties['Version']
+            if ($null -ne $moduleVersionProperty -and $null -ne $moduleVersionProperty.Value) { $moduleVersion = [string]$moduleVersionProperty.Value }
         }
-        if (-not $moduleName) { return $null }
-        $result = Invoke-DscResource -Name $resourceName -ModuleName $moduleName -Method Get -Property $properties -ErrorAction Stop
+        if (-not $moduleName -or -not $moduleVersion) { return $null }
+        $moduleSpecification = @{ ModuleName = $moduleName; ModuleVersion = $moduleVersion }
+        $result = Invoke-DscResource -Name $resourceName -ModuleName $moduleSpecification -Method Get -Property $properties -ErrorAction Stop
         return ConvertTo-StigCurrentValueText -Value $result
     } catch {
         return $null
@@ -377,9 +417,10 @@ function Get-StigResourceCurrentValue {
 # needs a real Windows PowerShell 5.1 run to confirm: one result object with
 # ResourcesInDesiredState and ResourcesNotInDesiredState lists whose entries expose a ResourceId
 # string like '[RegistryPolicyFile][V-100.a][high][SRG]::[WindowsClient]Baseline'. The read-only
-# Get path also assumes the processed rule XML properties are accepted by Invoke-DscResource -Method
-# Get and that Get-DscResource resolves the resource module name; any Get failure leaves CurrentValue
-# null, and Invoke-DscResource is only ever called with Method Get.
+# Get path calls Invoke-DscResource -Method Get only for the allow-listed resource types above,
+# using the module name and version that Get-DscResource resolves, once per distinct resource
+# type. Any Get failure leaves CurrentValue null (or '<id>: (unread)' for a multi-sub-rule), and
+# Invoke-DscResource is only ever called with Method Get.
 function ConvertFrom-StigDscResult {
     param($DscResult, $Definition)
     $states = @{}
@@ -397,7 +438,7 @@ function ConvertFrom-StigDscResult {
             }
         }
     }
-    $computed = @{}; $current = @{}
+    $computed = @{}; $current = @{}; $resourceCache = @{}
     foreach ($rule in $Definition.Rules) {
         if ($rule.IsManual -or $rule.DuplicateOf) { continue }
         $result = 'NotRead'
@@ -423,10 +464,12 @@ function ConvertFrom-StigDscResult {
             foreach ($subId in $expected) {
                 if ($skipped -contains $subId) { continue }
                 $subResource = @($subResources | Where-Object { $_.Id -eq $subId } | Select-Object -First 1)
-                if ($subResource.Count -eq 0) { continue }
-                $valueText = Get-StigResourceCurrentValue -Resource $subResource[0]
+                $valueText = $null
+                if ($subResource.Count -gt 0) { $valueText = Get-StigResourceCurrentValue -Resource $subResource[0] -ResourceCache $resourceCache }
                 if ($null -ne $valueText) {
                     if ($expected.Count -eq 1) { $texts += $valueText } else { $texts += ('{0}: {1}' -f $subId, $valueText) }
+                } elseif ($expected.Count -gt 1) {
+                    $texts += ('{0}: (unread)' -f $subId)
                 }
             }
             if ($texts.Count -gt 0) { $currentText = $texts -join '; ' }
