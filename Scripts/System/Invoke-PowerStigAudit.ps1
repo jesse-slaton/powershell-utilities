@@ -7,8 +7,10 @@
 .DESCRIPTION
     Resolves the running Windows version and role to the matching PowerSTIG 4.30.0 STIG, compiles a
     DSC configuration to a unique temp folder, and tests the computer with
-    Test-DscConfiguration -ReferenceConfiguration. It never calls Start-DscConfiguration and changes
-    no settings. The shared contract JSON is UTF-8 without a BOM; an optional STIG Viewer checklist
+    Test-DscConfiguration -ReferenceConfiguration. It reads each automated rule's current value
+    with Invoke-DscResource -Method Get and never asks for Method Set. It never calls
+    Start-DscConfiguration and changes no settings. The shared contract JSON is UTF-8 without a
+    BOM; an optional STIG Viewer checklist
     is created with New-StigCheckList, and each automated rule's checklist status is then set from
     the report's result. Manual rules are Manual, missing results NotRead, and nothing unread is
     Passed. A rule PowerSTIG skips because its organizational value is empty is NotRead. On a
@@ -32,8 +34,17 @@
     outside this repository. From an elevated PowerShell 7 session, save PowerSTIG and the exact
     versions of its 14 required modules listed in the 4.30.0 manifest RequiredModules with
     Save-PSResource -Path "$env:ProgramFiles\WindowsPowerShell\Modules" (the LCM runs as SYSTEM and
-    searches there); the composite resources import fixed module versions. Applies no configuration.
-    Standalone servers use the MS STIG. The report names the STIG version used.
+    searches there); the composite resources import fixed module versions.
+
+    The DSC Local Configuration Manager runs as SYSTEM and uses the machine-wide execution policy
+    (MachinePolicy Group Policy first, then LocalMachine), not the caller's Process or CurrentUser
+    policy. On a client with both machine scopes unset the policy is Restricted. The audit stops
+    before compiling when that effective machine policy is Restricted or AllSigned. Fix LocalMachine
+    with Set-ExecutionPolicy -Scope LocalMachine RemoteSigned from an elevated Windows PowerShell
+    5.1 session; when MachinePolicy Group Policy sets it, have an administrator change the computer
+    Group Policy to allow the modules (Set-ExecutionPolicy -Scope LocalMachine cannot override it).
+    Applies no configuration. Standalone servers use the MS STIG. The report names the STIG version
+    used.
 #>
 [CmdletBinding()]
 param(
@@ -51,6 +62,41 @@ function Test-StigAuditHost {
 function Test-StigAuditElevated {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     return (New-Object -TypeName Security.Principal.WindowsPrincipal -ArgumentList $identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+function Get-StigMachineExecutionPolicy {
+    try {
+        $scopes = @(Get-ExecutionPolicy -List -ErrorAction Stop)
+    } catch {
+        return [pscustomobject]@{ Policy = ''; Source = ''; Detail = $_.Exception.Message }
+    }
+    $byScope = @{}
+    foreach ($entry in $scopes) {
+        if ($null -eq $entry) { continue }
+        $scopeName = ''
+        $policyName = ''
+        if ($null -ne $entry.PSObject.Properties['Scope']) { $scopeName = [string]$entry.Scope }
+        if ($null -ne $entry.PSObject.Properties['ExecutionPolicy']) { $policyName = [string]$entry.ExecutionPolicy }
+        if ($scopeName -and $policyName) { $byScope[$scopeName] = $policyName }
+    }
+    foreach ($scope in @('MachinePolicy', 'LocalMachine')) {
+        if ($byScope.ContainsKey($scope) -and $byScope[$scope] -ne 'Undefined') {
+            return [pscustomobject]@{ Policy = $byScope[$scope]; Source = $scope; Detail = '' }
+        }
+    }
+    try {
+        $os = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
+        if ($null -eq $os -or $null -eq $os.PSObject.Properties['ProductType']) { throw 'Win32_OperatingSystem did not return ProductType.' }
+        $productType = [int]$os.ProductType
+        switch ($productType) {
+            1 { $defaultPolicy = 'Restricted' }
+            2 { $defaultPolicy = 'RemoteSigned' }
+            3 { $defaultPolicy = 'RemoteSigned' }
+            default { throw "Unsupported Windows ProductType $productType." }
+        }
+        return [pscustomobject]@{ Policy = $defaultPolicy; Source = 'Windows default'; Detail = '' }
+    } catch {
+        return [pscustomobject]@{ Policy = ''; Source = ''; Detail = $_.Exception.Message }
+    }
 }
 function Get-StigRequiredModule {
     $defs = 'AuditPolicyDsc|1.4.0.0', 'AuditSystemDsc|1.1.0', 'AccessControlDsc|1.4.3', 'ComputerManagementDsc|8.4.0', 'FileContentDsc|1.3.0.151', 'GPRegistryPolicyDsc|1.3.1', 'PSDscResources|2.12.0.0', 'SecurityPolicyDsc|2.10.0.0', 'SqlServerDsc|15.1.1', 'WindowsDefenderDsc|2.2.0', 'xDnsServer|1.16.0.0', 'xWebAdministration|3.2.0', 'CertificateDsc|5.0.0', 'nx|1.0'
@@ -92,6 +138,16 @@ function Get-StigMissingPrerequisite {
     $winRm = $null
     try { $winRm = Get-Service -Name WinRM -ErrorAction Stop } catch { $missing += 'WinRM service (not installed)' }
     if ($null -ne $winRm -and $winRm.Status -ne 'Running') { $missing += "WinRM service (status $($winRm.Status))" }
+    $machinePolicy = Get-StigMachineExecutionPolicy
+    if (-not $machinePolicy.Policy) {
+        $missing += 'Machine execution policy (could not be determined)'
+    } elseif ($machinePolicy.Policy -in @('Restricted', 'AllSigned')) {
+        if ($machinePolicy.Source -eq 'MachinePolicy') {
+            $missing += "Machine execution policy $($machinePolicy.Policy) (MachinePolicy Group Policy); ask an administrator to set the computer execution policy GPO to RemoteSigned (Set-ExecutionPolicy -Scope LocalMachine cannot override Group Policy)"
+        } else {
+            $missing += "Machine execution policy $($machinePolicy.Policy) ($($machinePolicy.Source)); run Set-ExecutionPolicy -Scope LocalMachine RemoteSigned from an elevated Windows PowerShell 5.1 session"
+        }
+    }
     $powerStig = @(Get-Module -ListAvailable -Name PowerSTIG)
     if (@($powerStig | Where-Object { $_.Version -eq [version]'4.30.0' }).Count -eq 0) {
         $found = @($powerStig | ForEach-Object { $_.Version.ToString() }) -join ', '
@@ -216,16 +272,34 @@ function Get-StigDefinition {
         $severity = switch ($severityRaw.ToLowerInvariant()) {
             'high' { 'High' }; 'medium' { 'Medium' }; 'low' { 'Low' }; default { 'Unknown' }
         }
-        $subRuleIds = @(); $skippedSubRuleIds = @(); $duplicateOf = ''
+        $subRuleIds = @(); $skippedSubRuleIds = @(); $duplicateOf = ''; $subRules = @()
         if (-not $isManual) {
-            $subRuleIds = @($entries | Where-Object { -not $_.DuplicateOf } | ForEach-Object { $_.RuleId })
-            $skippedSubRuleIds = @($entries | Where-Object { -not $_.DuplicateOf -and $_.IsSkipped } | ForEach-Object { $_.RuleId })
-            $duplicateEntry = @($entries | Where-Object { $_.DuplicateOf } | Select-Object -First 1)
-            if ($duplicateEntry.Count -gt 0) { $duplicateOf = [string]$duplicateEntry[0].DuplicateOf }
+            $independentEntries = @($entries | Where-Object { -not $_.DuplicateOf })
+            $duplicateEntries = @($entries | Where-Object { $_.DuplicateOf })
+            if ($independentEntries.Count -gt 0 -and $duplicateEntries.Count -gt 0) {
+                $duplicateTargets = @($duplicateEntries | ForEach-Object { [string]$_.DuplicateOf } | Select-Object -Unique) -join ', '
+                throw "Rule $groupId mixes independent sub-rules with DuplicateOf target $duplicateTargets in $processedPath. Refusing a partial DuplicateOf rule because using only the target result could report Passed while an own sub-rule fails."
+            }
+            $subRuleIds = @($independentEntries | ForEach-Object { $_.RuleId })
+            $skippedSubRuleIds = @($independentEntries | Where-Object { $_.IsSkipped } | ForEach-Object { $_.RuleId })
+            if ($duplicateEntries.Count -gt 0) { $duplicateOf = [string]$duplicateEntries[0].DuplicateOf }
+            $skip = @('Description', 'DuplicateOf', 'IsNullOrEmpty', 'LegacyId', 'OrganizationValueRequired', 'OrganizationValueTestString', 'RawString')
+            foreach ($entry in $independentEntries) {
+                $properties = @{}
+                $org = $null
+                if ($orgDefaults.ContainsKey($entry.RuleId)) { $org = $orgDefaults[$entry.RuleId] }
+                foreach ($node in @($entry.RuleNode.ChildNodes)) {
+                    if ($node.NodeType -ne [System.Xml.XmlNodeType]::Element -or $skip -contains $node.LocalName) { continue }
+                    $value = ([string]$node.InnerText).Trim()
+                    if (-not $value -and $null -ne $org -and $org.ContainsKey($node.LocalName)) { $value = ([string]$org[$node.LocalName]).Trim() }
+                    $properties[$node.LocalName] = $value
+                }
+                $subRules += [pscustomobject]@{ Id = $entry.RuleId; ResourceName = [string]$entry.RuleNode.GetAttribute('dscresource'); Properties = $properties; Skipped = [bool]$entry.IsSkipped }
+            }
         }
         $recommended = ''
         if (-not $isManual) { $recommended = Get-StigRecommendedValue -Entry $entries -OrgDefaults $orgDefaults }
-        $rules += [pscustomobject]@{ Id = $groupId; Name = [string]$xccdfNames[$groupId]; Severity = $severity; IsManual = $isManual; SubRuleIds = $subRuleIds; SkippedSubRuleIds = $skippedSubRuleIds; DuplicateOf = $duplicateOf; RecommendedValue = $recommended }
+        $rules += [pscustomobject]@{ Id = $groupId; Name = [string]$xccdfNames[$groupId]; Severity = $severity; IsManual = $isManual; SubRuleIds = $subRuleIds; SkippedSubRuleIds = $skippedSubRuleIds; DuplicateOf = $duplicateOf; RecommendedValue = $recommended; SubRules = $subRules }
     }
     return [pscustomobject]@{ Benchmark = $Target.Benchmark; BenchmarkVersion = ConvertTo-StigBenchmarkVersion -FullVersion ([string]$root.GetAttribute('fullversion')); ReleaseInfo = [string]$root.GetAttribute('releaseinfo'); StigTitle = [string]$root.GetAttribute('title'); XccdfPath = $xccdfPath; Rules = @($rules) }
 }
@@ -237,6 +311,75 @@ function Get-StigResultRuleId {
     if ($match.Success) { return $match.Groups[1].Value }
     return ''
 }
+function ConvertTo-StigCurrentValueText {
+    param($Value)
+    if ($null -eq $Value) { return $null }
+    $pairs = @()
+    if ($Value -is [System.Collections.IDictionary]) {
+        foreach ($key in @($Value.Keys)) { $pairs += [pscustomobject]@{ Name = [string]$key; Value = $Value[$key] } }
+    } else {
+        $cimProperties = $Value.PSObject.Properties['CimInstanceProperties']
+        if ($null -ne $cimProperties -and $null -ne $cimProperties.Value) {
+            foreach ($item in @($cimProperties.Value)) {
+                $name = ''
+                $itemValue = $null
+                if ($null -ne $item.PSObject.Properties['Name']) { $name = [string]$item.Name }
+                if ($null -ne $item.PSObject.Properties['Value']) { $itemValue = $item.Value }
+                if ($name) { $pairs += [pscustomobject]@{ Name = $name; Value = $itemValue } }
+            }
+        } else {
+            $skipNames = @('PSComputerName', 'PSShowComputerName', 'CimClass', 'CimInstanceProperties', 'CimSystemProperties', 'CimOptions', 'CimInstanceId', 'IgnoredProperties')
+            foreach ($property in @($Value.PSObject.Properties)) {
+                if ($skipNames -contains $property.Name) { continue }
+                $pairs += [pscustomobject]@{ Name = [string]$property.Name; Value = $property.Value }
+            }
+        }
+    }
+    $parts = @()
+    foreach ($pair in @($pairs | Sort-Object -Property Name)) {
+        $text = ''
+        if ($null -ne $pair.Value) {
+            if ($pair.Value -is [System.Array]) { $text = (@($pair.Value) | ForEach-Object { [string]$_ }) -join ', ' }
+            else { $text = [string]$pair.Value }
+        }
+        $parts += ('{0}={1}' -f $pair.Name, $text)
+    }
+    if ($parts.Count -eq 0) { return $null }
+    return ($parts -join '; ')
+}
+function Get-StigResourceCurrentValue {
+    param($Resource)
+    if ($null -eq $Resource) { return $null }
+    $resourceName = ''
+    $nameProperty = $Resource.PSObject.Properties['ResourceName']
+    if ($null -ne $nameProperty) { $resourceName = [string]$nameProperty.Value }
+    if (-not $resourceName) { return $null }
+    $properties = @{}
+    $propertiesProperty = $Resource.PSObject.Properties['Properties']
+    if ($null -ne $propertiesProperty -and $null -ne $propertiesProperty.Value) { $properties = $propertiesProperty.Value }
+    try {
+        $dscResource = @(Get-DscResource -Name $resourceName -ErrorAction Stop) | Select-Object -First 1
+        if ($null -eq $dscResource) { return $null }
+        $moduleName = ''
+        $moduleProperty = $dscResource.PSObject.Properties['Module']
+        if ($null -ne $moduleProperty -and $null -ne $moduleProperty.Value) {
+            $moduleNameProperty = $moduleProperty.Value.PSObject.Properties['Name']
+            if ($null -ne $moduleNameProperty) { $moduleName = [string]$moduleNameProperty.Value }
+        }
+        if (-not $moduleName) { return $null }
+        $result = Invoke-DscResource -Name $resourceName -ModuleName $moduleName -Method Get -Property $properties -ErrorAction Stop
+        return ConvertTo-StigCurrentValueText -Value $result
+    } catch {
+        return $null
+    }
+}
+# CurrentValue uses an assumed Test-DscConfiguration -ReferenceConfiguration result shape that still
+# needs a real Windows PowerShell 5.1 run to confirm: one result object with
+# ResourcesInDesiredState and ResourcesNotInDesiredState lists whose entries expose a ResourceId
+# string like '[RegistryPolicyFile][V-100.a][high][SRG]::[WindowsClient]Baseline'. The read-only
+# Get path also assumes the processed rule XML properties are accepted by Invoke-DscResource -Method
+# Get and that Get-DscResource resolves the resource module name; any Get failure leaves CurrentValue
+# null, and Invoke-DscResource is only ever called with Method Get.
 function ConvertFrom-StigDscResult {
     param($DscResult, $Definition)
     $states = @{}
@@ -254,7 +397,7 @@ function ConvertFrom-StigDscResult {
             }
         }
     }
-    $computed = @{}
+    $computed = @{}; $current = @{}
     foreach ($rule in $Definition.Rules) {
         if ($rule.IsManual -or $rule.DuplicateOf) { continue }
         $result = 'NotRead'
@@ -272,14 +415,36 @@ function ConvertFrom-StigDscResult {
             if ($failed) { $result = 'Failed' } elseif ($allPassed) { $result = 'Passed' }
         }
         $computed[$rule.Id] = $result
+        $currentText = $null
+        $subResources = @()
+        if ($rule.PSObject.Properties['SubRules']) { $subResources = @($rule.SubRules) }
+        if ($expected.Count -gt 0 -and $subResources.Count -gt 0) {
+            $texts = @()
+            foreach ($subId in $expected) {
+                if ($skipped -contains $subId) { continue }
+                $subResource = @($subResources | Where-Object { $_.Id -eq $subId } | Select-Object -First 1)
+                if ($subResource.Count -eq 0) { continue }
+                $valueText = Get-StigResourceCurrentValue -Resource $subResource[0]
+                if ($null -ne $valueText) {
+                    if ($expected.Count -eq 1) { $texts += $valueText } else { $texts += ('{0}: {1}' -f $subId, $valueText) }
+                }
+            }
+            if ($texts.Count -gt 0) { $currentText = $texts -join '; ' }
+        }
+        $current[$rule.Id] = $currentText
     }
     $results = @()
     foreach ($rule in $Definition.Rules) {
-        $result = 'NotRead'
+        $result = 'NotRead'; $currentValue = $null
         if ($rule.IsManual) { $result = 'Manual' }
-        elseif ($rule.DuplicateOf) { if ($computed.ContainsKey($rule.DuplicateOf)) { $result = $computed[$rule.DuplicateOf] } }
-        elseif ($computed.ContainsKey($rule.Id)) { $result = $computed[$rule.Id] }
-        $results += [pscustomobject][ordered]@{ Id = $rule.Id; Name = $rule.Name; CurrentValue = $null; RecommendedValue = $rule.RecommendedValue; Result = $result; Severity = $rule.Severity; Tool = 'PowerSTIG'; Benchmark = $Definition.Benchmark; BenchmarkVersion = $Definition.BenchmarkVersion }
+        elseif ($rule.DuplicateOf) {
+            if ($computed.ContainsKey($rule.DuplicateOf)) { $result = $computed[$rule.DuplicateOf] }
+            if ($current.ContainsKey($rule.DuplicateOf)) { $currentValue = $current[$rule.DuplicateOf] }
+        } elseif ($computed.ContainsKey($rule.Id)) {
+            $result = $computed[$rule.Id]
+            $currentValue = $current[$rule.Id]
+        }
+        $results += [pscustomobject][ordered]@{ Id = $rule.Id; Name = $rule.Name; CurrentValue = $currentValue; RecommendedValue = $rule.RecommendedValue; Result = $result; Severity = $rule.Severity; Tool = 'PowerSTIG'; Benchmark = $Definition.Benchmark; BenchmarkVersion = $Definition.BenchmarkVersion }
     }
     return $results
 }
