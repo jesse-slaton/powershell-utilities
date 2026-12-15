@@ -246,11 +246,13 @@ Function Get-IndexedItem {
                 if ($obj) {
                     #Add all the the non-null dbColumns removing the prefix from the property name.
                     foreach ($prop in (Get-Member -InputObject $row -MemberType property | where-object { $row."$($_.name)" -isnot [system.dbnull] })) {
+                        # Add-Member fails when the property already exists; keeping the first value is intended.
                         Add-member -ErrorAction "SilentlyContinue" -InputObject $obj -MemberType NoteProperty -Name (($prop.name -split "\." )[-1]) -Value $row."$($prop.name)"
                     }
                     #Add aliases
                     foreach ($prop in ($PropertyAliases.Keys | where-object { ($row."$($propertyAliases.$_)" -isnot [system.dbnull] ) -and
                                 ($row."$($propertyAliases.$_)" -ne $null ) })) {
+                        # Add-Member fails when a column of that name already exists; the column wins.
                         Add-member -ErrorAction "SilentlyContinue" -InputObject $obj -MemberType AliasProperty -Name $prop -Value ($propertyAliases.$prop -split "\." )[-1]
                     }
                     #Overwrite duration as a timespan not as 100ns ticks
