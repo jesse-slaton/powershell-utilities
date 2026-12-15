@@ -19,8 +19,8 @@
     formatted text to <file>.formatted for you to review and move over the file; the sidecar
     keeps the source file mode. Refuses a file whose working copy differs from its staged
     content or changes during the run, a path with a symbolic link, junction or other reparse
-    point, a hard-linked file (or one whose link count cannot be read), or a staged blob that
-    changes during the run. Never stages.
+    point, a hard-linked file on Windows, where it rewrites in place (or one whose link count
+    cannot be read), or a staged blob that changes during the run. Never stages.
 #>
 [CmdletBinding()]
 param ([switch]$Fix)
