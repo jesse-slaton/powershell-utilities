@@ -68,36 +68,8 @@ function Read-BaselineAuditResult {
     }
     $raw = $raw.TrimStart([char]0xFEFF)
 
-    # ConvertFrom-Json turns every date-like string, values included, into a DateTime, and its
-    # -DateKind switch needs PowerShell 7.5. System.Text.Json keeps each string as written.
-    function ConvertFrom-BaselineJsonElement {
-        param([System.Text.Json.JsonElement]$Element)
-        switch ($Element.ValueKind) {
-            ([System.Text.Json.JsonValueKind]::Object) {
-                $properties = [ordered]@{}
-                foreach ($property in $Element.EnumerateObject()) { $properties[$property.Name] = ConvertFrom-BaselineJsonElement -Element $property.Value }
-                return [pscustomobject]$properties
-            }
-            ([System.Text.Json.JsonValueKind]::Array) {
-                $items = [System.Collections.Generic.List[object]]::new()
-                foreach ($item in $Element.EnumerateArray()) { $items.Add((ConvertFrom-BaselineJsonElement -Element $item)) }
-                return , $items.ToArray()
-            }
-            ([System.Text.Json.JsonValueKind]::String) { return $Element.GetString() }
-            ([System.Text.Json.JsonValueKind]::Number) {
-                $whole = [long]0
-                if ($Element.TryGetInt64([ref]$whole)) {
-                    if ($whole -ge [int]::MinValue -and $whole -le [int]::MaxValue) { return [int]$whole }
-                    return $whole
-                }
-                return $Element.GetDouble()
-            }
-            ([System.Text.Json.JsonValueKind]::True) { return $true }
-            ([System.Text.Json.JsonValueKind]::False) { return $false }
-            default { return $null }
-        }
-    }
-
+    # ConvertFrom-BaselineJsonElement (Private/BaselineJson.ps1) keeps date-like strings as
+    # written, which ConvertFrom-Json on PowerShell 7 before 7.5 cannot.
     try {
         $jsonDocument = [System.Text.Json.JsonDocument]::Parse($raw)
         try {
