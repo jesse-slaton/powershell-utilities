@@ -109,7 +109,9 @@ powershell-utilities/
 
 ## Contributing
 
-Install the pinned test modules (Pester 5.6.1, PSScriptAnalyzer 1.23.0):
+Install the pinned test modules (Pester 5.6.1, PSScriptAnalyzer 1.23.0). The installer uses
+`Install-PSResource`, which ships with PowerShell 7.4; on 7.0 to 7.3, install the
+`Microsoft.PowerShell.PSResourceGet` module first:
 
 ```powershell
 . ./Tests/Install-TestDependencies.ps1
