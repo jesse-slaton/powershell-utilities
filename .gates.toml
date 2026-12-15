@@ -1,7 +1,11 @@
 # Local pre-push gate for the orchestrate gate-runner (scripts/gate-runner.py).
 # Runs the Pester suite as CI does (it includes the smoke parse + analyzer checks), but
 # only under the local pwsh: no Windows PowerShell 5.1 leg and no coverage. Also runs
-# actionlint over the workflows, which CI does not. See Tests/README.md.
+# actionlint over the workflows, which CI does not. The typos step (spelling, .typos.toml) and
+# the markdownlint step (Markdown structure, .markdownlint-cli2.jsonc) run over the whole tree
+# (the Markdown glob matches the extension in any case) and skip when the tool is not installed;
+# CI always runs them at the versions in .lint-tools.toml. The grammar check (prose-tooling) is
+# hook-only and not part of this gate. See Tests/README.md.
 # The pester step is not marked pure: Pester also picks up gitignored *.Tests.ps1 files
 # and the result depends on the installed pwsh, so a tree-keyed cached pass could be stale.
 
@@ -9,5 +13,7 @@
 steps = [
   { name = "pester", run = '''pwsh -NoProfile -c '. ./Tests/Install-TestDependencies.ps1 *> $null; $c = New-PesterConfiguration; $c.Run.Path = "./Tests"; $c.Run.Exit = $true; $c.Output.Verbosity = "Normal"; Invoke-Pester -Configuration $c' ''', skip_if_absent = "pwsh" },
   { name = "patterns", run = '''pwsh -NoProfile -File ./Tools/Test-ScriptPatterns.ps1''', skip_if_absent = "pwsh", pure = true },
+  { name = "typos", run = "typos --config .typos.toml --format brief", skip_if_absent = "typos", pure = true },
+  { name = "markdownlint", run = "markdownlint-cli2 \"**/*.[mM][dD]\"", skip_if_absent = "markdownlint-cli2", pure = true },
   { name = "actionlint", run = "actionlint", skip_if_absent = "actionlint", pure = true },
 ]

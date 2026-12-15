@@ -29,8 +29,11 @@ with `-Skip:(-not $script:onWindows)`, set in `BeforeDiscovery` as described in 
 ### Pre-push gate
 
 `.gates.toml` at the repository root defines the local gate for the orchestrate gate-runner:
-the whole Pester suite (exits non-zero on any failed test) and `actionlint` over the workflows.
-Each step is skipped when `pwsh` or `actionlint` is not on `PATH`.
+the whole Pester suite (exits non-zero on any failed test), `typos` over the whole tree
+(`.typos.toml`), `markdownlint-cli2` over all Markdown (`**/*.[mM][dD]`, `.markdownlint-cli2.jsonc`),
+and `actionlint` over the workflows. Each step is skipped when its tool (`pwsh`, `typos`,
+`markdownlint-cli2` or `actionlint`) is not on `PATH`; CI always runs the spelling and Markdown
+checks at the versions in `.lint-tools.toml`.
 
 ### Coverage
 
@@ -76,6 +79,7 @@ top of the settings file shows the local command.
 | `Install-TestDependencies.ps1` | Installs and imports the pinned Pester and PSScriptAnalyzer versions (see Running). |
 | `Install-TestDependencies.Tests.ps1` | Tests for the installer, with the install commands mocked. |
 | `GitHooks.Tests.ps1` | Tests for the pre-commit hook, its installer and the shared hook helpers, in throwaway repositories under `$TestDrive`. |
+| `LintTools.Tests.ps1` | Checks that `.lint-tools.toml`, the CI `text-check` job and `Tools/Lint/package.json` plus `package-lock.json` pin the same typos and markdownlint-cli2 versions. |
 | `TestHelpers.psm1` | Shared helpers: `Resolve-ScriptUnderTest`, `Get-ScriptFunctionDefinition`, `Register-CommandStub`, `Remove-CommandStub`, `Get-TrackedScript`, `Get-PowerShellEncodingProblem`, `Get-RejectedTextCharacter`. |
 | `TestHelpers.Tests.ps1` | Self-tests for the helpers, including proof that coverage of AST-loaded functions maps to the original file and lines. |
 | `Fixtures/` | Sample scripts the self-tests load. Never run them. |
