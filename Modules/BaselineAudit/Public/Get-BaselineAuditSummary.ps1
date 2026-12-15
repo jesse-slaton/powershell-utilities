@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.5
 
 <#
 .SYNOPSIS
@@ -8,7 +8,7 @@
 .EXAMPLE
     Get-BaselineAuditSummary -Path C:\Audit\baseline-audit-HOST01.json
 .NOTES
-    Part of the BaselineAudit module. PowerShell 7.0 or later. Read-only.
+    Part of the BaselineAudit module. PowerShell 7.5 or later. Read-only.
 #>
 [CmdletBinding()]
 param()
@@ -42,7 +42,7 @@ function Get-BaselineAuditSummary {
         Prints the two headline counts for a saved result.
 
     .NOTES
-        Part of the BaselineAudit module. PowerShell 7.0 or later. No admin rights needed and
+        Part of the BaselineAudit module. PowerShell 7.5 or later. No admin rights needed and
         no baseline tool is required or executed.
     #>
     [CmdletBinding()]

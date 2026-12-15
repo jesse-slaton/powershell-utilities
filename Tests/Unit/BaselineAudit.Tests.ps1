@@ -103,6 +103,17 @@ Describe 'Read-BaselineAuditResult' {
         $document.Results[3].Result | Should -Be 'Manual'
         ($null -eq $document.Results[2].CurrentValue) | Should -BeTrue -Because 'null means nothing was read and must stay null'
     }
+    It 'keeps date-like CurrentValue and RecommendedValue strings exactly as saved' {
+        $row = New-AuditRow -Id '9.9.9' -Result 'Failed' -Severity 'Medium' -CurrentValue '2026-01-02T03:04:05Z' -RecommendedValue '2026-01-02T03:04:05+02:00'
+        $path = Write-AuditJson -Name 'date-values.json' -Document (New-AuditDocument -Results @($row))
+
+        $document = Read-BaselineAuditResult -Path $path
+
+        $document.Results[0].CurrentValue | Should -BeOfType [string]
+        $document.Results[0].CurrentValue | Should -BeExactly '2026-01-02T03:04:05Z'
+        $document.Results[0].RecommendedValue | Should -BeExactly '2026-01-02T03:04:05+02:00'
+    }
+
     It 'returns the timestamps as the saved strings, not DateTime values' {
         $path = Write-AuditJson -Name 'timestamps.json' -Document (New-AuditDocument -Results @(New-AuditRow -Id '1.1.1' -Result 'Passed' -Severity 'Low' -CurrentValue '24'))
 

@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.5
 
 <#
 .SYNOPSIS
@@ -8,7 +8,7 @@
 .EXAMPLE
     Read-BaselineAuditResult -Path C:\Audit\baseline-audit-HOST01.json
 .NOTES
-    Part of the BaselineAudit module. PowerShell 7.0 or later. Read-only.
+    Part of the BaselineAudit module. PowerShell 7.5 or later. Read-only.
 #>
 [CmdletBinding()]
 param()
@@ -47,7 +47,7 @@ function Read-BaselineAuditResult {
         Returns the failed rows of a saved result without running the audit again.
 
     .NOTES
-        Part of the BaselineAudit module. PowerShell 7.0 or later. No admin rights needed.
+        Part of the BaselineAudit module. PowerShell 7.5 or later. No admin rights needed.
         The reader does not change the file and does not run any baseline tool.
     #>
     [CmdletBinding()]
@@ -69,7 +69,9 @@ function Read-BaselineAuditResult {
     $raw = $raw.TrimStart([char]0xFEFF)
 
     try {
-        $document = $raw | ConvertFrom-Json -ErrorAction Stop
+        # -DateKind String keeps every date-like string as the text in the file (PowerShell 7.5+);
+        # without it ConvertFrom-Json turns such strings, values included, into DateTime objects.
+        $document = $raw | ConvertFrom-Json -DateKind String -ErrorAction Stop
     } catch {
         throw "The baseline audit result file '$resolvedPath' is not valid JSON: $($_.Exception.Message)"
     }
@@ -103,23 +105,10 @@ function Read-BaselineAuditResult {
         throw "The baseline audit result file '$resolvedPath' names Tool '$tool'. Expected HardeningKitty or PowerSTIG."
     }
 
-    # ConvertFrom-Json turns any parseable date string into a DateTime, so an offset or a
-    # zone-less value would look valid by then. Read the timestamps as the raw strings in the
-    # file instead, and accept only the contract's exact yyyy-MM-ddTHH:mm:ssZ form.
-    $rawTimestamps = @{}
-    $jsonDocument = [System.Text.Json.JsonDocument]::Parse($raw)
-    try {
-        foreach ($property in $jsonDocument.RootElement.EnumerateObject()) {
-            if (($property.Name -in @('StartedUtc', 'FinishedUtc')) -and ($property.Value.ValueKind -eq [System.Text.Json.JsonValueKind]::String)) {
-                $rawTimestamps[$property.Name] = $property.Value.GetString()
-            }
-        }
-    } finally {
-        $jsonDocument.Dispose()
-    }
-
+    # Accept only the contract's exact yyyy-MM-ddTHH:mm:ssZ form, as the string in the file.
     foreach ($name in @('StartedUtc', 'FinishedUtc')) {
-        $value = $rawTimestamps[$name]
+        $value = $null
+        if ($null -ne $document.PSObject.Properties[$name]) { $value = $document.$name }
         $parsedTime = [datetime]::MinValue
         $isContractForm = ($value -is [string]) -and ($value -cmatch '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$')
         if ($isContractForm) {
@@ -129,9 +118,6 @@ function Read-BaselineAuditResult {
             throw "The baseline audit result file '$resolvedPath' has '$name' value '$value', which is not in the required yyyy-MM-ddTHH:mm:ssZ form."
         }
     }
-    # Put the validated strings back so the document is returned as saved, not as DateTime values.
-    $document.StartedUtc = $rawTimestamps['StartedUtc']
-    $document.FinishedUtc = $rawTimestamps['FinishedUtc']
 
     if (($document.OSBuild -isnot [int]) -and ($document.OSBuild -isnot [long])) {
         throw "The baseline audit result file '$resolvedPath' has OSBuild value '$($document.OSBuild)', which is not a whole number."

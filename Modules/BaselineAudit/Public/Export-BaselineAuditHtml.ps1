@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.5
 
 <#
 .SYNOPSIS
@@ -8,7 +8,7 @@
 .EXAMPLE
     Export-BaselineAuditHtml -Path C:\Audit\baseline-audit-HOST01.json -OutputPath C:\Audit\baseline-audit-HOST01.html
 .NOTES
-    Part of the BaselineAudit module. PowerShell 7.0 or later. The function writes only the HTML file.
+    Part of the BaselineAudit module. PowerShell 7.5 or later. The function writes only the HTML file.
 #>
 [CmdletBinding()]
 param()
@@ -51,7 +51,7 @@ function Export-BaselineAuditHtml {
         Renders a saved result later, without running the audit again.
 
     .NOTES
-        Part of the BaselineAudit module. PowerShell 7.0 or later is required by the manifest,
+        Part of the BaselineAudit module. PowerShell 7.5 or later is required by the manifest,
         so a saved result is viewed with PowerShell 7. No admin rights, no baseline tool
         installation and no Windows are needed. The function writes only the HTML file.
     #>
