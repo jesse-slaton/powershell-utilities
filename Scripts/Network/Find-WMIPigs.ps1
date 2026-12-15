@@ -13,10 +13,9 @@
       HKLM:\Software\Microsoft\Windows\CurrentVersion\Policies\System\Audit, so process
       creation events record the command line (only if the Audit key already exists). This
       value is left in place.
-    - Enables success auditing for the "Process Creation" and "Process Termination"
-      subcategories with auditpol.exe.
+    - Enables success auditing for the "Process Creation" subcategory with auditpol.exe.
     - Waits the number of seconds given by -DurationSeconds (5 by default), then disables the
-      WMI trace log and disables success auditing for both subcategories. Earlier settings are
+      WMI trace log and disables success auditing for that subcategory. The earlier setting is
       not restored: auditing ends up disabled even if it was enabled before the script ran.
 
     It then reads WMI-Activity event 11 and Security event 4688 from the last two hours,
@@ -28,7 +27,10 @@
     C:\DesktopSupportTools\WMIUsage-<COMPUTERNAME>_<yyyy-MM-dd_HH-mm>.csv and
     C:\DesktopSupportTools\WMIUsage-<COMPUTERNAME>_<yyyy-MM-dd_HH-mm>.json. The rows are
     not written to the pipeline. The only pipeline output is the New-ItemProperty result for
-    the registry value and the status lines printed by the four auditpol.exe calls.
+    the registry value and the status lines printed by the two auditpol.exe calls.
+
+    Supports -WhatIf and -Confirm: the whole capture is one confirmed operation. Under -WhatIf,
+    or when the prompt is declined, nothing is changed, read or written.
 
 .PARAMETER DurationSeconds
     Number of seconds to capture WMI activity, from 1 to 3600. Defaults to 5.
@@ -65,7 +67,7 @@ Set-StrictMode -Version 3.0
 function Start-WmiTrace {
     <#
     .SYNOPSIS
-        Clears and enables the WMI trace log and turns on process creation and termination auditing.
+        Clears and enables the WMI trace log and turns on process creation auditing.
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param (
@@ -75,7 +77,7 @@ function Start-WmiTrace {
 
     # A non-interactive -Confirm makes ShouldProcess throw; stop instead of tracing anyway.
     try {
-        $proceed = $PSCmdlet.ShouldProcess($LogName, 'Clear and enable the trace log and enable process creation and termination auditing')
+        $proceed = $PSCmdlet.ShouldProcess($LogName, 'Clear and enable the trace log and enable process creation auditing')
     } catch {
         Write-Error -ErrorRecord $_
         return
@@ -90,13 +92,12 @@ function Start-WmiTrace {
     $auditKey = 'hklm:\software\microsoft\windows\currentversion\policies\system\audit'
     Get-Item -Path $auditKey | New-ItemProperty -Name processcreationincludecmdline_enabled -Value 1 -PropertyType dword -Force
     auditpol.exe /set /subcategory:"process creation" /success:enable
-    auditpol.exe /set /subcategory:"process termination" /success:enable
 }
 
 function Stop-WmiTrace {
     <#
     .SYNOPSIS
-        Disables the WMI trace log and turns off process creation and termination auditing.
+        Disables the WMI trace log and turns off process creation auditing.
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param (
@@ -106,7 +107,7 @@ function Stop-WmiTrace {
 
     # A non-interactive -Confirm makes ShouldProcess throw; stop instead of leaving auditing on.
     try {
-        $proceed = $PSCmdlet.ShouldProcess($LogName, 'Disable the trace log and process creation and termination auditing')
+        $proceed = $PSCmdlet.ShouldProcess($LogName, 'Disable the trace log and process creation auditing')
     } catch {
         Write-Error -ErrorRecord $_
         return
@@ -115,7 +116,6 @@ function Stop-WmiTrace {
 
     wevtutil set-log "$LogName" /enabled:false
     auditpol.exe /set /subcategory:"process creation" /success:disable
-    auditpol.exe /set /subcategory:"process termination" /success:disable
 }
 
 function ConvertFrom-WmiActivityEvent {
@@ -306,18 +306,33 @@ function Export-WmiUsageReport {
         [string]$LogStartTime
     )
 
-    $Rows | Export-Csv -Path ("C:\DesktopSupportTools\WMIUsage-$env:COMPUTERNAME $LogStartTime.csv").Replace(' ', '_') -NoTypeInformation -Force
-    $Rows | ConvertTo-Json | Out-File -FilePath ("C:\DesktopSupportTools\WMIUsage-$env:COMPUTERNAME $LogStartTime.json").Replace(' ', '_')
+    # The script's ShouldProcess gate has already been answered; without these a -Confirm on
+    # the script would prompt again for each file.
+    $Rows | Export-Csv -Path ("C:\DesktopSupportTools\WMIUsage-$env:COMPUTERNAME $LogStartTime.csv").Replace(' ', '_') -NoTypeInformation -Force -WhatIf:$false -Confirm:$false
+    $Rows | ConvertTo-Json | Out-File -FilePath ("C:\DesktopSupportTools\WMIUsage-$env:COMPUTERNAME $LogStartTime.json").Replace(' ', '_') -WhatIf:$false -Confirm:$false
 }
 
 $startTime = Get-Date
 $logStartTime = Get-Date -Date $startTime -Format 'yyyy-MM-dd_HH-mm'
 $wmiTracingLog = 'Microsoft-Windows-WMI-Activity/Trace'
-Start-WmiTrace -LogName $wmiTracingLog
+
+try {
+    if (-not $PSCmdlet.ShouldProcess($env:COMPUTERNAME, "Capture $DurationSeconds seconds of WMI activity and write the report")) {
+        return
+    }
+} catch {
+    # A non-interactive -Confirm cannot prompt; report it and change nothing.
+    Write-Error -ErrorRecord $_
+    return
+}
+
+# -Confirm was answered above, so the nested calls pass -Confirm:$false. Otherwise each would
+# prompt again, and declining Stop-WmiTrace would leave the trace log and auditing on.
+Start-WmiTrace -LogName $wmiTracingLog -Confirm:$false
 
 Start-Sleep -Seconds $DurationSeconds
 
-Stop-WmiTrace -LogName $wmiTracingLog
+Stop-WmiTrace -LogName $wmiTracingLog -Confirm:$false
 
 $wmiEventLog = Get-WinEvent -FilterHashtable @{Logname = $wmiTracingLog; StartTime = $startTime.AddHours(-2); ID = 11 } -Oldest
 $securityEventLog = Get-WinEvent -FilterHashtable @{Logname = 'Security'; StartTime = $startTime.AddHours(-2); ID = 4688 } -Oldest

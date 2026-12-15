@@ -72,6 +72,24 @@ Describe 'Find-WMIPigs.ps1 capture timing' {
         { & $script:ScriptPath -DurationSeconds 3601 } | Should -Throw
         Should -Invoke Start-Sleep -Times 0 -Exactly
     }
+
+    It 'starts nothing, reads nothing and writes nothing under -WhatIf' {
+        & $script:ScriptPath -WhatIf *> $null
+        Should -Invoke Start-WmiTrace -Times 0 -Exactly
+        Should -Invoke Start-Sleep -Times 0 -Exactly
+        Should -Invoke Stop-WmiTrace -Times 0 -Exactly
+        Should -Invoke Get-WinEvent -Times 0 -Exactly
+        Should -Invoke Export-WmiUsageReport -Times 0 -Exactly
+    }
+
+    It 'runs each step once and passes -Confirm:$false to the nested trace calls once confirmed' {
+        & $script:ScriptPath
+        Should -Invoke Start-WmiTrace -Times 1 -Exactly -ParameterFilter { $PesterBoundParameters.ContainsKey('Confirm') -and -not $PesterBoundParameters['Confirm'] }
+        Should -Invoke Stop-WmiTrace -Times 1 -Exactly -ParameterFilter { $PesterBoundParameters.ContainsKey('Confirm') -and -not $PesterBoundParameters['Confirm'] }
+        Should -Invoke Start-Sleep -Times 1 -Exactly
+        Should -Invoke Get-WinEvent -Times 2 -Exactly
+        Should -Invoke Export-WmiUsageReport -Times 1 -Exactly
+    }
 }
 
 Describe 'ConvertFrom-WmiActivityEvent' {
@@ -315,6 +333,12 @@ Describe 'Export-WmiUsageReport' {
         Should -Invoke Export-Csv -ParameterFilter { $NoTypeInformation -and $Force }
     }
 
+    It 'turns off WhatIf and Confirm on both writes, which the script gate has already answered' {
+        Export-WmiUsageReport -Rows $script:Rows -LogStartTime '2026-12-11_10-15' 3> $null
+        Should -Invoke Export-Csv -ParameterFilter { $PesterBoundParameters.ContainsKey('Confirm') -and -not $PesterBoundParameters['Confirm'] -and $PesterBoundParameters.ContainsKey('WhatIf') -and -not $PesterBoundParameters['WhatIf'] }
+        Should -Invoke Out-File -ParameterFilter { $PesterBoundParameters.ContainsKey('Confirm') -and -not $PesterBoundParameters['Confirm'] -and $PesterBoundParameters.ContainsKey('WhatIf') -and -not $PesterBoundParameters['WhatIf'] }
+    }
+
     It 'writes one CSV row per report row, with the report columns' {
         Export-WmiUsageReport -Rows $script:Rows -LogStartTime '2026-12-11_10-15' 3> $null
         $script:CsvRows.Count | Should -Be 2
@@ -373,21 +397,26 @@ Describe 'Start-WmiTrace and Stop-WmiTrace' {
         }
     }
 
-    It 'Start-WmiTrace enables success auditing for process creation and termination' {
+    It 'Start-WmiTrace enables success auditing for process creation only' {
         Start-WmiTrace -LogName $script:Log
         $global:WmiPigCalls | Should -Contain 'auditpol.exe /set /subcategory:process creation /success:enable'
-        $global:WmiPigCalls | Should -Contain 'auditpol.exe /set /subcategory:process termination /success:enable'
-        $global:WmiPigCalls.Count | Should -Be 4
+        $global:WmiPigCalls.Count | Should -Be 3
     }
 
-    It 'Stop-WmiTrace disables the log and success auditing for both subcategories, and nothing else' {
+    It 'Stop-WmiTrace disables the log and process creation success auditing, and nothing else' {
         Stop-WmiTrace -LogName $script:Log
         @($global:WmiPigCalls) | Should -Be @(
             "wevtutil set-log $script:Log /enabled:false | input="
             'auditpol.exe /set /subcategory:process creation /success:disable'
-            'auditpol.exe /set /subcategory:process termination /success:disable'
         )
         Should -Invoke New-ItemProperty -Times 0 -Exactly
+    }
+
+    # Event 4689 is no longer read, so termination auditing must be left as it was.
+    It 'never toggles process termination auditing' {
+        Start-WmiTrace -LogName $script:Log
+        Stop-WmiTrace -LogName $script:Log
+        @($global:WmiPigCalls | Where-Object { $_ -match 'termination' }) | Should -BeNullOrEmpty
     }
 
     It 'Start-WmiTrace changes nothing under -WhatIf' {
