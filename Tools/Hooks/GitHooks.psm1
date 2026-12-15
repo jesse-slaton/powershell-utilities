@@ -198,13 +198,15 @@ function Get-StagedConfigText {
     .SYNOPSIS
         Returns the staged text of a repo-relative configuration file. The hook checks the
         commit being made, so a tracked file is read from the index, never from unstaged edits.
-        Only a file the index has no entry for (untracked, so in no commit) is read from the
-        working tree under RepoRoot; $null when it is in neither.
+        A file staged for deletion (in HEAD, not in the index) is $null. Only a file in neither
+        HEAD nor the index (untracked) is read from the working tree under RepoRoot.
     #>
     [CmdletBinding()]
     param ([Parameter(Mandatory)][string]$RepoRoot, [Parameter(Mandatory)][string]$Path)
     $sha = Get-IndexEntrySha -Path $Path
     if ($sha) { return ConvertFrom-HookBytes -Bytes (Get-BlobBytesBySha -Sha $sha) }
+    # Tracked in HEAD but not in the index: the commit deletes it, so it does not exist.
+    if (Test-PathInHead -Path $Path) { return $null }
     $file = Join-Path -Path $RepoRoot -ChildPath $Path
     if (Test-Path -LiteralPath $file -PathType Leaf) { return ConvertFrom-HookBytes -Bytes ([System.IO.File]::ReadAllBytes($file)) }
     $null

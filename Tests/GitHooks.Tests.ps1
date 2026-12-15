@@ -324,7 +324,11 @@ Describe 'Install-GitHooks.ps1' {
         # folder, the backup copy or the cleanup) would take one of these and skip the backup.
         $r = Invoke-Native -Command 'pwsh' -Arguments @('-NoProfile', '-File', $installer, '-Force', '-Confirm') -InputText ("y`n" + ("n`n" * 6))
         $r.Code | Should -Be 0
-        ([regex]::Matches($r.Text, 'Are you sure you want to perform this action\?')).Count | Should -Be 1
+        # Windows does not write the prompt to redirected output; there the outcome checks
+        # below catch a second prompt, because it would take one of the "n" answers.
+        if ($env:OS -ne 'Windows_NT') {
+            ([regex]::Matches($r.Text, 'Are you sure you want to perform this action\?')).Count | Should -Be 1
+        }
         [System.IO.File]::ReadAllText($hook) | Should -Match 'powershell-utilities hook shim'
         $backups = @(Get-ChildItem -LiteralPath (Join-Path -Path $repo -ChildPath '.git/hooks') -Filter 'pre-commit.bak-*')
         $backups.Count | Should -Be 1
@@ -360,7 +364,11 @@ Describe 'Install-GitHooks.ps1' {
         # Accept the one prompt; a second prompt from a nested cmdlet would take the "n".
         $r = Invoke-Native -Command 'pwsh' -Arguments @('-NoProfile', '-File', $installer, '-Uninstall', '-Confirm') -InputText ("y`n" + ("n`n" * 3))
         $r.Code | Should -Be 0
-        ([regex]::Matches($r.Text, 'Are you sure you want to perform this action\?')).Count | Should -Be 1
+        # Windows does not write the prompt to redirected output; there the outcome checks
+        # below catch a second prompt, because it would take one of the "n" answers.
+        if ($env:OS -ne 'Windows_NT') {
+            ([regex]::Matches($r.Text, 'Are you sure you want to perform this action\?')).Count | Should -Be 1
+        }
         Test-Path -LiteralPath $hook | Should -BeFalse
         $r.Text | Should -Match 'Removed'
     }
@@ -690,6 +698,18 @@ Describe 'pre-commit reads its configuration from the index' {
         $r = Invoke-Git -Repo $script:Repo -GitArgs @('commit', '-q', '-m', 'x')
         $r.Code | Should -Be 0 -Because $r.Text
         $r.Text | Should -Not -Match '0\.0\.1'
+    }
+
+    It 'treats a tracked analyzer pin file staged for deletion as missing' {
+        [void](Invoke-Git -Repo $script:Repo -GitArgs @('add', 'Tests/Install-TestDependencies.ps1'))
+        (Invoke-Git -Repo $script:Repo -GitArgs @('commit', '-q', '--no-verify', '-m', 'deps')).Code | Should -Be 0
+        # Staged for deletion, with the working copy kept: the commit has no pin file.
+        (Invoke-Git -Repo $script:Repo -GitArgs @('rm', '-q', '--cached', 'Tests/Install-TestDependencies.ps1')).Code | Should -Be 0
+        Write-RepoFile -Repo $script:Repo -Name 'Foo.ps1' -Bytes (ConvertTo-Bytes $script:GoodFormat)
+        [void](Invoke-Git -Repo $script:Repo -GitArgs @('add', 'Foo.ps1'))
+        $r = Invoke-Git -Repo $script:Repo -GitArgs @('commit', '-q', '-m', 'x')
+        $r.Code | Should -Not -Be 0
+        $r.Text | Should -Match 'Install-TestDependencies\.ps1 is missing'
     }
 
     It 'uses the staged analyzer settings, not an unstaged edit' {
