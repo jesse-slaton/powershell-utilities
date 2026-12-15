@@ -64,7 +64,8 @@ powershell-utilities/
 | `System` | `Get-LoadAvg`, `Get-OSArchitecture`, `Get-WMIActivityTrace`, `PSWindowsUpdateModule-Package`, `RemoveWSUSSettings`, `Reset-AclInheritance`, `ResetDisplay`, `UpdatePSModules` |
 | `Utilities` | `GPOAudit` |
 
-Read any script's help with `Get-Help ./Scripts/<Category>/<Name>.ps1 -Full`.
+Read any script's help with `Get-Help './Scripts/<Category>/<Name>.ps1' -Full` (quote the path:
+`DSQuery Shortcut.ps1` has a space in its name).
 
 ## Modules
 
@@ -159,8 +160,9 @@ Some scripts depend on external repositories. See `EXTERNAL_REPOS.txt` for:
 1. Follow the [PowerShell coding standard](./STANDARDS.md), including approved PowerShell verbs (`Get-Verb`) for new script and function names
 2. Write tests for all new scripts
 3. Add comment-based help that meets the standard below
-4. Run the local gate before pushing: the Pester suite (it includes the analyzer and standards
-   checks) and `Tools/Test-ScriptPatterns.ps1`, as listed in `.gates.toml`
+4. Run the local gate before pushing, as listed in `.gates.toml`: the Pester suite (it includes
+   the analyzer and standards checks), `Tools/Test-ScriptPatterns.ps1`, and `actionlint` when a
+   workflow changes
 5. Create feature branches for changes
 6. Save PowerShell files (`.ps1`, `.psm1`, `.psd1`) as UTF-8. A BOM is allowed but not
    required. Never UTF-16: secret scanners cannot read it. `Tests/Encoding.Tests.ps1` fails on a
