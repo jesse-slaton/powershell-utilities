@@ -43,6 +43,11 @@ function Invoke-Wow64CimQuery {
 
         Returns every shadow copy, from 32-bit PowerShell on 64-bit Windows.
 
+    .EXAMPLE
+        Invoke-Wow64CimQuery -ClassName Win32_ShadowStorage | Select-Object Volume, MaxSpace
+
+        Returns the shadow storage associations from 32-bit PowerShell on 64-bit Windows.
+
     .NOTES
         Windows only. Runs on PowerShell 7.
     #>
@@ -83,6 +88,11 @@ function Get-ShadowCimInstance {
         Get-ShadowCimInstance -ClassName Win32_ShadowCopy
 
         Returns every shadow copy on the computer.
+
+    .EXAMPLE
+        Get-ShadowCimInstance -ClassName Win32_ShadowStorage
+
+        Returns every shadow storage association on the computer.
 
     .NOTES
         Windows only. Reading these classes normally requires administrator rights. Runs on

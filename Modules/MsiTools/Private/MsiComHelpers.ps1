@@ -85,7 +85,7 @@ function Close-MsiComObject {
 
     .DESCRIPTION
         Calls Marshal.ReleaseComObject so the underlying handle (for a Database, the open
-        .msi file) is freed immediately instead of at garbage collection. A $null input is
+        MSI file) is freed immediately instead of at garbage collection. A $null input is
         ignored, so callers can release objects that were never created. Any other value that
         is not a COM object is not released: it gets a non-terminating error naming its type.
         ReleaseComObject would throw on it, and callers release in finally blocks, where that
@@ -96,6 +96,16 @@ function Close-MsiComObject {
 
     .EXAMPLE
         Close-MsiComObject -InputObject $database
+
+        Releases the open Windows Installer database and its file handle.
+
+    .EXAMPLE
+        Close-MsiComObject -InputObject $null
+
+        Does nothing when no COM object was created.
+
+    .NOTES
+        Windows only (COM). Safe to call from a finally block.
     #>
     [CmdletBinding()]
     param(

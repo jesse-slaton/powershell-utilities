@@ -21,6 +21,11 @@ function Test-ChromeLegacyBackupZip {
 
         Returns $true for a zip made by the old script.
 
+    .EXAMPLE
+        Test-ChromeLegacyBackupZip -Path 'C:\Users\a\ChromeBackup\x.partial.zip'
+
+        Returns $false for a zip whose entries are not under ChromeProfileBackup.
+
     .NOTES
         Read-only. Internal to the ChromeProfile module; not exported.
     #>
@@ -72,6 +77,11 @@ function New-ChromeBackupZip {
 
         Zips the profile's contents to the zip root.
 
+    .EXAMPLE
+        New-ChromeBackupZip -SourcePath 'C:\Staging' -ZipPath 'C:\Backup\ChromeProfile.zip'
+
+        Zips the staging folder's contents to the final backup zip.
+
     .NOTES
         Internal to the ChromeProfile module; not exported.
     #>
@@ -119,6 +129,11 @@ function Expand-ChromeBackupZip {
         Expand-ChromeBackupZip -ZipPath 'C:\Backup\ChromeProfileBackup.zip' -DestinationPath 'C:\Staging'
 
         Extracts the zip into C:\Staging.
+
+    .EXAMPLE
+        Expand-ChromeBackupZip -ZipPath 'C:\Backup\ChromeProfile.zip' -DestinationPath 'C:\RestoreStaging'
+
+        Extracts the current-layout backup into a new restore staging folder.
 
     .NOTES
         Internal to the ChromeProfile module; not exported.
@@ -186,6 +201,11 @@ function Test-ChromeZipHasFile {
         Test-ChromeZipHasFile -Path 'C:\Backup\x.partial.zip'
 
         Returns $true when the zip has a file entry.
+
+    .EXAMPLE
+        Test-ChromeZipHasFile -Path 'C:\Backup\ChromeProfile.zip'
+
+        Returns $false for a zip that holds only empty folder entries.
 
     .NOTES
         Read-only. Internal to the ChromeProfile module; not exported.

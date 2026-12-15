@@ -73,6 +73,11 @@ function Resolve-ChromeFileSystemPath {
 
         Returns the absolute path of .\Backup.
 
+    .EXAMPLE
+        Resolve-ChromeFileSystemPath -Path 'Variable:\HOME' -Cmdlet $PSCmdlet
+
+        Throws because Variable:\ is not a file-system provider.
+
     .NOTES
         Internal to the ChromeProfile module; not exported.
     #>

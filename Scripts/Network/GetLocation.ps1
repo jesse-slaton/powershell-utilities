@@ -25,6 +25,11 @@
 
     Outputs the address, rounded coordinates and public IP of the computer.
 
+.EXAMPLE
+    .\GetLocation.ps1 -TimeoutSeconds 10
+
+    Waits at most 10 seconds for a position before stopping with an error.
+
 .NOTES
     Requires Windows 10 or later with location services on and allowed for desktop
     apps, and network access to ifconfig.me and nominatim.openstreetmap.org (the exact
