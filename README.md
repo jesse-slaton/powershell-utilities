@@ -79,7 +79,7 @@ Some commands also answer to an older name through an alias (for example `Colori
 | `Network` | `DisableNetBIOS` | Disables NetBIOS over TCP/IP on every IP-enabled adapter. |
 | `Network` | `EnableNTPClient` | Points the Windows Time service at time.windows.com with a 15-minute poll interval. |
 | `Network` | `EnableTimeZoneUpdate` | Turns on automatic time zone updates (the tzautoupdate service and location access). |
-| `Network` | `Find-WMIPigs` | Records five seconds of WMI activity, matches it to the calling processes, and writes CSV and JSON. |
+| `Network` | `Find-WMIPigs` | Records WMI activity for a set number of seconds (five by default), matches it to the calling processes, and writes CSV and JSON. |
 | `Network` | `Get-CrestronAPIData` | Reads account, device, group and status data from the Crestron XiO Cloud API. |
 | `Network` | `GetLocation` | Reports the computer's approximate address, coordinates and public IP address. |
 | `Network` | `GetTZConfiguration` | Reports the automatic time zone and NTP settings. |

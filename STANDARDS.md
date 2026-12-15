@@ -329,9 +329,9 @@ How it is checked:
   `Tests/Test-PowerShellStandards.ps1` fails on any item outside `Tests/**` graded below Complete.
   The baseline has no comment-based help entries, so every item must be Complete (#156).
   Functions nested inside another function are reported as ungraded nested helpers and also fail
-  the check; the three existing ones in `Scripts/Network/Find-WMIPigs.ps1` are listed in
-  `Tests/NestedHelpersBaseline.psd1` as `EnclosingFunction/NestedFunction` entries (#265). An
-  entry that matches no helper is reported as stale and fails the check.
+  the check; any that predate it are listed in `Tests/NestedHelpersBaseline.psd1` as
+  `EnclosingFunction/NestedFunction` entries (#265). An entry that matches no helper is
+  reported as stale and fails the check.
 
 ## 9. Strict mode
 

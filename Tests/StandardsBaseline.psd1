@@ -432,15 +432,6 @@
         'MissingStrictMode' = 1
         'ScriptShouldProcess' = 1
     }
-    'Scripts/Network/Find-WMIPigs.ps1' = @{
-        'KeywordCase' = 7
-        'LocalCasing' = 24
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-        'PSAvoidUsingEmptyCatchBlock' = 1
-        'PSAvoidUsingPositionalParameters' = 5
-        'ScriptShouldProcess' = 1
-    }
     'Scripts/Network/Get-CrestronAPIData.ps1' = @{
         'LocalCasing' = 5
         'MissingRequires' = 1
