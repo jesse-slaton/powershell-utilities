@@ -31,9 +31,11 @@ with `-Skip:(-not $script:onWindows)`, set in `BeforeDiscovery` as described in 
 `.gates.toml` at the repository root defines the local gate for the orchestrate gate-runner:
 the whole Pester suite (exits non-zero on any failed test), `typos` over the whole tree
 (`.typos.toml`), `markdownlint-cli2` over all Markdown (`**/*.[mM][dD]`, `.markdownlint-cli2.jsonc`),
-and `actionlint` over the workflows. Each step is skipped when its tool (`pwsh`, `typos`,
-`markdownlint-cli2` or `actionlint`) is not on `PATH`; CI always runs the spelling and Markdown
-checks at the versions in `.lint-tools.toml`.
+and `actionlint` over the workflows. The `pwsh`, `typos` and `actionlint` steps are skipped when
+their tool is not on `PATH`. The Markdown step runs the locked copy that
+`npm ci --prefix Tools/Lint` installs in `Tools/Lint/node_modules/.bin`, as CI does, and is skipped
+when that copy is missing; a global `markdownlint-cli2` is not used. CI always runs the spelling
+and Markdown checks at the versions in `.lint-tools.toml`.
 
 ### Coverage
 

@@ -147,7 +147,7 @@ The hook judges staged (index) content, not the working tree:
   `~/Developer/prose-tooling`) and only a local LanguageTool server (`PROSE_LINT_SERVER`, default
   `http://localhost:8081`); proxy variables are cleared for the client. CI always runs `typos`
   and `markdownlint-cli2` over the whole tree (job `text-check`), and the local gate runs them
-  too (skipped there when the tool is absent). The grammar check does not run in CI or the local
+  too (skipped there when the tool, or for Markdown the locked `Tools/Lint` install, is absent). The grammar check does not run in CI or the local
   gate.
 
 Install `typos` from <https://github.com/crate-ci/typos>, and the pinned `markdownlint-cli2` with
