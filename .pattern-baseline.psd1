@@ -68,9 +68,6 @@
         'literal-path' = 1
         'silentlycontinue-comment' = 1
     }
-    'Scripts/General/get-indexedItem.ps1' = @{
-        'silentlycontinue-comment' = 2
-    }
     'Scripts/Network/CheckDomainTrust.ps1' = @{
         'silentlycontinue-comment' = 1
     }
