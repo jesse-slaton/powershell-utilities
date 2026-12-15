@@ -121,7 +121,7 @@ function Get-HookFormatterSettings {
     <#
     .SYNOPSIS
         Returns the Invoke-Formatter settings: SettingsPath (the staged settings file from
-        New-StagedSettingsFile) when given, otherwise an inline table of the four layout rules.
+        Export-StagedSettingsFile) when given, otherwise an inline table of the four layout rules.
     #>
     [CmdletBinding()]
     param ([Parameter(Mandatory)][string]$RepoRoot, [string]$SettingsPath)
@@ -210,7 +210,7 @@ function Get-StagedConfigText {
     $null
 }
 
-function New-StagedSettingsFile {
+function Export-StagedSettingsFile {
     <#
     .SYNOPSIS
         Writes the staged PSScriptAnalyzerSettings.psd1 (see Get-StagedConfigText) to a new
@@ -537,5 +537,5 @@ function Invoke-StagedLintCheck {
 
 Export-ModuleMember -Function Get-HookBypassText, Invoke-GitRaw, Get-HookRepoRoot, Get-StagedPowerShellFile,
 Get-StagedBlobBytes, Get-PinnedScriptAnalyzerVersion, Import-PinnedScriptAnalyzer,
-Get-HookFormatterSettings, Get-StagedConfigText, New-StagedSettingsFile, ConvertFrom-HookBytes, Get-StagedChange, Get-LintPin, Find-HookTool,
+Get-HookFormatterSettings, Get-StagedConfigText, Export-StagedSettingsFile, ConvertFrom-HookBytes, Get-StagedChange, Get-LintPin, Find-HookTool,
 Invoke-HookTool, Invoke-StagedLintCheck, Get-BlobBytesBySha, Get-IndexEntrySha, Test-PathInHead, Resolve-HookPath, Get-LintToolPath, Test-LocalProseServer

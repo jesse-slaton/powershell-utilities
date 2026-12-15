@@ -46,7 +46,7 @@ try {
     Import-Module -Name $helpers -Force
     Import-PinnedScriptAnalyzer -RepoRoot $root
     # The staged settings, not the working-tree file: the hook checks the commit being made.
-    $stagedSettingsFile = New-StagedSettingsFile -RepoRoot $root
+    $stagedSettingsFile = Export-StagedSettingsFile -RepoRoot $root
     $settings = Get-HookFormatterSettings -RepoRoot $root -SettingsPath $stagedSettingsFile
     $analyzerSettings = $stagedSettingsFile
     $useAnalyzerSettings = [bool]$stagedSettingsFile
@@ -136,7 +136,7 @@ try {
             $changed = $false
             $stream = [System.IO.File]::Open($workPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
             try {
-                $currentWork = New-Object byte[] $stream.Length
+                $currentWork = [byte[]]::new($stream.Length)
                 $read = 0
                 while ($read -lt $currentWork.Length) {
                     $n = $stream.Read($currentWork, $read, $currentWork.Length - $read)
@@ -193,5 +193,7 @@ try {
     exit 1
 } finally {
     # Best-effort cleanup of the staged settings copy; a leftover temp file must not fail the hook.
-    if ($stagedSettingsFile) { Remove-Item -LiteralPath $stagedSettingsFile -Force -ErrorAction SilentlyContinue }
+    if ($stagedSettingsFile) {
+        try { [System.IO.File]::Delete($stagedSettingsFile) } catch { Write-HookError "pre-commit: could not delete $stagedSettingsFile ($($_.Exception.Message))" }
+    }
 }
