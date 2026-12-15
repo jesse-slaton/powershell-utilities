@@ -353,8 +353,7 @@
         'MissingStrictMode' = 1
         'SilentPreference' = 1
     }
-    'Scripts/General/get-indexedItem.ps1' = @{
-        'FileName' = 1
+    'Scripts/General/Get-IndexedItem.ps1' = @{
         'KeywordCase' = 3
         'LocalCasing' = 26
         'MissingParamBlock' = 1
@@ -362,7 +361,6 @@
         'MissingStrictMode' = 1
         'ParameterCasing' = 4
         'ParameterShadow' = 1
-        'SilentPreference' = 2
     }
     'Scripts/General/Get-ServiceNowUserList.ps1' = @{
         'LocalCasing' = 4

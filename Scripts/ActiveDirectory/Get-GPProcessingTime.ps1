@@ -1,16 +1,16 @@
 ﻿#Requires -Version 7.0
 
-function Get-GPProcessingtime {
+function Get-GPProcessingTime {
     <#
 .Synopsis
    Get Group Policy Processing time from the Group Policy event log on local and remote computers
 .DESCRIPTION
-   The Get-GPProcessingtime cmdlet gets Group Policy processing time for the user and computer related
+   The Get-GPProcessingTime cmdlet gets Group Policy processing time for the user and computer related
    Group Policies that are processed on the specified computer(s).
 
    The last user and computer Group Policy processing event is used.
 .EXAMPLE
-   Get-GPProcessingtime -Computer TestClient1,TestClient2,TestClient3
+   Get-GPProcessingTime -Computer TestClient1,TestClient2,TestClient3
 
    Lists additional details of the Group Policy processing duration information
 
@@ -21,7 +21,7 @@ function Get-GPProcessingtime {
     CORP\TestClient3$               12                                  49
 
 .EXAMPLE
-    Get-GPProcessingtime -Computer TestClient1 -ShowDetails
+    Get-GPProcessingTime -Computer TestClient1 -ShowDetails
 
     Cmp_ID                         : 8004
     Cmp_EventTypeDescription       : Successful computer manual refresh event
