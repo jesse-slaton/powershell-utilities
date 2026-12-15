@@ -1,0 +1,2 @@
+# Throwaway probe for #208: an invented credential that the gitleaks check must reject. Do not merge.
+Server=db01;User Id=svc_probe;Password=Probe208NotReal;
