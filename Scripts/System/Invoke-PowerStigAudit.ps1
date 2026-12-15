@@ -9,12 +9,17 @@
     DSC configuration to a unique temp folder, and tests the computer with
     Test-DscConfiguration -ReferenceConfiguration. It never calls Start-DscConfiguration and changes
     no settings. The shared contract JSON is UTF-8 without a BOM; an optional STIG Viewer checklist
-    is created with New-StigCheckList. Manual rules are Manual, missing results NotRead, and nothing
-    unread is Passed. Supports Windows 10, Windows 11, and Server 2016 through 2025; refuses others.
+    is created with New-StigCheckList, and each automated rule's checklist status is then set from
+    the report's result. Manual rules are Manual, missing results NotRead, and nothing unread is
+    Passed. A rule PowerSTIG skips because its organizational value is empty is NotRead. On a
+    domain-joined computer the domain and forest names are passed to PowerSTIG so user-rights rules
+    include the domain groups. Supports Windows 10, Windows 11, and Server 2016 through 2025;
+    refuses others.
 .PARAMETER OutputPath
     Path of the shared contract JSON report file.
 .PARAMETER ChecklistPath
-    Optional path of a STIG Viewer .ckl checklist to create with New-StigCheckList.
+    Optional path of a STIG Viewer .ckl checklist to create with New-StigCheckList. Must differ from
+    OutputPath.
 .EXAMPLE
     .\Invoke-PowerStigAudit.ps1 -OutputPath C:\Temp\stig-audit.json
     Audits the local computer and writes the JSON report.
@@ -54,7 +59,7 @@ function Get-StigRequiredModule {
 function Get-StigAuditOperatingSystem {
     $os = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
     $system = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop
-    return [pscustomobject]@{ Caption = [string]$os.Caption; Version = [string]$os.Version; BuildNumber = [int]$os.BuildNumber; ProductType = [int]$os.ProductType; OperatingSystemSKU = [int]$os.OperatingSystemSKU; CSName = [string]$os.CSName; DomainRole = [int]$system.DomainRole }
+    return [pscustomobject]@{ Caption = [string]$os.Caption; Version = [string]$os.Version; BuildNumber = [int]$os.BuildNumber; ProductType = [int]$os.ProductType; OperatingSystemSKU = [int]$os.OperatingSystemSKU; CSName = [string]$os.CSName; DomainRole = [int]$system.DomainRole; PartOfDomain = [bool]$system.PartOfDomain; Domain = [string]$system.Domain }
 }
 function Resolve-StigAuditTarget {
     param([string]$Caption, [string]$Version, [int]$BuildNumber, [int]$ProductType, [int]$DomainRole, [int]$OperatingSystemSKU = 0)
@@ -189,8 +194,15 @@ function Get-StigDefinition {
             if ($null -ne $duplicateNode -and $duplicateNode.InnerText) { $duplicateOf = $duplicateNode.InnerText.Trim() }
             $isManual = $isManualType -or $ruleNode.GetAttribute('dscresource') -eq 'None'
             if ($isManual) { $manualBases[$baseId] = $true }
+            # PowerSTIG 4.30.0 turns a rule whose required organizational value is empty into a [Skip]
+            # Script resource whose test always returns true, so its result says nothing.
+            $isSkipped = $false
+            $orgRequiredNode = $ruleNode.SelectSingleNode('OrganizationValueRequired')
+            if (-not $isManual -and $null -ne $orgRequiredNode -and $orgRequiredNode.InnerText.Trim() -eq 'True' -and $orgDefaults.ContainsKey($ruleId)) {
+                $isSkipped = @($orgDefaults[$ruleId].GetEnumerator() | Where-Object { $_.Key -ne 'id' -and -not $_.Value }).Count -gt 0
+            }
             if (-not $rulesByBase.ContainsKey($baseId)) { $rulesByBase[$baseId] = @() }
-            $rulesByBase[$baseId] += [pscustomobject]@{ RuleId = $ruleId; Container = $container.LocalName; RuleNode = $ruleNode; DuplicateOf = $duplicateOf; IsManual = $isManual; Severity = [string]$ruleNode.GetAttribute('severity') }
+            $rulesByBase[$baseId] += [pscustomobject]@{ RuleId = $ruleId; Container = $container.LocalName; RuleNode = $ruleNode; DuplicateOf = $duplicateOf; IsManual = $isManual; IsSkipped = $isSkipped; Severity = [string]$ruleNode.GetAttribute('severity') }
         }
     }
     $rules = @()
@@ -204,15 +216,16 @@ function Get-StigDefinition {
         $severity = switch ($severityRaw.ToLowerInvariant()) {
             'high' { 'High' }; 'medium' { 'Medium' }; 'low' { 'Low' }; default { 'Unknown' }
         }
-        $subRuleIds = @(); $duplicateOf = ''
+        $subRuleIds = @(); $skippedSubRuleIds = @(); $duplicateOf = ''
         if (-not $isManual) {
             $subRuleIds = @($entries | Where-Object { -not $_.DuplicateOf } | ForEach-Object { $_.RuleId })
+            $skippedSubRuleIds = @($entries | Where-Object { -not $_.DuplicateOf -and $_.IsSkipped } | ForEach-Object { $_.RuleId })
             $duplicateEntry = @($entries | Where-Object { $_.DuplicateOf } | Select-Object -First 1)
             if ($duplicateEntry.Count -gt 0) { $duplicateOf = [string]$duplicateEntry[0].DuplicateOf }
         }
         $recommended = ''
         if (-not $isManual) { $recommended = Get-StigRecommendedValue -Entry $entries -OrgDefaults $orgDefaults }
-        $rules += [pscustomobject]@{ Id = $groupId; Name = [string]$xccdfNames[$groupId]; Severity = $severity; IsManual = $isManual; SubRuleIds = $subRuleIds; DuplicateOf = $duplicateOf; RecommendedValue = $recommended }
+        $rules += [pscustomobject]@{ Id = $groupId; Name = [string]$xccdfNames[$groupId]; Severity = $severity; IsManual = $isManual; SubRuleIds = $subRuleIds; SkippedSubRuleIds = $skippedSubRuleIds; DuplicateOf = $duplicateOf; RecommendedValue = $recommended }
     }
     return [pscustomobject]@{ Benchmark = $Target.Benchmark; BenchmarkVersion = ConvertTo-StigBenchmarkVersion -FullVersion ([string]$root.GetAttribute('fullversion')); ReleaseInfo = [string]$root.GetAttribute('releaseinfo'); StigTitle = [string]$root.GetAttribute('title'); XccdfPath = $xccdfPath; Rules = @($rules) }
 }
@@ -246,11 +259,15 @@ function ConvertFrom-StigDscResult {
         if ($rule.IsManual -or $rule.DuplicateOf) { continue }
         $result = 'NotRead'
         $expected = @($rule.SubRuleIds)
+        $skipped = @()
+        if ($rule.PSObject.Properties['SkippedSubRuleIds']) { $skipped = @($rule.SkippedSubRuleIds) }
         if ($expected.Count -gt 0) {
             $failed = $false; $allPassed = $true
             foreach ($subId in $expected) {
-                if ($states.ContainsKey($subId) -and $states[$subId] -eq 'Failed') { $failed = $true }
-                if (-not ($states.ContainsKey($subId) -and $states[$subId] -eq 'Passed')) { $allPassed = $false }
+                $state = ''
+                if ($states.ContainsKey($subId) -and $skipped -notcontains $subId) { $state = $states[$subId] }
+                if ($state -eq 'Failed') { $failed = $true }
+                if ($state -ne 'Passed') { $allPassed = $false }
             }
             if ($failed) { $result = 'Failed' } elseif ($allPassed) { $result = 'Passed' }
         }
@@ -266,20 +283,38 @@ function ConvertFrom-StigDscResult {
     }
     return $results
 }
+function Get-StigAuditForestName {
+    return [System.DirectoryServices.ActiveDirectory.Domain]::GetComputerDomain().Forest.Name
+}
+function Resolve-StigAuditDomain {
+    param([bool]$PartOfDomain, [string]$Domain)
+    if (-not $PartOfDomain -or -not $Domain) { return [pscustomobject]@{ DomainName = ''; ForestName = '' } }
+    $forest = ''
+    try { $forest = [string](Get-StigAuditForestName) } catch { $forest = '' }
+    if (-not $forest) {
+        Write-Warning "Could not read the forest of domain '$Domain'; using the domain name as the forest name."
+        $forest = $Domain
+    }
+    return [pscustomobject]@{ DomainName = $Domain; ForestName = $forest }
+}
 function Get-StigConfigurationText {
-    param($Target, [string]$StigVersion, [string]$PowerStigVersion = '4.30.0')
+    param($Target, [string]$StigVersion, [string]$PowerStigVersion = '4.30.0', [string]$DomainName = '', [string]$ForestName = '')
     $osRoleLine = ''
     if ($Target.Technology -eq 'WindowsServer') { $osRoleLine = "            OsRole = '$($Target.OsRole)'`n" }
-    return "configuration StigAuditConfiguration`n{`n    Import-DscResource -ModuleName PowerSTIG -ModuleVersion $PowerStigVersion`n    Node localhost`n    {`n        $($Target.Technology) Baseline`n        {`n            OsVersion = '$($Target.OsVersion)'`n$osRoleLine            StigVersion = '$StigVersion'`n        }`n    }`n}`n"
+    $domainLines = ''
+    if ($DomainName -and $ForestName) {
+        $domainLines = "            DomainName = '{0}'`n            ForestName = '{1}'`n" -f ($DomainName -replace "'", "''"), ($ForestName -replace "'", "''")
+    }
+    return "configuration StigAuditConfiguration`n{`n    Import-DscResource -ModuleName PowerSTIG -ModuleVersion $PowerStigVersion`n    Node localhost`n    {`n        $($Target.Technology) Baseline`n        {`n            OsVersion = '$($Target.OsVersion)'`n$osRoleLine            StigVersion = '$StigVersion'`n$domainLines        }`n    }`n}`n"
 }
 function Invoke-StigMofCompile {
-    param($Target, [string]$StigVersion)
+    param($Target, [string]$StigVersion, [string]$DomainName = '', [string]$ForestName = '')
     $tempDirectory = Join-Path -Path $env:TEMP -ChildPath ('StigAudit-' + [guid]::NewGuid().ToString('N'))
     $configFile = Join-Path -Path $tempDirectory -ChildPath 'StigAuditConfiguration.ps1'
     $utf8NoBom = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false
     try {
         $null = New-Item -ItemType Directory -Path $tempDirectory -Force -ErrorAction Stop
-        [System.IO.File]::WriteAllText($configFile, (Get-StigConfigurationText -Target $Target -StigVersion $StigVersion), $utf8NoBom)
+        [System.IO.File]::WriteAllText($configFile, (Get-StigConfigurationText -Target $Target -StigVersion $StigVersion -DomainName $DomainName -ForestName $ForestName), $utf8NoBom)
         . $configFile
         $null = StigAuditConfiguration -OutputPath $tempDirectory
         $mofPath = Join-Path -Path $tempDirectory -ChildPath 'localhost.mof'
@@ -296,6 +331,37 @@ function Save-StigAuditReport {
     $utf8NoBom = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false
     [System.IO.File]::WriteAllText($Path, $json, $utf8NoBom)
 }
+function Clear-StigChecklistCache {
+    # PowerSTIG 4.30.0 caches the first DSC result in $script:allResources and reuses it for every
+    # later checklist in the session; re-importing the module does not reset it.
+    foreach ($module in @(Get-Module -Name PowerSTIG)) { & $module { $script:allResources = $null } }
+}
+function Update-StigChecklistStatus {
+    param([string]$Path, [object[]]$Results)
+    # PowerSTIG marks a split rule NotAFinding when any one part passes; set each automated rule's
+    # status from the report's result, which requires every part to pass.
+    $statusMap = @{ Passed = 'NotAFinding'; Failed = 'Open'; NotRead = 'Not_Reviewed' }
+    $byId = @{}
+    foreach ($result in @($Results)) { if ($statusMap.ContainsKey([string]$result.Result)) { $byId[[string]$result.Id] = [string]$result.Result } }
+    $checklist = New-Object -TypeName System.Xml.XmlDocument
+    $checklist.PreserveWhitespace = $true
+    $checklist.Load($Path)
+    foreach ($vuln in @($checklist.SelectNodes('//VULN'))) {
+        $vulnNum = $vuln.SelectSingleNode("STIG_DATA[VULN_ATTRIBUTE='Vuln_Num']/ATTRIBUTE_DATA")
+        $statusNode = $vuln.SelectSingleNode('STATUS')
+        if ($null -eq $vulnNum -or $null -eq $statusNode -or -not $byId.ContainsKey($vulnNum.InnerText.Trim())) { continue }
+        $result = $byId[$vulnNum.InnerText.Trim()]
+        $status = $statusMap[$result]
+        if ($statusNode.InnerText -ceq $status) { continue }
+        $commentsNode = $vuln.SelectSingleNode('COMMENTS')
+        if ($null -ne $commentsNode) { $commentsNode.InnerText = "Status set from the audit report result $result; PowerSTIG reported $($statusNode.InnerText)." }
+        $statusNode.InnerText = $status
+    }
+    $settings = New-Object -TypeName System.Xml.XmlWriterSettings
+    $settings.Encoding = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false
+    $writer = [System.Xml.XmlWriter]::Create($Path, $settings)
+    try { $checklist.Save($writer) } finally { $writer.Dispose() }
+}
 function Invoke-StigAudit {
     param([string]$OutputPath, [string]$ChecklistPath)
     Test-StigAuditHost
@@ -308,6 +374,7 @@ function Invoke-StigAudit {
         $resolvedChecklist = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ChecklistPath)
         $checklistParent = Split-Path -Parent $resolvedChecklist
         if (-not (Test-Path -LiteralPath $checklistParent -PathType Container)) { throw "Checklist folder was not found: $checklistParent" }
+        if ([string]::Equals($resolvedOutput, $resolvedChecklist, [System.StringComparison]::OrdinalIgnoreCase)) { throw "ChecklistPath must differ from OutputPath: $resolvedChecklist" }
     }
     $missing = @(Get-StigMissingPrerequisite)
     if ($missing.Count -gt 0) { throw ('Cannot run the PowerSTIG audit. Missing: ' + ($missing -join '; ')) }
@@ -317,7 +384,8 @@ function Invoke-StigAudit {
     $stigVersion = Select-StigRelease -Technology $target.Technology -OsVersion $target.OsVersion -OsRole $target.OsRole
     $definition = Get-StigDefinition -ModuleBase $moduleBase -Target $target -StigVersion $stigVersion
     $startedUtc = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
-    $compile = Invoke-StigMofCompile -Target $target -StigVersion $stigVersion
+    $domain = Resolve-StigAuditDomain -PartOfDomain $hostInfo.PartOfDomain -Domain $hostInfo.Domain
+    $compile = Invoke-StigMofCompile -Target $target -StigVersion $stigVersion -DomainName $domain.DomainName -ForestName $domain.ForestName
     try {
         $dscResult = Test-DscConfiguration -ReferenceConfiguration $compile.MofPath -ErrorAction Stop
         $results = @(ConvertFrom-StigDscResult -DscResult $dscResult -Definition $definition)
@@ -330,7 +398,11 @@ function Invoke-StigAudit {
         }
         Write-Verbose ('STIG: {0} {1}; {2}' -f $definition.StigTitle, $definition.BenchmarkVersion, $definition.ReleaseInfo)
         Save-StigAuditReport -Report $report -Path $resolvedOutput
-        if ($resolvedChecklist) { New-StigCheckList -DscResults $dscResult -XccdfPath $definition.XccdfPath -OutputPath $resolvedChecklist -ErrorAction Stop }
+        if ($resolvedChecklist) {
+            Clear-StigChecklistCache
+            New-StigCheckList -DscResults $dscResult -XccdfPath $definition.XccdfPath -OutputPath $resolvedChecklist -ErrorAction Stop
+            Update-StigChecklistStatus -Path $resolvedChecklist -Results $results
+        }
         return $report
     } finally {
         if (Test-Path -LiteralPath $compile.TempDirectory) { Remove-Item -LiteralPath $compile.TempDirectory -Recurse -Force -ErrorAction Continue }

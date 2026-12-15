@@ -160,9 +160,9 @@ Describe 'Get-StigDefinition' {
         $archiveDir = Join-Path -Path (Join-Path -Path (Join-Path -Path $script:ModuleBase -ChildPath 'StigData') -ChildPath 'Archive') -ChildPath 'Windows.Client'
         $null = New-Item -ItemType Directory -Path $processedDir, $archiveDir -Force
         $utf8 = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false
-        $processed = '<DISASTIG fullversion="2.7" releaseinfo="Release: 7 Benchmark Date: 01 Apr 2026 3.5.2 1.10.0" title="Microsoft Windows 11 Security Technical Implementation Guide" filename="U_MS_Windows_11_STIG_V2R7_Manual-xccdf.xml"><RegistryRule><Rule id="V-100.a" severity="high" dscresource="RegistryPolicyFile"><Ensure>Present</Ensure><Key>HKLM\Software\Test</Key><ValueData>1</ValueData><ValueName>TestValue</ValueName><ValueType>Dword</ValueType><OrganizationValueRequired>False</OrganizationValueRequired><DuplicateOf /></Rule><Rule id="V-100.b" severity="high" dscresource="RegistryPolicyFile"><Ensure>Present</Ensure><Key>HKLM\Software\Test</Key><ValueData>2</ValueData><ValueName>SecondValue</ValueName><ValueType>Dword</ValueType><OrganizationValueRequired>False</OrganizationValueRequired><DuplicateOf /></Rule></RegistryRule><AccountPolicyRule><Rule id="V-300" severity="medium" dscresource="AccountPolicy"><PolicyName>Lockout</PolicyName><PolicyValue></PolicyValue><OrganizationValueRequired>True</OrganizationValueRequired><DuplicateOf /></Rule></AccountPolicyRule><ManualRule><Rule id="V-200" severity="medium" dscresource="None"><DuplicateOf /></Rule></ManualRule><DocumentRule><Rule id="V-201" severity="low" dscresource="None"><DuplicateOf /></Rule></DocumentRule></DISASTIG>'
-        $orgDefault = '<OrganizationalSettings fullversion="2.7"><OrganizationalSetting id="V-300" PolicyValue="15" /></OrganizationalSettings>'
-        $xccdf = '<Benchmark xmlns="http://checklists.nist.gov/xccdf/1.1" id="Microsoft_Windows_11_STIG"><Group id="V-100"><title>SRG-OS-1</title><Rule id="SV-100r1_rule" severity="high"><title>Automated rule one</title></Rule></Group><Group id="V-200"><title>SRG-OS-2</title><Rule id="SV-200r1_rule" severity="medium"><title>Manual rule two</title></Rule></Group><Group id="V-201"><title>SRG-OS-3</title><Rule id="SV-201r1_rule" severity="low"><title>Document rule three</title></Rule></Group><Group id="V-300"><title>SRG-OS-4</title><Rule id="SV-300r1_rule" severity="medium"><title>Organizational rule four</title></Rule></Group></Benchmark>'
+        $processed = '<DISASTIG fullversion="2.7" releaseinfo="Release: 7 Benchmark Date: 01 Apr 2026 3.5.2 1.10.0" title="Microsoft Windows 11 Security Technical Implementation Guide" filename="U_MS_Windows_11_STIG_V2R7_Manual-xccdf.xml"><RegistryRule><Rule id="V-100.a" severity="high" dscresource="RegistryPolicyFile"><Ensure>Present</Ensure><Key>HKLM\Software\Test</Key><ValueData>1</ValueData><ValueName>TestValue</ValueName><ValueType>Dword</ValueType><OrganizationValueRequired>False</OrganizationValueRequired><DuplicateOf /></Rule><Rule id="V-100.b" severity="high" dscresource="RegistryPolicyFile"><Ensure>Present</Ensure><Key>HKLM\Software\Test</Key><ValueData>2</ValueData><ValueName>SecondValue</ValueName><ValueType>Dword</ValueType><OrganizationValueRequired>False</OrganizationValueRequired><DuplicateOf /></Rule></RegistryRule><AccountPolicyRule><Rule id="V-300" severity="medium" dscresource="AccountPolicy"><PolicyName>Lockout</PolicyName><PolicyValue></PolicyValue><OrganizationValueRequired>True</OrganizationValueRequired><DuplicateOf /></Rule></AccountPolicyRule><RootCertificateRule><Rule id="V-301.a" severity="medium" dscresource="RootCertificate"><Location></Location><Thumbprint>AAAA</Thumbprint><OrganizationValueRequired>True</OrganizationValueRequired><DuplicateOf /></Rule><Rule id="V-301.b" severity="medium" dscresource="RootCertificate"><Location>Cert:\LocalMachine\Root</Location><Thumbprint>BBBB</Thumbprint><OrganizationValueRequired>False</OrganizationValueRequired><DuplicateOf /></Rule></RootCertificateRule><ManualRule><Rule id="V-200" severity="medium" dscresource="None"><DuplicateOf /></Rule></ManualRule><DocumentRule><Rule id="V-201" severity="low" dscresource="None"><DuplicateOf /></Rule></DocumentRule></DISASTIG>'
+        $orgDefault = '<OrganizationalSettings fullversion="2.7"><OrganizationalSetting id="V-300" PolicyValue="15" /><OrganizationalSetting id="V-301.a" Location="" /></OrganizationalSettings>'
+        $xccdf = '<Benchmark xmlns="http://checklists.nist.gov/xccdf/1.1" id="Microsoft_Windows_11_STIG"><Group id="V-100"><title>SRG-OS-1</title><Rule id="SV-100r1_rule" severity="high"><title>Automated rule one</title></Rule></Group><Group id="V-200"><title>SRG-OS-2</title><Rule id="SV-200r1_rule" severity="medium"><title>Manual rule two</title></Rule></Group><Group id="V-201"><title>SRG-OS-3</title><Rule id="SV-201r1_rule" severity="low"><title>Document rule three</title></Rule></Group><Group id="V-300"><title>SRG-OS-4</title><Rule id="SV-300r1_rule" severity="medium"><title>Organizational rule four</title></Rule></Group><Group id="V-301"><title>SRG-OS-5</title><Rule id="SV-301r1_rule" severity="medium"><title>Root certificate rule five</title></Rule></Group></Benchmark>'
         [System.IO.File]::WriteAllText((Join-Path -Path $processedDir -ChildPath 'WindowsClient-11-2.7.xml'), $processed, $utf8)
         [System.IO.File]::WriteAllText((Join-Path -Path $processedDir -ChildPath 'WindowsClient-11-2.7.org.default.xml'), $orgDefault, $utf8)
         [System.IO.File]::WriteAllText((Join-Path -Path $archiveDir -ChildPath 'U_MS_Windows_11_STIG_V2R7_Manual-xccdf.xml'), $xccdf, $utf8)
@@ -177,7 +177,7 @@ Describe 'Get-StigDefinition' {
     }
     It 'reads human names, severity, manual rules, sub-rules and recommended values' {
         $rules = @($script:Definition.Rules)
-        $rules.Count | Should -Be 4
+        $rules.Count | Should -Be 5
         $split = $rules | Where-Object { $_.Id -eq 'V-100' }
         $split.Name | Should -Be 'Automated rule one'
         $split.Severity | Should -Be 'High'
@@ -188,6 +188,13 @@ Describe 'Get-StigDefinition' {
         ($rules | Where-Object { $_.Id -eq 'V-200' }).RecommendedValue | Should -Be ''
         ($rules | Where-Object { $_.Id -eq 'V-201' }).IsManual | Should -BeTrue
         ($rules | Where-Object { $_.Id -eq 'V-201' }).Severity | Should -Be 'Low'
+    }
+    It 'marks a sub-rule whose required organizational value is empty as skipped, and only that one' {
+        $rules = @($script:Definition.Rules)
+        @(($rules | Where-Object { $_.Id -eq 'V-301' }).SkippedSubRuleIds) | Should -Be @('V-301.a')
+        @(($rules | Where-Object { $_.Id -eq 'V-301' }).SubRuleIds) | Should -Be @('V-301.a', 'V-301.b')
+        @(($rules | Where-Object { $_.Id -eq 'V-300' }).SkippedSubRuleIds).Count | Should -Be 0
+        @(($rules | Where-Object { $_.Id -eq 'V-100' }).SkippedSubRuleIds).Count | Should -Be 0
     }
     It 'turns fullversion into V<version>R<release> without dropping a trailing zero' {
         ConvertTo-StigBenchmarkVersion -FullVersion '2.7' | Should -Be 'V2R7'
@@ -255,6 +262,29 @@ Describe 'ConvertFrom-StigDscResult' {
             ($results | Where-Object { $_.Id -eq 'V-200' }).Result | Should -Be 'Manual'
         }
     }
+    It 'reports a skipped placeholder as NotRead even though its always-true test passes, and still fails on a failing sibling' {
+        $definition = [pscustomobject]@{
+            Benchmark = 'Windows 11 STIG'; BenchmarkVersion = 'V2R7'
+            Rules = @(
+                [pscustomobject]@{ Id = 'V-301'; Name = 'Skipped single'; Severity = 'Medium'; IsManual = $false; SubRuleIds = @('V-301'); SkippedSubRuleIds = @('V-301'); DuplicateOf = ''; RecommendedValue = '' }
+                [pscustomobject]@{ Id = 'V-302'; Name = 'Skipped part, passing part'; Severity = 'Medium'; IsManual = $false; SubRuleIds = @('V-302.a', 'V-302.b'); SkippedSubRuleIds = @('V-302.a'); DuplicateOf = ''; RecommendedValue = '' }
+                [pscustomobject]@{ Id = 'V-303'; Name = 'Skipped part, failing part'; Severity = 'Medium'; IsManual = $false; SubRuleIds = @('V-303.a', 'V-303.b'); SkippedSubRuleIds = @('V-303.a'); DuplicateOf = ''; RecommendedValue = '' }
+            )
+        }
+        $dscResult = [pscustomobject]@{
+            ResourcesInDesiredState = @(
+                [pscustomobject]@{ ResourceId = '[Script][V-301][medium][SRG]::[WindowsClient]Baseline' }
+                [pscustomobject]@{ ResourceId = '[Script][V-302.a][medium][SRG]::[WindowsClient]Baseline' }
+                [pscustomobject]@{ ResourceId = '[RootCertificate][V-302.b][medium][SRG]::[WindowsClient]Baseline' }
+                [pscustomobject]@{ ResourceId = '[Script][V-303.a][medium][SRG]::[WindowsClient]Baseline' }
+            )
+            ResourcesNotInDesiredState = @([pscustomobject]@{ ResourceId = '[RootCertificate][V-303.b][medium][SRG]::[WindowsClient]Baseline' })
+        }
+        $results = @(ConvertFrom-StigDscResult -DscResult $dscResult -Definition $definition)
+        ($results | Where-Object { $_.Id -eq 'V-301' }).Result | Should -Be 'NotRead'
+        ($results | Where-Object { $_.Id -eq 'V-302' }).Result | Should -Be 'NotRead'
+        ($results | Where-Object { $_.Id -eq 'V-303' }).Result | Should -Be 'Failed'
+    }
     It 'makes a duplicate rule inherit the original rule result, Failed and Passed' {
         $definition = [pscustomobject]@{
             Benchmark = 'Windows 11 STIG'; BenchmarkVersion = 'V2R7'
@@ -272,7 +302,37 @@ Describe 'ConvertFrom-StigDscResult' {
     }
 }
 
+Describe 'Resolve-StigAuditDomain' {
+    It 'returns no domain or forest for a workgroup computer and never looks up a forest' {
+        Mock Get-StigAuditForestName { throw 'must not be called' }
+        $domain = Resolve-StigAuditDomain -PartOfDomain $false -Domain 'WORKGROUP'
+        $domain.DomainName | Should -Be ''
+        $domain.ForestName | Should -Be ''
+        Should -Invoke Get-StigAuditForestName -Times 0 -Exactly
+    }
+    It 'returns the domain and its forest for a joined computer' {
+        Mock Get-StigAuditForestName { 'corp.example' }
+        $domain = Resolve-StigAuditDomain -PartOfDomain $true -Domain 'child.corp.example'
+        $domain.DomainName | Should -Be 'child.corp.example'
+        $domain.ForestName | Should -Be 'corp.example'
+    }
+    It 'warns and uses the domain as the forest when the forest cannot be read' {
+        Mock Get-StigAuditForestName { throw 'no domain controller' }
+        Mock Write-Warning { }
+        $domain = Resolve-StigAuditDomain -PartOfDomain $true -Domain 'corp.example'
+        $domain.ForestName | Should -Be 'corp.example'
+        Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -like '*forest*corp.example*' }
+    }
+}
+
 Describe 'Get-StigConfigurationText' {
+    It 'passes DomainName and ForestName only when both are given' {
+        $client = [pscustomobject]@{ Technology = 'WindowsClient'; OsVersion = '11'; OsRole = '' }
+        $joined = Get-StigConfigurationText -Target $client -StigVersion '2.7' -DomainName 'corp.example' -ForestName 'corp.example'
+        $joined | Should -Match "DomainName = 'corp\.example'"
+        $joined | Should -Match "ForestName = 'corp\.example'"
+        Get-StigConfigurationText -Target $client -StigVersion '2.7' | Should -Not -Match 'DomainName|ForestName'
+    }
     It 'generates client and server configurations with the pinned versions and no apply call' {
         $client = [pscustomobject]@{ Technology = 'WindowsClient'; OsVersion = '11'; OsRole = '' }
         $text = Get-StigConfigurationText -Target $client -StigVersion '2.7'
@@ -323,7 +383,7 @@ Describe 'Invoke-StigAudit' {
         Mock Get-StigMissingPrerequisite { @() }
         Mock Import-Module { }
         Mock Get-StigPowerStigModuleBase { 'C:\ProgramFiles\PowerShell\Modules\PowerSTIG\4.30.0' }
-        Mock Get-StigAuditOperatingSystem { [pscustomobject]@{ Caption = 'Microsoft Windows 11 Enterprise'; Version = '10.0.26100'; BuildNumber = 26100; ProductType = 1; OperatingSystemSKU = 48; CSName = 'HOST01'; DomainRole = 1 } }
+        Mock Get-StigAuditOperatingSystem { [pscustomobject]@{ Caption = 'Microsoft Windows 11 Enterprise'; Version = '10.0.26100'; BuildNumber = 26100; ProductType = 1; OperatingSystemSKU = 48; CSName = 'HOST01'; DomainRole = 1; PartOfDomain = $false; Domain = 'WORKGROUP' } }
         Mock Select-StigRelease { '2.7' }
         Mock Get-StigDefinition { [pscustomobject]@{ Benchmark = $script:Rules.Benchmark; BenchmarkVersion = $script:Rules.BenchmarkVersion; ReleaseInfo = 'Release: 7 Benchmark Date: 01 Apr 2026 3.5.2 1.10.0'; StigTitle = 'Microsoft Windows 11 Security Technical Implementation Guide'; XccdfPath = $script:XccdfPath; Rules = $script:Rules.Rules } }
         Mock Invoke-StigMofCompile { [pscustomobject]@{ MofPath = $script:MofPath; TempDirectory = $script:TempDirectory } }
@@ -339,6 +399,7 @@ Describe 'Invoke-StigAudit' {
         }
         Mock Start-DscConfiguration { throw 'Start-DscConfiguration must not be called.' }
         Mock New-StigCheckList { }
+        Mock Update-StigChecklistStatus { }
     }
     It 'tests the reference configuration, cleans the temp folder and never calls Start-DscConfiguration' {
         $report = Invoke-StigAudit -OutputPath (Join-Path -Path $TestDrive -ChildPath 'report-no-apply.json')
@@ -416,6 +477,27 @@ Describe 'Invoke-StigAudit' {
         { Invoke-StigAudit -OutputPath $outputPath -ChecklistPath (Join-Path -Path $TestDrive -ChildPath 'fail.ckl') } | Should -Throw '*checklist failed*'
         Test-Path -LiteralPath $outputPath -PathType Leaf | Should -BeTrue
     }
+    It 'rejects a ChecklistPath equal to OutputPath, ignoring case, before compiling' {
+        $outputPath = Join-Path -Path $TestDrive -ChildPath 'same.ckl'
+        { Invoke-StigAudit -OutputPath $outputPath -ChecklistPath $outputPath.ToUpperInvariant() } | Should -Throw '*must differ from OutputPath*'
+        Should -Invoke Invoke-StigMofCompile -Times 0 -Exactly
+    }
+    It 'passes the domain and forest of a joined computer to the compile' {
+        Mock Get-StigAuditOperatingSystem { [pscustomobject]@{ Caption = 'Microsoft Windows 11 Enterprise'; Version = '10.0.26100'; BuildNumber = 26100; ProductType = 1; OperatingSystemSKU = 4; CSName = 'HOST01'; DomainRole = 1; PartOfDomain = $true; Domain = 'corp.example' } }
+        Mock Get-StigAuditForestName { 'corp.example' }
+        $null = Invoke-StigAudit -OutputPath (Join-Path -Path $TestDrive -ChildPath 'report-joined.json')
+        Should -Invoke Invoke-StigMofCompile -Times 1 -Exactly -ParameterFilter { $DomainName -eq 'corp.example' -and $ForestName -eq 'corp.example' }
+    }
+    It 'clears the PowerSTIG checklist cache before New-StigCheckList and then sets statuses from the report' {
+        $script:Calls = @()
+        Mock Clear-StigChecklistCache { $script:Calls += 'clear' }
+        Mock New-StigCheckList { $script:Calls += 'export' }
+        Mock Update-StigChecklistStatus { $script:Calls += 'status' }
+        $checklistPath = Join-Path -Path $TestDrive -ChildPath 'cache.ckl'
+        $null = Invoke-StigAudit -OutputPath (Join-Path -Path $TestDrive -ChildPath 'report-cache.json') -ChecklistPath $checklistPath
+        $script:Calls | Should -Be @('clear', 'export', 'status')
+        Should -Invoke Update-StigChecklistStatus -Times 1 -Exactly -ParameterFilter { $Path -eq $checklistPath -and (@($Results) | Where-Object { $_.Id -eq 'V-100' }).Result -eq 'Passed' }
+    }
     It 'rejects a ChecklistPath that does not end in .ckl before compiling' {
         { Invoke-StigAudit -OutputPath (Join-Path -Path $TestDrive -ChildPath 'report-bad.json') -ChecklistPath (Join-Path -Path $TestDrive -ChildPath 'bad.txt') } | Should -Throw '*must end in .ckl*'
         Should -Invoke Invoke-StigMofCompile -Times 0 -Exactly
@@ -425,5 +507,46 @@ Describe 'Invoke-StigAudit' {
         { Invoke-StigAudit -OutputPath (Join-Path -Path $TestDrive -ChildPath 'report-missing.json') } | Should -Throw '*Missing: Administrator elevation; WinRM service (not installed)*'
         Should -Invoke Invoke-StigMofCompile -Times 0 -Exactly
         Should -Invoke Test-DscConfiguration -Times 0 -Exactly
+    }
+}
+
+Describe 'Clear-StigChecklistCache' {
+    It 'resets the cached DSC result inside the loaded PowerSTIG module' {
+        $stale = New-Module -Name PowerSTIG -ScriptBlock { $script:allResources = @('stale'); function Get-StaleChecklistCache { $script:allResources }; Export-ModuleMember -Function Get-StaleChecklistCache } | Import-Module -PassThru
+        try {
+            Get-StaleChecklistCache | Should -Be 'stale'
+            Clear-StigChecklistCache
+            Get-StaleChecklistCache | Should -BeNullOrEmpty
+        } finally {
+            Remove-Module -ModuleInfo $stale
+        }
+    }
+}
+
+Describe 'Update-StigChecklistStatus' {
+    It 'sets automated statuses from the report, leaves manual and unknown rules alone, and writes no BOM' {
+        $vuln = '<VULN><STIG_DATA><VULN_ATTRIBUTE>Vuln_Num</VULN_ATTRIBUTE><ATTRIBUTE_DATA>{0}</ATTRIBUTE_DATA></STIG_DATA><STATUS>{1}</STATUS><FINDING_DETAILS>d</FINDING_DETAILS><COMMENTS>Addressed by PowerStig MOF</COMMENTS></VULN>'
+        $body = ($vuln -f 'V-100', 'NotAFinding') + ($vuln -f 'V-101', 'NotAFinding') + ($vuln -f 'V-102', 'Open') + ($vuln -f 'V-200', 'Not_Reviewed') + ($vuln -f 'V-999', 'NotAFinding')
+        $path = Join-Path -Path $TestDrive -ChildPath 'status.ckl'
+        [System.IO.File]::WriteAllText($path, "<?xml version=`"1.0`" encoding=`"UTF-8`"?><CHECKLIST><STIGS><iSTIG>$body</iSTIG></STIGS></CHECKLIST>")
+        $results = @(
+            [pscustomobject]@{ Id = 'V-100'; Result = 'Failed' }
+            [pscustomobject]@{ Id = 'V-101'; Result = 'NotRead' }
+            [pscustomobject]@{ Id = 'V-102'; Result = 'Passed' }
+            [pscustomobject]@{ Id = 'V-200'; Result = 'Manual' }
+        )
+        Update-StigChecklistStatus -Path $path -Results $results
+        $bytes = [System.IO.File]::ReadAllBytes($path)
+        ($bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) | Should -BeFalse
+        $xml = [xml][System.IO.File]::ReadAllText($path)
+        $status = @{}; $comments = @{}
+        foreach ($node in $xml.SelectNodes('//VULN')) { $id = $node.STIG_DATA.ATTRIBUTE_DATA; $status[$id] = $node.STATUS; $comments[$id] = $node.COMMENTS }
+        $status['V-100'] | Should -Be 'Open'
+        $comments['V-100'] | Should -Be 'Status set from the audit report result Failed; PowerSTIG reported NotAFinding.'
+        $status['V-101'] | Should -Be 'Not_Reviewed'
+        $status['V-102'] | Should -Be 'NotAFinding'
+        $status['V-200'] | Should -Be 'Not_Reviewed'
+        $comments['V-200'] | Should -Be 'Addressed by PowerStig MOF'
+        $status['V-999'] | Should -Be 'NotAFinding'
     }
 }
