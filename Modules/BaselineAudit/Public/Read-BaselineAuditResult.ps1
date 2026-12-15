@@ -121,8 +121,10 @@ function Read-BaselineAuditResult {
     foreach ($name in @('StartedUtc', 'FinishedUtc')) {
         $value = $rawTimestamps[$name]
         $parsedTime = [datetime]::MinValue
-        $isContractForm = ($value -is [string]) -and ($value -cmatch '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$') -and
-            [datetime]::TryParseExact($value, 'yyyy-MM-ddTHH:mm:ssZ', [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AssumeUniversal, [ref]$parsedTime)
+        $isContractForm = ($value -is [string]) -and ($value -cmatch '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$')
+        if ($isContractForm) {
+            $isContractForm = [datetime]::TryParseExact($value, 'yyyy-MM-ddTHH:mm:ssZ', [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AssumeUniversal, [ref]$parsedTime)
+        }
         if (-not $isContractForm) {
             throw "The baseline audit result file '$resolvedPath' has '$name' value '$value', which is not in the required yyyy-MM-ddTHH:mm:ssZ form."
         }
