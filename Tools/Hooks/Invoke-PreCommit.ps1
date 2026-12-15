@@ -50,8 +50,16 @@ try {
 
     $problems = New-Object System.Collections.Generic.List[string]
     $unformatted = New-Object System.Collections.Generic.List[string]
+    $validatedShas = New-Object 'System.Collections.Generic.Dictionary[string,string]' -ArgumentList ([System.StringComparer]::Ordinal)
     foreach ($file in $files) {
-        $bytes = Get-StagedBlobBytes -Path $file
+        $sha = Get-IndexEntrySha -Path $file
+        if (-not $sha) {
+            $problems.Add("  ${file}: no longer staged")
+            continue
+        }
+        # Read the blob by the index entry's id, and keep that id for the -Fix write check.
+        $bytes = Get-BlobBytesBySha -Sha $sha
+        $validatedShas[$file] = $sha
         $encoding = Get-PowerShellEncodingProblem -Bytes $bytes
         if ($encoding) {
             # Formatting a file with a broken encoding is meaningless, so skip the other checks.
@@ -81,7 +89,13 @@ try {
         $unfixable = @($problems | Where-Object { $_ -notmatch 'formatting differs from Invoke-Formatter' })
         $refused = $false
         foreach ($file in $unformatted) {
-            $staged = Get-StagedBlobBytes -Path $file
+            if ($env:OS -ne 'Windows_NT' -and $file.Contains('\')) {
+                Write-HookError "pre-commit -Fix: $file has a backslash in its path, which is ambiguous on this platform; rename it before rewriting."
+                $refused = $true
+                continue
+            }
+            $validatedSha = $validatedShas[$file]
+            $staged = Get-BlobBytesBySha -Sha $validatedSha
             $workPath = Join-Path -Path $root -ChildPath $file
             if (-not (Test-Path -LiteralPath $workPath -PathType Leaf)) {
                 # Staged and then deleted from the working tree: nothing to rewrite.
@@ -97,7 +111,28 @@ try {
             }
             $hasBom = $staged.Length -ge 3 -and $staged[0] -eq 0xEF -and $staged[1] -eq 0xBB -and $staged[2] -eq 0xBF
             $fixed = Invoke-Formatter -ScriptDefinition (ConvertFrom-HookBytes -Bytes $staged) -Settings $settings
-            [System.IO.File]::WriteAllText((Join-Path -Path $root -ChildPath $file), $fixed, (New-Object System.Text.UTF8Encoding -ArgumentList $hasBom))
+            # Test seam: lets the tests pause between validation/formatting and the final checks.
+            if ($env:PSU_HOOK_TEST_BARRIER) {
+                [System.IO.File]::WriteAllText("$($env:PSU_HOOK_TEST_BARRIER).ready", '')
+                $deadline = [DateTime]::UtcNow.AddSeconds(30)
+                while (-not (Test-Path -LiteralPath "$($env:PSU_HOOK_TEST_BARRIER).go") -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 25 }
+            }
+            # The index entry must still hold the blob that was validated and formatted.
+            if ((Get-IndexEntrySha -Path $file) -ne $validatedSha) {
+                Write-HookError "pre-commit -Fix: staged content changed for $file; re-run -Fix."
+                $refused = $true
+                continue
+            }
+            # Re-read immediately before writing. This narrows the window between the byte check
+            # and the write, but the write is not conditional on a file version, so a concurrent
+            # editor save can still race it; that narrow window is accepted.
+            $currentWork = [System.IO.File]::ReadAllBytes($workPath)
+            if (-not [System.Linq.Enumerable]::SequenceEqual([byte[]]$work, [byte[]]$currentWork)) {
+                Write-HookError "pre-commit -Fix: $file changed during -Fix; re-run -Fix."
+                $refused = $true
+                continue
+            }
+            [System.IO.File]::WriteAllText($workPath, $fixed, (New-Object System.Text.UTF8Encoding -ArgumentList $hasBom))
             Write-HookError "pre-commit -Fix: reformatted $file (now: git add $file)"
         }
         if ($refused -or $unfixable.Count -gt 0) {

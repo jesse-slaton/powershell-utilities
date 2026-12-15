@@ -52,7 +52,7 @@ function Get-HookRepoRoot {
     [CmdletBinding()]
     param ()
     $bytes = Invoke-GitRaw -Arguments @('rev-parse', '--show-toplevel')
-    [System.Text.Encoding]::UTF8.GetString($bytes).Trim()
+    [System.Text.Encoding]::UTF8.GetString($bytes).TrimEnd([char[]]"`r`n")
 }
 
 function Get-StagedPowerShellFile {
@@ -63,9 +63,10 @@ function Get-StagedPowerShellFile {
     #>
     [CmdletBinding()]
     param ()
-    $bytes = Invoke-GitRaw -Arguments @('diff', '--cached', '--name-only', '--diff-filter=ACMRT', '-z')
-    $names = [System.Text.Encoding]::UTF8.GetString($bytes) -split "`0" | Where-Object { $_ }
-    @($names | Where-Object { $_ -match '\.(ps1|psm1|psd1)$' })
+    # Regular files only: a submodule (160000) cannot be read as a blob and a symlink (120000)
+    # holds its link target, not script text. A symlink replaced by a regular file is 100644 here.
+    $changes = @(Get-StagedChange)
+    @($changes | Where-Object { $_.Mode -in '100644', '100755' -and $_.Path -match '\.(ps1|psm1|psd1)$' } | ForEach-Object { $_.Path })
 }
 
 function Get-StagedBlobBytes {
@@ -247,18 +248,14 @@ function Invoke-HookTool {
     # default hashtable would merge them. On Windows the names are one variable, so the later
     # write simply repeats the same value.
     $savedEnv = New-Object 'System.Collections.Generic.Dictionary[string,string]' -ArgumentList ([System.StringComparer]::Ordinal)
+    $pushed = $false
     try {
         foreach ($k in @($Env.Keys)) {
             $savedEnv[$k] = [System.Environment]::GetEnvironmentVariable($k)
             [System.Environment]::SetEnvironmentVariable($k, $Env[$k])
         }
-    } catch {
-        # Setting one failed partway: put back everything saved so far, then report it.
-        foreach ($k in @($savedEnv.Keys)) { [System.Environment]::SetEnvironmentVariable($k, $savedEnv[$k]) }
-        throw
-    }
-    Push-Location -LiteralPath $WorkingDirectory
-    try {
+        Push-Location -LiteralPath $WorkingDirectory
+        $pushed = $true
         $ErrorActionPreference = 'Continue'
         if ($env:OS -eq 'Windows_NT') { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding -ArgumentList $false }
         try {
@@ -267,7 +264,7 @@ function Invoke-HookTool {
             [pscustomobject]@{ Code = $LASTEXITCODE; Text = ($out -join "`n").TrimEnd() }
         } catch { [pscustomobject]@{ Code = -1; Text = $_.Exception.Message } }
     } finally {
-        Pop-Location
+        if ($pushed) { Pop-Location }
         $ErrorActionPreference = $savedPref
         if ($env:OS -eq 'Windows_NT') { [Console]::OutputEncoding = $savedEncoding }
         foreach ($k in @($savedEnv.Keys)) { [System.Environment]::SetEnvironmentVariable($k, $savedEnv[$k]) }
@@ -350,11 +347,26 @@ function Invoke-StagedLintCheck {
             $blocked = $true
             continue
         }
+        if ($env:OS -ne 'Windows_NT' -and $change.Path.Contains('\')) {
+            # On Unix Git treats a backslash as a literal name character, but a filesystem path
+            # built from it can map onto the slash path and overwrite its blob during export.
+            Write-HookNotice "staged path contains a backslash, which is ambiguous on this platform and cannot be checked: '$($change.Path)'. Rename it."
+            $blocked = $true
+            continue
+        }
         $bytes = Get-BlobBytesBySha -Sha $change.Sha
         # A UTF-16 byte order mark means text full of NUL bytes; test it before the NUL test.
         $utf16 = $bytes.Length -ge 2 -and (($bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) -or ($bytes[0] -eq 0xFE -and $bytes[1] -eq 0xFF))
         $head = [Math]::Min($bytes.Length, 8000)
-        if (-not $utf16 -and $head -gt 0 -and [System.Array]::IndexOf($bytes, [byte]0, 0, $head) -ge 0) { continue }
+        if (-not $utf16 -and $head -gt 0 -and [System.Array]::IndexOf($bytes, [byte]0, 0, $head) -ge 0) {
+            # A known text extension with NUL bytes is an unsupported encoding (for example
+            # BOM-less UTF-16), not a binary file to skip silently.
+            if ($change.Path -match '\.(md|markdown|mdx|txt|toml|json|jsonc|ya?ml|xml|ps1|psm1|psd1|ps1xml|sh|py|js|ts|css|html?|gitignore|editorconfig)$') {
+                Write-HookNotice "staged file '$($change.Path)' has a known text extension but looks binary (NUL bytes), an unsupported encoding. Save it as UTF-8."
+                $blocked = $true
+            }
+            continue
+        }
         $items.Add([pscustomobject]@{ Path = $change.Path; Bytes = $bytes })
     }
     if ($items.Count -eq 0) { return $blocked }
@@ -363,6 +375,18 @@ function Invoke-StagedLintCheck {
     $tree = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ('powershell-utilities-hook-' + [guid]::NewGuid().ToString('N'))
     try {
         [void](New-Item -ItemType Directory -Path $tree)
+        if ($env:OS -ne 'Windows_NT') {
+            # Other local accounts must not be able to read the exported staged content. On
+            # Windows the per-user temp directory ACL already restricts access.
+            $unixModeType = 'System.IO.UnixFileMode' -as [type]
+            if ($unixModeType) {
+                $mode = [System.Enum]::Parse($unixModeType, 'UserRead, UserWrite, UserExecute')
+                [System.IO.File]::SetUnixFileMode($tree, $mode)
+            } else {
+                & chmod '700' $tree
+                if ($LASTEXITCODE -ne 0) { throw "chmod 700 failed on $tree" }
+            }
+        }
         foreach ($item in $items) {
             $dest = Join-Path -Path $tree -ChildPath $item.Path
             [void](New-Item -ItemType Directory -Path (Split-Path -Path $dest -Parent) -Force)
@@ -387,7 +411,8 @@ function Invoke-StagedLintCheck {
         elseif ($typos.Path) {
             $list = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ('powershell-utilities-hook-' + [guid]::NewGuid().ToString('N') + '.txt')
             try {
-                [System.IO.File]::WriteAllText($list, (($items | ForEach-Object { $_.Path }) -join "`n") + "`n", (New-Object System.Text.UTF8Encoding -ArgumentList $false))
+                # './' prefix: a root file named '-' would otherwise be typos' stdin sentinel.
+                [System.IO.File]::WriteAllText($list, (($items | ForEach-Object { './' + $_.Path }) -join "`n") + "`n", (New-Object System.Text.UTF8Encoding -ArgumentList $false))
                 # With no .typos.toml in the staged state, run with the defaults and ignore any
                 # configuration file a parent of the temporary folder might hold.
                 $configArgs = @(if (Test-Path -LiteralPath (Join-Path -Path $tree -ChildPath '.typos.toml')) { '--config'; '.typos.toml' } else { '--isolated' })
@@ -395,7 +420,13 @@ function Invoke-StagedLintCheck {
             }
             # Best-effort cleanup of the temporary list file; a leftover temp file must not fail the hook.
             finally { Remove-Item -LiteralPath $list -Force -ErrorAction SilentlyContinue }
-            if ($r.Code -ne 0) { Write-HookNotice 'typos found spelling problems in staged files:'; [Console]::Error.WriteLine($r.Text); $blocked = $true }
+            if ($r.Code -ne 0) {
+                Write-HookNotice 'typos found spelling problems in staged files:'
+                # Report the repository path, not the './' prefix used in the file list.
+                $typosText = ($r.Text -split "`n" | ForEach-Object { $_ -replace '^\./', '' }) -join "`n"
+                [Console]::Error.WriteLine($typosText)
+                $blocked = $true
+            }
         }
 
         if ($markdown.Count -gt 0) {

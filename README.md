@@ -120,10 +120,11 @@ pwsh -NoProfile -File Tools/Install-GitHooks.ps1
 
 The installer writes a small shim into the clone's hooks directory (`git rev-parse
 --git-common-dir`, so linked worktrees work). It never writes git configuration and never sets
-`core.hooksPath`; when a `core.hooksPath` is already in effect, it prints a notice and changes
-nothing. It refuses to overwrite a hook it did not write unless you pass `-Force` (the old hook
-is backed up), and `-Uninstall` removes only its own shim. The logic lives in `Tools/Hooks/` and
-updates with the repository.
+`core.hooksPath`; when a `core.hooksPath` is already in effect, it prints a notice and leaves
+git configuration unchanged, while still writing the shim to the common hooks directory (git
+runs it only if the configured hooks path chains to that directory). It refuses to overwrite a
+hook it did not write unless you pass `-Force` (the old hook is backed up), and `-Uninstall`
+removes only its own shim. The logic lives in `Tools/Hooks/` and updates with the repository.
 
 The hook judges staged (index) content, not the working tree:
 
@@ -141,8 +142,9 @@ The hook judges staged (index) content, not the working tree:
   `http://localhost:8081`); proxy variables are cleared for the client. The grammar check does
   not run in CI or the local gate.
 
-Install `typos` from <https://github.com/crate-ci/typos> and `markdownlint-cli2` with
-`npm install --global markdownlint-cli2`. Tool versions are pinned in `.lint-tools.toml`.
+Install `typos` from <https://github.com/crate-ci/typos> and the pinned `markdownlint-cli2` with
+`npm install --global markdownlint-cli2@0.24.2` (or `npm ci` in `Tools/Lint`). Tool versions are
+pinned in `.lint-tools.toml`.
 To skip the hook once, use `git commit --no-verify`; an automated agent must fix the failure
 instead.
 

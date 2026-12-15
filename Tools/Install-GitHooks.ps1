@@ -11,8 +11,9 @@
     The installer never writes git configuration and never sets core.hooksPath. The target is
     resolved from git rev-parse --git-common-dir (not --git-path hooks, which honours
     core.hooksPath), so it also works from a linked worktree. When a hooksPath is in effect
-    (for example a global hooks directory), git only runs these shims if that directory chains
-    to <git-common-dir>/hooks/<name>; the installer prints a notice and changes nothing.
+    (for example a global hooks directory), the installer prints a notice and leaves git
+    configuration unchanged, but still writes the shim to <git-common-dir>/hooks/<name>; git
+    runs it only if the configured hooks path chains to that directory.
 
     An existing hook that this script did not write is never overwritten unless -Force, which
     first backs it up to <name>.bak-<timestamp>. Re-running on a managed shim is idempotent.
@@ -52,8 +53,13 @@ function Get-Shim {
 #!/bin/sh
 {MARKER}
 root=$(git rev-parse --show-toplevel) || exit 1
+script="$root/Tools/Hooks/{SCRIPT}"
+if [ ! -f "$script" ]; then
+    echo "{NAME}: this checkout predates the hook ({SCRIPT} not found); skipping" >&2
+    exit 0
+fi
 command -v pwsh >/dev/null 2>&1 || { echo "{NAME}: pwsh not found on PATH; install PowerShell 7 or bypass with git {VERB} --no-verify (your call)" >&2; exit 1; }
-exec pwsh -NoProfile -NonInteractive -File "$root/Tools/Hooks/{SCRIPT}" "$@"
+exec pwsh -NoProfile -NonInteractive -File "$script" "$@"
 '@
     # Here-string newlines follow the file; force LF so a CRLF checkout cannot break the shim.
     ($template -replace "`r", '').Replace('{MARKER}', $marker).Replace('{SCRIPT}', $scriptName).Replace('{NAME}', $Name).Replace('{VERB}', $verb) + "`n"
@@ -64,9 +70,22 @@ if ($LASTEXITCODE -ne 0) { throw "Not a git repository ($repoRoot): $gitOut" }
 $hooksDir = Join-Path -Path ([string]$gitOut).Trim() -ChildPath 'hooks'
 
 # Read-only look at an effective hooksPath, to warn that git may not reach the shims.
-$effective = & git -C $repoRoot config --get core.hooksPath 2>$null
+# git config --get exits 1 when the key is unset, which is normal, not an error, even when
+# $PSNativeCommandUseErrorActionPreference is $true. Any other non-zero exit is a real failure.
+# The lookup lives in a plain function so changing the preference variable does not itself
+# become a ShouldProcess confirmation under -Confirm.
+function Get-EffectiveHooksPath {
+    $PSNativeCommandUseErrorActionPreference = $false
+    $value = & git -C $repoRoot config --get core.hooksPath 2>$null
+    $code = $LASTEXITCODE
+    [pscustomobject]@{ Value = $(if ($code -eq 0) { [string]$value } else { $null }); Code = $code }
+}
+$hooksPathResult = Get-EffectiveHooksPath
+if ($hooksPathResult.Code -eq 1) { $hooksPathResult.Value = $null }
+elseif ($hooksPathResult.Code -ne 0) { throw "git config --get core.hooksPath failed (exit $($hooksPathResult.Code))." }
+$effective = $hooksPathResult.Value
 if ($effective) {
-    Write-Warning "core.hooksPath is set ($effective); git will only run these hooks if that directory chains to $hooksDir. Nothing was changed."
+    Write-Warning "core.hooksPath is set ($effective); git configuration is unchanged. The shim is still written to $hooksDir, and git will only run it if the configured hooks path chains to that directory."
 }
 
 $utf8NoBom = New-Object System.Text.UTF8Encoding -ArgumentList $false
@@ -89,36 +108,46 @@ try {
             continue
         }
 
+        $backup = $null
         if ($exists -and -not $managed) {
             if (-not $Force) {
                 throw "$target already exists and was not written by this script. Merge by hand (call 'pwsh -NoProfile -File Tools/Hooks/Invoke-PreCommit.ps1' from it), or re-run with -Force to back it up and replace it."
             }
             $backup = "$target.bak-$(Get-Date -Format 'yyyyMMddHHmmss')"
-            if (-not $PSCmdlet.ShouldProcess($target, "Back up to $backup")) {
-                # No backup, no replacement: the existing hook's content would be lost.
-                Write-Output "Left $target alone (backup was declined)"
-                continue
-            }
-            Move-Item -LiteralPath $target -Destination $backup
         }
 
-        if ($PSCmdlet.ShouldProcess($target, 'Write hook shim')) {
-            [void](New-Item -ItemType Directory -Path $hooksDir -Force)
-            [System.IO.File]::WriteAllText($target, (Get-Shim -Name $name), $utf8NoBom)
+        $action = if ($backup) { "Back up the existing hook to $backup and replace it with the hook shim" } else { 'Write hook shim' }
+        if (-not $PSCmdlet.ShouldProcess($target, $action)) {
+            Write-Output "Left $target alone (operation declined)"
+            continue
+        }
+
+        # The replacement must be executable before it becomes the active hook, and the old hook
+        # must stay active until the atomic replace succeeds. The backup is a copy, not a move.
+        [void](New-Item -ItemType Directory -Path $hooksDir -Force)
+        $temp = Join-Path -Path $hooksDir -ChildPath ("$name.new-" + [guid]::NewGuid().ToString('N'))
+        try {
+            [System.IO.File]::WriteAllText($temp, (Get-Shim -Name $name), $utf8NoBom)
             if ($env:OS -ne 'Windows_NT' -and $PSVersionTable.PSEdition -eq 'Core') {
                 # File.SetUnixFileMode arrived in .NET 7; PowerShell 7.2 runs on .NET 6 and must use
-                # chmod instead, or the run would stop before installing the second hook.
+                # chmod instead, or the run would stop before installing the second hook. Make the
+                # prepared replacement executable before it becomes the active hook.
                 $unixModeType = 'System.IO.UnixFileMode' -as [type]
                 if ($unixModeType) {
                     $mode = [System.Enum]::Parse($unixModeType, 'UserRead, UserWrite, UserExecute, GroupRead, GroupExecute, OtherRead, OtherExecute')
-                    [System.IO.File]::SetUnixFileMode($target, $mode)
+                    [System.IO.File]::SetUnixFileMode($temp, $mode)
                 } else {
-                    & chmod '755' $target
-                    if ($LASTEXITCODE -ne 0) { throw "chmod 755 failed on $target" }
+                    & chmod '755' $temp
+                    if ($LASTEXITCODE -ne 0) { throw "chmod 755 failed on $temp" }
                 }
             }
-            Write-Output "Installed $target"
+            if ($backup) { Copy-Item -LiteralPath $target -Destination $backup }
+            [System.IO.File]::Move($temp, $target, $true)
+            $temp = $null
+        } finally {
+            if ($temp -and (Test-Path -LiteralPath $temp)) { Remove-Item -LiteralPath $temp -Force }
         }
+        Write-Output "Installed $target"
     }
 } catch {
     throw
