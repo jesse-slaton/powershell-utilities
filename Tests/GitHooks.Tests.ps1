@@ -641,6 +641,51 @@ Describe 'pre-commit hook' {
     }
 }
 
+Describe 'pre-commit reads its configuration from the index' {
+    BeforeEach {
+        $script:Repo = New-HookRepo
+        (Install-Hooks $script:Repo).Code | Should -Be 0
+    }
+
+    It 'uses the staged analyzer pin, not an unstaged edit' {
+        # Track the file (committed, so it is not itself a staged change to check), then edit it.
+        [void](Invoke-Git -Repo $script:Repo -GitArgs @('add', 'Tests/Install-TestDependencies.ps1'))
+        (Invoke-Git -Repo $script:Repo -GitArgs @('commit', '-q', '--no-verify', '-m', 'deps')).Code | Should -Be 0
+        $deps = Join-Path -Path $script:Repo -ChildPath 'Tests/Install-TestDependencies.ps1'
+        $text = [System.IO.File]::ReadAllText($deps) -replace "\[version\]\`$ScriptAnalyzerVersion = '[0-9.]+'", "[version]`$ScriptAnalyzerVersion = '0.0.1'"
+        [System.IO.File]::WriteAllText($deps, $text)
+        Write-RepoFile -Repo $script:Repo -Name 'Foo.ps1' -Bytes (ConvertTo-Bytes $script:GoodFormat)
+        [void](Invoke-Git -Repo $script:Repo -GitArgs @('add', 'Foo.ps1'))
+        $r = Invoke-Git -Repo $script:Repo -GitArgs @('commit', '-q', '-m', 'x')
+        $r.Code | Should -Be 0 -Because $r.Text
+        $r.Text | Should -Not -Match '0\.0\.1'
+    }
+
+    It 'uses the staged analyzer settings, not an unstaged edit' {
+        $settings = Join-Path -Path $script:Repo -ChildPath 'PSScriptAnalyzerSettings.psd1'
+        [System.IO.File]::WriteAllText($settings, "@{ Severity = @('Error') }`n")
+        [void](Invoke-Git -Repo $script:Repo -GitArgs @('add', 'PSScriptAnalyzerSettings.psd1'))
+        (Invoke-Git -Repo $script:Repo -GitArgs @('commit', '-q', '--no-verify', '-m', 'settings')).Code | Should -Be 0
+        # An unstaged edit that is not even valid data must not be read.
+        [System.IO.File]::WriteAllText($settings, "@{ this is not data`n")
+        Write-RepoFile -Repo $script:Repo -Name 'Foo.ps1' -Bytes (ConvertTo-Bytes $script:GoodFormat)
+        [void](Invoke-Git -Repo $script:Repo -GitArgs @('add', 'Foo.ps1'))
+        $before = @(Get-ChildItem -LiteralPath ([System.IO.Path]::GetTempPath()) -Filter 'powershell-utilities-hook-*.psd1').Count
+        $r = Invoke-Git -Repo $script:Repo -GitArgs @('commit', '-q', '-m', 'x')
+        $r.Code | Should -Be 0 -Because $r.Text
+        @(Get-ChildItem -LiteralPath ([System.IO.Path]::GetTempPath()) -Filter 'powershell-utilities-hook-*.psd1').Count | Should -Be $before
+    }
+
+    It 'uses the staged tool pins, not an unstaged edit' {
+        $pins = Join-Path -Path $script:Repo -ChildPath '.lint-tools.toml'
+        [System.IO.File]::WriteAllText($pins, "typos = `"1.53.0`"`n")
+        [void](Invoke-Git -Repo $script:Repo -GitArgs @('add', '.lint-tools.toml'))
+        [System.IO.File]::WriteAllText($pins, "typos = `"9.9.9`"`n")
+        $r = Invoke-Git -Repo $script:Repo -GitArgs @('commit', '-q', '-m', 'pins')
+        $r.Text | Should -Not -Match 'pins 9\.9\.9'
+    }
+}
+
 Describe 'pre-commit spelling, Markdown and grammar checks' {
     BeforeEach {
         $script:Repo = New-HookRepo

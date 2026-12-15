@@ -24,6 +24,7 @@ $ErrorActionPreference = 'Stop'
 
 function Write-HookError { param ([string]$Message) [Console]::Error.WriteLine($Message) }
 
+$stagedSettingsFile = $null
 try {
     Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath 'GitHooks.psm1') -Force
     $root = Get-HookRepoRoot
@@ -44,9 +45,11 @@ try {
     if (-not (Test-Path -LiteralPath $helpers)) { throw "Missing $helpers (owns the encoding rule)." }
     Import-Module -Name $helpers -Force
     Import-PinnedScriptAnalyzer -RepoRoot $root
-    $settings = Get-HookFormatterSettings -RepoRoot $root
-    $analyzerSettings = Join-Path -Path $root -ChildPath 'PSScriptAnalyzerSettings.psd1'
-    $useAnalyzerSettings = Test-Path -LiteralPath $analyzerSettings
+    # The staged settings, not the working-tree file: the hook checks the commit being made.
+    $stagedSettingsFile = New-StagedSettingsFile -RepoRoot $root
+    $settings = Get-HookFormatterSettings -RepoRoot $root -SettingsPath $stagedSettingsFile
+    $analyzerSettings = $stagedSettingsFile
+    $useAnalyzerSettings = [bool]$stagedSettingsFile
 
     $problems = New-Object System.Collections.Generic.List[string]
     $unformatted = New-Object System.Collections.Generic.List[string]
@@ -188,4 +191,7 @@ try {
     Write-HookError "pre-commit: hook failed: $($_.Exception.Message)"
     Write-HookError (Get-HookBypassText -Hook commit)
     exit 1
+} finally {
+    # Best-effort cleanup of the staged settings copy; a leftover temp file must not fail the hook.
+    if ($stagedSettingsFile) { Remove-Item -LiteralPath $stagedSettingsFile -Force -ErrorAction SilentlyContinue }
 }

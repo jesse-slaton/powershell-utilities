@@ -80,14 +80,17 @@ function Get-PinnedScriptAnalyzerVersion {
     <#
     .SYNOPSIS
         Reads the pinned PSScriptAnalyzer version from the default of the ScriptAnalyzerVersion
-        parameter in Tests/Install-TestDependencies.ps1, so the pin lives in one place.
+        parameter in Tests/Install-TestDependencies.ps1, so the pin lives in one place. The
+        staged copy is read, so the pin matches the commit being checked.
     #>
     [CmdletBinding()]
     param ([Parameter(Mandatory)][string]$RepoRoot)
-    $path = Join-Path -Path $RepoRoot -ChildPath 'Tests/Install-TestDependencies.ps1'
+    $path = 'Tests/Install-TestDependencies.ps1'
+    $text = Get-StagedConfigText -RepoRoot $RepoRoot -Path $path
+    if ($null -eq $text) { throw "Cannot read the pinned ScriptAnalyzerVersion: $path is missing." }
     $tokens = $null
     $errors = $null
-    $ast = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
+    $ast = [System.Management.Automation.Language.Parser]::ParseInput($text, [ref]$tokens, [ref]$errors)
     $param = $ast.ParamBlock.Parameters |
         Where-Object { $_.Name.VariablePath.UserPath -eq 'ScriptAnalyzerVersion' }
     $default = if ($param) { $param.DefaultValue }
@@ -117,13 +120,12 @@ function Import-PinnedScriptAnalyzer {
 function Get-HookFormatterSettings {
     <#
     .SYNOPSIS
-        Returns the Invoke-Formatter settings: the repo PSScriptAnalyzerSettings.psd1 path when
-        it exists, otherwise an inline table of the four layout rules.
+        Returns the Invoke-Formatter settings: SettingsPath (the staged settings file from
+        New-StagedSettingsFile) when given, otherwise an inline table of the four layout rules.
     #>
     [CmdletBinding()]
-    param ([Parameter(Mandatory)][string]$RepoRoot)
-    $file = Join-Path -Path $RepoRoot -ChildPath 'PSScriptAnalyzerSettings.psd1'
-    if (Test-Path -LiteralPath $file) { return $file }
+    param ([Parameter(Mandatory)][string]$RepoRoot, [string]$SettingsPath)
+    if ($SettingsPath) { return $SettingsPath }
     @{
         IncludeRules = @('PSPlaceOpenBrace', 'PSPlaceCloseBrace', 'PSUseConsistentWhitespace', 'PSUseConsistentIndentation')
         Rules = @{
@@ -191,13 +193,46 @@ function Test-PathInHead {
     $bytes.Length -gt 0
 }
 
+function Get-StagedConfigText {
+    <#
+    .SYNOPSIS
+        Returns the staged text of a repo-relative configuration file. The hook checks the
+        commit being made, so a tracked file is read from the index, never from unstaged edits.
+        Only a file the index has no entry for (untracked, so in no commit) is read from the
+        working tree under RepoRoot; $null when it is in neither.
+    #>
+    [CmdletBinding()]
+    param ([Parameter(Mandatory)][string]$RepoRoot, [Parameter(Mandatory)][string]$Path)
+    $sha = Get-IndexEntrySha -Path $Path
+    if ($sha) { return ConvertFrom-HookBytes -Bytes (Get-BlobBytesBySha -Sha $sha) }
+    $file = Join-Path -Path $RepoRoot -ChildPath $Path
+    if (Test-Path -LiteralPath $file -PathType Leaf) { return ConvertFrom-HookBytes -Bytes ([System.IO.File]::ReadAllBytes($file)) }
+    $null
+}
+
+function New-StagedSettingsFile {
+    <#
+    .SYNOPSIS
+        Writes the staged PSScriptAnalyzerSettings.psd1 (see Get-StagedConfigText) to a new
+        temporary .psd1 and returns its path, or $null when there is none. The caller deletes it.
+        A path, not a table: PSScriptAnalyzer 1.23 rejects this repository's settings as a table.
+    #>
+    [CmdletBinding()]
+    param ([Parameter(Mandatory)][string]$RepoRoot)
+    $text = Get-StagedConfigText -RepoRoot $RepoRoot -Path 'PSScriptAnalyzerSettings.psd1'
+    if ($null -eq $text) { return $null }
+    $temp = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ('powershell-utilities-hook-' + [guid]::NewGuid().ToString('N') + '.psd1')
+    [System.IO.File]::WriteAllText($temp, $text, (New-Object System.Text.UTF8Encoding -ArgumentList $false))
+    $temp
+}
+
 function Get-LintPin {
-    <# .SYNOPSIS Returns the pinned version of a tool from .lint-tools.toml, or $null. #>
+    <# .SYNOPSIS Returns the pinned version of a tool from the staged .lint-tools.toml, or $null. #>
     [CmdletBinding()]
     param ([Parameter(Mandatory)][string]$RepoRoot, [Parameter(Mandatory)][string]$Tool)
-    $file = Join-Path -Path $RepoRoot -ChildPath '.lint-tools.toml'
-    if (-not (Test-Path -LiteralPath $file)) { return $null }
-    $m = [regex]::Match([System.IO.File]::ReadAllText($file), '(?m)^\s*' + [regex]::Escape($Tool) + '\s*=\s*"([^"]+)"')
+    $text = Get-StagedConfigText -RepoRoot $RepoRoot -Path '.lint-tools.toml'
+    if ($null -eq $text) { return $null }
+    $m = [regex]::Match($text, '(?m)^\s*' + [regex]::Escape($Tool) + '\s*=\s*"([^"]+)"')
     if ($m.Success) { $m.Groups[1].Value }
 }
 
@@ -502,5 +537,5 @@ function Invoke-StagedLintCheck {
 
 Export-ModuleMember -Function Get-HookBypassText, Invoke-GitRaw, Get-HookRepoRoot, Get-StagedPowerShellFile,
 Get-StagedBlobBytes, Get-PinnedScriptAnalyzerVersion, Import-PinnedScriptAnalyzer,
-Get-HookFormatterSettings, ConvertFrom-HookBytes, Get-StagedChange, Get-LintPin, Find-HookTool,
+Get-HookFormatterSettings, Get-StagedConfigText, New-StagedSettingsFile, ConvertFrom-HookBytes, Get-StagedChange, Get-LintPin, Find-HookTool,
 Invoke-HookTool, Invoke-StagedLintCheck, Get-BlobBytesBySha, Get-IndexEntrySha, Test-PathInHead, Resolve-HookPath, Get-LintToolPath, Test-LocalProseServer
