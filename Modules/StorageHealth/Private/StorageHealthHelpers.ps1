@@ -1,5 +1,6 @@
-# Thin wrappers around external tools. Every native command in StorageHealth goes through
-# these functions so tests can mock them and so a failure is reported in one place.
+# Thin wrappers around external tools and record builders. Every native command in
+# StorageHealth goes through these functions so tests can mock them and so a failure is
+# reported in one place.
 
 function Invoke-VssAdmin {
     <#
@@ -165,4 +166,59 @@ function Test-IsAdministrator {
 
     $principal = New-Object -TypeName Security.Principal.WindowsPrincipal -ArgumentList ([Security.Principal.WindowsIdentity]::GetCurrent())
     $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+function ConvertTo-DriveHealthRecord {
+    <#
+    .SYNOPSIS
+        Builds one Get-DriveHealth output object for a disk and its SMART attribute values.
+
+    .DESCRIPTION
+        Copies FriendlyName, SerialNumber, BusType and FirmwareVersion from the disk object
+        and maps the normalized SMART attribute values to their named columns. An attribute
+        missing from Values becomes $null. Returns one pscustomobject. Private to
+        StorageHealth.
+
+    .PARAMETER DriveLetter
+        The drive letter, such as C:, or $null for a disk listed by the WMI path.
+
+    .PARAMETER Disk
+        The disk object with FriendlyName, SerialNumber, BusType and FirmwareVersion.
+
+    .PARAMETER Values
+        Hashtable of SMART attribute ID to normalized value.
+
+    .EXAMPLE
+        ConvertTo-DriveHealthRecord -DriveLetter 'C:' -Disk $disk -Values @{ 5 = 100; 197 = 97 }
+
+        Returns a health record for C: with the reallocated-sectors and pending-sector values set.
+
+    .EXAMPLE
+        ConvertTo-DriveHealthRecord -DriveLetter $null -Disk $disk -Values $values
+
+        Returns a WMI-path health record with no drive letter.
+
+    .NOTES
+        None.
+    #>
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        $DriveLetter,
+        $Disk,
+        [hashtable]$Values
+    )
+
+    [pscustomobject]@{
+        DriveLetter                 = $DriveLetter
+        FriendlyName                = $Disk.FriendlyName
+        SerialNumber                = $Disk.SerialNumber
+        BusType                     = $Disk.BusType
+        FirmwareVersion             = $Disk.FirmwareVersion
+        ReallocatedSectorsCount     = $Values[5]
+        ReportedUncorrectableErrors = $Values[187]
+        CommandTimeout              = $Values[188]
+        CurrentPendingSectorCount   = $Values[197]
+        UncorrectableSectorCount    = $Values[198]
+    }
 }

@@ -47,6 +47,13 @@ function Get-BitLockerEncryptionPercentage {
     .EXAMPLE
         Get-BitLockerEncryptionPercentage -Volume $volume
 
+        Returns the conversion percentage of the given volume.
+
+    .EXAMPLE
+        Get-BitLockerEncryptionPercentage -Volume (Get-BitLockerEncryptableVolume | Select-Object -First 1)
+
+        Returns the conversion percentage of the first BitLocker volume.
+
     .NOTES
         Administrator rights. Read-only.
     #>
@@ -77,6 +84,13 @@ function Get-BitLockerAdRecoveryInfo {
 
     .EXAMPLE
         Get-BitLockerAdRecoveryInfo -ComputerName PC01
+
+        Lists the recovery information stored in AD for PC01.
+
+    .EXAMPLE
+        Get-BitLockerAdRecoveryInfo -ComputerName 'PC01.corp.contoso.com' | Sort-Object BackupDate
+
+        Lists the computer's escrowed recovery key entries, oldest backup first.
 
     .NOTES
         A domain-joined computer and rights to list the recovery objects. Read-only. The
@@ -144,6 +158,13 @@ function ConvertFrom-BitLockerRecoveryEntry {
 
     .EXAMPLE
         ConvertFrom-BitLockerRecoveryEntry -Name '2026-01-02T03:04:05-08:00{...}' -VolumeGuid $bytes
+
+        Returns the entry's VolumeId and local BackupDate.
+
+    .EXAMPLE
+        ConvertFrom-BitLockerRecoveryEntry -Name '2026-01-02T03:04:05-08:00{...}'
+
+        Returns the entry with BackupDate set and VolumeId $null.
 
     .NOTES
         None.

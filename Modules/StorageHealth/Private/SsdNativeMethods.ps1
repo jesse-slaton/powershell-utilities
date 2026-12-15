@@ -382,6 +382,14 @@ function Get-SsdFailureMessage {
 
         Returns the reason the seek-penalty check failed for disk 9.
 
+    .EXAMPLE
+        $message = Get-SsdFailureMessage -ErrorRecord $Error[0]
+
+        Returns the failed check's message from the most recent error.
+
+    .NOTES
+        None.
+
     .OUTPUTS
         System.String.
     #>

@@ -483,3 +483,35 @@ Describe 'Set-OfficeC2RChannel' {
         Should -Invoke Start-Process -ModuleName OfficeC2R -Times 0 -Exactly
     }
 }
+
+Describe 'Get-OfficeC2RFeedValue (private)' {
+    It 'returns the property value when present' {
+        $entry = [pscustomobject]@{ legacyVersion = '16.0.17928.20114' }
+        $result = InModuleScope OfficeC2R -Parameters @{ Entry = $entry } {
+            param($Entry)
+            Get-OfficeC2RFeedValue -Object $Entry -Name 'legacyVersion'
+        }
+        $result | Should -Be '16.0.17928.20114'
+    }
+
+    It 'returns $null for a missing property' {
+        $entry = [pscustomobject]@{ legacyVersion = '16.0.17928.20114' }
+        $result = InModuleScope OfficeC2R -Parameters @{ Entry = $entry } {
+            param($Entry)
+            Get-OfficeC2RFeedValue -Object $Entry -Name 'endOfSupportDate'
+        }
+        $result | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'ConvertTo-OfficeC2RDate (private)' {
+    It 'returns the UTC calendar date of an ISO string' {
+        $result = InModuleScope OfficeC2R { ConvertTo-OfficeC2RDate -Value '2024-08-27T20:00:00-07:00' -Name 'availabilityDate' }
+        $result | Should -Be ([datetime]::new(2024, 8, 28, 0, 0, 0, [System.DateTimeKind]::Utc))
+    }
+
+    It 'returns an empty string for the year-one placeholder' {
+        $result = InModuleScope OfficeC2R { ConvertTo-OfficeC2RDate -Value '0001-01-01T00:00:00Z' -Name 'endOfSupportDate' }
+        $result | Should -BeExactly ''
+    }
+}
