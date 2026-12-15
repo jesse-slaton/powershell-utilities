@@ -136,8 +136,9 @@ The hook judges staged (index) content, not the working tree:
   `Invoke-Formatter` (`PSScriptAnalyzerSettings.psd1`), and PSScriptAnalyzer. On a formatting
   failure run `pwsh -NoProfile -File Tools/Hooks/Invoke-PreCommit.ps1 -Fix`, then `git add` the files.
   `-Fix` rewrites in place on Windows and writes a `<file>.formatted` sidecar on macOS and Linux
-  (keeping the source file mode); it refuses symbolic links, junctions or other reparse points in
-  the path, hard-linked files, and staged blobs that change during the run.
+  (keeping the source file mode) for you to review and move over the file; it refuses symbolic
+  links, junctions or other reparse points in the path, hard-linked files on Windows (where it
+  rewrites in place), and staged blobs that change during the run.
 - **Text checks** run on every commit that stages text, including a docs-only commit, before the
   PowerShell early exit: `typos` on all staged text files (`.typos.toml`), `markdownlint-cli2` on
   staged Markdown (`.markdownlint-cli2.jsonc`, line length off), and the `prose-tooling` grammar
