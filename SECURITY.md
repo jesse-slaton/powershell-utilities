@@ -4,10 +4,10 @@
 
 We release security updates for the following versions:
 
-| Version | Supported          |
-| ------- | ------------------ |
+| Version | Supported |
+| --- | --- |
 | main branch | :white_check_mark: |
-| Earlier commits | :x:                |
+| Earlier commits | :x: |
 
 **Note**: This repository is under active development and reorganization. Security fixes are applied to the main branch only.
 
@@ -69,23 +69,27 @@ We will not pursue legal action against researchers who follow these guidelines.
 These utilities interact with Windows systems in privileged ways:
 
 #### Active Directory Scripts
+
 - Query user and computer objects
 - Access group membership and organizational data
 - May expose sensitive corporate directory information
 - **Risk**: Credential theft, information disclosure
 
 #### File System Operations
+
 - Modify files and directories
 - May require elevated privileges
 - Access user profiles and system directories
 - **Risk**: Data loss, unauthorized access, privilege escalation
 
 #### Service Management
+
 - Start, stop, and configure Windows services
 - Modify scheduled tasks
 - **Risk**: Service disruption, persistence mechanisms
 
 #### Registry Operations
+
 - Read and write registry keys
 - Modify system configuration
 - **Risk**: System instability, privilege escalation

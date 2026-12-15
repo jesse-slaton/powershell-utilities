@@ -62,7 +62,7 @@ function Get-UserCredentials {
             # Build the current domain
             $currentDomain = 'LDAP://{0}' -f $credential.GetNetworkCredential().Domain
 
-            # Get the user\password. The GetNetworkCredential only works for the passwrod because the current user
+            # Get the user\password. The GetNetworkCredential only works for the password because the current user
             # is the one who entered it.  Shouldn't be accessible to anything\one else.
             $Script:userName = $credential.GetNetworkCredential().UserName
 

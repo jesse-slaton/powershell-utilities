@@ -101,7 +101,7 @@ Some commands also answer to an older name through an alias (for example `Colori
 
 ## Repository layout
 
-```
+```text
 powershell-utilities/
   Scripts/       # Scripts by category (see "Scripts" above)
   Modules/       # One folder per module (see "Modules" above)
@@ -215,7 +215,7 @@ Rules:
 
 Every module follows this layout; `Tests/Modules.Tests.ps1` enforces it.
 
-```
+```text
 Modules/
   <Name>/
     <Name>.psd1        # manifest

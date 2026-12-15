@@ -40,6 +40,11 @@ extend-ignore-re = [
     "'Ine'",
     # PowerShell operator name: -ccontains.
     "-ccontains",
+    # Public Cmp_EventTypeDescription output string for event 7000; renaming changes consumer-visible output.
+    # Anchored to the full double-quoted literal so a longer string or bare prose is still checked.
+    "\"Error duing computer end event\"",
+    # Quoted parameter name as written in the retired GetLastUserDetails-Package.ps1 script in MIGRATION.md.
+    "\\(abbrev -Class, -Propert\\)",
 ]
 
 [default.extend-identifiers]
@@ -49,3 +54,7 @@ ITMS = "ITMS"
 SCAP = "SCAP"
 # SMART attribute name exactly as smartctl prints it (test fixture of its output).
 Reported_Uncorrect = "Reported_Uncorrect"
+# Public output property name of Get-GPProcessingTime objects; renaming breaks consumers.
+Cmp_PolicyElaspedTimeInSeconds = "Cmp_PolicyElaspedTimeInSeconds"
+# Public output property name of Get-GPProcessingTime objects; renaming breaks consumers.
+Usr_PolicyElaspedTimeInSeconds = "Usr_PolicyElaspedTimeInSeconds"

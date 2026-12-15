@@ -65,7 +65,7 @@ Retirement moves and ports happen in follow-up issues; no script is changed by t
 ## Summary
 
 | Decision | Files |
-|---|---|
+| --- | --- |
 | keep | 48 |
 | port | 0 |
 | port via module issue | 0 |
@@ -84,7 +84,7 @@ Module issues: #44 ChromeProfile, #45 OfficeC2R, #46 SecurityPosture, #47 Storag
 ## Inventory
 
 | Path | Findings | Decision | Reason |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `Modules/MsiTools/MsiTools.psm1` | none; PSSA: none; manifest requires PowerShell 7.0 and declares CompatiblePSEditions Core only | keep | MsiTools module loader, dot-sources Private and Public functions. Plain dot-source and Export-ModuleMember, edition-neutral |
 | `Modules/MsiTools/Private/MsiComHelpers.ps1` | none; Type.InvokeMember on a COM object (l.69, IDispatch) and Marshal.ReleaseComObject (l.95) are supported on Windows in .NET Core 3+; PSSA: none | keep | Windows Installer COM wrappers (create, late-bound invoke, release). COM via New-Object -ComObject plus IDispatch late binding works on 7.x Windows |
 | `Modules/MsiTools/Public/Format-MsiLog.ps1` | none; PSSA: none | keep | Colors MSI log lines by leading level word on the console. Write-Host -ForegroundColor and -split only |
