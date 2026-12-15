@@ -123,16 +123,38 @@ try {
                 $refused = $true
                 continue
             }
-            # Re-read immediately before writing. This narrows the window between the byte check
-            # and the write, but the write is not conditional on a file version, so a concurrent
-            # editor save can still race it; that narrow window is accepted.
-            $currentWork = [System.IO.File]::ReadAllBytes($workPath)
-            if (-not [System.Linq.Enumerable]::SequenceEqual([byte[]]$work, [byte[]]$currentWork)) {
+            # Compare and write through one handle opened with FileShare.None, so nothing reopens
+            # the file between the check and the write. On Windows that denies every other open,
+            # so a concurrent save fails instead of being overwritten. On macOS and Linux .NET
+            # takes an advisory lock that editors do not honour, but an editor that saves by
+            # rename replaces the file after this write, so its content still wins.
+            $encoding = New-Object System.Text.UTF8Encoding -ArgumentList $hasBom
+            $fixedBytes = [byte[]]($encoding.GetPreamble() + $encoding.GetBytes($fixed))
+            $changed = $false
+            $stream = [System.IO.File]::Open($workPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+            try {
+                $currentWork = New-Object byte[] $stream.Length
+                $read = 0
+                while ($read -lt $currentWork.Length) {
+                    $n = $stream.Read($currentWork, $read, $currentWork.Length - $read)
+                    if ($n -le 0) { break }
+                    $read += $n
+                }
+                if ($read -ne $currentWork.Length -or -not [System.Linq.Enumerable]::SequenceEqual([byte[]]$work, [byte[]]$currentWork)) {
+                    $changed = $true
+                } else {
+                    $stream.SetLength(0)
+                    $stream.Write($fixedBytes, 0, $fixedBytes.Length)
+                    $stream.Flush()
+                }
+            } finally {
+                $stream.Dispose()
+            }
+            if ($changed) {
                 Write-HookError "pre-commit -Fix: $file changed during -Fix; re-run -Fix."
                 $refused = $true
                 continue
             }
-            [System.IO.File]::WriteAllText($workPath, $fixed, (New-Object System.Text.UTF8Encoding -ArgumentList $hasBom))
             Write-HookError "pre-commit -Fix: reformatted $file (now: git add $file)"
         }
         if ($refused -or $unfixable.Count -gt 0) {
