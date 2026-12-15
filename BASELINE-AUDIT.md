@@ -102,8 +102,11 @@ report must name the STIG version it used, and a result does not prove complianc
   computer must be an Azure virtual machine or connected with Azure Arc. Microsoft lists its benchmark
   version as 1.0.0, one major version behind the 2.1.1 at CIS.
 
-SCC was not a candidate in #215, so it was not compared. #256 checks whether it is a better STIG audit
-source than PowerSTIG.
+SCC was not a candidate in #215, so it was not compared. #256 checked it: SCC is more current
+(Windows 11 V2R11 against PowerSTIG V2R7) and is DISA's SCAP-validated scanner, but it is an
+installed native application with its own licence, content bundle and CLI, not a PowerShell
+module. It was left out of scope for #256; a PowerShell wrapper for SCC is a possible follow-up if
+current STIG content becomes a requirement.
 
 ## Rules for a script that uses one of them
 
@@ -125,7 +128,7 @@ PowerSTIG:
 - An audit script calls `Test-DscConfiguration -ReferenceConfiguration`. Only a script that applies
   settings may call `Start-DscConfiguration`.
 - The first such script also has to record the exception to the 7.0 rule in STANDARDS.md, check that its
-  syntax parses on 5.1 (the `ps51-syntax` rule is off here), and run its tests on 5.1. CI has no 5.1 job.
+  syntax parses on 5.1 (the `ps51-syntax` rule is off here), and run its tests on 5.1. The `pester-ps51` CI job runs them on Windows PowerShell 5.1.
 
 Both:
 

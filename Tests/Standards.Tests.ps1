@@ -876,6 +876,33 @@ Describe 'PowerShell standards: output, aliases, errors and headers' {
     }
 }
 
+Describe 'PowerShell standards: header allowances' {
+    BeforeAll {
+        function Get-HeaderAllowanceViolation {
+            param([string] $Name, [string] $RelativePath, [string] $Header, [string] $Body)
+            $repository = New-StandardsRepository -Name $Name -Baseline '@{ }' -Files @()
+            $target = Join-Path -Path $repository -ChildPath $RelativePath
+            New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
+            Write-LfFile -Path $target -Text ($Header + "`n`n" + $Body)
+            & git -C $repository add --all
+            @(Get-HeaderViolation -RepositoryRoot $repository | Where-Object { $_.Rule -eq 'MissingRequires' } | ForEach-Object { $_.Message })
+        }
+    }
+    It 'accepts <Name> with its recorded header' -ForEach @(
+        @{ Name = 'ps51-desktop'; RelativePath = 'Scripts/System/Invoke-PowerStigAudit.ps1'; Header = "#Requires -Version 5.1`n#Requires -PSEdition Desktop"; Body = "[CmdletBinding()]`nparam()`n" }
+        @{ Name = 'helper-51'; RelativePath = 'Tests/TestHelpers.psm1'; Header = '#Requires -Version 5.1'; Body = "`$script:Probe = 1`n" }
+    ) {
+        Get-HeaderAllowanceViolation -Name $Name -RelativePath $RelativePath -Header $Header -Body $Body | Should -BeNullOrEmpty
+    }
+    It 'rejects <Name> with an insufficient header' -ForEach @(
+        @{ Name = 'ps51-half'; RelativePath = 'Scripts/System/Invoke-PowerStigAudit.ps1'; Header = '#Requires -Version 5.1'; Body = "[CmdletBinding()]`nparam()`n"; Pattern = 'PSEdition Desktop' }
+        @{ Name = 'helper-7'; RelativePath = 'Tests/TestHelpers.psm1'; Header = '#Requires -Version 7.0'; Body = "`$script:Probe = 1`n"; Pattern = '5\.1' }
+        @{ Name = 'other-51'; RelativePath = 'Scripts/System/Get-Other.ps1'; Header = "#Requires -Version 5.1`n#Requires -PSEdition Desktop"; Body = "[CmdletBinding()]`nparam()`n"; Pattern = '7\.0' }
+    ) {
+        Get-HeaderAllowanceViolation -Name $Name -RelativePath $RelativePath -Header $Header -Body $Body | Should -Match $Pattern
+    }
+}
+
 Describe 'PowerShell standards: comment-based help' {
     BeforeAll {
         function New-HelpRepository {
