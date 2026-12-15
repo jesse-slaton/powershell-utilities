@@ -140,6 +140,9 @@ BeforeAll {
             $relativePath = $item.Path
             # A tracked symlink's stored blob is its target path, not the bytes of the target file.
             if ($item.Mode -eq '120000') { continue }
+            # A submodule (gitlink) is a commit pointer whose path is a directory; the workflow
+            # skips it too.
+            if ($item.Mode -eq '160000') { continue }
             # Git transforms working-tree-encoding files on checkout, so the working-tree bytes
             # intentionally differ from the stored blob the workflow scans (a .reg export).
             $encodingValue = $encoding[$relativePath]
@@ -252,6 +255,17 @@ Describe 'The UTF-16 byte order mark check in a disposable repository' {
         [System.IO.File]::WriteAllBytes((Join-Path -Path $script:ScratchRepository -ChildPath 'link.txt'), [byte[]](0xFF, 0xFE, 0x41, 0x00))
 
         $entries = @(Get-TrackedEntry -RepositoryRoot $script:ScratchRepository)
+        @(Get-Utf16BomOffender -RepositoryRoot $script:ScratchRepository -Entry $entries) | Should -BeNullOrEmpty
+    }
+
+    It 'skips a submodule entry instead of reporting its directory as a missing file' {
+        # A gitlink needs no object in this repository, so any commit id serves.
+        & git -C $script:ScratchRepository update-index --add --cacheinfo 160000 ('1' * 40) 'vendor/lib'
+        if ($LASTEXITCODE -ne 0) { throw 'git update-index failed for the disposable repository.' }
+        $null = New-Item -ItemType Directory -Path (Join-Path -Path $script:ScratchRepository -ChildPath 'vendor/lib')
+
+        $entries = @(Get-TrackedEntry -RepositoryRoot $script:ScratchRepository)
+        $entries.Mode | Should -Contain '160000'
         @(Get-Utf16BomOffender -RepositoryRoot $script:ScratchRepository -Entry $entries) | Should -BeNullOrEmpty
     }
 
