@@ -1,0 +1,641 @@
+#Requires -Version 7.0
+# Behavior tests for Scripts/System/Invoke-HardeningKittyAudit.ps1. The script's functions are
+# loaded from the AST and HardeningKitty, CIM and the registry are mocked, so the suite runs on
+# macOS, Linux and Windows with no baseline tool installed.
+
+Set-StrictMode -Version 3.0
+
+BeforeDiscovery {
+    $script:ListCases = @(
+        @{ Benchmark = 'CIS'; Product = 'Windows11'; Release = '21H2'; TargetRole = 'Standalone'; TargetEdition = 'Enterprise'; Name = 'CIS Microsoft Windows 11 Enterprise'; Version = '1.0.0'; File = 'finding_list_cis_microsoft_windows_11_enterprise_21h2_machine.csv' }
+        @{ Benchmark = 'CIS'; Product = 'Windows11'; Release = '22H2'; TargetRole = 'Standalone'; TargetEdition = 'Enterprise'; Name = 'CIS Microsoft Windows 11 Enterprise'; Version = '2.0.0'; File = 'finding_list_cis_microsoft_windows_11_enterprise_22h2_machine.csv' }
+        @{ Benchmark = 'CIS'; Product = 'Windows11'; Release = '23H2'; TargetRole = 'Standalone'; TargetEdition = 'Enterprise'; Name = 'CIS Microsoft Windows 11 Enterprise'; Version = '3.0.0'; File = 'finding_list_cis_microsoft_windows_11_enterprise_23h2_machine.csv' }
+        @{ Benchmark = 'CIS'; Product = 'Windows11'; Release = '24H2'; TargetRole = 'Standalone'; TargetEdition = 'Enterprise'; Name = 'CIS Microsoft Windows 11 Enterprise'; Version = '4.0.0'; File = 'finding_list_cis_microsoft_windows_11_enterprise_24h2_machine.csv' }
+        @{ Benchmark = 'CIS'; Product = 'Windows10'; Release = '1809'; TargetRole = 'Standalone'; TargetEdition = 'Enterprise'; Name = 'CIS Microsoft Windows 10 Enterprise'; Version = '1.6.1'; File = 'finding_list_cis_microsoft_windows_10_enterprise_1809_machine.csv' }
+        @{ Benchmark = 'CIS'; Product = 'Windows10'; Release = '1903'; TargetRole = 'Standalone'; TargetEdition = 'Enterprise'; Name = 'CIS Microsoft Windows 10 Enterprise'; Version = '1.7.1'; File = 'finding_list_cis_microsoft_windows_10_enterprise_1903_machine.csv' }
+        @{ Benchmark = 'CIS'; Product = 'Windows10'; Release = '1909'; TargetRole = 'Standalone'; TargetEdition = 'Enterprise'; Name = 'CIS Microsoft Windows 10 Enterprise'; Version = '1.8.1'; File = 'finding_list_cis_microsoft_windows_10_enterprise_1909_machine.csv' }
+        @{ Benchmark = 'CIS'; Product = 'Windows10'; Release = '2004'; TargetRole = 'Standalone'; TargetEdition = 'Enterprise'; Name = 'CIS Microsoft Windows 10 Enterprise'; Version = '1.9.1'; File = 'finding_list_cis_microsoft_windows_10_enterprise_2004_machine.csv' }
+        @{ Benchmark = 'CIS'; Product = 'Windows10'; Release = '20H2'; TargetRole = 'Standalone'; TargetEdition = 'Enterprise'; Name = 'CIS Microsoft Windows 10 Enterprise'; Version = '1.10.1'; File = 'finding_list_cis_microsoft_windows_10_enterprise_20h2_machine.csv' }
+        @{ Benchmark = 'CIS'; Product = 'Windows10'; Release = '21H1'; TargetRole = 'Standalone'; TargetEdition = 'Enterprise'; Name = 'CIS Microsoft Windows 10 Enterprise'; Version = '1.11.0'; File = 'finding_list_cis_microsoft_windows_10_enterprise_21h1_machine.csv' }
+        @{ Benchmark = 'CIS'; Product = 'Windows10'; Release = '21H2'; TargetRole = 'Standalone'; TargetEdition = 'Enterprise'; Name = 'CIS Microsoft Windows 10 Enterprise'; Version = '1.12.0'; File = 'finding_list_cis_microsoft_windows_10_enterprise_21h2_machine.csv' }
+        @{ Benchmark = 'CIS'; Product = 'Windows10'; Release = '22H2'; TargetRole = 'Standalone'; TargetEdition = 'Enterprise'; Name = 'CIS Microsoft Windows 10 Enterprise'; Version = '3.0.0'; File = 'finding_list_cis_microsoft_windows_10_enterprise_22h2_3.0.0_machine.csv' }
+        @{ Benchmark = 'CIS'; Product = 'Server2019'; Release = '1809'; TargetRole = 'Standalone'; TargetEdition = 'Standard'; Name = 'CIS Microsoft Windows Server 2019'; Version = '3.0.0'; File = 'finding_list_cis_microsoft_windows_server_2019_1809_3.0.0_machine.csv' }
+        @{ Benchmark = 'CIS'; Product = 'Server2022'; Release = '21H2'; TargetRole = 'Standalone'; TargetEdition = 'Standard'; Name = 'CIS Microsoft Windows Server 2022'; Version = '4.0.0'; File = 'finding_list_cis_microsoft_windows_server_2022_22h2_4.0.0_machine.csv' }
+        @{ Benchmark = 'CIS'; Product = 'Server2022'; Release = '22H2'; TargetRole = 'Standalone'; TargetEdition = 'Standard'; Name = 'CIS Microsoft Windows Server 2022'; Version = '4.0.0'; File = 'finding_list_cis_microsoft_windows_server_2022_22h2_4.0.0_machine.csv' }
+        @{ Benchmark = 'CIS'; Product = 'Server2025'; Release = '24H2'; TargetRole = 'Standalone'; TargetEdition = 'Standard'; Name = 'CIS Microsoft Windows Server 2025'; Version = '1.0.0'; File = 'finding_list_cis_microsoft_windows_server_2025_24h2_1.0.0_machine.csv' }
+        @{ Benchmark = 'Microsoft'; Product = 'Windows11'; Release = '21H2'; TargetRole = 'Standalone'; TargetEdition = 'Enterprise'; Name = 'Microsoft Security Baseline Windows 11 21H2'; Version = 'Final'; File = 'finding_list_msft_security_baseline_windows_11_21h2_machine.csv' }
+        @{ Benchmark = 'Microsoft'; Product = 'Windows11'; Release = '22H2'; TargetRole = 'Standalone'; TargetEdition = 'Enterprise'; Name = 'Microsoft Security Baseline Windows 11 22H2'; Version = 'Final'; File = 'finding_list_msft_security_baseline_windows_11_22h2_machine.csv' }
+        @{ Benchmark = 'Microsoft'; Product = 'Windows11'; Release = '23H2'; TargetRole = 'Standalone'; TargetEdition = 'Enterprise'; Name = 'Microsoft Security Baseline Windows 11 23H2'; Version = 'Final'; File = 'finding_list_msft_security_baseline_windows_11_23h2_machine.csv' }
+        @{ Benchmark = 'Microsoft'; Product = 'Windows11'; Release = '24H2'; TargetRole = 'Standalone'; TargetEdition = 'Enterprise'; Name = 'Microsoft Security Baseline Windows 11 24H2'; Version = 'Final'; File = 'finding_list_msft_security_baseline_windows_11_24h2_machine.csv' }
+        @{ Benchmark = 'Microsoft'; Product = 'Windows11'; Release = '25H2'; TargetRole = 'Standalone'; TargetEdition = 'Enterprise'; Name = 'Microsoft Security Baseline Windows 11 25H2'; Version = 'Final'; File = 'finding_list_msft_security_baseline_windows_11_25h2_machine.csv' }
+        @{ Benchmark = 'Microsoft'; Product = 'Windows10'; Release = '2004'; TargetRole = 'Standalone'; TargetEdition = 'Enterprise'; Name = 'Microsoft Security Baseline Windows 10 2004'; Version = 'Final'; File = 'finding_list_msft_security_baseline_windows_10_2004_machine.csv' }
+        @{ Benchmark = 'Microsoft'; Product = 'Windows10'; Release = '20H2'; TargetRole = 'Standalone'; TargetEdition = 'Enterprise'; Name = 'Microsoft Security Baseline Windows 10 20H2'; Version = 'Final'; File = 'finding_list_msft_security_baseline_windows_10_20h2_21h1_machine.csv' }
+        @{ Benchmark = 'Microsoft'; Product = 'Windows10'; Release = '21H1'; TargetRole = 'Standalone'; TargetEdition = 'Enterprise'; Name = 'Microsoft Security Baseline Windows 10 21H1'; Version = 'Final'; File = 'finding_list_msft_security_baseline_windows_10_20h2_21h1_machine.csv' }
+        @{ Benchmark = 'Microsoft'; Product = 'Windows10'; Release = '21H2'; TargetRole = 'Standalone'; TargetEdition = 'Enterprise'; Name = 'Microsoft Security Baseline Windows 10 21H2'; Version = 'Final'; File = 'finding_list_msft_security_baseline_windows_10_21h2_machine.csv' }
+        @{ Benchmark = 'Microsoft'; Product = 'Windows10'; Release = '22H2'; TargetRole = 'Standalone'; TargetEdition = 'Enterprise'; Name = 'Microsoft Security Baseline Windows 10 22H2'; Version = 'Final'; File = 'finding_list_msft_security_baseline_windows_10_22h2_machine.csv' }
+        @{ Benchmark = 'Microsoft'; Product = 'Server2022'; Release = '21H2'; TargetRole = 'DC'; TargetEdition = 'Standard'; Name = 'Microsoft Security Baseline Windows Server 2022 21H2'; Version = 'Final'; File = 'finding_list_msft_security_baseline_windows_server_2022_21h2_dc_machine.csv' }
+        @{ Benchmark = 'Microsoft'; Product = 'Server2022'; Release = '21H2'; TargetRole = 'Member'; TargetEdition = 'Standard'; Name = 'Microsoft Security Baseline Windows Server 2022 21H2'; Version = 'Final'; File = 'finding_list_msft_security_baseline_windows_server_2022_21h2_member_machine.csv' }
+        @{ Benchmark = 'Microsoft'; Product = 'Server2025'; Release = '24H2'; TargetRole = 'DC'; TargetEdition = 'Standard'; Name = 'Microsoft Security Baseline Windows Server 2025 2602'; Version = 'Final'; File = 'finding_list_msft_security_baseline_windows_server_2025_2602_dc_machine.csv' }
+        @{ Benchmark = 'Microsoft'; Product = 'Server2025'; Release = '24H2'; TargetRole = 'Member'; TargetEdition = 'Standard'; Name = 'Microsoft Security Baseline Windows Server 2025 2602'; Version = 'Final'; File = 'finding_list_msft_security_baseline_windows_server_2025_2602_member_machine.csv' }
+    )
+}
+
+BeforeAll {
+    Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../TestHelpers.psm1') -Force
+    Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/BaselineAudit/BaselineAudit.psd1') -Force
+
+    $script:RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+    $script:ScriptPath = Resolve-ScriptUnderTest -Name $PSCommandPath
+
+    Register-CommandStub -Name Get-CimInstance -Parameter ClassName, Filter, ComputerName
+    Register-CommandStub -Name Get-ItemProperty -Parameter LiteralPath, Name, Path
+    Register-CommandStub -Name Invoke-HardeningKitty -Parameter Mode, FileFindingList, ReportFile -Switch Report, SkipMachineInformation, SkipUserInformation
+
+    . (Get-ScriptFunctionDefinition -Path $script:ScriptPath)
+
+    $script:ListCsv = @'
+ID,Category,Name,Method,RecommendedValue,Severity
+1.1.1,Account Policies,Length of password history maintained,accountpolicy,24,Low
+1.2.1,Account Policies,Account lockout duration,accountpolicy,15,High
+1.2.2,Account Policies,Account lockout threshold,accountpolicy,5,Medium
+1.2.3,Account Policies,Reset account lockout counter,accountpolicy,15,Medium
+2.3.1,System Services,Server (LanmanServer),service,4,Medium
+3.1.1,Security Options,Network security LAN Manager authentication level,secedit,5,Medium
+'@
+    $script:ReportCsv = @'
+ID,Category,Name,Severity,Result,Recommended,TestResult,SeverityFinding,DefaultValue
+1.1.1,Account Policies,Length of password history maintained,Passed,24,24,Passed,Low,False
+1.2.1,Account Policies,Account lockout duration,High,30,15,Failed,High,False
+1.2.2,Account Policies,Account lockout threshold,Medium,0,5,Failed,Medium,True
+1.2.3,Account Policies,Reset account lockout counter,Passed,15,15,Passed,Medium,True
+3.1.1,Security Options,Network security LAN Manager authentication level,Medium,,5,Failed,Medium,False
+'@
+    function Write-Fixture {
+        param(
+            [Parameter(Mandatory)]
+            [string]$Name,
+
+            [Parameter(Mandatory)]
+            [string]$Content
+        )
+        $path = Join-Path -Path $TestDrive -ChildPath $Name
+        [System.IO.File]::WriteAllText($path, $Content, [System.Text.UTF8Encoding]::new($false))
+        $path
+    }
+
+    function New-TestTarget {
+        param(
+            [string]$Product = 'Windows11',
+            [string]$Release = '24H2',
+            [string]$Role = 'Standalone',
+            [string]$Edition = 'Enterprise',
+            [string]$ProductName = 'Windows 10 Enterprise',
+            [string]$InstallationType = 'Client',
+            [int]$BuildNumber = 26100,
+            [string]$CurrentBuild = '26100',
+            [string]$ReleaseId = ''
+        )
+        [pscustomobject]@{
+            Product          = $Product
+            ProductName      = $ProductName
+            EditionID        = $Edition
+            InstallationType = $InstallationType
+            DisplayVersion   = $Release
+            ReleaseId        = $ReleaseId
+            CurrentBuild     = $CurrentBuild
+            Role             = $Role
+            DomainRole       = 0
+            Caption          = 'Microsoft Windows 11 Enterprise'
+            Version          = '10.0.26100'
+            BuildNumber      = $BuildNumber
+            ComputerName     = 'HOST01'
+        }
+    }
+}
+
+AfterAll {
+    # The stubs are global; removing them keeps a later file from passing only because of them.
+    Remove-CommandStub -Name Get-CimInstance, Get-ItemProperty, Invoke-HardeningKitty -ErrorAction SilentlyContinue
+}
+
+Describe 'Invoke-HardeningKittyAudit.ps1 mode lock' {
+    BeforeAll {
+        $tokens = $null
+        $parseErrors = $null
+        $script:ScriptAst = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$tokens, [ref]$parseErrors)
+    }
+
+    It 'calls Invoke-HardeningKitty once, with the literal Audit mode' {
+        $calls = @($script:ScriptAst.FindAll({
+                    param($node)
+                    $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Invoke-HardeningKitty'
+                }, $true))
+
+        $calls.Count | Should -Be 1
+        $modeArguments = @($calls[0].CommandElements | Where-Object {
+                $_ -is [System.Management.Automation.Language.CommandParameterAst] -and $_.ParameterName -eq 'Mode'
+            })
+        $modeArguments.Count | Should -Be 1
+        $modeIndex = $calls[0].CommandElements.IndexOf($modeArguments[0])
+        $modeValue = $calls[0].CommandElements[$modeIndex + 1]
+        $modeValue | Should -BeOfType [System.Management.Automation.Language.StringConstantExpressionAst]
+        $modeValue.Value | Should -BeExactly 'Audit'
+    }
+
+    It 'has no splatted argument on the HardeningKitty call' {
+        $call = @($script:ScriptAst.FindAll({
+                    param($node)
+                    $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Invoke-HardeningKitty'
+                }, $true))[0]
+
+        $splatted = @($call.CommandElements | Where-Object {
+                $_ -is [System.Management.Automation.Language.VariableExpressionAst] -and $_.Splatted
+            })
+        $splatted.Count | Should -Be 0
+    }
+
+    It 'passes only the audit parameters to HardeningKitty' {
+        $call = @($script:ScriptAst.FindAll({
+                    param($node)
+                    $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Invoke-HardeningKitty'
+                }, $true))[0]
+        $passedParameters = @($call.CommandElements | Where-Object {
+                $_ -is [System.Management.Automation.Language.CommandParameterAst]
+            } | ForEach-Object { $_.ParameterName } | Sort-Object)
+
+        ($passedParameters -join ',') | Should -Be 'FileFindingList,Mode,Report,ReportFile,SkipMachineInformation,SkipUserInformation'
+    }
+
+    It 'has no parameter that could reach another mode' {
+        $parameterNames = @($script:ScriptAst.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath })
+
+        foreach ($banned in @('Mode', 'Source', 'AllowCustomList', 'Backup', 'Filter')) {
+            $parameterNames | Should -Not -Contain $banned
+        }
+        $script:ScriptAst.Extent.Text | Should -Not -Match 'ValueFromRemainingArguments'
+    }
+
+    It 'uses no write-mode string constants' {
+        $strings = @($script:ScriptAst.FindAll({
+                    param($node)
+                    $node -is [System.Management.Automation.Language.StringConstantExpressionAst]
+                }, $true) | ForEach-Object { $_.Value })
+
+        foreach ($banned in @('HailMary', 'GPO', 'Config')) {
+            $strings | Should -Not -Contain $banned
+        }
+    }
+
+    It 'contains no command that changes a setting' {
+        $commandNames = @($script:ScriptAst.FindAll({
+                    param($node)
+                    $node -is [System.Management.Automation.Language.CommandAst]
+                }, $true) | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ })
+        $bannedCommands = @(
+            'Set-ItemProperty', 'New-ItemProperty', 'Remove-ItemProperty', 'Rename-ItemProperty',
+            'Set-Service', 'New-Service', 'Remove-Service', 'Set-GPRegistryValue', 'Set-MpPreference',
+            'Add-MpPreference', 'Remove-MpPreference', 'Set-LocalUser', 'Set-LocalGroup',
+            'Set-SmbServerConfiguration', 'Set-NetFirewallProfile', 'Set-ExecutionPolicy', 'Set-Acl',
+            'Start-Process', 'schtasks', 'gpupdate', 'secedit', 'reg', 'reg.exe', 'auditpol',
+            'auditpol.exe', 'net', 'net.exe', 'netsh'
+        )
+
+        foreach ($banned in $bannedCommands) {
+            $commandNames | Should -Not -Contain $banned
+        }
+    }
+}
+
+Describe 'Resolve-BaselineAuditFindingList' {
+    It 'selects <Benchmark> <Product> <Release> (<TargetRole>) -> <File>' -TestCases $script:ListCases {
+        param($Benchmark, $Product, $Release, $TargetRole, $TargetEdition, $Name, $Version, $File)
+        $target = New-TestTarget -Product $Product -Release $Release -Role $TargetRole -Edition $TargetEdition
+
+        $list = Resolve-BaselineAuditFindingList -Target $target -Benchmark $Benchmark -Scope Machine
+
+        $list.ListFile | Should -Be $File
+        $list.Benchmark | Should -Be $Name
+        $list.BenchmarkVersion | Should -Be $Version
+    }
+
+    It 'refuses a Windows release with no list instead of using the nearest one' {
+        $target = New-TestTarget -Product 'Windows11' -Release '25H2'
+
+        $errorMessage = $null
+        try {
+            $null = Resolve-BaselineAuditFindingList -Target $target -Benchmark 'CIS' -Scope Machine
+        } catch {
+            $errorMessage = $_.Exception.Message
+        }
+
+        $errorMessage | Should -Match '25H2'
+        $errorMessage | Should -Match '21H2, 22H2, 23H2, 24H2'
+        $errorMessage | Should -Match 'nearest list is never used'
+    }
+
+    It 'refuses a non-Enterprise edition for a CIS client list' {
+        $target = New-TestTarget -Product 'Windows11' -Release '24H2' -Edition 'Professional'
+
+        $errorMessage = $null
+        try {
+            $null = Resolve-BaselineAuditFindingList -Target $target -Benchmark 'CIS' -Scope Machine
+        } catch {
+            $errorMessage = $_.Exception.Message
+        }
+
+        $errorMessage | Should -Match 'edition: Enterprise'
+    }
+
+    It 'refuses a Microsoft server release with no list' {
+        $target = New-TestTarget -Product 'Server2019' -Release '1809' -Edition 'Standard'
+
+        { Resolve-BaselineAuditFindingList -Target $target -Benchmark 'Microsoft' -Scope Machine } | Should -Throw -ExpectedMessage '*release*'
+    }
+
+    It 'refuses a Microsoft server role with no list' {
+        $target = New-TestTarget -Product 'Server2025' -Release '24H2' -Role 'Standalone' -Edition 'Standard'
+
+        { Resolve-BaselineAuditFindingList -Target $target -Benchmark 'Microsoft' -Scope Machine } | Should -Throw -ExpectedMessage '*role*'
+    }
+
+    It 'refuses a target with no reported release' {
+        $target = New-TestTarget -Product 'Windows11' -Release ''
+
+        { Resolve-BaselineAuditFindingList -Target $target -Benchmark 'CIS' -Scope Machine } | Should -Throw -ExpectedMessage '*DisplayVersion*'
+    }
+
+    It 'derives the user list from the machine list' {
+        $target = New-TestTarget
+
+        $list = Resolve-BaselineAuditFindingList -Target $target -Benchmark 'CIS' -Scope User
+
+        $list.ListFile | Should -Be 'finding_list_cis_microsoft_windows_11_enterprise_24h2_user.csv'
+    }
+}
+
+Describe 'Get-BaselineAuditTarget' {
+    It 'detects <Expected> from installation type <InstallationType> and CIM build <CimBuild> with CurrentBuild <CurrentBuild>' -TestCases @(
+        @{ CimBuild = 26100; CurrentBuild = '26100'; InstallationType = 'Client'; ProductName = 'Windows 10 Enterprise'; Edition = 'Enterprise'; Release = '24H2'; ReleaseId = ''; Expected = 'Windows11'; ExpectedRelease = '24H2'; ExpectedBuild = 26100 }
+        @{ CimBuild = 22621; CurrentBuild = '22621'; InstallationType = 'Client'; ProductName = 'Windows 10 Enterprise'; Edition = 'Enterprise'; Release = '22H2'; ReleaseId = ''; Expected = 'Windows11'; ExpectedRelease = '22H2'; ExpectedBuild = 22621 }
+        @{ CimBuild = 22000; CurrentBuild = '22000'; InstallationType = 'Client'; ProductName = 'Windows 10 Enterprise'; Edition = 'Enterprise'; Release = '21H2'; ReleaseId = ''; Expected = 'Windows11'; ExpectedRelease = '21H2'; ExpectedBuild = 22000 }
+        @{ CimBuild = 19045; CurrentBuild = '19045'; InstallationType = 'Client'; ProductName = 'Windows 10 Enterprise'; Edition = 'Enterprise'; Release = '22H2'; ReleaseId = ''; Expected = 'Windows10'; ExpectedRelease = '22H2'; ExpectedBuild = 19045 }
+        @{ CimBuild = 17763; CurrentBuild = '17763'; InstallationType = 'Client'; ProductName = 'Windows 10 Enterprise'; Edition = 'Enterprise'; Release = ''; ReleaseId = '1809'; Expected = 'Windows10'; ExpectedRelease = '1809'; ExpectedBuild = 17763 }
+        @{ CimBuild = 19045; CurrentBuild = '26100'; InstallationType = 'Client'; ProductName = 'Windows 10 Enterprise'; Edition = 'Enterprise'; Release = '24H2'; ReleaseId = ''; Expected = 'Windows11'; ExpectedRelease = '24H2'; ExpectedBuild = 26100 }
+        @{ CimBuild = 17763; CurrentBuild = '17763'; InstallationType = 'Server'; ProductName = 'Windows Server 2019 Standard'; Edition = 'Standard'; Release = ''; ReleaseId = '1809'; Expected = 'Server2019'; ExpectedRelease = '1809'; ExpectedBuild = 17763 }
+        @{ CimBuild = 20348; CurrentBuild = '20348'; InstallationType = 'Server'; ProductName = 'Windows Server 2022 Standard'; Edition = 'Standard'; Release = '21H2'; ReleaseId = ''; Expected = 'Server2022'; ExpectedRelease = '21H2'; ExpectedBuild = 20348 }
+        @{ CimBuild = 26100; CurrentBuild = '26100'; InstallationType = 'Server'; ProductName = 'Windows Server 2025 Standard'; Edition = 'Standard'; Release = '24H2'; ReleaseId = ''; Expected = 'Server2025'; ExpectedRelease = '24H2'; ExpectedBuild = 26100 }
+        @{ CimBuild = 17763; CurrentBuild = '17763'; InstallationType = 'Server Core'; ProductName = 'Windows Server 2019 Standard'; Edition = 'Standard'; Release = ''; ReleaseId = '1809'; Expected = 'Server2019'; ExpectedRelease = '1809'; ExpectedBuild = 17763 }
+        @{ CimBuild = 20348; CurrentBuild = '20348'; InstallationType = 'Server Core'; ProductName = 'Windows Server 2022 Standard'; Edition = 'Standard'; Release = '21H2'; ReleaseId = ''; Expected = 'Server2022'; ExpectedRelease = '21H2'; ExpectedBuild = 20348 }
+        @{ CimBuild = 26100; CurrentBuild = '26100'; InstallationType = 'Server Core'; ProductName = 'Windows Server 2025 Standard'; Edition = 'Standard'; Release = '24H2'; ReleaseId = ''; Expected = 'Server2025'; ExpectedRelease = '24H2'; ExpectedBuild = 26100 }
+    ) {
+        param($CimBuild, $CurrentBuild, $InstallationType, $ProductName, $Edition, $Release, $ReleaseId, $Expected, $ExpectedRelease, $ExpectedBuild)
+        Mock Get-CimInstance { [pscustomobject]@{ Caption = 'Microsoft Windows'; Version = '10.0.0'; BuildNumber = $CimBuild } } -ParameterFilter { $ClassName -eq 'Win32_OperatingSystem' }
+        Mock Get-CimInstance { [pscustomobject]@{ DomainRole = 3 } } -ParameterFilter { $ClassName -eq 'Win32_ComputerSystem' }
+        Mock Get-ItemProperty { [pscustomobject]@{ ProductName = $ProductName; EditionID = $Edition; InstallationType = $InstallationType; DisplayVersion = $Release; ReleaseId = $ReleaseId; CurrentBuild = $CurrentBuild } }
+
+        $target = Get-BaselineAuditTarget
+
+        $target.Product | Should -Be $Expected
+        $target.DisplayVersion | Should -Be $ExpectedRelease
+        $target.BuildNumber | Should -Be $ExpectedBuild
+    }
+
+    It 'selects the CIS 24H2 list for a real Windows 11 registry shape' {
+        Mock Get-CimInstance { [pscustomobject]@{ Caption = 'Microsoft Windows 11 Enterprise'; Version = '10.0.26100'; BuildNumber = '26100' } } -ParameterFilter { $ClassName -eq 'Win32_OperatingSystem' }
+        Mock Get-CimInstance { [pscustomobject]@{ DomainRole = 3 } } -ParameterFilter { $ClassName -eq 'Win32_ComputerSystem' }
+        Mock Get-ItemProperty { [pscustomobject]@{ ProductName = 'Windows 10 Enterprise'; EditionID = 'Enterprise'; InstallationType = 'Client'; DisplayVersion = '24H2'; ReleaseId = '2009'; CurrentBuild = '26100' } }
+
+        $target = Get-BaselineAuditTarget
+        $list = Resolve-BaselineAuditFindingList -Target $target -Benchmark 'CIS' -Scope Machine
+
+        $target.Product | Should -Be 'Windows11'
+        $list.ListFile | Should -Be 'finding_list_cis_microsoft_windows_11_enterprise_24h2_machine.csv'
+    }
+
+    It 'maps DomainRole <DomainRole> to <ExpectedRole>' -TestCases @(
+        @{ DomainRole = 5; ExpectedRole = 'DC' }
+        @{ DomainRole = 4; ExpectedRole = 'DC' }
+        @{ DomainRole = 3; ExpectedRole = 'Member' }
+        @{ DomainRole = 2; ExpectedRole = 'Standalone' }
+        @{ DomainRole = 0; ExpectedRole = 'Standalone' }
+    ) {
+        param($DomainRole, $ExpectedRole)
+        Mock Get-CimInstance { [pscustomobject]@{ Caption = 'Microsoft Windows 11 Enterprise'; Version = '10.0.26100'; BuildNumber = '26100' } } -ParameterFilter { $ClassName -eq 'Win32_OperatingSystem' }
+        Mock Get-CimInstance { [pscustomobject]@{ DomainRole = $DomainRole } } -ParameterFilter { $ClassName -eq 'Win32_ComputerSystem' }
+        Mock Get-ItemProperty { [pscustomobject]@{ ProductName = 'Windows 10 Enterprise'; EditionID = 'Enterprise'; InstallationType = 'Client'; DisplayVersion = '24H2'; CurrentBuild = '26100' } }
+
+        $target = Get-BaselineAuditTarget
+
+        $target.Role | Should -Be $ExpectedRole
+    }
+
+    It 'refuses an unsupported product' {
+        Mock Get-CimInstance { [pscustomobject]@{ Caption = 'Microsoft Windows Server 2016 Standard'; Version = '10.0.14393'; BuildNumber = '14393' } } -ParameterFilter { $ClassName -eq 'Win32_OperatingSystem' }
+        Mock Get-CimInstance { [pscustomobject]@{ DomainRole = 3 } } -ParameterFilter { $ClassName -eq 'Win32_ComputerSystem' }
+        Mock Get-ItemProperty { [pscustomobject]@{ ProductName = 'Windows Server 2016 Standard'; EditionID = 'Standard'; InstallationType = 'Server'; DisplayVersion = '1607'; CurrentBuild = '14393' } }
+
+        { Get-BaselineAuditTarget } | Should -Throw -ExpectedMessage '*Server 2016*'
+    }
+}
+
+Describe 'Assert-BaselineAuditListPresent' {
+    It 'returns the list path and refuses a missing list' {
+        $listsFolder = Join-Path -Path $TestDrive -ChildPath 'lists'
+        $null = New-Item -Path $listsFolder -ItemType Directory -Force
+        $listFile = 'finding_list_cis_microsoft_windows_11_enterprise_24h2_machine.csv'
+        $null = New-Item -Path (Join-Path -Path $listsFolder -ChildPath $listFile) -ItemType File -Force
+        $list = [pscustomobject]@{ ListFile = $listFile }
+
+        Assert-BaselineAuditListPresent -ModuleBase $TestDrive -List $list | Should -Be (Join-Path -Path $listsFolder -ChildPath $listFile)
+        { Assert-BaselineAuditListPresent -ModuleBase $TestDrive -List ([pscustomobject]@{ ListFile = 'absent.csv' }) } | Should -Throw -ExpectedMessage '*absent.csv*'
+    }
+}
+
+Describe 'Resolve-HardeningKittyModule' {
+    It 'accepts the pinned version from an explicit manifest' {
+        $manifest = Write-Fixture -Name 'HardeningKitty-094.psd1' -Content "@{ RootModule = 'HardeningKitty.psm1'; ModuleVersion = '0.9.4' }"
+
+        $module = Resolve-HardeningKittyModule -ModulePath $manifest
+
+        $module.Version | Should -Be '0.9.4'
+        $module.ManifestPath | Should -Be $manifest
+    }
+
+    It 'refuses another version and names the pinned one' {
+        $manifest = Write-Fixture -Name 'HardeningKitty-093.psd1' -Content "@{ RootModule = 'HardeningKitty.psm1'; ModuleVersion = '0.9.3' }"
+
+        { Resolve-HardeningKittyModule -ModulePath $manifest } | Should -Throw -ExpectedMessage '*0.9.3*'
+    }
+
+    It 'refuses a missing module and prints the install steps' {
+        $errorMessage = $null
+        try {
+            $null = Resolve-HardeningKittyModule -ModulePath (Join-Path -Path $TestDrive -ChildPath 'absent')
+        } catch {
+            $errorMessage = $_.Exception.Message
+        }
+
+        $errorMessage | Should -Match 'v\.0\.9\.4\.zip'
+        $errorMessage | Should -Match 'WindowsPowerShell\\Modules\\HardeningKitty\\0\.9\.4'
+    }
+}
+
+Describe 'ConvertFrom-HardeningKittyReport' {
+    It 'maps all four NotRead and Failed cases to the contract' {
+        $listPath = Write-Fixture -Name 'mapping-list.csv' -Content $script:ListCsv
+        $reportPath = Write-Fixture -Name 'mapping-report.csv' -Content $script:ReportCsv
+
+        $rows = @(ConvertFrom-HardeningKittyReport -FindingListPath $listPath -ReportPath $reportPath -Benchmark 'CIS Microsoft Windows 11 Enterprise' -BenchmarkVersion '4.0.0')
+
+        $rows.Count | Should -Be 6
+        @($rows | Where-Object { $_.Result -eq 'Passed' }).Count | Should -Be 1
+        @($rows | Where-Object { $_.Result -eq 'Failed' }).Count | Should -Be 2
+        @($rows | Where-Object { $_.Result -eq 'NotRead' }).Count | Should -Be 3
+        @($rows | Where-Object { $_.Result -eq 'NotRead' -and $null -ne $_.CurrentValue }).Count | Should -Be 0
+
+        $passed = $rows | Where-Object { $_.Id -eq '1.1.1' }
+        $passed.Result | Should -Be 'Passed'
+        $passed.CurrentValue | Should -Be '24'
+        $passed.Severity | Should -Be 'Low'
+
+        $failedRead = $rows | Where-Object { $_.Id -eq '1.2.1' }
+        $failedRead.Result | Should -Be 'Failed'
+        $failedRead.CurrentValue | Should -Be '30'
+        $failedRead.Severity | Should -Be 'High'
+
+        $failedDefault = $rows | Where-Object { $_.Id -eq '1.2.2' }
+        $failedDefault.Result | Should -Be 'Failed'
+        ($null -eq $failedDefault.CurrentValue) | Should -BeTrue -Because 'a missing setting is Failed with no current value, never the default'
+
+        $passedDefault = $rows | Where-Object { $_.Id -eq '1.2.3' }
+        $passedDefault.Result | Should -Be 'NotRead'
+        ($null -eq $passedDefault.CurrentValue) | Should -BeTrue -Because 'a pass on a value that was not read is never Passed'
+
+        $missing = $rows | Where-Object { $_.Id -eq '2.3.1' }
+        $missing.Result | Should -Be 'NotRead'
+        ($null -eq $missing.CurrentValue) | Should -BeTrue
+        $missing.RecommendedValue | Should -Be '4'
+
+        $secedit = $rows | Where-Object { $_.Id -eq '3.1.1' }
+        $secedit.Result | Should -Be 'NotRead'
+        ($null -eq $secedit.CurrentValue) | Should -BeTrue
+    }
+
+    It 'keeps two rows that share an ID but not a category and name' {
+        $listPath = Write-Fixture -Name 'duplicate-list.csv' -Content @'
+ID,Category,Name,Method,RecommendedValue,Severity
+5.23.1,System Services,Server (LanmanServer),Registry,2,Medium
+5.23.1,System Services,Server (LanmanServer) (Service Startup type),service,4,Medium
+'@
+        $reportPath = Write-Fixture -Name 'duplicate-report.csv' -Content @'
+ID,Category,Name,Severity,Result,Recommended,TestResult,SeverityFinding,DefaultValue
+5.23.1,System Services,Server (LanmanServer),Passed,2,2,Passed,Medium,False
+5.23.1,System Services,Server (LanmanServer) (Service Startup type),Medium,4,4,Failed,Medium,False
+'@
+
+        $rows = @(ConvertFrom-HardeningKittyReport -FindingListPath $listPath -ReportPath $reportPath -Benchmark 'CIS Microsoft Windows 11 Enterprise' -BenchmarkVersion '4.0.0')
+
+        $rows.Count | Should -Be 2
+        ($rows | Where-Object { $_.Name -eq 'Server (LanmanServer)' }).Result | Should -Be 'Passed'
+        ($rows | Where-Object { $_.Name -eq 'Server (LanmanServer) (Service Startup type)' }).Result | Should -Be 'Failed'
+    }
+
+    It 'reports an unknown verdict as NotRead' {
+        $listPath = Write-Fixture -Name 'unknown-list.csv' -Content @'
+ID,Category,Name,Method,RecommendedValue,Severity
+1.1.1,Account Policies,Length of password history maintained,accountpolicy,24,Low
+'@
+        $reportPath = Write-Fixture -Name 'unknown-report.csv' -Content @'
+ID,Category,Name,Severity,Result,Recommended,TestResult,SeverityFinding,DefaultValue
+1.1.1,Account Policies,Length of password history maintained,Low,24,24,Manual,Low,False
+'@
+
+        $rows = @(ConvertFrom-HardeningKittyReport -FindingListPath $listPath -ReportPath $reportPath -Benchmark 'CIS Microsoft Windows 11 Enterprise' -BenchmarkVersion '4.0.0')
+
+        $rows[0].Result | Should -Be 'NotRead'
+    }
+
+    It 'drops a report row that is not in the finding list with a warning' {
+        $listPath = Write-Fixture -Name 'extra-list.csv' -Content @'
+ID,Category,Name,Method,RecommendedValue,Severity
+1.1.1,Account Policies,Length of password history maintained,accountpolicy,24,Low
+'@
+        $reportPath = Write-Fixture -Name 'extra-report.csv' -Content @'
+ID,Category,Name,Severity,Result,Recommended,TestResult,SeverityFinding,DefaultValue
+1.1.1,Account Policies,Length of password history maintained,Passed,24,24,Passed,Low,False
+9.9.9,Other,Not in the finding list,Passed,1,1,Passed,Low,False
+'@
+
+        $warnings = @()
+        $rows = @(ConvertFrom-HardeningKittyReport -FindingListPath $listPath -ReportPath $reportPath -Benchmark 'CIS Microsoft Windows 11 Enterprise' -BenchmarkVersion '4.0.0' -WarningVariable warnings)
+
+        $rows.Count | Should -Be 1
+        $warnings.Count | Should -BeGreaterThan 0
+    }
+}
+
+Describe 'Write-BaselineAuditResultJson' {
+    It 'writes UTF-8 without a byte order mark and keeps a null current value' {
+        $document = [pscustomobject][ordered]@{
+            SchemaVersion    = 1
+            Tool             = 'HardeningKitty'
+            ToolVersion      = '0.9.4'
+            Benchmark        = 'CIS Microsoft Windows 11 Enterprise'
+            BenchmarkVersion = '4.0.0'
+            ComputerName     = 'HOST01'
+            OSCaption        = 'Microsoft Windows 11 Enterprise'
+            OSVersion        = '10.0.26100'
+            OSBuild          = 26100
+            StartedUtc       = '2026-12-14T21:00:00Z'
+            FinishedUtc      = '2026-12-14T21:03:10Z'
+            Results          = @([pscustomobject][ordered]@{
+                    Id               = '2.3.10.7'
+                    Name             = 'Network access: Remotely accessible registry paths'
+                    CurrentValue     = $null
+                    RecommendedValue = ''
+                    Result           = 'NotRead'
+                    Severity         = 'Medium'
+                    Tool             = 'HardeningKitty'
+                    Benchmark        = 'CIS Microsoft Windows 11 Enterprise'
+                    BenchmarkVersion = '4.0.0'
+                })
+        }
+        $path = Join-Path -Path $TestDrive -ChildPath 'written.json'
+
+        Write-BaselineAuditResultJson -Document $document -Path $path
+
+        $bytes = [System.IO.File]::ReadAllBytes($path)
+        $hasBom = $bytes.Count -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
+        $hasBom | Should -BeFalse
+        $read = Read-BaselineAuditResult -Path $path
+        $read.Results.Count | Should -Be 1
+        ($null -eq $read.Results[0].CurrentValue) | Should -BeTrue
+    }
+
+    It 'refuses a folder that does not exist' {
+        $document = [pscustomobject]@{ Results = @() }
+        $path = Join-Path -Path $TestDrive -ChildPath 'missing/result.json'
+
+        { Write-BaselineAuditResultJson -Document $document -Path $path } | Should -Throw -ExpectedMessage '*does not exist*'
+    }
+}
+
+Describe 'Invoke-HardeningKittyAuditRun' {
+    BeforeAll {
+        $script:ModuleBase = Join-Path -Path $TestDrive -ChildPath 'HardeningKitty'
+        $script:ListsFolder = Join-Path -Path $script:ModuleBase -ChildPath 'lists'
+        $null = New-Item -Path $script:ListsFolder -ItemType Directory -Force
+        $null = New-Item -Path (Join-Path -Path $script:ListsFolder -ChildPath 'finding_list_cis_microsoft_windows_11_enterprise_24h2_machine.csv') -ItemType File -Force
+        [System.IO.File]::WriteAllText((Join-Path -Path $script:ListsFolder -ChildPath 'finding_list_cis_microsoft_windows_11_enterprise_24h2_machine.csv'), $script:ListCsv, [System.Text.UTF8Encoding]::new($false))
+    }
+
+    It 'runs only Audit mode and writes the JSON and HTML results' {
+        Mock Invoke-HardeningKitty {
+            $script:CapturedParameters = @{
+                Mode                  = $Mode
+                FileFindingList       = $FileFindingList
+                Report                = $Report.IsPresent
+                ReportFile            = $ReportFile
+                SkipMachineInformation = $SkipMachineInformation.IsPresent
+                SkipUserInformation   = $SkipUserInformation.IsPresent
+            }
+            Set-Content -LiteralPath $ReportFile -Value $script:ReportCsv -ErrorAction Stop
+        }
+        Mock Test-BaselineAuditWindowsHost { $true }
+        Mock Test-BaselineAuditElevated { $true }
+        Mock Get-BaselineAuditTarget { New-TestTarget }
+        Mock Resolve-HardeningKittyModule { [pscustomobject]@{ ManifestPath = 'C:\fake\HardeningKitty.psd1'; Version = '0.9.4' } }
+        Mock Import-HardeningKittyModule { [pscustomobject]@{ ModuleBase = $script:ModuleBase; Version = '0.9.4' } }
+
+        $output = Join-Path -Path $TestDrive -ChildPath 'audit.json'
+        $rows = @(Invoke-HardeningKittyAuditRun -Benchmark 'CIS' -Scope 'Machine' -OutputPath $output)
+
+        $rows.Count | Should -Be 6
+        $script:CapturedParameters.Mode | Should -Be 'Audit'
+        $script:CapturedParameters.Report | Should -BeTrue
+        $script:CapturedParameters.SkipMachineInformation | Should -BeTrue
+        $script:CapturedParameters.SkipUserInformation | Should -BeTrue
+        $script:CapturedParameters.FileFindingList | Should -Match '24h2_machine\.csv$'
+        Should -Invoke Invoke-HardeningKitty -Times 1 -Exactly -ParameterFilter { $Mode -eq 'Audit' }
+
+        $document = Read-BaselineAuditResult -Path $output
+        $document.Tool | Should -Be 'HardeningKitty'
+        $document.BenchmarkVersion | Should -Be '4.0.0'
+        $document.Results.Count | Should -Be 6
+        Test-Path -LiteralPath ([System.IO.Path]::ChangeExtension($output, '.html')) | Should -BeTrue
+    }
+
+    It 'refuses the Machine scope without an elevated session' {
+        Mock Test-BaselineAuditWindowsHost { $true }
+        Mock Test-BaselineAuditElevated { $false }
+
+        { Invoke-HardeningKittyAuditRun -Benchmark 'CIS' -Scope 'Machine' -OutputPath (Join-Path -Path $TestDrive -ChildPath 'x.json') } | Should -Throw -ExpectedMessage '*elevated*'
+    }
+
+    It 'refuses the User scope in an elevated session' {
+        Mock Test-BaselineAuditWindowsHost { $true }
+        Mock Test-BaselineAuditElevated { $true }
+
+        { Invoke-HardeningKittyAuditRun -Benchmark 'CIS' -Scope 'User' -OutputPath (Join-Path -Path $TestDrive -ChildPath 'x.json') } | Should -Throw -ExpectedMessage '*normal PowerShell session*'
+    }
+
+    It 'refuses a non-Windows host' {
+        Mock Test-BaselineAuditWindowsHost { $false }
+
+        { Invoke-HardeningKittyAuditRun -Benchmark 'CIS' -Scope 'Machine' -OutputPath (Join-Path -Path $TestDrive -ChildPath 'x.json') } | Should -Throw -ExpectedMessage '*Windows only*'
+    }
+
+    It 'refuses an -OutputPath that does not end in .json under -WhatIf before any run' {
+        Mock Test-BaselineAuditWindowsHost { $true }
+        Mock Invoke-HardeningKitty { }
+
+        { Invoke-BaselineAuditCommand -Benchmark 'CIS' -Scope 'Machine' -OutputPath (Join-Path -Path $TestDrive -ChildPath 'result.html') -WhatIf } | Should -Throw -ExpectedMessage '*json*'
+        Should -Invoke Test-BaselineAuditWindowsHost -Times 0 -Exactly
+        Should -Invoke Invoke-HardeningKitty -Times 0 -Exactly
+    }
+
+    It 'does not run the audit under -WhatIf for a valid path' {
+        Mock Test-BaselineAuditWindowsHost { $true }
+        Mock Invoke-HardeningKitty { }
+
+        $output = Join-Path -Path $TestDrive -ChildPath 'whatif.json'
+        $null = Invoke-BaselineAuditCommand -Benchmark 'CIS' -Scope 'Machine' -OutputPath $output -WhatIf
+
+        Should -Invoke Test-BaselineAuditWindowsHost -Times 0 -Exactly
+        Should -Invoke Invoke-HardeningKitty -Times 0 -Exactly
+        Test-Path -LiteralPath $output | Should -BeFalse
+    }
+
+    It 'writes invariant timestamps that the reader accepts under fi-FI' {
+        Mock Invoke-HardeningKitty {
+            Set-Content -LiteralPath $ReportFile -Value $script:ReportCsv -ErrorAction Stop
+        }
+        Mock Test-BaselineAuditWindowsHost { $true }
+        Mock Test-BaselineAuditElevated { $true }
+        Mock Get-BaselineAuditTarget { New-TestTarget }
+        Mock Resolve-HardeningKittyModule { [pscustomobject]@{ ManifestPath = 'C:\fake\HardeningKitty.psd1'; Version = '0.9.4' } }
+        Mock Import-HardeningKittyModule { [pscustomobject]@{ ModuleBase = $script:ModuleBase; Version = '0.9.4' } }
+
+        $output = Join-Path -Path $TestDrive -ChildPath 'fi-fi.json'
+        $previousCulture = [System.Globalization.CultureInfo]::CurrentCulture
+        try {
+            [System.Globalization.CultureInfo]::CurrentCulture = [System.Globalization.CultureInfo]::GetCultureInfo('fi-FI')
+            $null = Invoke-HardeningKittyAuditRun -Benchmark 'CIS' -Scope 'Machine' -OutputPath $output
+        } finally {
+            [System.Globalization.CultureInfo]::CurrentCulture = $previousCulture
+        }
+
+        $raw = Get-Content -LiteralPath $output -Raw
+        $raw | Should -Match '"StartedUtc": "\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z"'
+        { Read-BaselineAuditResult -Path $output } | Should -Not -Throw
+    }
+}
+
+Describe 'EXTERNAL_REPOS.txt' {
+    It 'lists HardeningKitty at the pinned version' {
+        $externalRepos = Get-Content -LiteralPath (Join-Path -Path $script:RepoRoot -ChildPath 'EXTERNAL_REPOS.txt') -Raw
+
+        $externalRepos | Should -Match 'HardeningKitty'
+        $externalRepos | Should -Match '0\.9\.4'
+    }
+}
