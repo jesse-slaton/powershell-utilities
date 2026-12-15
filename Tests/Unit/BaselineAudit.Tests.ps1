@@ -439,16 +439,20 @@ Describe 'Get-BaselineAuditSummary' {
         }
     }
 
-    It 'converts a local offset timestamp to UTC' {
+    It 'refuses a timestamp with an offset instead of converting it' {
         $json = (New-AuditDocument -Results @((New-AuditRow))) | ConvertTo-Json -Depth 5
         $json = $json -replace '"StartedUtc": "2026-12-14T21:00:00Z"', '"StartedUtc": "2026-12-14T23:00:00+02:00"'
-        $json = $json -replace '"FinishedUtc": "2026-12-14T21:03:10Z"', '"FinishedUtc": "2026-12-14T23:03:10+02:00"'
         $path = Write-RawFixture -Name 'offset.json' -Content $json
 
-        $summary = Get-BaselineAuditSummary -Path $path
+        { Get-BaselineAuditSummary -Path $path } | Should -Throw -ExpectedMessage "*'StartedUtc' value '2026-12-14T23:00:00+02:00'*yyyy-MM-ddTHH:mm:ssZ*"
+    }
 
-        $summary.StartedUtc | Should -BeExactly '2026-12-14T21:00:00Z'
-        $summary.FinishedUtc | Should -BeExactly '2026-12-14T21:03:10Z'
+    It 'refuses a timestamp with fractional seconds' {
+        $json = (New-AuditDocument -Results @((New-AuditRow))) | ConvertTo-Json -Depth 5
+        $json = $json -replace '"FinishedUtc": "2026-12-14T21:03:10Z"', '"FinishedUtc": "2026-12-14T21:03:10.123Z"'
+        $path = Write-RawFixture -Name 'fraction.json' -Content $json
+
+        { Get-BaselineAuditSummary -Path $path } | Should -Throw -ExpectedMessage "*'FinishedUtc' value '2026-12-14T21:03:10.123Z'*"
     }
 }
 

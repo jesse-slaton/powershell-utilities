@@ -103,21 +103,27 @@ function Read-BaselineAuditResult {
         throw "The baseline audit result file '$resolvedPath' names Tool '$tool'. Expected HardeningKitty or PowerSTIG."
     }
 
+    # ConvertFrom-Json turns any parseable date string into a DateTime, so an offset or a
+    # zone-less value would look valid by then. Read the timestamps as the raw strings in the
+    # file instead, and accept only the contract's exact yyyy-MM-ddTHH:mm:ssZ form.
+    $rawTimestamps = @{}
+    $jsonDocument = [System.Text.Json.JsonDocument]::Parse($raw)
+    try {
+        foreach ($property in $jsonDocument.RootElement.EnumerateObject()) {
+            if (($property.Name -in @('StartedUtc', 'FinishedUtc')) -and ($property.Value.ValueKind -eq [System.Text.Json.JsonValueKind]::String)) {
+                $rawTimestamps[$property.Name] = $property.Value.GetString()
+            }
+        }
+    } finally {
+        $jsonDocument.Dispose()
+    }
+
     foreach ($name in @('StartedUtc', 'FinishedUtc')) {
-        $value = $document.$name
-        if ($value -is [datetime]) {
-            # ConvertFrom-Json resolves a timestamp with an offset to a local or UTC DateTime.
-            # A zone-less timestamp arrives with Kind Unspecified and must be refused.
-            if ($value.Kind -eq [System.DateTimeKind]::Unspecified) {
-                throw "The baseline audit result file '$resolvedPath' has '$name' value '$($value.ToString('o', [System.Globalization.CultureInfo]::InvariantCulture))', which has no time zone. The contract requires yyyy-MM-ddTHH:mm:ssZ."
-            }
-        } elseif ($value -is [string] -and $value -match '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$') {
-            $parsedTime = [datetime]::MinValue
-            $parsed = [datetime]::TryParseExact([string]$value, 'yyyy-MM-ddTHH:mm:ssZ', [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AssumeUniversal, [ref]$parsedTime)
-            if (-not $parsed) {
-                throw "The baseline audit result file '$resolvedPath' has '$name' value '$value', which is not a valid ISO 8601 date and time."
-            }
-        } else {
+        $value = $rawTimestamps[$name]
+        $parsedTime = [datetime]::MinValue
+        $isContractForm = ($value -is [string]) -and ($value -cmatch '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$') -and
+            [datetime]::TryParseExact($value, 'yyyy-MM-ddTHH:mm:ssZ', [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AssumeUniversal, [ref]$parsedTime)
+        if (-not $isContractForm) {
             throw "The baseline audit result file '$resolvedPath' has '$name' value '$value', which is not in the required yyyy-MM-ddTHH:mm:ssZ form."
         }
     }
