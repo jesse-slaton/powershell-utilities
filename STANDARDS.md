@@ -171,7 +171,12 @@ Rule: install and update modules with PSResourceGet (`Install-PSResource`, `Find
   changed code since #145 dropped Windows PowerShell 5.1; there is no fallback branch. One legacy
   admin script, `Scripts/System/UpdatePSModules.ps1`, is a tracked exception: its whole job is
   managing modules installed with PowerShellGet v2, and it is recorded in the standards baseline
-  until it is migrated.
+  until it is migrated. The PowerSTIG audit script (#256) runs on Windows PowerShell 5.1 but
+  installs nothing; its prerequisites are saved from an elevated PowerShell 7 session with
+  `Save-PSResource -Path "$env:ProgramFiles\WindowsPowerShell\Modules"` (the LCM runs as SYSTEM
+  and searches there), using the exact module versions in the PowerSTIG 4.30.0 manifest
+  RequiredModules because the composite resources import fixed versions. The script only reports
+  what is missing.
 - Bootstraps that install the NuGet package provider (`Install-PackageProvider NuGet`) or register
   the gallery (`Register-PSRepository PSGallery`) are banned.
 - Forcing TLS 1.2 is not needed: PowerShell 7 negotiates it.
@@ -280,6 +285,14 @@ Rule: every script starts with:
 - `[CmdletBinding()]` and a `param()` block, even when there are no parameters.
 - `SupportsShouldProcess` on anything that changes state, with `-WhatIf` and `-Confirm` honored
   through `$PSCmdlet.ShouldProcess`.
+
+Exception (issue #256): the PowerSTIG audit script `Scripts/System/Invoke-PowerStigAudit.ps1` is
+Windows PowerShell 5.1 only because PowerSTIG 4.30.0 requires 5.1. It starts with
+`#Requires -Version 5.1` and `#Requires -PSEdition Desktop` in place of `#Requires -Version 7.0`,
+and checks the edition and version in code with an error naming Windows PowerShell 5.1 (Desktop
+edition). The allowances are listed in `Tests/Test-PowerShellStandards.ps1`. `Tests/TestHelpers.psm1`
+is allowed `#Requires -Version 5.1` with no edition line so the Windows PowerShell 5.1 CI job can
+load the shared test helpers. No other file has an exception.
 
 ```powershell
 #Requires -Version 7.0
@@ -495,6 +508,8 @@ skip paths (`Tests/Fixtures/` here) and fails on code patterns that keep reachin
 | `fixed-temp-name` | warning | a string constant ending in `.tmp` |
 | `nested-confirm` | warning | a file write in a `SupportsShouldProcess` function outside the gate, without `-WhatIf:$false -Confirm:$false` |
 | `test-child-stderr` | warning | in `Tests/`, `2>&1` in a block without `$ErrorActionPreference = 'Continue'` |
+
+Windows PowerShell 5.1 scripts are checked by the Windows PowerShell 5.1 CI job (`pester-ps51`) instead of the `ps51-syntax` rule.
 
 Suppress one line with `# pattern-ok: <rule-id> <reason>` on the line or the line above. A
 suppression with no reason, or naming an unknown rule, is itself an error and cannot be turned off.

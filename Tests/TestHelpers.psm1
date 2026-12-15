@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 5.1
 <#
 .SYNOPSIS
     Shared helpers for the Pester suite. Nothing here runs a script under test.

@@ -1389,16 +1389,18 @@ function Get-HeaderViolation {
         [string] $RepositoryRoot
     )
 
-    foreach ($relative in Get-TrackedPowerShellFile -RepositoryRoot $RepositoryRoot) {
-        if ($relative -notmatch '\.ps1$') {
-            continue
-        }
+    # Header allowances from STANDARDS.md rule 8: PowerShell 5.1 scripts need 5.1 + Desktop;
+    # Tests/TestHelpers.psm1 needs only 5.1 so the 5.1 CI job can load it.
+    $desktopOnlyScripts = @('Scripts/System/Invoke-PowerStigAudit.ps1')
+    $windowsPowerShell51Helpers = @('Tests/TestHelpers.psm1')
 
+    foreach ($relative in Get-TrackedPowerShellFile -RepositoryRoot $RepositoryRoot) {
         $normalized = $relative -replace '\\', '/'
+        $isDesktopOnly = $desktopOnlyScripts -contains $normalized
+        $isHelper = $windowsPowerShell51Helpers -contains $normalized
         if ($normalized -like 'Tests/*') {
-            # STANDARDS.md rule 8 exempts all of Tests/**.
-            continue
-        }
+            if (-not $isHelper) { continue }  # Tests/** exempt except the recorded helper.
+        } elseif ($relative -notmatch '\.ps1$') { continue }
 
         $full = Join-Path -Path $RepositoryRoot -ChildPath $relative
         $tokens = $null
@@ -1417,15 +1419,19 @@ function Get-HeaderViolation {
             } | Select-Object -First 1)
         $requiresInHeader = $requires.Count -gt 0 -and
             ($null -eq $firstStatement -or $requires[0].Extent.StartLineNumber -lt $firstStatement)
-
-        if (-not $requiresInHeader) {
-            [pscustomobject]@{
-                Path    = $normalized
-                Line    = 1
-                Rule    = 'MissingRequires'
-                Message = 'no #Requires -Version 7.0 line'
-            }
+        $requires51 = @($tokens | Where-Object { $_.Kind.ToString() -eq 'Comment' -and $_.Text -match '^#Requires\s+-Version\s+5\.1(\s|$)' } | Select-Object -First 1)
+        $requires51InHeader = $requires51.Count -gt 0 -and ($null -eq $firstStatement -or $requires51[0].Extent.StartLineNumber -lt $firstStatement)
+        if ($isHelper) {
+            if (-not $requires51InHeader) { [pscustomobject]@{ Path = $normalized; Line = 1; Rule = 'MissingRequires'; Message = 'no #Requires -Version 5.1 line' } }
+            continue
         }
+        if ($isDesktopOnly) {
+            $requiresDesktop = @($tokens | Where-Object { $_.Kind.ToString() -eq 'Comment' -and $_.Text -match '^#Requires\s+-PSEdition\s+Desktop(\s|$)' } | Select-Object -First 1)
+            $desktopInHeader = $requiresDesktop.Count -gt 0 -and ($null -eq $firstStatement -or $requiresDesktop[0].Extent.StartLineNumber -lt $firstStatement)
+            $requiresInHeader = $requires51InHeader -and $desktopInHeader
+            $requiresMessage = 'no #Requires -Version 5.1 and #Requires -PSEdition Desktop lines'
+        } else { $requiresMessage = 'no #Requires -Version 7.0 line' }
+        if (-not $requiresInHeader) { [pscustomobject]@{ Path = $normalized; Line = 1; Rule = 'MissingRequires'; Message = $requiresMessage } }
 
         $hasCmdletBinding = $false
         if ($ast.ParamBlock) {
