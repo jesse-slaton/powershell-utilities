@@ -359,11 +359,15 @@ function Update-StigChecklistStatus {
         if ($null -ne $commentsNode) { $commentsNode.InnerText = "Status set from the audit report result $result; PowerSTIG reported $($statusNode.InnerText)." }
         $statusNode.InnerText = $status
     }
-    if (-not $PSCmdlet.ShouldProcess($Path, 'Set checklist statuses from the audit report')) { return }
-    $settings = New-Object -TypeName System.Xml.XmlWriterSettings
-    $settings.Encoding = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false
-    $writer = [System.Xml.XmlWriter]::Create($Path, $settings)
-    try { $checklist.Save($writer) } finally { $writer.Dispose() }
+    try {
+        if (-not $PSCmdlet.ShouldProcess($Path, 'Set checklist statuses from the audit report')) { return }
+        $settings = New-Object -TypeName System.Xml.XmlWriterSettings
+        $settings.Encoding = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false
+        $writer = [System.Xml.XmlWriter]::Create($Path, $settings)
+        try { $checklist.Save($writer) } finally { $writer.Dispose() }
+    } catch {
+        throw "Could not set checklist statuses in '$Path': $($_.Exception.Message)"
+    }
 }
 function Invoke-StigAudit {
     param([string]$OutputPath, [string]$ChecklistPath)
