@@ -396,8 +396,6 @@
     'Scripts/General/Restart-DLO.ps1' = @{
         'KeywordCase' = 3
         'LocalCasing' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
     }
     'Scripts/General/Search-WindowsIndex.ps1' = @{
         'KeywordCase' = 2

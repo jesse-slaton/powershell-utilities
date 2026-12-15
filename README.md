@@ -163,6 +163,7 @@ Rules:
 
 - [STANDARDS.md](./STANDARDS.md) - The PowerShell coding standard: naming, output, errors, style and how each rule is checked
 - [EXTERNAL_REPOS.txt](./EXTERNAL_REPOS.txt) - Upstream sources for archived and vendored scripts
+- [BASELINE-AUDIT.md](./BASELINE-AUDIT.md) - Which CIS, Microsoft and STIG baseline audit tool to use
 - [ARCHIVED.md](./ARCHIVED.md) - First-party scripts removed from main, and where to find them in git history
 - Comment-based help in each script: `Get-Help <path-to-script> -Full` (see the standard above)
 
