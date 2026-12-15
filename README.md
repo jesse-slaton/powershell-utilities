@@ -145,14 +145,17 @@ The hook judges staged (index) content, not the working tree:
   `MARKDOWNLINT_CLI2_BIN`, `PROSE_TOOLING_DIR` or `PROSE_TOOLING_PYTHON` override that names a
   missing file blocks. `prose-tooling` uses `PROSE_TOOLING_DIR` (default
   `~/Developer/prose-tooling`) and only a local LanguageTool server (`PROSE_LINT_SERVER`, default
-  `http://localhost:8081`); proxy variables are cleared for the client. The grammar check does
-  not run in CI or the local gate.
+  `http://localhost:8081`); proxy variables are cleared for the client. CI always runs `typos`
+  and `markdownlint-cli2` over the whole tree (job `text-check`), and the local gate runs them
+  too (skipped there when the tool, or for Markdown the locked `Tools/Lint` install, is absent). The grammar check does not run in CI or the local
+  gate.
 
 Install `typos` from <https://github.com/crate-ci/typos>, and the pinned `markdownlint-cli2` with
 `npm ci --prefix Tools/Lint`, which needs Node.js 22 or later (its `engines` requirement).
 That install uses the lockfile and its security overrides, and the hook finds it there before
 any copy on `PATH`; a global npm install skips both. Tool versions are pinned in
-`.lint-tools.toml`.
+`.lint-tools.toml`; CI installs the same versions (typos verified by SHA-256,
+`markdownlint-cli2` from the committed lockfile) and fails when its pins differ.
 To skip the hook once, use `git commit --no-verify`; an automated agent must fix the failure
 instead.
 
@@ -170,8 +173,8 @@ Install the pinned test modules (Pester 5.6.1, PSScriptAnalyzer 1.23.0). The ins
 2. Write tests for all new scripts
 3. Add comment-based help that meets the standard below
 4. Run the local gate before pushing, as listed in `.gates.toml`: the Pester suite (it includes
-   the analyzer and standards checks), `Tools/Test-ScriptPatterns.ps1`, and `actionlint` when a
-   workflow changes
+   the analyzer and standards checks), `Tools/Test-ScriptPatterns.ps1`, `typos`,
+   `markdownlint-cli2`, and `actionlint` when a workflow changes (a missing tool skips that step)
 5. Create feature branches for changes
 6. Save PowerShell files (`.ps1`, `.psm1`, `.psd1`) as UTF-8. A BOM is allowed but not
    required. Never UTF-16: secret scanners cannot read it. `Tests/Encoding.Tests.ps1` fails on a
