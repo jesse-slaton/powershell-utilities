@@ -240,7 +240,10 @@ function Resolve-BaselineAuditFindingList {
         @{ Benchmark = 'CIS'; Product = 'Windows10'; Release = '21H2'; Role = 'Any'; Edition = 'Enterprise'; Version = '1.12.0'; Name = 'CIS Microsoft Windows 10 Enterprise'; File = 'finding_list_cis_microsoft_windows_10_enterprise_21h2_machine.csv' }
         @{ Benchmark = 'CIS'; Product = 'Windows10'; Release = '22H2'; Role = 'Any'; Edition = 'Enterprise'; Version = '3.0.0'; Name = 'CIS Microsoft Windows 10 Enterprise'; File = 'finding_list_cis_microsoft_windows_10_enterprise_22h2_3.0.0_machine.csv' }
         @{ Benchmark = 'CIS'; Product = 'Server2019'; Release = '1809'; Role = 'Any'; Edition = 'Any'; Version = '3.0.0'; Name = 'CIS Microsoft Windows Server 2019'; File = 'finding_list_cis_microsoft_windows_server_2019_1809_3.0.0_machine.csv' }
-        @{ Benchmark = 'CIS'; Product = 'Server2022'; Release = '*'; Role = 'Any'; Edition = 'Any'; Version = '4.0.0'; Name = 'CIS Microsoft Windows Server 2022'; File = 'finding_list_cis_microsoft_windows_server_2022_22h2_4.0.0_machine.csv' }
+        # The newest CIS Server 2022 benchmark is labeled 22H2, but Server 2022 builds report 21H2,
+        # so both known release values map to the same list. Any other release is refused.
+        @{ Benchmark = 'CIS'; Product = 'Server2022'; Release = '21H2'; Role = 'Any'; Edition = 'Any'; Version = '4.0.0'; Name = 'CIS Microsoft Windows Server 2022'; File = 'finding_list_cis_microsoft_windows_server_2022_22h2_4.0.0_machine.csv' }
+        @{ Benchmark = 'CIS'; Product = 'Server2022'; Release = '22H2'; Role = 'Any'; Edition = 'Any'; Version = '4.0.0'; Name = 'CIS Microsoft Windows Server 2022'; File = 'finding_list_cis_microsoft_windows_server_2022_22h2_4.0.0_machine.csv' }
         @{ Benchmark = 'CIS'; Product = 'Server2025'; Release = '24H2'; Role = 'Any'; Edition = 'Any'; Version = '1.0.0'; Name = 'CIS Microsoft Windows Server 2025'; File = 'finding_list_cis_microsoft_windows_server_2025_24h2_1.0.0_machine.csv' }
         @{ Benchmark = 'Microsoft'; Product = 'Windows11'; Release = '21H2'; Role = 'Any'; Edition = 'Any'; Version = 'Final'; Name = 'Microsoft Security Baseline Windows 11 21H2'; File = 'finding_list_msft_security_baseline_windows_11_21h2_machine.csv' }
         @{ Benchmark = 'Microsoft'; Product = 'Windows11'; Release = '22H2'; Role = 'Any'; Edition = 'Any'; Version = 'Final'; Name = 'Microsoft Security Baseline Windows 11 22H2'; File = 'finding_list_msft_security_baseline_windows_11_22h2_machine.csv' }
@@ -266,15 +269,12 @@ function Resolve-BaselineAuditFindingList {
         throw "$prefix This audit supports Windows 10 and 11 client and Windows Server 2019, 2022 and 2025. $suffix"
     }
 
-    # A '*' row matches every release of the product: the CIS Server 2022 list is keyed on the
-    # product because every Server 2022 build reports release 21H2 while the newest published
-    # benchmark is labeled 22H2.
-    $releaseRows = @($productRows | Where-Object { $_.Release -eq '*' -or $_.Release -eq $Target.DisplayVersion })
+    $releaseRows = @($productRows | Where-Object { $_.Release -eq $Target.DisplayVersion })
     if ($releaseRows.Count -eq 0) {
         if ([string]::IsNullOrWhiteSpace([string]$Target.DisplayVersion)) {
             throw "$prefix The operating system reported neither a DisplayVersion nor a ReleaseId value, and this audit does not guess one. $suffix"
         }
-        $releases = @($productRows | Where-Object { $_.Release -ne '*' } | ForEach-Object { $_.Release } | Sort-Object -Unique) -join ', '
+        $releases = @($productRows | ForEach-Object { $_.Release } | Sort-Object -Unique) -join ', '
         throw "$prefix HardeningKitty 0.9.4 has $Benchmark lists for release: $releases. $suffix"
     }
 
@@ -516,6 +516,18 @@ function Assert-BaselineAuditOutputPath {
     if ([System.IO.Path]::GetExtension($Path) -ne '.json') {
         throw "The -OutputPath must name a .json file, for example C:\Audit\cis.json. The HTML report is written beside it with the same base name and the .html extension."
     }
+
+    # The JSON and HTML reports share one folder. Check it before the audit runs, so a typo in
+    # the path does not cost a whole audit.
+    $fullPath = if ([System.IO.Path]::IsPathRooted($Path)) {
+        [System.IO.Path]::GetFullPath($Path)
+    } else {
+        [System.IO.Path]::GetFullPath((Join-Path -Path (Get-Location -PSProvider FileSystem).ProviderPath -ChildPath $Path))
+    }
+    $parentFolder = [System.IO.Path]::GetDirectoryName($fullPath)
+    if (-not (Test-Path -LiteralPath $parentFolder -PathType Container)) {
+        throw "The folder for the -OutputPath '$parentFolder' does not exist. Create it, or pass an -OutputPath inside an existing folder."
+    }
 }
 
 function Invoke-BaselineAuditCommand {
@@ -569,6 +581,8 @@ function Invoke-HardeningKittyAuditRun {
 
         [string]$HardeningKittyModulePath
     )
+
+    Assert-BaselineAuditOutputPath -Path $OutputPath
 
     if (-not (Test-BaselineAuditWindowsHost)) {
         throw 'This audit runs on Windows only. HardeningKitty reads Windows registry, security policy and audit policy settings.'
@@ -630,4 +644,10 @@ function Invoke-HardeningKittyAuditRun {
     $rows
 }
 
-Invoke-BaselineAuditCommand -Benchmark $Benchmark -Scope $Scope -OutputPath $OutputPath -HardeningKittyModulePath $HardeningKittyModulePath -WhatIf:$WhatIfPreference -Confirm:($PSBoundParameters.ContainsKey('Confirm'))
+# Forward -Confirm only when the caller gave it, and with the value given, so -Confirm:$false
+# suppresses the prompt instead of turning it on.
+$confirmParameter = @{}
+if ($PSBoundParameters.ContainsKey('Confirm')) {
+    $confirmParameter['Confirm'] = [bool]$PSBoundParameters['Confirm']
+}
+Invoke-BaselineAuditCommand -Benchmark $Benchmark -Scope $Scope -OutputPath $OutputPath -HardeningKittyModulePath $HardeningKittyModulePath -WhatIf:$WhatIfPreference @confirmParameter

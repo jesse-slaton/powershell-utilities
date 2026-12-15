@@ -233,6 +233,27 @@ Describe 'Resolve-BaselineAuditFindingList' {
         $errorMessage | Should -Match 'nearest list is never used'
     }
 
+    It 'refuses a CIS Server 2022 release that is not a known alias' {
+        $target = New-TestTarget -Product 'Server2022' -Release '25H2' -Edition 'Standard'
+
+        $errorMessage = $null
+        try {
+            $null = Resolve-BaselineAuditFindingList -Target $target -Benchmark 'CIS' -Scope Machine
+        } catch {
+            $errorMessage = $_.Exception.Message
+        }
+
+        $errorMessage | Should -Match '25H2'
+        $errorMessage | Should -Match 'release: 21H2, 22H2\.'
+        $errorMessage | Should -Match 'nearest list is never used'
+    }
+
+    It 'refuses a CIS Server 2022 target with no reported release' {
+        $target = New-TestTarget -Product 'Server2022' -Release '' -Edition 'Standard'
+
+        { Resolve-BaselineAuditFindingList -Target $target -Benchmark 'CIS' -Scope Machine } | Should -Throw -ExpectedMessage '*neither a DisplayVersion nor a ReleaseId*'
+    }
+
     It 'refuses a non-Enterprise edition for a CIS client list' {
         $target = New-TestTarget -Product 'Windows11' -Release '24H2' -Edition 'Professional'
 
@@ -594,6 +615,28 @@ Describe 'Invoke-HardeningKittyAuditRun' {
         Should -Invoke Invoke-HardeningKitty -Times 0 -Exactly
     }
 
+    It 'refuses an -OutputPath in a missing folder before the audit runs' {
+        Mock Test-BaselineAuditWindowsHost { $true }
+        Mock Test-BaselineAuditElevated { $true }
+        Mock Get-BaselineAuditTarget { New-TestTarget }
+        Mock Invoke-HardeningKitty { }
+
+        $output = Join-Path -Path $TestDrive -ChildPath 'missing-folder/audit.json'
+
+        { Invoke-HardeningKittyAuditRun -Benchmark 'CIS' -Scope 'Machine' -OutputPath $output } | Should -Throw -ExpectedMessage '*does not exist*'
+        Should -Invoke Get-BaselineAuditTarget -Times 0 -Exactly
+        Should -Invoke Invoke-HardeningKitty -Times 0 -Exactly
+    }
+
+    It 'refuses an -OutputPath in a missing folder under -WhatIf' {
+        Mock Test-BaselineAuditWindowsHost { $true }
+
+        $output = Join-Path -Path $TestDrive -ChildPath 'missing-folder/audit.json'
+
+        { Invoke-BaselineAuditCommand -Benchmark 'CIS' -Scope 'Machine' -OutputPath $output -WhatIf } | Should -Throw -ExpectedMessage '*does not exist*'
+        Should -Invoke Test-BaselineAuditWindowsHost -Times 0 -Exactly
+    }
+
     It 'does not run the audit under -WhatIf for a valid path' {
         Mock Test-BaselineAuditWindowsHost { $true }
         Mock Invoke-HardeningKitty { }
@@ -628,6 +671,50 @@ Describe 'Invoke-HardeningKittyAuditRun' {
         $raw = Get-Content -LiteralPath $output -Raw
         $raw | Should -Match '"StartedUtc": "\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z"'
         { Read-BaselineAuditResult -Path $output } | Should -Not -Throw
+    }
+}
+
+Describe 'Invoke-HardeningKittyAudit.ps1 -Confirm forwarding' {
+    BeforeAll {
+        # Run the script's top-level statements after its module import inside a function that
+        # has the script's parameters, so $PSBoundParameters behaves as it does for the script.
+        $scriptAst = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
+        $topLevel = @($scriptAst.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
+        $importIndex = [array]::FindIndex($topLevel, [Predicate[object]] { param($Statement) $Statement.Extent.Text -like 'Import-Module*' })
+        $body = ($topLevel[($importIndex + 1)..($topLevel.Count - 1)] | ForEach-Object { $_.Extent.Text }) -join [Environment]::NewLine
+        $script:ForwardingBlock = [scriptblock]::Create("[CmdletBinding(SupportsShouldProcess)] param([string]`$Benchmark, [string]`$Scope, [string]`$OutputPath, [string]`$HardeningKittyModulePath)`n$body")
+    }
+
+    It 'forwards -Confirm:<Given> as <Expected>' -TestCases @(
+        @{ Given = '$false'; Value = $false; Expected = 'False' }
+        @{ Given = '$true'; Value = $true; Expected = 'True' }
+    ) {
+        param($Given, $Value, $Expected)
+        # A Pester mock does not see common parameters in $PSBoundParameters, so a local function
+        # in the test scope stands in for the real command.
+        function Invoke-BaselineAuditCommand {
+            [CmdletBinding(SupportsShouldProcess)]
+            param($Benchmark, $Scope, $OutputPath, $HardeningKittyModulePath)
+            $script:ForwardedConfirm = if ($PSBoundParameters.ContainsKey('Confirm')) { [string][bool]$PSBoundParameters['Confirm'] } else { 'absent' }
+        }
+
+        & $script:ForwardingBlock -Benchmark 'CIS' -Scope 'Machine' -Confirm:$Value
+
+        $script:ForwardedConfirm | Should -Be $Expected
+    }
+
+    It 'does not forward -Confirm when the caller did not give it' {
+        # A Pester mock does not see common parameters in $PSBoundParameters, so a local function
+        # in the test scope stands in for the real command.
+        function Invoke-BaselineAuditCommand {
+            [CmdletBinding(SupportsShouldProcess)]
+            param($Benchmark, $Scope, $OutputPath, $HardeningKittyModulePath)
+            $script:ForwardedConfirm = if ($PSBoundParameters.ContainsKey('Confirm')) { [string][bool]$PSBoundParameters['Confirm'] } else { 'absent' }
+        }
+
+        & $script:ForwardingBlock -Benchmark 'CIS' -Scope 'Machine'
+
+        $script:ForwardedConfirm | Should -Be 'absent'
     }
 }
 
