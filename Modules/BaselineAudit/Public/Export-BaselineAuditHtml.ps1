@@ -37,7 +37,8 @@ function Export-BaselineAuditHtml {
         Path of the baseline audit result JSON file to render.
 
     .PARAMETER OutputPath
-        Path of the HTML file to write. The parent folder must already exist.
+        Path of the HTML file to write. The parent folder must already exist, and it must not be
+        the -Path file.
 
     .EXAMPLE
         Export-BaselineAuditHtml -Path C:\Audit\baseline-audit-HOST01.json -OutputPath C:\Audit\baseline-audit-HOST01.html
@@ -77,6 +78,9 @@ function Export-BaselineAuditHtml {
     $parentFolder = [System.IO.Path]::GetDirectoryName($outputFullPath)
     if ([string]::IsNullOrEmpty($parentFolder) -or -not (Test-Path -LiteralPath $parentFolder -PathType Container)) {
         throw "The folder for the HTML report '$parentFolder' does not exist. Create it, or pass an -OutputPath inside an existing folder."
+    }
+    if ([string]::Equals($outputFullPath, $sourcePath, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "The -OutputPath '$outputFullPath' is the audit result file itself. Pass a different path so the result is not overwritten."
     }
 
     $html = New-Object System.Text.StringBuilder

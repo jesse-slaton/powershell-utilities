@@ -530,6 +530,13 @@ Describe 'Export-BaselineAuditHtml' {
         { Export-BaselineAuditHtml -Path $script:HtmlPath -OutputPath $output } | Should -Throw -ExpectedMessage '*does not exist*'
     }
 
+    It 'refuses an output path that is the audit result file and leaves the result unchanged' {
+        $before = [System.IO.File]::ReadAllText($script:HtmlPath)
+
+        { Export-BaselineAuditHtml -Path $script:HtmlPath -OutputPath $script:HtmlPath } | Should -Throw -ExpectedMessage '*is the audit result file itself*'
+        [System.IO.File]::ReadAllText($script:HtmlPath) | Should -BeExactly $before
+    }
+
     It 'encodes every rendered value' {
         $poison = '<script>x</script>'
         $failedRow = New-AuditRow -Id $poison -Name $poison -Result 'Failed' -Severity 'High' -CurrentValue $poison -RecommendedValue $poison
