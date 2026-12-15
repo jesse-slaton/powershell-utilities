@@ -183,6 +183,15 @@ exit 0
         Invoke-Native -Command 'pwsh' -Arguments (@('-NoProfile', '-File', (Join-Path -Path $Repo -ChildPath 'Tools/Install-GitHooks.ps1')) + $Extra)
     }
 
+    function script:Complete-FixOutput {
+        # -Fix rewrites in place on Windows; on macOS and Linux it writes <file>.formatted and
+        # leaves the file alone. Move that output into place, as the user is told to.
+        param ([string]$Repo, [string]$Name)
+        if ($env:OS -eq 'Windows_NT') { return }
+        $path = Join-Path -Path $Repo -ChildPath $Name
+        Move-Item -LiteralPath "$path.formatted" -Destination $path -Force
+    }
+
     function script:Invoke-FixCommand {
         # Runs the printed fix command from the repository top, as a user would.
         param ([string]$Repo)
@@ -343,6 +352,19 @@ Describe 'Install-GitHooks.ps1' {
         Test-Path -LiteralPath (Join-Path -Path $repo -ChildPath '.git/hooks/pre-commit') | Should -BeTrue
     }
 
+    It '-Uninstall -Confirm asks once and removes the shim' {
+        $repo = New-HookRepo
+        (Install-Hooks $repo).Code | Should -Be 0
+        $hook = Join-Path -Path $repo -ChildPath '.git/hooks/pre-commit'
+        $installer = Join-Path -Path $repo -ChildPath 'Tools/Install-GitHooks.ps1'
+        # Accept the one prompt; a second prompt from a nested cmdlet would take the "n".
+        $r = Invoke-Native -Command 'pwsh' -Arguments @('-NoProfile', '-File', $installer, '-Uninstall', '-Confirm') -InputText ("y`n" + ("n`n" * 3))
+        $r.Code | Should -Be 0
+        ([regex]::Matches($r.Text, 'Are you sure you want to perform this action\?')).Count | Should -Be 1
+        Test-Path -LiteralPath $hook | Should -BeFalse
+        $r.Text | Should -Match 'Removed'
+    }
+
     It '-Uninstall removes a managed shim and leaves an unmanaged hook alone' {
         $repo = New-HookRepo
         (Install-Hooks $repo).Code | Should -Be 0
@@ -444,8 +466,16 @@ Describe 'pre-commit hook' {
 
         $fix = Invoke-FixCommand $script:Repo
         $LASTEXITCODE | Should -Be 0
-        ($fix -join "`n") | Should -Match 'reformatted Scripts/General/Foo\.ps1'
-        [System.IO.File]::ReadAllText((Join-Path -Path $script:Repo -ChildPath 'Scripts/General/Foo.ps1')) | Should -Be $script:GoodFormat
+        $fooPath = Join-Path -Path $script:Repo -ChildPath 'Scripts/General/Foo.ps1'
+        if ($env:OS -eq 'Windows_NT') {
+            ($fix -join "`n") | Should -Match 'reformatted Scripts/General/Foo\.ps1'
+        } else {
+            ($fix -join "`n") | Should -Match 'wrote the formatted Scripts/General/Foo\.ps1 to Scripts/General/Foo\.ps1\.formatted'
+            [System.IO.File]::ReadAllText($fooPath) | Should -Be $script:BadFormat
+            [System.IO.File]::ReadAllText("$fooPath.formatted") | Should -Be $script:GoodFormat
+        }
+        Complete-FixOutput -Repo $script:Repo -Name 'Scripts/General/Foo.ps1'
+        [System.IO.File]::ReadAllText($fooPath) | Should -Be $script:GoodFormat
         [void](Invoke-Git -Repo $script:Repo -GitArgs @('add', 'Scripts/General/Foo.ps1'))
         (Invoke-Git -Repo $script:Repo -GitArgs @('commit', '-q', '-m', 'add foo')).Code | Should -Be 0
     }
@@ -603,6 +633,7 @@ Describe 'pre-commit hook' {
         $result.Text | Should -Match 'changed during -Fix'
         $result.Text | Should -Match 're-run'
         [System.IO.File]::ReadAllText((Join-Path -Path $script:Repo -ChildPath 'Foo.ps1')) | Should -Be $edited
+        Test-Path -LiteralPath (Join-Path -Path $script:Repo -ChildPath 'Foo.ps1.formatted') | Should -BeFalse
     }
 
     It '-Fix refuses a staged PowerShell path containing a backslash on Unix' {
@@ -674,15 +705,6 @@ Describe 'pre-commit reads its configuration from the index' {
         $r = Invoke-Git -Repo $script:Repo -GitArgs @('commit', '-q', '-m', 'x')
         $r.Code | Should -Be 0 -Because $r.Text
         @(Get-ChildItem -LiteralPath ([System.IO.Path]::GetTempPath()) -Filter 'powershell-utilities-hook-*.psd1').Count | Should -Be $before
-    }
-
-    It 'uses the staged tool pins, not an unstaged edit' {
-        $pins = Join-Path -Path $script:Repo -ChildPath '.lint-tools.toml'
-        [System.IO.File]::WriteAllText($pins, "typos = `"1.53.0`"`n")
-        [void](Invoke-Git -Repo $script:Repo -GitArgs @('add', '.lint-tools.toml'))
-        [System.IO.File]::WriteAllText($pins, "typos = `"9.9.9`"`n")
-        $r = Invoke-Git -Repo $script:Repo -GitArgs @('commit', '-q', '-m', 'pins')
-        $r.Text | Should -Not -Match 'pins 9\.9\.9'
     }
 }
 
@@ -837,6 +859,16 @@ Describe 'pre-commit spelling, Markdown and grammar checks' {
         $r = Invoke-Git -Repo $script:Repo -GitArgs @('commit', '-q', '-m', 'no mdl')
         $r.Code | Should -Be 0
         $r.Text | Should -Match 'markdownlint-cli2 not found; its check is skipped here'
+    }
+
+    It 'uses the staged tool pins, not an unstaged edit' {
+        $pins = Join-Path -Path $script:Repo -ChildPath '.lint-tools.toml'
+        [System.IO.File]::WriteAllText($pins, "typos = `"1.53.0`"`n")
+        [void](Invoke-Git -Repo $script:Repo -GitArgs @('add', '.lint-tools.toml'))
+        [System.IO.File]::WriteAllText($pins, "typos = `"9.9.9`"`n")
+        $r = Invoke-Git -Repo $script:Repo -GitArgs @('commit', '-q', '-m', 'pins')
+        $r.Code | Should -Be 0 -Because $r.Text
+        $r.Text | Should -Not -Match 'pins 9\.9\.9'
     }
 
     It 'prints a notice when a local tool differs from the pinned version' {

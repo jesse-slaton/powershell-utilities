@@ -126,13 +126,24 @@ try {
                 $refused = $true
                 continue
             }
-            # Compare and write through one handle opened with FileShare.None, so nothing reopens
-            # the file between the check and the write. On Windows that denies every other open,
-            # so a concurrent save fails instead of being overwritten. On macOS and Linux .NET
-            # takes an advisory lock that editors do not honour, but an editor that saves by
-            # rename replaces the file after this write, so its content still wins.
             $encoding = New-Object System.Text.UTF8Encoding -ArgumentList $hasBom
             $fixedBytes = [byte[]]($encoding.GetPreamble() + $encoding.GetBytes($fixed))
+            if ($env:OS -ne 'Windows_NT') {
+                # On macOS and Linux a FileShare.None lock is advisory, so an editor saving in place
+                # between the check and a rewrite could lose its edit. Leave the working file alone
+                # and write the formatted text beside it for the user to review and move.
+                $currentWork = [System.IO.File]::ReadAllBytes($workPath)
+                if (-not [System.Linq.Enumerable]::SequenceEqual([byte[]]$work, [byte[]]$currentWork)) {
+                    Write-HookError "pre-commit -Fix: $file changed during -Fix; re-run -Fix."
+                    $refused = $true
+                    continue
+                }
+                [System.IO.File]::WriteAllBytes("$workPath.formatted", $fixedBytes)
+                Write-HookError "pre-commit -Fix: wrote the formatted $file to $file.formatted and left $file unchanged (on this platform a rewrite could lose an editor's concurrent save). Review it, move it over $file, then git add $file."
+                continue
+            }
+            # Windows: compare and write through one handle opened with FileShare.None, which denies
+            # every other open, so a concurrent save fails instead of being overwritten.
             $changed = $false
             $stream = [System.IO.File]::Open($workPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
             try {

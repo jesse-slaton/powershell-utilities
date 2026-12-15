@@ -101,7 +101,8 @@ try {
         if ($Uninstall) {
             if ($managed) {
                 if ($PSCmdlet.ShouldProcess($target, 'Remove hook shim')) {
-                    Remove-Item -LiteralPath $target
+                    # A .NET call: Remove-Item would ask again under -Confirm.
+                    [System.IO.File]::Delete($target)
                     Write-Output "Removed $target"
                 }
             } elseif ($exists) { Write-Output "Left $target alone (not written by this script)" }
