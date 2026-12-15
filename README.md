@@ -64,7 +64,7 @@ Some commands also answer to an older name through an alias (for example `Colori
 | `General` | `CreateSupportPath` | Creates a Logs folder under the Support folder and compresses it. |
 | `General` | `DSQuery Shortcut` | Creates "Manage Distribution Lists" shortcuts that open the Active Directory Find dialog. |
 | `General` | `Get-COMObject` | Defines `Get-ComObject` and lists the registered COM ProgIDs. |
-| `General` | `get-indexedItem` | Defines `Get-IndexedItem`, which gets files indexed by Windows Search. |
+| `General` | `Get-IndexedItem` | Defines `Get-IndexedItem`, which gets files indexed by Windows Search. |
 | `General` | `Get-ServiceNowUserList` | Checks domain credentials against Active Directory and reads every ServiceNow user record. |
 | `General` | `Get-Weather` | Defines `Get-Weather`, which returns the current weather for a postal code from OpenWeatherMap. |
 | `General` | `Get-WindowsErrorCodeInfo` | Defines `Get-WindowsErrorCodeInfo`, which looks up Windows error codes. |

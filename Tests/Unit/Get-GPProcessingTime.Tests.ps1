@@ -36,7 +36,7 @@ AfterAll {
     Remove-CommandStub -Name Test-Connection, Get-WinEvent
 }
 
-Describe 'Get-GPProcessingtime' {
+Describe 'Get-GPProcessingTime' {
     BeforeEach {
         $script:UserEvent = $null
         $script:ComputerEvent = $null
@@ -66,7 +66,7 @@ Describe 'Get-GPProcessingtime' {
         $script:UserEvent = New-GpEvent -Id '8001' -Message 'user' -ActivityId '11111111-1111-1111-1111-111111111111' -Data @('10', 'x', 'CORP\User1')
         $script:ComputerEvent = New-GpEvent -Id '8000' -Message 'computer' -ActivityId '22222222-2222-2222-2222-222222222222' -Data @('20', 'x', 'CORP\PC1$')
 
-        $result = Get-GPProcessingtime -Computer 'PC01'
+        $result = Get-GPProcessingTime -Computer 'PC01'
 
         $result.PSObject.Properties.Name | Should -Be @('Cmp_PrincipalSamName', 'Cmp_PolicyElaspedTimeInSeconds', 'Usr_PolicyElaspedTimeInSeconds')
         $result.Cmp_PrincipalSamName | Should -Be 'CORP\PC1$'
@@ -82,7 +82,7 @@ Describe 'Get-GPProcessingtime' {
         $script:UserNetwork = New-GpEvent -Id '5314' -Data @('100', 'false')
         $script:ComputerNetwork = New-GpEvent -Id '5314' -Data @('200', 'true')
 
-        $result = Get-GPProcessingtime -Computer 'PC01' -ShowDetails
+        $result = Get-GPProcessingTime -Computer 'PC01' -ShowDetails
 
         $result.PSObject.Properties.Name | Should -Be @(
             'Cmp_ID', 'Cmp_EventTypeDescription', 'Cmp_Message', 'Cmp_TimeCreated', 'Cmp_ActivityID',
@@ -102,7 +102,7 @@ Describe 'Get-GPProcessingtime' {
         $script:ComputerEvent = New-GpEvent -Id '8000' -Message 'computer' -ActivityId '22222222-2222-2222-2222-222222222222' -Data @('20', 'x', 'CORP\PC1$')
         $script:ComputerNetwork = New-GpEvent -Id '5314' -Data @('200', 'true')
 
-        $result = Get-GPProcessingtime -Computer 'PC01' -ShowDetails
+        $result = Get-GPProcessingTime -Computer 'PC01' -ShowDetails
 
         $result.Cmp_BandwidthInkbps | Should -Be '200'
         $result.Cmp_IsSlowLink | Should -Be 'true'
@@ -116,7 +116,7 @@ Describe 'Get-GPProcessingtime' {
         $script:UserNetwork = New-GpEvent -Id '5314' -Data @('100', 'false')
         $script:ComputerNetwork = New-GpEvent -Id '5314' -Data @('200', 'true')
 
-        $result = @(Get-GPProcessingtime -Computer 'PC01', 'PC02' -ShowDetails)
+        $result = @(Get-GPProcessingTime -Computer 'PC01', 'PC02' -ShowDetails)
 
         $result.Count | Should -Be 2
         $result[0].Cmp_DomainController | Should -Be 'dc02.corp.com'
@@ -129,13 +129,13 @@ Describe 'Get-GPProcessingtime' {
     It 'reports an unreachable computer and skips it' {
         Mock Test-Connection { $false }
 
-        $result = @(Get-GPProcessingtime -Computer 'PC01')
+        $result = @(Get-GPProcessingTime -Computer 'PC01')
 
         $result | Should -Be @('Client PC01 is NOT reachable, skipping')
     }
 
     It 'returns a row with empty values for a reachable computer with no events' {
-        $result = @(Get-GPProcessingtime -Computer 'PC01' -ShowDetails)
+        $result = @(Get-GPProcessingTime -Computer 'PC01' -ShowDetails)
 
         $result.Count | Should -Be 1
         $result[0].Cmp_DomainController | Should -BeNullOrEmpty
