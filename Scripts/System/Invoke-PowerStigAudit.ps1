@@ -335,7 +335,7 @@ function Clear-StigChecklistCache {
     # PowerSTIG 4.30.0 caches the first DSC result in $script:allResources and reuses it for every
     # later checklist in the session; re-importing the module does not reset it.
     # Set-Variable keeps PowerSTIG's own camelCase variable name out of this script's casing rule.
-    foreach ($module in @(Get-Module -Name PowerSTIG)) { & $module { Set-Variable -Name 'allResources' -Scope Script -Value $null } }
+    foreach ($module in @(Get-Module -Name PowerSTIG)) { & $module { Set-Variable -Name 'allResources' -Scope Script -Value $null } }  # relative-import-ok: runs a script block in the PowerSTIG module scope, loads nothing
 }
 function Update-StigChecklistStatus {
     [CmdletBinding(SupportsShouldProcess = $true)]
