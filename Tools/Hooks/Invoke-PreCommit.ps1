@@ -203,8 +203,17 @@ try {
                             # handle-based mode change; read the mode with stat (GNU form, then the
                             # BSD form macOS uses) and apply it with chmod. Accepted residual risk on
                             # that runtime only: chmod goes by path, so the swap above is not caught.
-                            $modeText = & stat '-c' '%a' -- $workPath 2>$null
-                            if ($LASTEXITCODE -ne 0 -or -not $modeText) { $modeText = & stat '-f' '%Lp' -- $workPath 2>$null }
+                            # PowerShell 7.0 and 7.1 send a native command's redirected stderr through
+                            # the error stream, so under Stop the GNU probe's usage message on macOS
+                            # would throw before the BSD form runs. Probe with Continue.
+                            $savedErrorActionPreference = $ErrorActionPreference
+                            try {
+                                $ErrorActionPreference = 'Continue'
+                                $modeText = & stat '-c' '%a' -- $workPath 2>$null
+                                if ($LASTEXITCODE -ne 0 -or -not $modeText) { $modeText = & stat '-f' '%Lp' -- $workPath 2>$null }
+                            } finally {
+                                $ErrorActionPreference = $savedErrorActionPreference
+                            }
                             $modeText = [string]@($modeText)[0]
                             if ($LASTEXITCODE -ne 0 -or -not $modeText) { throw "could not read the Unix mode of ${workPath} to preserve it on ${outputPath}" }
                             & chmod -- $modeText $outputPath
