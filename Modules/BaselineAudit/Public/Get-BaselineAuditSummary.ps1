@@ -87,20 +87,9 @@ function Get-BaselineAuditSummary {
         }
     }
 
-    $startedValue = $document.StartedUtc
-    $startedText = if ($startedValue -is [datetime]) {
-        $utcStarted = if ($startedValue.Kind -eq [System.DateTimeKind]::Local) { $startedValue.ToUniversalTime() } else { $startedValue }
-        $utcStarted.ToString('yyyy-MM-ddTHH:mm:ssZ', [System.Globalization.CultureInfo]::InvariantCulture)
-    } else {
-        [string]$startedValue
-    }
-    $finishedValue = $document.FinishedUtc
-    $finishedText = if ($finishedValue -is [datetime]) {
-        $utcFinished = if ($finishedValue.Kind -eq [System.DateTimeKind]::Local) { $finishedValue.ToUniversalTime() } else { $finishedValue }
-        $utcFinished.ToString('yyyy-MM-ddTHH:mm:ssZ', [System.Globalization.CultureInfo]::InvariantCulture)
-    } else {
-        [string]$finishedValue
-    }
+    # Read-BaselineAuditResult returns the timestamps as the validated contract strings.
+    $startedText = [string]$document.StartedUtc
+    $finishedText = [string]$document.FinishedUtc
 
     [pscustomobject]@{
         SchemaVersion    = 1

@@ -129,6 +129,9 @@ function Read-BaselineAuditResult {
             throw "The baseline audit result file '$resolvedPath' has '$name' value '$value', which is not in the required yyyy-MM-ddTHH:mm:ssZ form."
         }
     }
+    # Put the validated strings back so the document is returned as saved, not as DateTime values.
+    $document.StartedUtc = $rawTimestamps['StartedUtc']
+    $document.FinishedUtc = $rawTimestamps['FinishedUtc']
 
     if (($document.OSBuild -isnot [int]) -and ($document.OSBuild -isnot [long])) {
         throw "The baseline audit result file '$resolvedPath' has OSBuild value '$($document.OSBuild)', which is not a whole number."

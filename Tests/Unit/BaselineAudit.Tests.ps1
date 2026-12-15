@@ -103,6 +103,16 @@ Describe 'Read-BaselineAuditResult' {
         $document.Results[3].Result | Should -Be 'Manual'
         ($null -eq $document.Results[2].CurrentValue) | Should -BeTrue -Because 'null means nothing was read and must stay null'
     }
+    It 'returns the timestamps as the saved strings, not DateTime values' {
+        $path = Write-AuditJson -Name 'timestamps.json' -Document (New-AuditDocument -Results @(New-AuditRow -Id '1.1.1' -Result 'Passed' -Severity 'Low' -CurrentValue '24'))
+
+        $document = Read-BaselineAuditResult -Path $path
+
+        $document.StartedUtc | Should -BeOfType [string]
+        $document.StartedUtc | Should -BeExactly '2026-12-14T21:00:00Z'
+        $document.FinishedUtc | Should -BeOfType [string]
+        $document.FinishedUtc | Should -BeExactly '2026-12-14T21:03:10Z'
+    }
 
     It 'accepts a single Results object as well as an array' {
         $row = New-AuditRow
