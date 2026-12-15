@@ -192,7 +192,8 @@ Rules:
   function body.
 - Test files (`Tests/**`) are exempt.
 - Help is read in the shell with `Get-Help <path-or-function> -Full`. There are no separate
-  per-script Markdown pages; if a rendered site is wanted later, generate it with platyPS.
+  per-script Markdown pages yet: the planned documentation site (#261) will generate them from
+  this help, so the help stays the single source.
 - `Analyze-HelpCoverage.ps1` grades every file against this standard (Complete, Partial or None)
   without running any script. Run it locally before opening a PR; CI fails on anything outside
   `Tests/**` graded below Complete, with today's offenders listed in `Tests/StandardsBaseline.psd1`.
