@@ -530,7 +530,7 @@ Describe 'ConvertFrom-StigDscResult' {
         ($results | Where-Object { $_.Id -eq 'V-102' }).CurrentValue | Should -Be 'Ensure=Present; Key=HKLM:\Software\Test; ValueData=1; ValueName=TestValue'
         ($results | Where-Object { $_.Id -eq 'V-200' }).Result | Should -Be 'Manual'
         ($results | Where-Object { $_.Id -eq 'V-200' }).CurrentValue | Should -BeNullOrEmpty
-        Should -Invoke Invoke-DscResource -Times 2 -Exactly -ParameterFilter { $Method -eq 'Get' -and $ModuleName.ModuleName -eq 'PSDscResources' -and $ModuleName.ModuleVersion -eq '2.12.0.0' }
+        Should -Invoke Invoke-DscResource -Times 2 -Exactly -ParameterFilter { $Method -eq 'Get' -and ("$($ModuleName.ModuleName)$($ModuleName.Name)" -eq 'PSDscResources') -and ("$($ModuleName.ModuleVersion)$($ModuleName.Version)" -eq '2.12.0.0') }
         Should -Invoke Invoke-DscResource -Times 0 -Exactly -ParameterFilter { $Method -eq 'Set' }
         Should -Invoke Get-DscResource -Times 1 -Exactly -ParameterFilter { $Name -eq 'Registry' }
     }
@@ -570,8 +570,8 @@ Describe 'ConvertFrom-StigDscResult' {
         Should -Invoke Get-DscResource -Times 0 -Exactly -ParameterFilter { $Name -eq 'RegistryPolicyFile' -or $Name -eq 'AccountPolicy' }
         Should -Invoke Get-DscResource -Times 1 -Exactly -ParameterFilter { $Name -eq 'AuditSetting' }
         Should -Invoke Get-DscResource -Times 1 -Exactly -ParameterFilter { $Name -eq 'Registry' }
-        Should -Invoke Invoke-DscResource -Times 1 -Exactly -ParameterFilter { $Method -eq 'Get' -and $Name -eq 'AuditSetting' -and $ModuleName.ModuleName -eq 'AuditSystemDsc' -and $ModuleName.ModuleVersion -eq '1.1.0' }
-        Should -Invoke Invoke-DscResource -Times 1 -Exactly -ParameterFilter { $Method -eq 'Get' -and $Name -eq 'Registry' -and $ModuleName.ModuleName -eq 'PSDscResources' -and $ModuleName.ModuleVersion -eq '2.12.0.0' }
+        Should -Invoke Invoke-DscResource -Times 1 -Exactly -ParameterFilter { $Method -eq 'Get' -and $Name -eq 'AuditSetting' -and ("$($ModuleName.ModuleName)$($ModuleName.Name)" -eq 'AuditSystemDsc') -and ("$($ModuleName.ModuleVersion)$($ModuleName.Version)" -eq '1.1.0') }
+        Should -Invoke Invoke-DscResource -Times 1 -Exactly -ParameterFilter { $Method -eq 'Get' -and $Name -eq 'Registry' -and ("$($ModuleName.ModuleName)$($ModuleName.Name)" -eq 'PSDscResources') -and ("$($ModuleName.ModuleVersion)$($ModuleName.Version)" -eq '2.12.0.0') }
         Should -Invoke Invoke-DscResource -Times 0 -Exactly -ParameterFilter { $Name -eq 'RegistryPolicyFile' -or $Name -eq 'AccountPolicy' }
     }
     It 'skips Get for a skipped sub-rule and prefixes sub-rule IDs on a multi-sub-rule CurrentValue' {
