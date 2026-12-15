@@ -537,6 +537,26 @@ Describe 'Export-BaselineAuditHtml' {
         [System.IO.File]::ReadAllText($script:HtmlPath) | Should -BeExactly $before
     }
 
+    It 'leaves the result intact when -OutputPath is a hard link to it' -Skip:$IsWindows {
+        $source = Write-AuditJson -Name 'linked.json' -Document (New-AuditDocument -Results $script:HtmlRows)
+        $before = [System.IO.File]::ReadAllText($source)
+        $link = Join-Path -Path $TestDrive -ChildPath 'linked.html'
+        $null = New-Item -ItemType HardLink -Path $link -Target $source
+
+        $null = Export-BaselineAuditHtml -Path $source -OutputPath $link
+
+        [System.IO.File]::ReadAllText($source) | Should -BeExactly $before
+        [System.IO.File]::ReadAllText($link) | Should -Match '<!DOCTYPE html>'
+    }
+
+    It 'treats a different-case name as a different file on Linux' -Skip:(-not $IsLinux) {
+        $source = Write-AuditJson -Name 'case.json' -Document (New-AuditDocument -Results $script:HtmlRows)
+        $output = Join-Path -Path $TestDrive -ChildPath 'CASE.JSON'
+
+        { Export-BaselineAuditHtml -Path $source -OutputPath $output } | Should -Not -Throw
+        Test-Path -LiteralPath $output -PathType Leaf | Should -BeTrue
+    }
+
     It 'encodes every rendered value' {
         $poison = '<script>x</script>'
         $failedRow = New-AuditRow -Id $poison -Name $poison -Result 'Failed' -Severity 'High' -CurrentValue $poison -RecommendedValue $poison

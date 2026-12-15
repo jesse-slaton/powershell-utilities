@@ -79,7 +79,10 @@ function Export-BaselineAuditHtml {
     if ([string]::IsNullOrEmpty($parentFolder) -or -not (Test-Path -LiteralPath $parentFolder -PathType Container)) {
         throw "The folder for the HTML report '$parentFolder' does not exist. Create it, or pass an -OutputPath inside an existing folder."
     }
-    if ([string]::Equals($outputFullPath, $sourcePath, [System.StringComparison]::OrdinalIgnoreCase)) {
+    # Windows and default macOS volumes ignore case in file names; Linux file systems do not.
+    $pathComparison = [System.StringComparison]::Ordinal
+    if ($IsWindows -or $IsMacOS) { $pathComparison = [System.StringComparison]::OrdinalIgnoreCase }
+    if ([string]::Equals($outputFullPath, $sourcePath, $pathComparison)) {
         throw "The -OutputPath '$outputFullPath' is the audit result file itself. Pass a different path so the result is not overwritten."
     }
 
@@ -233,6 +236,14 @@ function Export-BaselineAuditHtml {
     $null = $html.AppendLine('</body>')
     $null = $html.AppendLine('</html>')
 
-    [System.IO.File]::WriteAllText($outputFullPath, $html.ToString(), [System.Text.UTF8Encoding]::new($false))
+    # Write a temp file and rename it over the output. A rename replaces the directory entry, so
+    # an -OutputPath that is a hard link or symbolic link to the result never truncates the result.
+    $tempPath = Join-Path -Path $parentFolder -ChildPath ('.{0}.{1}.tmp' -f [System.IO.Path]::GetFileName($outputFullPath), [guid]::NewGuid().ToString('N'))  # pattern-ok: fixed-temp-name GUID-unique, and kept beside the output so the rename stays on one volume
+    try {
+        [System.IO.File]::WriteAllText($tempPath, $html.ToString(), [System.Text.UTF8Encoding]::new($false))
+        [System.IO.File]::Move($tempPath, $outputFullPath, $true)
+    } finally {
+        if ([System.IO.File]::Exists($tempPath)) { [System.IO.File]::Delete($tempPath) }
+    }
     Get-Item -LiteralPath $outputFullPath
 }
