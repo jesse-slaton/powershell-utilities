@@ -311,10 +311,11 @@ Describe 'Install-GitHooks.ps1' {
         $hook = Join-Path -Path $repo -ChildPath '.git/hooks/pre-commit'
         [System.IO.File]::WriteAllText($hook, "#!/bin/sh`nexit 0`n")
         $installer = Join-Path -Path $repo -ChildPath 'Tools/Install-GitHooks.ps1'
-        # Accepting the first prompt and answering the (old) second prompt with no must still leave
-        # one active shim and one backup of the original hook.
-        $r = Invoke-Native -Command 'pwsh' -Arguments @('-NoProfile', '-File', $installer, '-Force', '-Confirm') -InputText "y`nn`n"
+        # Accept the one prompt, then answer no to anything else: a nested cmdlet prompt (for the
+        # folder, the backup copy or the cleanup) would take one of these and skip the backup.
+        $r = Invoke-Native -Command 'pwsh' -Arguments @('-NoProfile', '-File', $installer, '-Force', '-Confirm') -InputText ("y`n" + ("n`n" * 6))
         $r.Code | Should -Be 0
+        ([regex]::Matches($r.Text, 'Are you sure you want to perform this action\?')).Count | Should -Be 1
         [System.IO.File]::ReadAllText($hook) | Should -Match 'powershell-utilities hook shim'
         $backups = @(Get-ChildItem -LiteralPath (Join-Path -Path $repo -ChildPath '.git/hooks') -Filter 'pre-commit.bak-*')
         $backups.Count | Should -Be 1

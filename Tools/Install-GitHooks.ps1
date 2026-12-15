@@ -124,7 +124,10 @@ try {
 
         # The replacement must be executable before it becomes the active hook, and the old hook
         # must stay active until the atomic replace succeeds. The backup is a copy, not a move.
-        [void](New-Item -ItemType Directory -Path $hooksDir -Force)
+        # The single ShouldProcess above covers every step below, so they use .NET calls: a cmdlet
+        # here would ask again under -Confirm, and declining only the backup would replace the
+        # hook without one.
+        [void][System.IO.Directory]::CreateDirectory($hooksDir)
         $temp = Join-Path -Path $hooksDir -ChildPath ("$name.new-" + [guid]::NewGuid().ToString('N'))
         try {
             [System.IO.File]::WriteAllText($temp, (Get-Shim -Name $name), $utf8NoBom)
@@ -141,11 +144,11 @@ try {
                     if ($LASTEXITCODE -ne 0) { throw "chmod 755 failed on $temp" }
                 }
             }
-            if ($backup) { Copy-Item -LiteralPath $target -Destination $backup }
+            if ($backup) { [System.IO.File]::Copy($target, $backup, $false) }
             [System.IO.File]::Move($temp, $target, $true)
             $temp = $null
         } finally {
-            if ($temp -and (Test-Path -LiteralPath $temp)) { Remove-Item -LiteralPath $temp -Force }
+            if ($temp -and [System.IO.File]::Exists($temp)) { [System.IO.File]::Delete($temp) }
         }
         Write-Output "Installed $target"
     }
