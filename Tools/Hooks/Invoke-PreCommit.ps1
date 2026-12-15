@@ -138,7 +138,17 @@ try {
                     $refused = $true
                     continue
                 }
-                [System.IO.File]::WriteAllBytes("$workPath.formatted", $fixedBytes)
+                # CreateNew refuses any existing path, including a symbolic link, which WriteAllBytes
+                # would follow and so truncate whatever it points at (possibly the file itself).
+                $outputPath = "$workPath.formatted"
+                try {
+                    $output = [System.IO.File]::Open($outputPath, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+                } catch [System.IO.IOException] {
+                    Write-HookError "pre-commit -Fix: $file.formatted already exists; move or delete it, then re-run -Fix."
+                    $refused = $true
+                    continue
+                }
+                try { $output.Write($fixedBytes, 0, $fixedBytes.Length) } finally { $output.Dispose() }
                 Write-HookError "pre-commit -Fix: wrote the formatted $file to $file.formatted and left $file unchanged (on this platform a rewrite could lose an editor's concurrent save). Review it, move it over $file, then git add $file."
                 continue
             }

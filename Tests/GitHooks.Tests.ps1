@@ -644,6 +644,19 @@ Describe 'pre-commit hook' {
         Test-Path -LiteralPath (Join-Path -Path $script:Repo -ChildPath 'Foo.ps1.formatted') | Should -BeFalse
     }
 
+    It '-Fix refuses an existing .formatted path, even a link to the file, on macOS and Linux' {
+        if ($env:OS -eq 'Windows_NT') { Set-ItResult -Skipped -Because 'Windows rewrites the file in place and writes no .formatted file'; return }
+        Write-RepoFile -Repo $script:Repo -Name 'Foo.ps1' -Bytes (ConvertTo-Bytes $script:BadFormat)
+        [void](Invoke-Git -Repo $script:Repo -GitArgs @('add', 'Foo.ps1'))
+        $path = Join-Path -Path $script:Repo -ChildPath 'Foo.ps1'
+        # A link named Foo.ps1.formatted that points at Foo.ps1: following it would truncate the file.
+        [void](New-Item -ItemType SymbolicLink -Path "$path.formatted" -Target $path)
+        $fix = Invoke-FixCommand $script:Repo
+        $fix.Code | Should -Be 1
+        $fix.Text | Should -Match 'Foo\.ps1\.formatted already exists'
+        [System.IO.File]::ReadAllText($path) | Should -Be $script:BadFormat
+    }
+
     It '-Fix refuses a staged PowerShell path containing a backslash on Unix' {
         if ($env:OS -eq 'Windows_NT') { Set-ItResult -Skipped -Because 'a backslash is a path separator on Windows'; return }
         $name = 'Bad\File.ps1'
