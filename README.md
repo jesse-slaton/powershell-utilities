@@ -103,9 +103,47 @@ powershell-utilities/
   Scripts/       # Scripts by category (see "Scripts" above)
   Modules/       # One folder per module (see "Modules" above)
   Tests/         # Pester tests: Tests/Unit for behavior, repository-wide checks at the top
-  Tools/         # Test-ScriptPatterns.ps1, the AST pattern gate (rules in .pattern-gate.toml)
+  Tools/         # Git hooks, Test-ScriptPatterns.ps1 (rules in .pattern-gate.toml), pinned lint tools
   .github/       # CI: tests, pattern check, gitleaks, pull request label and milestone checks
 ```
+
+## Git hooks
+
+An optional pre-commit hook catches encoding, formatting, analyzer, spelling, Markdown and
+grammar problems before CI does. Nothing is installed until you run, once per clone (needs
+PowerShell 7 and the pinned test dependencies from `Tests/Install-TestDependencies.ps1`):
+
+```powershell
+pwsh -NoProfile -File Tools/Install-GitHooks.ps1
+```
+
+The installer writes a small shim into the clone's hooks directory (`git rev-parse
+--git-common-dir`, so linked worktrees work). It never writes git configuration and never sets
+`core.hooksPath`; when a `core.hooksPath` is already in effect, it prints a notice and changes
+nothing. It refuses to overwrite a hook it did not write unless you pass `-Force` (the old hook
+is backed up), and `-Uninstall` removes only its own shim. The logic lives in `Tools/Hooks/` and
+updates with the repository.
+
+The hook judges staged (index) content, not the working tree:
+
+- **PowerShell checks** run on staged `.ps1`, `.psm1` and `.psd1` files: the encoding rule
+  (`Get-PowerShellEncodingProblem` in `Tests/TestHelpers.psm1`), formatting with
+  `Invoke-Formatter` (`PSScriptAnalyzerSettings.psd1`), and PSScriptAnalyzer. On a formatting
+  failure run `pwsh -NoProfile -File Tools/Hooks/Invoke-PreCommit.ps1 -Fix`, then `git add` the files.
+- **Text checks** run on every commit that stages text, including a docs-only commit, before the
+  PowerShell early exit: `typos` on all staged text files (`.typos.toml`), `markdownlint-cli2` on
+  staged Markdown (`.markdownlint-cli2.jsonc`, line length off), and the `prose-tooling` grammar
+  client on staged Markdown. A missing tool skips with a printed notice. A `TYPOS_BIN`,
+  `MARKDOWNLINT_CLI2_BIN`, `PROSE_TOOLING_DIR` or `PROSE_TOOLING_PYTHON` override that names a
+  missing file blocks. `prose-tooling` uses `PROSE_TOOLING_DIR` (default
+  `~/Developer/prose-tooling`) and only a local LanguageTool server (`PROSE_LINT_SERVER`, default
+  `http://localhost:8081`); proxy variables are cleared for the client. The grammar check does
+  not run in CI or the local gate.
+
+Install `typos` from <https://github.com/crate-ci/typos> and `markdownlint-cli2` with
+`npm install --global markdownlint-cli2`. Tool versions are pinned in `.lint-tools.toml`.
+To skip the hook once, use `git commit --no-verify`; an automated agent must fix the failure
+instead.
 
 ## Contributing
 

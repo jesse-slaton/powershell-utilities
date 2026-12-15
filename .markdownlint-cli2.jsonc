@@ -1,0 +1,13 @@
+// Markdown structure check (markdownlint-cli2). Structure only: the same file drives the
+// pre-commit hook; the tool version is pinned in .lint-tools.toml.
+//
+// MD013 (line length) is off for good: this repository writes long prose and table rows, and
+// wrapping them adds no structural value. Spelling and grammar are checked by other tools.
+{
+  "config": {
+    "default": true,
+    "MD013": false
+  },
+  // Skip files that are listed in .gitignore (build output, local scratch).
+  "gitignore": true
+}
