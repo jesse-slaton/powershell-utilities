@@ -1,8 +1,9 @@
 # powershell-utilities
 
-This one-page site is the documentation spike for issue 286. It checks three things: the
-strict build, a Mermaid diagram, and search. To test search, look for the word heliotrope,
-which appears only on this page.
+A collection of PowerShell scripts and modules for system administration and endpoint
+management. This site is being built up in stages: the guides and the script reference arrive
+in later releases, and the [README](https://github.com/jesse-slaton/powershell-utilities#readme)
+remains the full entry point until then.
 
 ```mermaid
 flowchart LR
