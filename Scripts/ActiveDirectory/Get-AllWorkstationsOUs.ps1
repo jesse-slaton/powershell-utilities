@@ -76,8 +76,10 @@ function Get-AllWorkstationsOUs {
         [int]$DaysInactive = 45
     )
 
-    if ([string]::IsNullOrWhiteSpace($OutputPath)) {
-        $OutputPath = Join-Path -Path (Resolve-SupportPath -Kind Support) -ChildPath 'workstationOUs.csv'
+    $csvPath = if ([string]::IsNullOrWhiteSpace($OutputPath)) {
+        Join-Path -Path (Resolve-SupportPath -Kind Support) -ChildPath 'workstationOUs.csv'
+    } else {
+        $OutputPath
     }
 
     $cutoff = (Get-Date).AddDays(-$DaysInactive)
@@ -95,7 +97,7 @@ function Get-AllWorkstationsOUs {
         }
     }
 
-    $rows | Export-Csv -Path $OutputPath
+    $rows | Export-Csv -Path $csvPath
 }
 
 Get-AllWorkstationsOUs -OutputPath $OutputPath -DaysInactive $DaysInactive
