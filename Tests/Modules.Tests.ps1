@@ -50,9 +50,13 @@ Describe 'Module <Name>' -ForEach $script:moduleCases {
     }
 
     It 'follows the manifest rules' {
+        # The one exception (README.md, "Manifest rules"): DisaStig serves the PowerSTIG audit,
+        # which runs only on Windows PowerShell 5.1 Desktop.
+        $host51 = @{ DisaStig = $true }
+        $version, $edition = if ($host51.ContainsKey($Name)) { '5.1', 'Desktop' } else { '7.0', 'Core' }
         $data.RootModule | Should -Be "$Name.psm1"
-        $data.PowerShellVersion | Should -Be '7.0'
-        (@($data.CompatiblePSEditions | Sort-Object) -join ', ') | Should -Be 'Core'
+        $data.PowerShellVersion | Should -Be $version
+        (@($data.CompatiblePSEditions | Sort-Object) -join ', ') | Should -Be $edition
         $data.ContainsKey('RequiredModules') | Should -BeTrue -Because 'RequiredModules is declared even when empty'
         foreach ($key in 'AliasesToExport', 'CmdletsToExport', 'VariablesToExport') {
             $data.ContainsKey($key) | Should -BeTrue -Because "$key is declared even when empty"
