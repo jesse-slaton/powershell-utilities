@@ -97,9 +97,8 @@ function Invoke-OfficeLanguagePackSetup {
             return
         }
     } catch {
-        # A non-interactive -Confirm cannot prompt; report it and change nothing.
-        Write-Error -ErrorRecord $_
-        return
+        # A non-interactive -Confirm cannot prompt; end the run with an error and change nothing.
+        throw
     }
 
     # pattern-ok: nested-confirm the write and setup run are gated by the ShouldProcess above
@@ -190,7 +189,14 @@ public static extern bool ShowWindow(IntPtr hWnd, Int32 nCmdShow);
     $close.Font = 'Microsoft Sans Serif,10'
     $close.Add_Click({
             $option = $selectLanguage.SelectedItem.value
-            Invoke-OfficeLanguagePackSetup -Language $option
+            try {
+                Invoke-OfficeLanguagePackSetup -Language $option
+            } catch {
+                # An event handler cannot end the run, so keep the error and close the dialog.
+                $dialogState.Error = $_
+                $form.Close()
+                return
+            }
             $this.Text = Get-OfficeLanguagePackAction -Language $option
         }
     )
@@ -232,7 +238,11 @@ Start -> Microsoft Office Tools -> Office Language preferences."
             $option = $selectLanguage.SelectedItem.value
             $close.text = Get-OfficeLanguagePackAction -Language $option
         })
+    $dialogState = @{ Error = $null }
     [void]$form.ShowDialog()
+    if ($dialogState.Error) {
+        throw $dialogState.Error
+    }
 }
 
 Invoke-OfficeLanguagePackDialog

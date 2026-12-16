@@ -142,3 +142,25 @@ function netsh { Write-Host 'CALL:netsh' }
         ([regex]::Matches($output, 'CALL:(\w+)') | ForEach-Object { $_.Groups[1].Value }) -join ',' | Should -Be $Expected
     }
 }
+
+Describe 'Get-WiredLANProfile -Confirm without a console' {
+    It 'exits nonzero and changes nothing when the confirmation cannot be asked' {
+        # A non-interactive child cannot prompt, so ShouldProcess throws. The stand-ins record any change.
+        $child = Join-Path -Path $TestDrive -ChildPath 'unpromptable.ps1'
+        $marker = Join-Path -Path $TestDrive -ChildPath 'changes.txt'
+        Set-Content -LiteralPath $child -Value @'
+param($Helpers, $Script, $Marker)
+Import-Module $Helpers
+. (Get-ScriptFunctionDefinition -Path $Script)
+function Get-Service { [pscustomobject]@{ Status = 'Stopped' } }
+function Set-Service { Add-Content -LiteralPath $Marker -Value 'Set-Service' }
+function netsh { Add-Content -LiteralPath $Marker -Value 'netsh' }
+Get-WiredLANProfile -Confirm
+'@
+        $shell = (Get-Process -Id $PID).Path
+        $output = (& $shell -NoProfile -NonInteractive -File $child "$PSScriptRoot/../TestHelpers.psm1" $script:ScriptPath $marker *>&1) -join "`n"
+        $LASTEXITCODE | Should -Not -Be 0
+        $output | Should -Match 'NonInteractive'
+        Test-Path -LiteralPath $marker | Should -BeFalse
+    }
+}

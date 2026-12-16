@@ -70,9 +70,8 @@ function Remove-TableauDesktop {
             return
         }
     } catch {
-        # A non-interactive -Confirm cannot prompt; report it and change nothing.
-        Write-Error -ErrorRecord $_
-        return
+        # A non-interactive -Confirm cannot prompt; end the run with an error and change nothing.
+        throw
     }
 
     $uninstallerPath = [System.Uri]::UnescapeDataString($UninstallString).Replace(' /modify', '')
