@@ -95,6 +95,19 @@ Describe 'Get-AllWorkstationsOUs' {
         (Import-Csv -Path $csv)[0].OU | Should -Be 'OU=Nested,OU=Workstations,DC=corp,DC=contoso'
     }
 
+    It 'writes to an -OutputPath whose folder name has wildcard brackets' {
+        Mock Get-ADComputer {
+            [pscustomobject]@{ Name = 'PC01'; OperatingSystem = 'Windows 10 Pro'; DistinguishedName = 'CN=PC01,OU=Workstations,DC=corp,DC=contoso' }
+        }
+        $folder = Join-Path -Path $TestDrive -ChildPath 'Site[1]'
+        $null = New-Item -ItemType Directory -Path $folder -Force -Confirm:$false
+        $csv = Join-Path -Path $folder -ChildPath 'workstations.csv'
+
+        Get-AllWorkstationsOUs -OutputPath $csv
+
+        Test-Path -LiteralPath $csv -PathType Leaf | Should -BeTrue
+    }
+
     It 'writes no rows when no workstation is inactive' {
         Mock Get-ADComputer { }
         $csv = Join-Path -Path $TestDrive -ChildPath 'empty.csv'
@@ -123,7 +136,7 @@ Describe 'Get-AllWorkstationsOUs output folder' {
 
         Get-AllWorkstationsOUs
 
-        Should -Invoke Export-Csv -Times 1 -Exactly -ParameterFilter { $Path -eq $expected }
+        Should -Invoke Export-Csv -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq $expected }
     }
 
     It 'falls back to the user TEMP when no variable is set' {
@@ -131,7 +144,7 @@ Describe 'Get-AllWorkstationsOUs output folder' {
 
         Get-AllWorkstationsOUs
 
-        Should -Invoke Export-Csv -Times 1 -Exactly -ParameterFilter { $Path -eq $expected }
+        Should -Invoke Export-Csv -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq $expected }
     }
 
     It 'falls back to the machine TEMP under SYSTEM' {
@@ -142,7 +155,16 @@ Describe 'Get-AllWorkstationsOUs output folder' {
 
         Get-AllWorkstationsOUs
 
-        Should -Invoke Export-Csv -Times 1 -Exactly -ParameterFilter { $Path -eq $expected }
+        Should -Invoke Export-Csv -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq $expected }
+    }
+
+    It 'creates a machine SUPPORT_PATH folder that does not exist yet' {
+        $machine = Join-Path -Path $TestDrive -ChildPath 'new-support'
+        Mock Read-EnvironmentVariable -ModuleName SupportPath (New-SupportPathEnvironmentMock -Temp $script:Temp -SupportPath $machine)
+
+        Get-AllWorkstationsOUs
+
+        Test-Path -LiteralPath $machine -PathType Container | Should -BeTrue
     }
 
     It 'uses -OutputPath as given, ahead of the machine variable' {
@@ -152,6 +174,6 @@ Describe 'Get-AllWorkstationsOUs output folder' {
 
         Get-AllWorkstationsOUs -OutputPath $given
 
-        Should -Invoke Export-Csv -Times 1 -Exactly -ParameterFilter { $Path -eq $given }
+        Should -Invoke Export-Csv -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq $given }
     }
 }

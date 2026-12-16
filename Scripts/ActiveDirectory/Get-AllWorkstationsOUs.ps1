@@ -77,7 +77,13 @@ function Get-AllWorkstationsOUs {
     )
 
     $csvPath = if ([string]::IsNullOrWhiteSpace($OutputPath)) {
-        Join-Path -Path (Resolve-SupportPath -Kind Support) -ChildPath 'workstationOUs.csv'
+        # Combine, not Join-Path: Join-Path fails on a drive that does not exist. The support
+        # folder may not exist yet, so it is created; TEMP always does.
+        $folder = Resolve-SupportPath -Kind Support
+        if (-not (Test-Path -LiteralPath $folder -PathType Container)) {
+            $null = New-Item -ItemType Directory -Path $folder -Force -ErrorAction Stop
+        }
+        [System.IO.Path]::Combine($folder, 'workstationOUs.csv')
     } else {
         $OutputPath
     }
@@ -97,7 +103,7 @@ function Get-AllWorkstationsOUs {
         }
     }
 
-    $rows | Export-Csv -Path $csvPath
+    $rows | Export-Csv -LiteralPath $csvPath
 }
 
 Get-AllWorkstationsOUs -OutputPath $OutputPath -DaysInactive $DaysInactive
