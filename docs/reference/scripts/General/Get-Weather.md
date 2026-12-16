@@ -43,7 +43,7 @@ Calls <https://api.openweathermap.org/data/2.5/weather> with the zip code, count
 ### Syntax (Get-Weather)
 
 ```powershell
-Get-Weather [-ZipCode] <string> [-Country] <string> [[-units] <string>] [<CommonParameters>]
+Get-Weather [-ZipCode] <string> [-Country] <string> [[-Units] <string>] [<CommonParameters>]
 ```
 
 ### Parameters (Get-Weather)
@@ -68,14 +68,14 @@ Two-letter country code, for example US. It is converted to lower case.
 - Default value: None
 - Pipeline input: No
 
-#### -units (Get-Weather)
+#### -Units (Get-Weather)
 
 metric or imperial. Defaults to imperial (Fahrenheit, miles per hour) when omitted.
 
 - Type: `string`
 - Mandatory: No
 - Position: 2
-- Default value: None
+- Default value: `'imperial'`
 - Pipeline input: No
 - Accepted values: `metric`, `imperial`
 
@@ -92,7 +92,7 @@ Returns the current weather for that zip code in imperial units.
 #### Example 2 (Get-Weather)
 
 ```powershell
-Get-Weather -ZipCode 75001 -Country FR -units metric -Verbose
+Get-Weather -ZipCode 75001 -Country FR -Units metric -Verbose
 ```
 
 Returns the weather in metric units and shows the error, if any, as verbose output.
