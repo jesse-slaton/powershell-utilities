@@ -1,10 +1,12 @@
 # powershell-utilities
 
 A collection of PowerShell scripts and modules for system administration and endpoint
-management. This site is being built up in stages. The [reference](reference/index.md) is
-generated from the comment-based help of every script and module; the guides arrive in later
-releases, and the [README](https://github.com/jesse-slaton/powershell-utilities#readme) remains
-the full entry point until then.
+management.
+
+- New here? Start with [Getting started](guides/getting-started.md).
+- The [reference](reference/index.md) has one page per script and per exported module command,
+  generated from the comment-based help.
+- The [guides](guides/index.md) cover baseline audits and how to contribute code.
 
 ```mermaid
 flowchart LR
