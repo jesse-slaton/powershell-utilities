@@ -159,8 +159,14 @@ function Read-ReferenceDocConfig {
         if (-not $data[$key]) { throw "${file}: $key is required." }
     }
     $config = @{ Root = Split-Path -Path $file -Parent; ScriptRoot = ''; ModuleRoot = ''; PublicDir = 'Public'; SourceUrl = '' }
-    foreach ($key in $data.Keys) { $config[$key] = ([string]$data[$key]).Trim('/') }
-    if ($data['SourceUrl']) { $config.SourceUrl = $config.SourceUrl + '/' }
+    foreach ($key in $data.Keys) {
+        if ($key -eq 'SourceUrl') { $config[$key] = if ($data[$key]) { ([string]$data[$key]).TrimEnd('/') + '/' } else { '' }; continue }
+        # Path settings are normalized (separators, '.' segments) so page keys match the paths
+        # read back from disk; '..' is refused because every path must stay under the root.
+        $segments = @(([string]$data[$key]) -split '[\\/]' | Where-Object { $_ -and $_ -ne '.' })
+        if ($segments -contains '..') { throw "${file}: $key must stay inside the settings file's folder; '..' is not allowed." }
+        $config[$key] = $segments -join '/'
+    }
     $config
 }
 
@@ -575,7 +581,10 @@ function Get-ReferenceDocDrift {
     [CmdletBinding()]
     param([Parameter(Mandatory)][hashtable]$Config, [Parameter(Mandatory)][pscustomobject]$Output)
     $folder = Join-Path -Path $Config.Root -ChildPath "$($Config.DocsDir)/$($Config.ReferenceDir)"
-    $onDisk = @{}
+    # Ordinal (case-sensitive) keys: on a case-sensitive file system, pages that differ only in
+    # case are different files and must not collapse into one entry.
+    $onDisk = [Dictionary[string, string]]::new([StringComparer]::Ordinal)
+    $expected = [HashSet[string]]::new([string[]]@($Output.Pages.Keys), [StringComparer]::Ordinal)
     if (Test-Path -LiteralPath $folder) {
         foreach ($file in Get-ChildItem -LiteralPath $folder -Recurse -File -Filter '*.md') {
             $onDisk[([IO.Path]::GetRelativePath($Config.Root, $file.FullName) -replace '\\', '/')] = $file.FullName
@@ -588,7 +597,7 @@ function Get-ReferenceDocDrift {
                 [pscustomobject]@{ State = 'stale'; Path = $key }
             }
         })
-    $drift += @(Get-OrdinalSorted -InputObject @($onDisk.Keys | Where-Object { -not $Output.Pages.Contains($_) }) |
+    $drift += @(Get-OrdinalSorted -InputObject @($onDisk.Keys | Where-Object { -not $expected.Contains($_) }) |
             ForEach-Object { [pscustomobject]@{ State = 'extra'; Path = $_ } })
     if ((Get-NavSplit -Config $Config).Block -join "`n" -cne ($Output.Nav -join "`n")) {
         $drift += [pscustomobject]@{ State = 'stale'; Path = "$($Config.NavFile) (reference nav)" }

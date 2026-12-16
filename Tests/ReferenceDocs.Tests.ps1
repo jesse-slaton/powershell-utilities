@@ -172,6 +172,34 @@ Describe 'Reference drift check' {
         @(Get-ReferenceDocDrift -Config $config -Output $output) | Should -BeNullOrEmpty
     }
 
+    It 'normalizes path settings so ./docs keeps its pages, and refuses ..' {
+        $config = New-FixtureRepo -Name 'dotpaths'
+        $settings = Join-Path -Path $config.Root -ChildPath '.reference-docs.psd1'
+        Set-Content -LiteralPath $settings -Value "@{ ScriptRoot = './Scripts/'; ModuleRoot = 'Modules'; DocsDir = './docs'; ReferenceDir = 'reference/'; NavFile = './site.toml' }"
+        $config = Read-ReferenceDocConfig -Path $settings
+        $output = Get-FixtureOutput -Config $config
+        $null = Sync-ReferenceDoc -Config $config -Output $output
+        @(Get-ReferenceDocDrift -Config $config -Output $output) | Should -BeNullOrEmpty
+        $config.DocsDir | Should -BeExactly 'docs'
+        Set-Content -LiteralPath $settings -Value "@{ DocsDir = '../docs'; ReferenceDir = 'reference'; NavFile = 'site.toml' }"
+        { Read-ReferenceDocConfig -Path $settings } | Should -Throw "*'..' is not allowed*"
+    }
+
+    It 'reports a page copied to a name that differs only in case as extra' {
+        $config = New-FixtureRepo -Name 'casing'
+        $output = Get-FixtureOutput -Config $config
+        $null = Sync-ReferenceDoc -Config $config -Output $output
+        $page = Join-Path -Path $config.Root -ChildPath 'docs/reference/scripts/Tools/Get-Thing.md'
+        $copy = Join-Path -Path $config.Root -ChildPath 'docs/reference/scripts/Tools/get-thing.md'
+        Copy-Item -LiteralPath $page -Destination $copy
+        if (@(Get-ChildItem -LiteralPath (Split-Path -Path $page -Parent) -Filter '*.md').Count -lt 3) {
+            Set-ItResult -Skipped -Because 'the file system ignores case, so both names are one file'
+            return
+        }
+        @(Get-ReferenceDocDrift -Config $config -Output $output | ForEach-Object { "$($_.State): $($_.Path)" }) |
+            Should -Be @('extra: docs/reference/scripts/Tools/get-thing.md')
+    }
+
     It 'exits 1 on drift, 0 when current, and 2 with the path when a .SYNOPSIS is missing' {
         $config = New-FixtureRepo -Name 'cli'
         $configPath = Join-Path -Path $config.Root -ChildPath '.reference-docs.psd1'
