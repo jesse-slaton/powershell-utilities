@@ -38,8 +38,9 @@
     64-bit Windows are refused. Requires administrator elevation, a running WinRM service, and
     PowerSTIG 4.30.0 with its 14 required modules installed at exactly the listed versions under
     $env:ProgramFiles\WindowsPowerShell\Modules (outside this repository). Newer versions and
-    copies in other folders do not satisfy the check because the LCM runs as SYSTEM, searches only
-    that folder, and the composite resources import fixed module versions. From an elevated
+    copies in other folders do not satisfy the check: the composite resources import fixed module
+    versions, and the LCM runs as SYSTEM, which does not see per-user module folders; the check
+    accepts only that folder. From an elevated
     PowerShell 7 session, save PowerSTIG and those exact versions listed in the 4.30.0 manifest
     RequiredModules with Save-PSResource -Path "$env:ProgramFiles\WindowsPowerShell\Modules".
 
@@ -198,8 +199,16 @@ function Get-StigMissingPrerequisite {
 function Test-StigModuleBaseUnderRoot {
     param([string]$ModuleBase, [string]$Root)
     if (-not $ModuleBase -or -not $Root) { return $false }
-    $normalizedRoot = $Root.Replace('/', '\').TrimEnd('\') + '\'
-    $normalizedBase = $ModuleBase.Replace('/', '\').TrimEnd('\')
+    # GetFullPath resolves '..' segments so a path cannot climb out of the root; 8.3 short names
+    # and \\?\ paths are not expanded and are refused, which is the safe direction.
+    try {
+        $fullRoot = [System.IO.Path]::GetFullPath($Root)
+        $fullBase = [System.IO.Path]::GetFullPath($ModuleBase)
+    } catch {
+        return $false
+    }
+    $normalizedRoot = $fullRoot.Replace('/', '\').TrimEnd('\') + '\'
+    $normalizedBase = $fullBase.Replace('/', '\').TrimEnd('\')
     return $normalizedBase.StartsWith($normalizedRoot, [System.StringComparison]::OrdinalIgnoreCase)
 }
 function Get-StigPowerStigModuleBase {
@@ -434,16 +443,17 @@ function Get-StigResourceCurrentValue {
     if (-not $moduleName -or -not $moduleVersion) { return $null }
     $properties = @{}
     $propertiesProperty = $Resource.PSObject.Properties['Properties']
-    if ($null -ne $propertiesProperty -and $null -ne $propertiesProperty.Value) {
-        foreach ($key in @($propertiesProperty.Value.Keys)) { $properties[[string]$key] = $propertiesProperty.Value[$key] }
-    }
+    if ($null -eq $propertiesProperty -or $propertiesProperty.Value -isnot [System.Collections.IDictionary]) { return $null }
+    foreach ($key in @($propertiesProperty.Value.Keys)) { $properties[[string]$key] = $propertiesProperty.Value[$key] }
+    # Registry Get needs ValueData to bind as string[]; Get does not read it, so dropping empty
+    # strings only keeps the binding valid.
     if ($resourceName -eq 'Registry' -and $properties.ContainsKey('ValueData')) {
         $valueData = @($properties['ValueData'] | Where-Object { $null -ne $_ -and [string]$_ -ne '' })
         $properties['ValueData'] = [string[]]$valueData
     }
     $comparedNames = @($properties.Keys | ForEach-Object { [string]$_ } | Sort-Object)
     try {
-        $moduleSpecification = @{ ModuleName = $moduleName; ModuleVersion = $moduleVersion }
+        $moduleSpecification = @{ ModuleName = $moduleName; RequiredVersion = $moduleVersion }
         $result = Invoke-DscResource -Name $resourceName -ModuleName $moduleSpecification -Method Get -Property $properties -ErrorAction Stop
         return ConvertTo-StigCurrentValueText -Value $result -PropertyNames $comparedNames
     } catch {
