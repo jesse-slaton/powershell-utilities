@@ -10,7 +10,7 @@ function Get-GPProcessingTime {
 
    The last user and computer Group Policy processing event is used.
 .EXAMPLE
-   Get-GPProcessingTime -Computer TestClient1,TestClient2,TestClient3
+   Get-GPProcessingTime -ComputerName TestClient1,TestClient2,TestClient3
 
    Lists additional details of the Group Policy processing duration information
 
@@ -21,7 +21,7 @@ function Get-GPProcessingTime {
     CORP\TestClient3$               12                                  49
 
 .EXAMPLE
-    Get-GPProcessingTime -Computer TestClient1 -ShowDetails
+    Get-GPProcessingTime -ComputerName TestClient1 -ShowDetails
 
     Cmp_ID                         : 8004
     Cmp_EventTypeDescription       : Successful computer manual refresh event
@@ -45,9 +45,10 @@ function Get-GPProcessingTime {
     Usr_IsSlowLink                 : false
     Usr_DomainController           : dc01.corp.com
 
-.PARAMETER Computer
+.PARAMETER ComputerName
     Type the NetBIOS name, an Internet Protocol (IP) address, or the fully qualified domain name of the computer.
-    The default value is the local computer.
+    The default value is the local computer. Accepts pipeline input by value and by property name;
+    the old name -Computer still works as an alias.
 
     To get Group Policy processing information from remote computers, the firewall port for the event log service must
     be configured to allow remote access.
@@ -75,14 +76,16 @@ function Get-GPProcessingTime {
     [CmdletBinding()]
     Param(
         [Parameter(Mandatory = $False,
-            ValueFromPipelineByPropertyName = $true, HelpMessage = "Enter Computername(s)",
+            ValueFromPipeline = $true, ValueFromPipelineByPropertyName = $true, HelpMessage = "Enter Computername(s)",
             Position = 0)]
-        [Alias("ipaddress", "host")]
-        [String[]]$Computer = "localhost",
+        [Alias("Computer", "ipaddress", "host")]
+        [String[]]$ComputerName = "localhost",
         [switch]$ShowDetails
     )
 
     begin {
+        # Collected across every pipeline record and emitted once in the end block.
+        $gpprocessresult = @()
         # User Event IDs
         $ugeventcodes = @{
             "8001" = "Successful user end event";
@@ -116,11 +119,10 @@ function Get-GPProcessingTime {
         }
     }
     Process {
-        $compcount = $Computer.count
+        $compcount = $ComputerName.count
         $si = 1
-        $gpprocessresult = @()
 
-        ForEach ($comp in $Computer) {
+        ForEach ($comp in $ComputerName) {
             # Reset the per-computer values so a later computer never reports an earlier one's.
             $udcname = $null
             $uBandwidthInkbps = $null

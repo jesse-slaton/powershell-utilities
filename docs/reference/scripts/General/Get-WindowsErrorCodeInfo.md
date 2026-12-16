@@ -38,7 +38,7 @@ Looks up two exit codes from the pipeline.
 
 ## Notes
 
-Needs network access to gist.githubusercontent.com unless -LocalJSONFilePath is used. Works in Windows PowerShell 5.1 and PowerShell 7. No admin rights needed.
+Needs network access to gist.githubusercontent.com unless -Path is used. The old names -LocalJSONFilePath and -GithubJSONUrl still work as aliases. Works in Windows PowerShell 5.1 and PowerShell 7. No admin rights needed.
 
 ## Function Get-WindowsErrorCodeInfo
 
@@ -46,12 +46,12 @@ Looks up Windows error (exit) codes in a JSON list downloaded from a GitHub gist
 
 ### Description (Get-WindowsErrorCodeInfo)
 
-In its begin block, loads the error-code list: from .\\ErrorCodes.json in the current folder when LocalJSONFilePath is set, otherwise by downloading GithubJSONUrl with Invoke-WebRequest and converting it from JSON. With ExitCode, outputs the entries whose exitCode property equals ExitCode. Without it, outputs every entry. If loading the list throws, outputs the string "Something went wrong! please try running the script again." Read-only.
+In its begin block, loads the error-code list: from .\\ErrorCodes.json in the current folder when Path is set, otherwise by downloading Uri with Invoke-WebRequest and converting it from JSON. With ExitCode, outputs the entries whose exitCode property equals ExitCode. Without it, outputs every entry. If loading the list throws, outputs the string "Something went wrong! please try running the script again." Read-only.
 
 ### Syntax (Get-WindowsErrorCodeInfo)
 
 ```powershell
-Get-WindowsErrorCodeInfo [[-ExitCode] <String>] [[-LocalJSONFilePath] <String>] [[-GithubJSONUrl] <String>] [<CommonParameters>]
+Get-WindowsErrorCodeInfo [[-ExitCode] <String>] [[-Path] <String>] [[-Uri] <String>] [<CommonParameters>]
 ```
 
 ### Parameters (Get-WindowsErrorCodeInfo)
@@ -66,7 +66,7 @@ Exit code to look up, for example 5. Accepts pipeline input. When omitted or emp
 - Default value: None
 - Pipeline input: ByValue
 
-#### -LocalJSONFilePath (Get-WindowsErrorCodeInfo)
+#### -Path (Get-WindowsErrorCodeInfo)
 
 When set to any non-empty value, the list is read from .\\ErrorCodes.json in the current folder instead of being downloaded. The value itself is not used as the path.
 
@@ -75,8 +75,9 @@ When set to any non-empty value, the list is read from .\\ErrorCodes.json in the
 - Position: 1
 - Default value: None
 - Pipeline input: No
+- Aliases: `LocalJSONFilePath`
 
-#### -GithubJSONUrl (Get-WindowsErrorCodeInfo)
+#### -Uri (Get-WindowsErrorCodeInfo)
 
 URL of the JSON list to download. Defaults to a public gist (WindowsErrorCode.JSON on gist.githubusercontent.com).
 
@@ -85,6 +86,7 @@ URL of the JSON list to download. Defaults to a public gist (WindowsErrorCode.JS
 - Position: 2
 - Default value: `"https://gist.githubusercontent.com/PrateekKumarSingh/72e5deda930831f0bb41a3518d2464e1/raw/ce98cc4120066b53ae738abf7d38668980cbaafd/WindowsErrorCode.JSON"`
 - Pipeline input: No
+- Aliases: `GithubJSONUrl`
 
 ### Examples (Get-WindowsErrorCodeInfo)
 
@@ -99,7 +101,7 @@ Downloads the list and returns any entries whose exitCode is 5.
 #### Example 2 (Get-WindowsErrorCodeInfo)
 
 ```powershell
-Get-WindowsErrorCodeInfo -ExitCode 1603 -LocalJSONFilePath yes
+Get-WindowsErrorCodeInfo -ExitCode 1603 -Path yes
 ```
 
 Reads .\\ErrorCodes.json from the current folder and returns any entries whose exitCode is 1603.
