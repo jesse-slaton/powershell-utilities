@@ -326,10 +326,6 @@
     }
     'Scripts/General/CreateSupportPath.ps1' = @{
         'FileName' = 1
-        'KeywordCase' = 4
-        'LocalCasing' = 6
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
     }
     'Scripts/General/DSQuery Shortcut.ps1' = @{
         'FileName' = 1

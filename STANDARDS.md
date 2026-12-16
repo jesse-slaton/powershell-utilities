@@ -4,7 +4,7 @@ This file is the coding standard for every PowerShell file in this repository (`
 `.psd1`). It applies to new and changed code. Untouched legacy files are tracked in a baseline
 (rule 14) and are brought into line when a PR edits them.
 
-Contents: [Scope](#scope) | [Related standards](#related-standards) | [1 File names](#1-file-names) | [2 Indentation](#2-indentation) | [3 Output streams](#3-output-streams) | [4 Legacy APIs](#4-legacy-apis) | [5 Module management](#5-module-management) | [6 Aliases](#6-aliases-and-positional-parameters) | [7 Errors](#7-errors) | [8 Header](#8-header) | [9 Strict mode](#9-strict-mode) | [10 Braces and whitespace](#10-braces-and-whitespace) | [11 Casing](#11-casing) | [12 Encoding](#12-encoding-and-line-endings) | [13 switch vs if](#13-branching-switch-vs-if) | [14 Enforcement](#14-enforcement)
+Contents: [Scope](#scope) | [Related standards](#related-standards) | [1 File names](#1-file-names) | [2 Indentation](#2-indentation) | [3 Output streams](#3-output-streams) | [4 Legacy APIs](#4-legacy-apis) | [5 Module management](#5-module-management) | [6 Aliases](#6-aliases-and-positional-parameters) | [7 Errors](#7-errors) | [8 Header](#8-header) | [9 Strict mode](#9-strict-mode) | [10 Braces and whitespace](#10-braces-and-whitespace) | [11 Casing](#11-casing) | [12 Encoding](#12-encoding-and-line-endings) | [13 switch vs if](#13-branching-switch-vs-if) | [Output folders](#output-folders) | [14 Enforcement](#14-enforcement)
 
 ## Scope
 
@@ -480,6 +480,45 @@ How it is checked: custom AST rules in `Tests/Test-PowerShellStandards.ps1` (#15
 chain of 3 or more `-eq` tests on one variable, a `switch` with no `default`, a missing `break`
 or `continue` in an overlapping switch (unless the non-empty `# switch-fallthrough:` comment is
 present), and duplicate constant labels.
+
+## Output folders
+
+Rule: a script that writes files (reports, exports, logs) never hardcodes the folder. It takes
+the folder from its own parameter (for example `-OutputPath` or `-LogPath`) and, when that is not
+given, calls `Resolve-SupportPath` from `Modules/SupportPath`. The resolver returns, in this order:
+
+1. The script's own parameter value, when it is not blank.
+2. The machine-scope variable that `Scripts/General/CreateSupportPath.ps1` sets: `SUPPORT_PATH`
+   (the support folder) for `-Kind Support`, `SUPPORT_LOGS_PATH` (the compressed logs folder) for
+   `-Kind Logs`. A blank value counts as not set.
+3. A temp folder: the current user's `%TEMP%`, or, when the process runs as SYSTEM, the machine
+   `TEMP` variable (normally `C:\Windows\Temp`), never the SYSTEM profile's own temp folder.
+
+`CreateSupportPath.ps1 [-Path <folder>] [-LogsPath <folder>]` needs an elevated session. The
+support folder is `-Path`, else the existing machine `SUPPORT_PATH`, else `%ProgramData%\Support`;
+the logs folder is `-LogsPath`, else (when `-Path` is also omitted) the existing machine
+`SUPPORT_LOGS_PATH`, else `Logs` under the support folder. It supports `-WhatIf`. No script
+defaults to `C:\Support` or any other fixed root.
+
+```powershell
+Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/SupportPath/SupportPath.psd1') -ErrorAction Stop
+$logFolder = Resolve-SupportPath -Kind Logs -Path $LogPath
+```
+
+Why: scripts that hardcode `C:\Support\Logs` or `C:\GPOExport` fail when the folder is missing, and a
+nonstandard root folder is not a safe assumption. One resolver gives every script, and every script
+repository that follows the same contract, the same answer. The variable is read from the machine
+scope, not `$env:`, because a long-running process such as the Tanium client keeps the environment it
+started with and does not see a variable set later until it restarts. A script that must run on
+Windows PowerShell 5.1 (a Tanium sensor) copies the three function definitions it needs,
+`Resolve-SupportPath`, `Read-EnvironmentVariable` and `Test-SystemIdentity`, without the
+`#Requires -Version 7.0` line at the top of each module file (the functions themselves use only 5.1
+syntax), and keeps their tests.
+
+How it is checked: `Tests/Unit/SupportPath.Tests.ps1` covers the order above with the environment
+mocked (parameter, machine variable, user TEMP and SYSTEM TEMP), and
+`Tests/Unit/CreateSupportPath.Tests.ps1` covers the producer, including a rerun with no arguments and
+the non-elevated failure. Moving existing scripts onto the resolver is tracked in #307.
 
 ## 14. Enforcement
 

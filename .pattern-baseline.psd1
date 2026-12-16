@@ -61,9 +61,6 @@
     'Scripts/FileSystem/Test-XmlFile.ps1' = @{
         'literal-path' = 1
     }
-    'Scripts/General/CreateSupportPath.ps1' = @{
-        'literal-path' = 2
-    }
     'Scripts/General/Get-COMObject.ps1' = @{
         'literal-path' = 1
         'silentlycontinue-comment' = 1

@@ -18,7 +18,7 @@ One page per script and per exported module function, generated from the comment
 | [Test-JsonFile](scripts/FileSystem/Test-JsonFile.md) | FileSystem | Defines Test-JsonFile, a function that tests whether a file contains valid JSON content. |
 | [Test-XmlFile](scripts/FileSystem/Test-XmlFile.md) | FileSystem | Defines Test-XmlFile. |
 | [ConvertTo-TextCase](scripts/General/ConvertTo-TextCase.md) | General | Defines ConvertTo-TextCase, which converts text to a chosen case, and Set-ProperCase. |
-| [CreateSupportPath](scripts/General/CreateSupportPath.md) | General | This PowerShell script creates a Logs directory under the Support directory and compresses it if it doesn't exist. |
+| [CreateSupportPath](scripts/General/CreateSupportPath.md) | General | Creates the support folder and its compressed logs folder and publishes both as machine environment variables. |
 | [DSQuery Shortcut](scripts/General/DSQuery-Shortcut.md) | General | Creates "Manage Distribution Lists" shortcuts that open the Active Directory Find dialog. |
 | [Get-COMObject](scripts/General/Get-COMObject.md) | General | Defines Get-ComObject and stores the list of registered COM ProgIDs in \$ComObjects. |
 | [Get-IndexedItem](scripts/General/Get-IndexedItem.md) | General | Defines Get-IndexedItem. |
