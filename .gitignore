@@ -60,4 +60,5 @@ help-coverage-report.json
 # Documentation site: local venv and build output (zensical.toml)
 .venv-docs/
 /site/
+/zensical.ci.toml
 __pycache__/

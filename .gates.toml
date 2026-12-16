@@ -13,6 +13,9 @@
 # alone. Measured 2026-12-15 on the 10-core dev Mac under its usual background load: the
 # steps run one at a time, Pester peaks at 2.81 cores (average 1.30, 95th percentile 1.59)
 # and no other step passes 2, so 3 covers the peak. Measure again if the suite changes shape.
+# The docs-nav step (the docs nav check and its unit tests) was measured 2026-12-15 on the same
+# Mac: 0.14 s wall, 0.10 s CPU, one single-threaded Python process (about 0.7 cores at most), so
+# the weight stays 3. The strict site build is CI only: it needs the hashed docs venv.
 # The pester step is not marked pure: Pester also picks up gitignored *.Tests.ps1 files
 # and the result depends on the installed pwsh, so a tree-keyed cached pass could be stale.
 
@@ -23,5 +26,6 @@ steps = [
   { name = "patterns", run = '''pwsh -NoProfile -File ./Tools/Test-ScriptPatterns.ps1''', skip_if_absent = "pwsh", pure = true },
   { name = "typos", run = "typos --config .typos.toml --format brief", skip_if_absent = "typos", pure = true },
   { name = "markdownlint", run = "Tools/Lint/node_modules/.bin/markdownlint-cli2 \"**/*.[mM][dD]\"", skip_if = "Tools/Lint/node_modules/.bin/markdownlint-cli2", pure = true },
+  { name = "docs-nav", run = "python3 -m unittest Tools/Docs/check_docs_nav.py && python3 Tools/Docs/check_docs_nav.py", skip_if_absent = "python3", pure = true },
   { name = "actionlint", run = "actionlint", skip_if_absent = "actionlint", pure = true },
 ]
