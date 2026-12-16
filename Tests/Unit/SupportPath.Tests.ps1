@@ -92,7 +92,8 @@ Describe 'Resolve-SupportPath' {
 Describe 'Resolve-SupportPath inlined without the module' {
     # The help tells a sensor author to copy the three function definitions and nothing else.
     # Run exactly those three in a fresh process that never imports the module, so a new
-    # dependency on another module function fails here.
+    # dependency on another module function fails here. The environment and SYSTEM checks are
+    # replaced after one real call each, so the result does not depend on the host.
     It 'resolves with only the three function definitions defined' {
         $moduleRoot = Join-Path -Path $repoRoot -ChildPath 'Modules/SupportPath'
         $files = @(
@@ -109,8 +110,13 @@ Describe 'Resolve-SupportPath inlined without the module' {
             'Set-StrictMode -Version 3.0'
             '$ErrorActionPreference = ''Stop'''
             $definitions
-            '$env:TEMP = ''inlined-temp'''
-            '[System.Environment]::SetEnvironmentVariable(''SUPPORT_LOGS_PATH'', $null, ''Process'')'
+            # Run the real helpers once, so a dependency they lack fails here.
+            '$null = Test-SystemIdentity'
+            '$null = Read-EnvironmentVariable -Name ''TEMP'' -Target ''Process'''
+            # Then replace them with fixed answers, so the machine variables and the account
+            # the test runs under cannot change the folder the resolver picks.
+            'function Test-SystemIdentity { $false }'
+            'function Read-EnvironmentVariable { param($Name, $Target) if ($Name -eq ''TEMP'' -and $Target -eq ''Process'') { ''inlined-temp'' } }'
             'Resolve-SupportPath -Kind Logs -Path '''''
         )
         Set-Content -LiteralPath $sensorPath -Value $sensorBody
