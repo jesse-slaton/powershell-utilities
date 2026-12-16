@@ -56,6 +56,9 @@
     PSExecutionPolicyPreference environment variable are not checked; a mismatch shows as a DSC
     error, never a false Passed. Applies no configuration. Standalone servers use the MS STIG. The
     report names the STIG version used.
+
+    Not standalone: the script imports this repository's DisaStig module from
+    ../../Modules/DisaStig relative to the script, so copy that folder with it.
 #>
 [CmdletBinding()]
 param(
@@ -323,7 +326,7 @@ function Invoke-StigAudit {
     $stigVersion = Select-StigRelease -Technology $target.Technology -OsVersion $target.OsVersion -OsRole $target.OsRole
     $definition = Get-StigDefinition -ModuleBase $moduleBase -Target $target -StigVersion $stigVersion
     $startedUtc = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
-    $domain = Resolve-StigAuditDomain -PartOfDomain $hostInfo.PartOfDomain -Domain $hostInfo.Domain
+    $domain = Resolve-StigAuditDomain -PartOfDomain $hostInfo.PartOfDomain -Domain $hostInfo.Domain -WarningAction $WarningPreference
     $compile = Invoke-StigMofCompile -Target $target -StigVersion $stigVersion -DomainName $domain.DomainName -ForestName $domain.ForestName
     try {
         $dscResult = Test-DscConfiguration -ReferenceConfiguration $compile.MofPath -ErrorAction Stop

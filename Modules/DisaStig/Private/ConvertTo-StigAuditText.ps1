@@ -12,8 +12,9 @@
 
     Loads the module, which dot-sources this file.
 .NOTES
-    Private to the DisaStig module. Windows PowerShell 5.1 (Desktop edition); the manifest enforces the
-    edition. Running the file changes nothing.
+    Private to the DisaStig module. Windows PowerShell 5.1 (Desktop edition): the manifest
+    declares Desktop, and Test-StigAuditHost enforces Windows PowerShell 5.1 at run time. Running
+    the file changes nothing.
 #>
 [CmdletBinding()]
 param()

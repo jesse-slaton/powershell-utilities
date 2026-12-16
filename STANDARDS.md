@@ -292,10 +292,11 @@ Windows PowerShell 5.1 only because PowerSTIG 4.30.0 requires 5.1. It starts wit
 and checks the edition and version in code with an error naming Windows PowerShell 5.1 (Desktop
 edition). The allowances are listed in `Tests/Test-PowerShellStandards.ps1`. `Tests/TestHelpers.psm1`
 is allowed `#Requires -Version 5.1` with no edition line so the Windows PowerShell 5.1 CI job can
-load the shared test helpers. The files of the `Modules/DisaStig` module, which holds the PowerSTIG
-helpers that script uses (#257), start with `#Requires -Version 5.1` with no edition line: its
-manifest declares `PowerShellVersion = '5.1'` and `CompatiblePSEditions = @('Desktop')`, and an
-edition line would stop the PowerShell 7 tests from importing it. No other file has an exception.
+load the shared test helpers. The .ps1 files of the `Modules/DisaStig` module, which holds the
+PowerSTIG helpers that script uses (#257), start with `#Requires -Version 5.1` with no edition
+line: its manifest declares `PowerShellVersion = '5.1'` and
+`CompatiblePSEditions = @('Desktop')`, and an edition line would stop the PowerShell 7 tests from
+importing it. No other file has an exception.
 
 ```powershell
 #Requires -Version 7.0

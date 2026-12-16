@@ -54,6 +54,31 @@ Describe 'Invoke-PowerStigAudit source' {
         }
         (Get-Content -LiteralPath $script:ScriptPath -Raw) | Should -Not -Match '-Method\s+(Set|Test)\b'
     }
+    It 'imports the DisaStig manifest from the repository with -ErrorAction Stop' {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
+        $imports = @()
+        foreach ($command in $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Import-Module' }, $true)) {
+            $parent = $command.Parent
+            while ($parent -and $parent -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) { $parent = $parent.Parent }
+            if (-not $parent) { $imports += $command }
+        }
+        $imports.Count | Should -Be 1
+        $elements = @($imports[0].CommandElements)
+        $errorAction = [array]::FindIndex($elements, [Predicate[object]] { param($e) $e -is [System.Management.Automation.Language.CommandParameterAst] -and $e.ParameterName -eq 'ErrorAction' })
+        $errorAction | Should -BeGreaterThan 0
+        $elements[$errorAction + 1].Extent.Text | Should -Be 'Stop'
+        $join = @($imports[0].FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Join-Path' }, $true))
+        $join.Count | Should -Be 1
+        $joinElements = @($join[0].CommandElements)
+        $pathIndex = [array]::FindIndex($joinElements, [Predicate[object]] { param($e) $e -is [System.Management.Automation.Language.CommandParameterAst] -and $e.ParameterName -eq 'Path' })
+        $joinElements[$pathIndex + 1].Extent.Text | Should -Be '$PSScriptRoot'
+        $childIndex = [array]::FindIndex($joinElements, [Predicate[object]] { param($e) $e -is [System.Management.Automation.Language.CommandParameterAst] -and $e.ParameterName -eq 'ChildPath' })
+        $childIndex | Should -BeGreaterThan 0
+        $childPath = $joinElements[$childIndex + 1].Value
+        $resolved = Join-Path -Path (Split-Path -Parent $script:ScriptPath) -ChildPath $childPath
+        Test-Path -LiteralPath $resolved -PathType Leaf | Should -BeTrue
+        Split-Path -Leaf $resolved | Should -Be 'DisaStig.psd1'
+    }
     It 'keeps the DisaStig module free of configuration-applying DSC commands' {
         foreach ($file in @(Get-ChildItem -LiteralPath $script:ModuleFolder -Recurse -Include '*.ps1', '*.psm1' -File)) {
             $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
@@ -1082,6 +1107,18 @@ Describe 'Invoke-StigAudit' {
         Mock Get-StigAuditForestName -ModuleName DisaStig { 'corp.example' }
         $null = Invoke-StigAudit -OutputPath (Join-Path -Path $TestDrive -ChildPath 'report-joined.json')
         Should -Invoke Invoke-StigMofCompile -Times 1 -Exactly -ParameterFilter { $DomainName -eq 'corp.example' -and $ForestName -eq 'corp.example' }
+    }
+    It 'passes the caller warning preference <Preference> to the forest warning' -ForEach @(
+        @{ Preference = 'SilentlyContinue'; Expected = 0 }
+        @{ Preference = 'Continue'; Expected = 1 }
+    ) {
+        Mock Get-StigAuditOperatingSystem { [pscustomobject]@{ Caption = 'Microsoft Windows 11 Enterprise'; Version = '10.0.26100'; BuildNumber = 26100; ProductType = 1; OperatingSystemSKU = 4; CSName = 'HOST01'; DomainRole = 1; PartOfDomain = $true; Domain = 'corp.example' } }
+        Mock Get-StigAuditForestName -ModuleName DisaStig { throw 'no domain controller' }
+        $WarningPreference = $Preference
+        $output = @(Invoke-StigAudit -OutputPath (Join-Path -Path $TestDrive -ChildPath "report-warning-$Preference.json") 3>&1)
+        $warnings = @($output | Where-Object { $_ -is [System.Management.Automation.WarningRecord] -and $_.Message -like '*forest*corp.example*' })
+        $warnings.Count | Should -Be $Expected
+        Should -Invoke Invoke-StigMofCompile -Times 1 -Exactly -ParameterFilter { $ForestName -eq 'corp.example' }
     }
     It 'clears the PowerSTIG checklist cache before New-StigCheckList and then sets statuses from the report' {
         $script:Calls = @()

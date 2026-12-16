@@ -900,6 +900,7 @@ Describe 'PowerShell standards: header allowances' {
         @{ Name = 'helper-7'; RelativePath = 'Tests/TestHelpers.psm1'; Header = '#Requires -Version 7.0'; Body = "`$script:Probe = 1`n"; Pattern = '5\.1' }
         @{ Name = 'other-51'; RelativePath = 'Scripts/System/Get-Other.ps1'; Header = "#Requires -Version 5.1`n#Requires -PSEdition Desktop"; Body = "[CmdletBinding()]`nparam()`n"; Pattern = '7\.0' }
         @{ Name = 'module-7'; RelativePath = 'Modules/DisaStig/Public/Get-Probe.ps1'; Header = '#Requires -Version 7.0'; Body = "[CmdletBinding()]`nparam()`n"; Pattern = '5\.1' }
+        @{ Name = 'prefix-module-51'; RelativePath = 'Modules/DisaStigX/Public/Get-Probe.ps1'; Header = '#Requires -Version 5.1'; Body = "[CmdletBinding()]`nparam()`n"; Pattern = '7\.0' }
         @{ Name = 'other-module-51'; RelativePath = 'Modules/Other/Public/Get-Probe.ps1'; Header = '#Requires -Version 5.1'; Body = "[CmdletBinding()]`nparam()`n"; Pattern = '7\.0' }
     ) {
         Get-HeaderAllowanceViolation -Name $Name -RelativePath $RelativePath -Header $Header -Body $Body | Should -Match $Pattern

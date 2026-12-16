@@ -11,8 +11,9 @@
 
     Loads the module, which dot-sources this file.
 .NOTES
-    Part of the DisaStig module. Windows PowerShell 5.1 (Desktop edition); the manifest enforces the
-    edition. Running the file changes nothing.
+    Part of the DisaStig module. Windows PowerShell 5.1 (Desktop edition): the manifest
+    declares Desktop, and Test-StigAuditHost enforces Windows PowerShell 5.1 at run time. Running
+    the file changes nothing.
 #>
 [CmdletBinding()]
 param()
@@ -48,6 +49,7 @@ function Resolve-StigAuditDomain {
     .NOTES
         Part of the DisaStig module. Queries the domain only; changes nothing.
     #>
+    [CmdletBinding()]
     param([bool]$PartOfDomain, [string]$Domain)
     if (-not $PartOfDomain -or -not $Domain) { return [pscustomobject]@{ DomainName = ''; ForestName = '' } }
     $forest = ''
