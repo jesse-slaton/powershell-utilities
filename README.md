@@ -209,9 +209,11 @@ Rules:
 - Place the block at the top of a script (before `param()`), or as the first thing inside a
   function body.
 - Test files (`Tests/**`) are exempt.
-- Help is read in the shell with `Get-Help <path-or-function> -Full`. There are no separate
-  per-script Markdown pages yet: the planned documentation site (#261) will generate them from
-  this help, so the help stays the single source.
+- Help is read in the shell with `Get-Help <path-or-function> -Full`. The documentation site
+  (#261) has one reference page per script and exported module function under `docs/reference/`,
+  generated from this help by `Tools/Docs/Build-ReferenceDocs.ps1`, so the help stays the single
+  source. After a help change, run that script and commit the pages; the gate and the Docs
+  workflow run it with `-Check` and fail when a page is out of date (#293).
 - `Analyze-HelpCoverage.ps1` grades every file against this standard (Complete, Partial or None)
   without running any script. Run it locally before opening a PR; CI fails on anything outside
   `Tests/**` graded below Complete and on any function nested inside another function, which is

@@ -42,9 +42,11 @@ function New-MtrWallpaper {
         The MTR app LocalState folder. It must contain a Wallpapers subfolder of .jpg images; wallpaper.jpg and SkypeSettings.xml are written here. Defaults to the LocalState folder of the Skype account's Microsoft.SkypeRoomSystem package.
         .EXAMPLE
         New-MtrWallpaper
+
         Picks image, copies to folder, and writes XML file
         .EXAMPLE
         New-MtrWallpaper -ThisRoot 'D:\MtrStaging\LocalState' -Verbose
+
         Uses a different LocalState folder and reports the chosen image on the verbose stream. Paste the function into the session first: dot-sourcing the script also runs New-MtrWallpaper against the default folder.
         .NOTES
         Requires Windows on a Microsoft Teams Room system, and write access to ThisRoot (run as the Skype account or an administrator). Images in Wallpapers must be exactly 3840x1080. The new theme applies at the next reboot (normally the nightly maintenance restart).

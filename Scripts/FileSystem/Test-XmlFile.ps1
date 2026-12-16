@@ -13,14 +13,17 @@
 
 .EXAMPLE
     Test-XmlFile -Path "C:\config.xml"
+
     Tests if config.xml contains valid XML content.
 
 .EXAMPLE
     Get-ChildItem "C:\configs\*.xml" | Test-XmlFile
+
     Tests all XML files in the configs directory using pipeline input.
 
 .EXAMPLE
     Test-XmlFile -Path "C:\data\settings.xml" -Verbose
+
     Tests the file with verbose output showing validation details.
 
 .NOTES

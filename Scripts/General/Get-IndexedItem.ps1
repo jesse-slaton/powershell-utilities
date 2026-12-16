@@ -45,42 +45,52 @@ Function Get-IndexedItem {
             improving performance when the file object is not needed.
         .EXAMPLE
             Get-IndexedItem -Filter "Contains(*,'Stingray')", "kind = 'picture'", "keywords='portfolio'"
+
             Finds picture files anywhere on the local machine, which have 'Portfolio' as a keyword tag,
             and 'stringray' in any indexed property.
         .EXAMPLE
             Get-IndexedItem Stingray, kind=picture, keyword=portfolio | copy -destination e:\
+
             Finds the same pictures as the previous example but uses Keyword as a alias for KeywordS, and
             leaves the ' marks round Portfolio and Contains() round stingray to be automatically inserted
             Copies the found files to drive E:
         .EXAMPLE
             Get-IndexedItem -filter stingray -path OneIndex14:// -recurse
+
             Finds OneNote items containing "Stingray" (note, nothing will be found without -recurse)
         .EXAMPLE
             start (Get-IndexedItem -filter stingray -path OneIndex14:// -recurse -first 1 -orderby rank)
+
             Finds the highest ranked one not page for stingray and opens it.
             Note Start-process (canonical name for Start) does not support piped input.
         .EXAMPLE
             Get-IndexedItem -filter stingray -path ([system.environment]::GetFolderPath( [system.environment+specialFolder]::MyPictures )) -recurse
+
             Looks for pictures with stingray in any indexed property, limiting the scope of the search
             to the current users 'My Pictures' folder and its subfolders.
         .EXAMPLE
             Get-IndexedItem -Filter "system.kind = 'recordedTV' " -order "System.RecordedTV.RecordingTime" -path "\\atom-engine\users" -recurse | format-list path,title,episodeName,programDescription
+
             Finds recorded TV files on a remote server named 'Atom-Engine' which are accessible via a share named 'users'.
             Field name prefixes are specified explicitly instead of letting the function add them
             Results are displayed as a list using a subset of the available fields specific to recorded TV
         .EXAMPLE
             Get-IndexedItem -Value "kind" -path \\atom-engine\users  -recurse
+
             Lists the kinds of files available on the on the 'users' share of a remote server named 'Atom-Engine'
         .EXAMPLE
             Get-IndexedItem -Value "title" -filter "kind=recordedtv" -path \\atom-engine\users  -recurse
+
             Lists the titles of RecordedTv files available on the on the 'users' share of a remote server named 'Atom-Engine'
         .EXAMPLE
            Start (Get-IndexedItem -path "\\atom-engine\users" -recurse -Filter "title= 'Formula 1' " -order "System.RecordedTV.RecordingTime DESC" -top 1 )
+
            Finds files entitled "Formula 1" on the 'users' share of a remote server named 'Atom-Engine'
            Selects the most recent one by TV recording date, and opens it on the local computer.
            Note: start does not support piped input.
         .EXAMPLE
            Get-IndexedItem -Filter "System.Kind = 'Music' AND AlbumArtist like '%'  " | Group-Object -NoElement -Property "AlbumArtist" | sort -Descending -property count
+
            Gets all music files with an Album Artist set, using a single combined where condition and a mixture
            of implicit and explicit field prefixes.
            The result is grouped by Artist and sorted to give popular artist first
@@ -89,9 +99,11 @@ Function Get-IndexedItem {
                Title, @{n="size"; e={($_.size/1MB).tostring("n2")+"MB" }},@{n="duration";e={$_.duration.totalseconds.tostring("n0")+"sec"}},
                @{n="Byes/Sec";e={($_.size/128/$_.duration.totalSeconds).tostring("n0")+"Kb/s"}},@{n="Encoding";e={($_.EncodingBitrate/1000).tostring("n0")+"Kb/s"}},
                @{n="Sample Rate";e={($_.sampleRate/1000).tostring("n1")+"KHz"}}
+
                Shows MP3 files with Artist and Track name, showing Size, duration, actual and encoding bits per second and sample rate
         .EXAMPLE
            Get-IndexedItem -path c:\ -recurse  -Filter cameramaker=pentax* -Property focallength | group focallength -no | sort -property @{e={[double]$_.name}}
+
            Gets all the items which have a the camera maker set to pentax, anywhere on the C: driv
            but ONLY get their focallength property, and return a sorted count of how many of each focal length there are.
         .NOTES
