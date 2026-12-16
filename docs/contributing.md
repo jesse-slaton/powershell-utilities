@@ -18,15 +18,34 @@ python3 -m venv .venv-docs
 file changes. On Windows, use `.venv-docs\Scripts` in place of `.venv-docs/bin`. The `.venv-docs`
 folder and the `site/` output folder are ignored by git.
 
+## Regenerate the reference pages
+
+Every page under `docs/reference/`, and the Reference entry of the nav between the
+`reference-nav` marker lines in `zensical.toml`, is generated from the comment-based help in
+`Scripts/` and `Modules/`. Do not edit them by hand: change the help, then run (PowerShell 7):
+
+```bash
+pwsh -NoProfile -File Tools/Docs/Build-ReferenceDocs.ps1
+```
+
+The generator only parses the source; it never imports or runs a script. It stops with the path
+of any file whose help has no `.SYNOPSIS`, and warns about weaker gaps such as a parameter with
+no `.PARAMETER` text. `.reference-docs.psd1` at the repository root holds its settings. A page
+URL follows from the file path: `reference/scripts/<Category>/<Name>/` for a script and
+`reference/modules/<Module>/<Function>/` for a module function.
+
 ## Check your changes
 
-The pull request check runs three commands. Run them before you push:
+The pull request check runs four commands. Run them before you push:
 
 ```bash
 python3 -m unittest Tools/Docs/check_docs_nav.py
 python3 Tools/Docs/check_docs_nav.py
+pwsh -NoProfile -File Tools/Docs/Build-ReferenceDocs.ps1 -Check
 .venv-docs/bin/zensical build --strict
 ```
+
+The `-Check` run fails when a reference page or the nav no longer matches the help.
 
 `zensical build --strict` fails on a broken link or anchor, but it does not fail on a nav entry
 whose page is missing. `check_docs_nav.py` covers that case.

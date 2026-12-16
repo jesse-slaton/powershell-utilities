@@ -44,6 +44,11 @@ jobs:
       - name: Check that every nav page exists
         run: python3 Tools/Docs/check_docs_nav.py
 
+      # The reference pages and their nav are generated from comment-based help (#293); this
+      # fails when a committed page no longer matches the help. ubuntu-latest ships pwsh 7.
+      - name: Check that the reference pages are current
+        run: pwsh -NoProfile -File Tools/Docs/Build-ReferenceDocs.ps1 -Check
+
       # Zensical reads no environment variables in zensical.toml, so site_url goes into a copy of
       # the config, built from the repository name. Without it the sitemap is empty and no page has
       # a canonical link. Insert the key right after the [project] header: the file ends in a
