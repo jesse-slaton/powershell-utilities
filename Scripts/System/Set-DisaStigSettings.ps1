@@ -37,10 +37,12 @@
     give the rule ID and all of its sub-rules are included.
 .EXAMPLE
     .\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -RuleId V-253291 -WhatIf
+
     Checks the rule against the report and the computer, and lists the settings without compiling.
 .EXAMPLE
     $plan = .\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -RuleId V-253291, V-253260
     $plan.Changes | Format-Table
+
     Compiles the reduced configuration after one confirmation and lists the settings it holds.
 .NOTES
     Windows PowerShell 5.1 (Desktop edition, 64-bit) only, elevated, with the same PowerSTIG 4.30.0

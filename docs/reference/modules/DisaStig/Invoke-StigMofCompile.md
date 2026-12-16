@@ -13,7 +13,7 @@ Writes the configuration from Get-StigConfigurationText to a unique folder under
 ## Syntax
 
 ```powershell
-Invoke-StigMofCompile [[-Target] <object>] [[-StigVersion] <string>] [[-DomainName] <string>] [[-ForestName] <string>]
+Invoke-StigMofCompile [[-Target] <object>] [[-StigVersion] <string>] [[-DomainName] <string>] [[-ForestName] <string>] [[-SkipRule] <string[]>]
 ```
 
 ## Parameters
@@ -58,6 +58,16 @@ Forest name to pass to PowerSTIG. Empty by default.
 - Default value: `''`
 - Pipeline input: No
 
+### -SkipRule
+
+Rule IDs for PowerSTIG to skip, such as 'V-253291'. Empty by default, which compiles the whole baseline. Each ID must match V-&lt;digits&gt; with an optional .&lt;letter&gt; suffix. PowerSTIG skips a rule whose full ID, or the part before the dot, is listed; it never matches by prefix.
+
+- Type: `string[]`
+- Mandatory: No
+- Position: 4
+- Default value: `@()`
+- Pipeline input: No
+
 ## Examples
 
 ### Example 1
@@ -75,6 +85,14 @@ Invoke-StigMofCompile -Target $target -StigVersion $stigVersion -DomainName $dom
 ```
 
 Compiles the MOF with the domain and forest names.
+
+### Example 3
+
+```powershell
+Invoke-StigMofCompile -Target $target -StigVersion $stigVersion -SkipRule 'V-253260', 'V-253261'
+```
+
+Compiles the MOF with the two rules turned into PowerSTIG skip resources.
 
 ## Notes
 

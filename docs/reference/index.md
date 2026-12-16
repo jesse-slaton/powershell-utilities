@@ -52,6 +52,7 @@ One page per script and per exported module function, generated from the comment
 | [RemoveWSUSSettings](scripts/System/RemoveWSUSSettings.md) | System | Removes the Windows Update (WSUS) policy settings and restarts the Windows Update service. |
 | [Reset-AclInheritance](scripts/System/Reset-AclInheritance.md) | System | Defines Reset-AclInheritance, Write-SecurityDescriptor. |
 | [ResetDisplay](scripts/System/ResetDisplay.md) | System | Disables and re-enables every monitor device to reset the displays. |
+| [Set-DisaStigSettings](scripts/System/Set-DisaStigSettings.md) | System | Checks chosen DISA STIG registry rules against an audit report and compiles a reduced PowerSTIG configuration for them. This release changes no settings. |
 | [UpdatePSModules](scripts/System/UpdatePSModules.md) | System | Defines Update-Modules, a function that updates installed PowerShell Gallery modules and removes older versions. |
 | [GPOAudit](scripts/Utilities/GPOAudit.md) | Utilities | Exports an HTML report for every Group Policy Object in the domain. |
 

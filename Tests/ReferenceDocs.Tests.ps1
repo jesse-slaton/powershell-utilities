@@ -37,8 +37,8 @@ BeforeAll {
 .PARAMETER Force
     Skip checks.
 .EXAMPLE
-    ./Get-Thing.ps1 -Name a -Cou 2
-    Gets two.
+    ./Get-Thing.ps1 -Name a -Cou 2 -ea Stop
+    Gets two things for the named item.
 .EXAMPLE
     ./Get-Thing.ps1 -Label a
 .EXAMPLE
@@ -193,14 +193,16 @@ Describe 'Reference drift check' {
 Describe 'Example parameter check' {
     It 'flags unknown parameters and prose in code, accepts prefixes and aliases, and checks helper functions' {
         $config = New-FixtureRepo -Name 'examples'
-        # -F matches FilePath and its own FullName alias, one parameter, so it binds; Invoke-Inner
-        # is a helper that is not rendered on the page, but its example is still checked.
+        # -F matches FilePath and its own FullName alias, one parameter, so it binds; "Echo done" is
+        # short code, not prose; -ea is a common-parameter alias. Invoke-Inner is a helper that is
+        # not rendered on the page, but its example is still checked.
         Set-Content -LiteralPath (Join-Path -Path $config.Root -ChildPath 'Scripts/Tools/Helper.ps1') -Value @'
 <#
 .SYNOPSIS
     Runs the helper.
 .EXAMPLE
     ./Helper.ps1 -F app.msi
+    Echo done
 #>
 [CmdletBinding()]
 param([Alias('FullName')][string]$FilePath)

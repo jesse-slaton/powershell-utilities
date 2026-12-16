@@ -648,10 +648,15 @@ function Test-ParameterName {
     $spellings = @(foreach ($parameter in $Command.Parameters) {
             foreach ($spelling in @($parameter.Name) + @($parameter.Aliases)) { [pscustomobject]@{ Spelling = $spelling; Target = $parameter.Name } }
         })
-    $extra = @()
-    if ($Command.Advanced) { $extra += @([System.Management.Automation.Cmdlet]::CommonParameters) }
-    if ($Command.ShouldProcess) { $extra += 'WhatIf', 'Confirm' }
-    $spellings += @($extra | ForEach-Object { [pscustomobject]@{ Spelling = $_; Target = $_ } })
+    # Common and ShouldProcess parameters come with their aliases (-ea, -wi, -cf ...), read from
+    # the types PowerShell itself binds them from.
+    $types = @()
+    if ($Command.Advanced) { $types += [System.Management.Automation.Internal.CommonParameters] }
+    if ($Command.ShouldProcess) { $types += [System.Management.Automation.Internal.ShouldProcessParameters] }
+    foreach ($property in @($types | ForEach-Object { $_.GetProperties() })) {
+        $aliases = @($property.GetCustomAttributes([Alias], $true) | ForEach-Object { $_.AliasNames })
+        foreach ($spelling in @($property.Name) + $aliases) { $spellings += [pscustomobject]@{ Spelling = $spelling; Target = $property.Name } }
+    }
     if (@($spellings | Where-Object { $_.Spelling -eq $Name }).Count -gt 0) { return 'Ok' }
     $candidates = @($spellings | Where-Object { $_.Spelling.StartsWith($Name, [StringComparison]::OrdinalIgnoreCase) } | Select-Object -ExpandProperty Target -Unique)
     switch ($candidates.Count) {
@@ -664,14 +669,18 @@ function Test-ParameterName {
 function Get-ExampleProseLine {
     # Get-Help treats an example's whole first paragraph as code, so a description with no blank
     # line before it lands in the code. Returns the index of the first line that starts after a
-    # complete statement and reads as prose (a capitalized word followed by another word), or -1.
+    # complete statement and reads as prose, or -1. Prose here is four or more words led by a
+    # capitalized word that is not a command, so short code such as "Echo done" is left alone.
     param([AllowEmptyCollection()][string[]]$Code)
     for ($index = 1; $index -lt $Code.Count; $index++) {
         $tokens = $null
         $parseErrors = $null
         $null = [Parser]::ParseInput(($Code[0..($index - 1)] -join "`n"), [ref]$tokens, [ref]$parseErrors)
         if (@($parseErrors | Where-Object { $_.IncompleteInput }).Count -gt 0) { continue }
-        if ($Code[$index] -cmatch '^\s*[A-Z][a-z]+[:,]?\s+[A-Za-z]') { return $index }
+        if ($Code[$index] -cnotmatch '^\s*([A-Z][a-z]+)[:,]?\s+[A-Za-z]') { continue }
+        if (@($Code[$index].Trim() -split '\s+').Count -lt 4) { continue }
+        if (Get-Command -Name $Matches[1] -ErrorAction Ignore) { continue }  # not finding the word is the expected case: it means the line is prose
+        return $index
     }
     -1
 }
