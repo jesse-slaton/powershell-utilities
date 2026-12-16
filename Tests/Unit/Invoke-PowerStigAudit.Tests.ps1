@@ -921,21 +921,33 @@ Describe 'ConvertFrom-StigDscResult' {
 Describe 'Resolve-StigAuditDomain' {
     It 'returns no domain or forest for a workgroup computer and never looks up a forest' {
         Mock Get-StigAuditForestName -ModuleName DisaStig { throw 'must not be called' }
-        $domain = Resolve-StigAuditDomain -PartOfDomain $false -Domain 'WORKGROUP'
+        $domain = Resolve-StigAuditDomain -PartOfDomain $false -DomainName 'WORKGROUP'
         $domain.DomainName | Should -Be ''
         $domain.ForestName | Should -Be ''
         Should -Invoke Get-StigAuditForestName -ModuleName DisaStig -Times 0 -Exactly
     }
     It 'returns the domain and its forest for a joined computer' {
         Mock Get-StigAuditForestName -ModuleName DisaStig { 'corp.example' }
-        $domain = Resolve-StigAuditDomain -PartOfDomain $true -Domain 'child.corp.example'
+        $domain = Resolve-StigAuditDomain -PartOfDomain $true -DomainName 'child.corp.example'
         $domain.DomainName | Should -Be 'child.corp.example'
         $domain.ForestName | Should -Be 'corp.example'
+    }
+    It 'still binds the old -Domain name' {
+        Mock Get-StigAuditForestName -ModuleName DisaStig { 'corp.example' }
+        (Resolve-StigAuditDomain -PartOfDomain $true -Domain 'corp.example').DomainName | Should -Be 'corp.example'
+    }
+    It 'resolves each piped object by property name' {
+        Mock Get-StigAuditForestName -ModuleName DisaStig { 'corp.example' }
+        $in = [pscustomobject]@{ PartOfDomain = $true; Domain = 'a.corp.example' }, [pscustomobject]@{ PartOfDomain = $false; Domain = 'WORKGROUP' }
+        $out = @($in | Resolve-StigAuditDomain)
+        $out.Count | Should -Be 2
+        $out[0].DomainName | Should -Be 'a.corp.example'
+        $out[1].DomainName | Should -Be ''
     }
     It 'warns and uses the domain as the forest when the forest cannot be read' {
         Mock Get-StigAuditForestName -ModuleName DisaStig { throw 'no domain controller' }
         Mock Write-Warning -ModuleName DisaStig { }
-        $domain = Resolve-StigAuditDomain -PartOfDomain $true -Domain 'corp.example'
+        $domain = Resolve-StigAuditDomain -PartOfDomain $true -DomainName 'corp.example'
         $domain.ForestName | Should -Be 'corp.example'
         Should -Invoke Write-Warning -ModuleName DisaStig -Times 1 -Exactly -ParameterFilter { $Message -like '*forest*corp.example*' }
     }

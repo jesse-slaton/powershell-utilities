@@ -45,7 +45,7 @@ Function Get-Weather {
     .PARAMETER Country
         Two-letter country code, for example US. It is converted to lower case.
 
-    .PARAMETER units
+    .PARAMETER Units
         metric or imperial. Defaults to imperial (Fahrenheit, miles per hour) when
         omitted.
 
@@ -55,7 +55,7 @@ Function Get-Weather {
         Returns the current weather for that zip code in imperial units.
 
     .EXAMPLE
-        Get-Weather -ZipCode 75001 -Country FR -units metric -Verbose
+        Get-Weather -ZipCode 75001 -Country FR -Units metric -Verbose
 
         Returns the weather in metric units and shows the error, if any, as verbose
         output.
@@ -66,14 +66,13 @@ Function Get-Weather {
     param (
         [Parameter(Mandatory = $true)] [ValidateNotNullOrEmpty()] [string] $ZipCode
         , [Parameter(Mandatory = $true)] [ValidateNotNullOrEmpty()] [string] $Country
-        , [Parameter(Mandatory = $false)] [ValidateSet('metric', 'imperial')] [string] $units
+        , [Parameter(Mandatory = $false)] [ValidateSet('metric', 'imperial')] [string] $Units = 'imperial'
     )
 
     $Country = $country.ToLower()
     $ApiToken = "$env:WEATHER_API_TOKEN"
     $Direction = "N", "NE", "E", "SE", "S", "SW", "W", "NW", "N"
-    If (!($units)) { $units = 'imperial' }
-    $url = "https://api.openweathermap.org/data/2.5/weather?zip=$($ZipCode),$($Country)&appid=$($ApiToken)&units=$($units)"
+    $url = "https://api.openweathermap.org/data/2.5/weather?zip=$($ZipCode),$($Country)&appid=$($ApiToken)&units=$($Units)"
 
     Try {
         $Webrequest = Invoke-WebRequest -Uri $url -Method Get -TimeoutSec 60 -ErrorAction Stop

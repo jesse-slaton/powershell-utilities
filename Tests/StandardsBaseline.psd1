@@ -347,7 +347,6 @@
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
-        'ParameterCasing' = 4
         'ParameterShadow' = 1
     }
     'Scripts/General/Get-ServiceNowUserList.ps1' = @{
@@ -358,12 +357,11 @@
         'PositionalArgument' = 3
     }
     'Scripts/General/Get-Weather.ps1' = @{
-        'KeywordCase' = 4
+        'KeywordCase' = 3
         'LocalCasing' = 5
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
-        'ParameterCasing' = 1
     }
     'Scripts/General/Get-WindowsErrorCodeInfo.ps1' = @{
         'KeywordCase' = 11
@@ -504,7 +502,6 @@
         'PositionalArgument' = 1
         'PowerShellGetV2' = 2
         'PSAvoidUsingWriteHost' = 11
-        'PSUseShouldProcessForStateChangingFunctions' = 1
         'SilentPreference' = 1
     }
     'Scripts/Utilities/GPOAudit.ps1' = @{
@@ -594,9 +591,9 @@
     'Tests/Unit/MsiTools.Tests.ps1' = @{
         'LocalCasing' = 2
         'MissingStrictMode' = 1
-        'PositionalArgument' = 20
+        'PositionalArgument' = 19
         'PSAvoidUsingPositionalParameters' = 3
-        'SilentPreference' = 9
+        'SilentPreference' = 4
     }
     'Tests/Unit/OfficeC2R.Tests.ps1' = @{
         'LocalCasing' = 1

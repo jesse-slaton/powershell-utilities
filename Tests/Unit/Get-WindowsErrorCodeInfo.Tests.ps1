@@ -27,9 +27,14 @@ Describe 'Get-WindowsErrorCodeInfo' {
             Should -Invoke Get-Content -Times 0 -Exactly
         }
 
-        It 'downloads the URL given in -GithubJSONUrl' {
-            $null = Get-WindowsErrorCodeInfo -ExitCode 5 -GithubJSONUrl 'https://example.test/codes.json'
+        It 'downloads the URL given in -Uri' {
+            $null = Get-WindowsErrorCodeInfo -ExitCode 5 -Uri 'https://example.test/codes.json'
             Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $Uri -eq 'https://example.test/codes.json' }
+        }
+
+        It 'still binds the old name -GithubJSONUrl' {
+            $null = Get-WindowsErrorCodeInfo -ExitCode 5 -GithubJSONUrl 'https://example.test/old.json'
+            Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $Uri -eq 'https://example.test/old.json' }
         }
 
         It 'sets a 60-second timeout on the download' {
@@ -44,19 +49,32 @@ Describe 'Get-WindowsErrorCodeInfo' {
     }
 
     Context 'reading the local list' {
-        It 'reads .\ErrorCodes.json instead of downloading when -LocalJSONFilePath is set' {
-            $null = Get-WindowsErrorCodeInfo -ExitCode 5 -LocalJSONFilePath 'yes'
-            Should -Invoke Get-Content -Times 1 -Exactly -ParameterFilter { $Path -eq '.\ErrorCodes.json' -and $Raw }
+        BeforeAll { $script:ListPath = Join-Path -Path $TestDrive -ChildPath 'codes.json' }
+
+        It 'reads the file given in -Path instead of downloading' {
+            Mock Test-Path { $true }
+            $null = Get-WindowsErrorCodeInfo -ExitCode 5 -Path $script:ListPath
+            Should -Invoke Get-Content -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq $script:ListPath -and $Raw }
             Should -Invoke Invoke-WebRequest -Times 0 -Exactly
         }
 
-        It 'ignores the value of -LocalJSONFilePath: it only selects the local file' {
-            $null = Get-WindowsErrorCodeInfo -ExitCode 5 -LocalJSONFilePath 'C:\elsewhere\other.json'
-            Should -Invoke Get-Content -Times 1 -Exactly -ParameterFilter { $Path -eq '.\ErrorCodes.json' }
+        It 'still binds the old name -LocalJSONFilePath' {
+            Mock Test-Path { $true }
+            $null = Get-WindowsErrorCodeInfo -ExitCode 5 -LocalJSONFilePath $script:ListPath
+            Should -Invoke Get-Content -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq $script:ListPath }
+            Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+        }
+
+        It 'falls back to .\ErrorCodes.json with a warning when -Path is not a file' {
+            Mock Test-Path { $false }
+            $null = Get-WindowsErrorCodeInfo -ExitCode 5 -Path 'yes' -WarningVariable warn 3>$null
+            Should -Invoke Get-Content -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq '.\ErrorCodes.json' }
+            $warn | Should -Not -BeNullOrEmpty
         }
 
         It 'returns the entries of the local list' {
-            (Get-WindowsErrorCodeInfo -ExitCode 1603 -LocalJSONFilePath 'yes').name | Should -Be 'ERROR_INSTALL_FAILURE'
+            Mock Test-Path { $true }
+            (Get-WindowsErrorCodeInfo -ExitCode 1603 -Path $script:ListPath).name | Should -Be 'ERROR_INSTALL_FAILURE'
         }
     }
 
@@ -95,7 +113,7 @@ Describe 'Get-WindowsErrorCodeInfo' {
 
         It 'outputs the apology string when the local file is missing' {
             Mock Get-Content { throw 'Cannot find path' }
-            $output = @(Get-WindowsErrorCodeInfo -ExitCode 5 -LocalJSONFilePath 'yes' 2>$null)
+            $output = @(Get-WindowsErrorCodeInfo -ExitCode 5 -Path 'yes' 2>$null)
             $output[0] | Should -Be 'Something went wrong! please try running the script again.'
         }
     }

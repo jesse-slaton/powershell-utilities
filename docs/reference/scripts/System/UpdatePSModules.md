@@ -66,12 +66,12 @@ Updates installed PowerShell Gallery modules and removes their older versions.
 
 ### Description (Update-Modules)
 
-Returns with a warning unless the session is elevated. Lists the modules installed with Install-Module that match -Name, runs Update-Module -Scope AllUsers when the gallery has a newer version, then uninstalls every installed version except the most recently published one. Ends by listing the modules whose version changed.
+Returns with a warning unless the session is elevated. Lists the modules installed with Install-Module that match -Name, runs Update-Module -Scope AllUsers when the gallery has a newer version, then uninstalls every installed version except the most recently published one. Ends by listing the modules whose version changed. Supports -WhatIf and -Confirm for each update and uninstall; the gallery version check still runs under -WhatIf.
 
 ### Syntax (Update-Modules)
 
 ```powershell
-Update-Modules [[-Name] <string>] [-AllowPrerelease] [-WhatIf]
+Update-Modules [[-Name] <string>] [-AllowPrerelease] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ### Parameters (Update-Modules)
@@ -88,23 +88,13 @@ Passed to Update-Module (Uninstall-Module always gets -AllowPrerelease). The ver
 
 #### -Name (Update-Modules)
 
-Module name or wildcard to process. Default '\*'.
+Module name or wildcard to process. Default '\*'. Accepts pipeline input by value and by property name; each piped name is processed in turn.
 
 - Type: `string`
 - Mandatory: No
 - Position: 0
 - Default value: `'*'`
-- Pipeline input: No
-
-#### -WhatIf (Update-Modules)
-
-Passed to Update-Module and Uninstall-Module so nothing is changed; the version check against the gallery still runs.
-
-- Type: `switch`
-- Mandatory: No
-- Position: Named
-- Default value: None
-- Pipeline input: No
+- Pipeline input: ByValue, ByPropertyName
 
 ### Examples (Update-Modules)
 
