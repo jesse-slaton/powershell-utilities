@@ -42,14 +42,17 @@ function ConvertTo-TextCase {
         Proper, Upper, Lower, and Sentence keep the original separators and spacing.
         Proper capitalizes the first letter of each word and lower-cases the rest
         (acronyms are not preserved). Sentence capitalizes the first letter of the text
-        and of each sentence after a period, exclamation mark, or question mark.
+        and of each sentence after a period, exclamation mark, or question mark, also when
+        a closing quote or bracket comes between that mark and the space.
 
         Camel, Pascal, Snake, and Kebab first split the text into words, then join them
         without the original separators. Words split at spaces, hyphens, underscores,
         and other punctuation; at a lower-case to upper-case change ("fooBar" gives
         "foo" and "Bar"); and where an acronym meets a word ("HTTPServer" gives "HTTP"
-        and "Server"). Digits stay attached to the letters before them ("Base64" is one
-        word). Every word is lower-cased before it is joined, so an acronym is treated as
+        and "Server"). Digits stay attached to the letters around them ("Base64" and
+        "version2beta" are one word each), and a capital after a digit starts a new word
+        ("Base64Value" gives "Base64" and "Value"). Accented letters, including ones written
+        with a separate combining mark, and letters of every script stay in their word. Every word is lower-cased before it is joined, so an acronym is treated as
         an ordinary word: "HTTPServer" becomes "httpServer" (Camel), "HttpServer"
         (Pascal), "http_server" (Snake), and "http-server" (Kebab). Case changes use the
         casing rules of Culture.
@@ -100,7 +103,15 @@ function ConvertTo-TextCase {
     )
     begin {
         $textInfo = $Culture.TextInfo
-        $wordPattern = '\p{Lu}+(?!\p{Ll})\d*|\p{Lu}?\p{Ll}+\d*|\d+|\p{Lo}+'
+        # A run of letters, combining marks and digits is one candidate word; everything else
+        # separates words. Inside a run, a word ends before an upper-case or title-case letter
+        # that follows a lower-case letter or a digit ("fooBar", "Base64Value"), and before
+        # the last capital of an acronym that is followed by a lower-case letter
+        # ("HTTPServer"). Combining marks stay with the letter they follow.
+        $runPattern = '[\p{L}\p{M}\p{N}]+'
+        $boundaryPattern = '(?<=[\p{Ll}\p{Lm}\p{Lo}\p{Nd}]\p{M}*)(?=[\p{Lu}\p{Lt}])|(?<=\p{Lu}\p{M}*)(?=\p{Lu}\p{M}*\p{Ll})'
+        # A sentence ends at . ! or ?, optionally followed by closing quotes or brackets.
+        $sentencePattern = '(^\P{L}*|[.!?][\p{Pe}\p{Pf}"'']*\s+\P{L}*)(\p{L})'
     }
     process {
         $text = [string]$InputObject
@@ -117,11 +128,17 @@ function ConvertTo-TextCase {
                     param($match)
                     $match.Groups[1].Value + $textInfo.ToUpper($match.Groups[2].Value)
                 }
-                [regex]::Replace($lower, '(^\P{L}*|[.!?]\s+\P{L}*)(\p{L})', $capitalize)
+                [regex]::Replace($lower, $sentencePattern, $capitalize)
                 break
             }
             default {
-                $words = @([regex]::Matches($text, $wordPattern) | ForEach-Object { $textInfo.ToLower($_.Value) })
+                $words = @(
+                    foreach ($run in [regex]::Matches($text, $runPattern)) {
+                        foreach ($word in [regex]::Split($run.Value, $boundaryPattern)) {
+                            if ($word.Length -gt 0) { $textInfo.ToLower($word) }
+                        }
+                    }
+                )
                 switch ($Case) {
                     'Snake' { $words -join '_'; break }
                     'Kebab' { $words -join '-'; break }
@@ -129,7 +146,12 @@ function ConvertTo-TextCase {
                         $parts = for ($i = 0; $i -lt $words.Count; $i++) {
                             $word = $words[$i]
                             if ($i -eq 0 -and $Case -eq 'Camel') { $word }
-                            else { $textInfo.ToUpper($word.Substring(0, 1)) + $word.Substring(1) }
+                            else {
+                                # The first text element keeps a letter with its combining
+                                # marks or surrogate pair; title case turns "dž" into "ǅ".
+                                $first = [System.Globalization.StringInfo]::GetNextTextElement($word)
+                                $textInfo.ToTitleCase($first) + $word.Substring($first.Length)
+                            }
                         }
                         -join $parts
                         break

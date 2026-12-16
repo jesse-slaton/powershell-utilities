@@ -22,6 +22,16 @@ Describe 'ConvertTo-TextCase' {
         @{ Case = 'Snake'; Text = 'myBase64Value'; Expected = 'my_base64_value' }
         @{ Case = 'Kebab'; Text = 'Hello_World foo'; Expected = 'hello-world-foo' }
         @{ Case = 'Kebab'; Text = 'parseHTTPResponse'; Expected = 'parse-http-response' }
+        @{ Case = 'Snake'; Text = 'version2beta'; Expected = 'version2beta' }
+        @{ Case = 'Snake'; Text = 'Base64Value'; Expected = 'base64_value' }
+        @{ Case = 'Snake'; Text = 'sha256sum'; Expected = 'sha256sum' }
+        @{ Case = 'Snake'; Text = "`u{6771}`u{4EAC}2024 plan"; Expected = "`u{6771}`u{4EAC}2024_plan" }
+        @{ Case = 'Snake'; Text = "cafe`u{0301} bar"; Expected = "cafe`u{0301}_bar" }
+        @{ Case = 'Snake'; Text = "`u{01C5}uro sign"; Expected = "`u{01C6}uro_sign" }
+        @{ Case = 'Pascal'; Text = "`u{01C6}uro sign"; Expected = "`u{01C5}uroSign" }
+        @{ Case = 'Kebab'; Text = "ma`u{00F1}anaTomorrow"; Expected = "ma`u{00F1}ana-tomorrow" }
+        @{ Case = 'Sentence'; Text = '"HELLO." hOW ARE YOU? (yes.) no'; Expected = '"Hello." How are you? (Yes.) No' }
+        @{ Case = 'Sentence'; Text = 'THE PRICE IS 1.5 DOLLARS.'; Expected = 'The price is 1.5 dollars.' }
     ) {
         ConvertTo-TextCase -InputObject $Text -Case $Case | Should -BeExactly $Expected
     }
