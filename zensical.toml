@@ -9,10 +9,8 @@ nav = [
 # The theme loads mermaid@12 (any 12.x) from unpkg unless window.mermaid already exists; pin it.
 extra_javascript = ["https://unpkg.com/mermaid@12.4.1/dist/mermaid.min.js"]
 
-[project.markdown_extensions.pymdownx.superfences]
-custom_fences = [
-  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
-]
+# Leave markdown_extensions unset: setting it replaces Zensical's default set (admonition,
+# highlight, tabbed, ...), which already includes the Mermaid fence.
 
 [project.plugins.search]
 enabled = true
