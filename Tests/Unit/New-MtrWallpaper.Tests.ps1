@@ -128,3 +128,27 @@ Describe 'New-MtrWallpaper.ps1' {
         "$($script:Top[0])" | Should -BeExactly 'New-MtrWallpaper'
     }
 }
+
+Describe 'New-MtrWallpaper -Confirm without a console' {
+    It 'exits nonzero and changes nothing when the confirmation cannot be asked' {
+        # A non-interactive child cannot prompt, so ShouldProcess throws. The stand-ins record any change.
+        $child = Join-Path -Path $TestDrive -ChildPath 'unpromptable.ps1'
+        $marker = Join-Path -Path $TestDrive -ChildPath 'changes.txt'
+        Set-Content -LiteralPath $child -Value @'
+param($Helpers, $Script, $Marker)
+Import-Module $Helpers
+. (Get-ScriptFunctionDefinition -Path $Script)
+function Get-Item { }
+function Remove-Item { Add-Content -LiteralPath $Marker -Value 'Remove-Item' -Confirm:$false }
+function Get-ChildItem { [pscustomobject]@{ Name = 'beach.jpg' } }
+function Copy-Item { Add-Content -LiteralPath $Marker -Value 'Copy-Item' -Confirm:$false }
+function New-Object { Add-Content -LiteralPath $Marker -Value 'New-Object' -Confirm:$false; throw 'stub' }
+New-MtrWallpaper -ThisRoot 'C:\Mtr\LocalState' -Confirm
+'@
+        $shell = (Get-Process -Id $PID).Path
+        $output = (& $shell -NoProfile -NonInteractive -File $child "$PSScriptRoot/../TestHelpers.psm1" $script:ScriptPath $marker *>&1) -join "`n"
+        $LASTEXITCODE | Should -Not -Be 0
+        $output | Should -Match 'NonInteractive'
+        Test-Path -LiteralPath $marker | Should -BeFalse
+    }
+}

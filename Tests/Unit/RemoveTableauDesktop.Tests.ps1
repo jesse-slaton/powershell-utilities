@@ -161,3 +161,23 @@ Describe 'RemoveTableauDesktop.ps1' {
         "$($script:Top[-1])" | Should -BeExactly 'Remove-TableauDesktop -UninstallString $UninstallString'
     }
 }
+
+Describe 'Remove-TableauDesktop -Confirm without a console' {
+    It 'exits nonzero and changes nothing when the confirmation cannot be asked' {
+        # A non-interactive child cannot prompt, so ShouldProcess throws. The stand-ins record any change.
+        $child = Join-Path -Path $TestDrive -ChildPath 'unpromptable.ps1'
+        $marker = Join-Path -Path $TestDrive -ChildPath 'changes.txt'
+        Set-Content -LiteralPath $child -Value @'
+param($Helpers, $Script, $Marker)
+Import-Module $Helpers
+. (Get-ScriptFunctionDefinition -Path $Script)
+function Start-Process { Add-Content -LiteralPath $Marker -Value 'Start-Process' -Confirm:$false }
+Remove-TableauDesktop -UninstallString 'C:\Tableau\uninstall.exe' -Confirm
+'@
+        $shell = (Get-Process -Id $PID).Path
+        $output = (& $shell -NoProfile -NonInteractive -File $child "$PSScriptRoot/../TestHelpers.psm1" $script:ScriptPath $marker *>&1) -join "`n"
+        $LASTEXITCODE | Should -Not -Be 0
+        $output | Should -Match 'NonInteractive'
+        Test-Path -LiteralPath $marker | Should -BeFalse
+    }
+}
