@@ -406,6 +406,9 @@ function ConvertTo-StigCurrentValueText {
             $matched = $false
             foreach ($name in $filterNames) { if ($name -ieq $pair.Name) { $matched = $true; break } }
             if (-not $matched) { continue }
+            # Print the rule's own property name, so CurrentValue reads like RecommendedValue even
+            # when the resource returns another case (PSDscResources Registry returns 'key').
+            $pair = [pscustomobject]@{ Name = $name; Value = $pair.Value }
         }
         $selected += $pair
     }

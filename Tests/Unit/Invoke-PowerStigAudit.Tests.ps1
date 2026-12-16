@@ -493,7 +493,7 @@ Describe 'ConvertTo-StigCurrentValueText' {
             ValueData = @('Allow', 'Deny')
         }
         ConvertTo-StigCurrentValueText -Value $value -PropertyNames @('ValueData', 'Missing', 'Name', 'Ensure') | Should -Be 'Ensure=Present; Name=SimpleTCP; ValueData=Allow, Deny'
-        ConvertTo-StigCurrentValueText -Value $value -PropertyNames @('valuedata', 'ENSURE') | Should -Be 'Ensure=Present; ValueData=Allow, Deny'
+        ConvertTo-StigCurrentValueText -Value $value -PropertyNames @('valuedata', 'ENSURE') | Should -Be 'ENSURE=Present; valuedata=Allow, Deny'
     }
 }
 Describe 'ConvertFrom-StigDscResult' {
