@@ -5,6 +5,9 @@ Set-StrictMode -Version 3.0
 
 BeforeAll {
     $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+    Import-Module (Join-Path -Path $repoRoot -ChildPath 'Tests/TestHelpers.psm1') -Force
+    # SupportPath first, so SearchableLog's own import reuses this instance and the mocks below reach it.
+    Import-Module (Join-Path -Path $repoRoot -ChildPath 'Modules/SupportPath/SupportPath.psd1') -Force
     Import-Module (Join-Path -Path $repoRoot -ChildPath 'Modules/SearchableLog/SearchableLog.psd1') -Force
 
     function New-LogTestDirectory {
@@ -18,6 +21,7 @@ AfterAll {
     Close-LogSession
     # A failed earlier import leaves nothing to remove; that is not an error here.
     Remove-Module -Name SearchableLog -Force -ErrorAction SilentlyContinue
+    Remove-Module -Name SupportPath -Force -ErrorAction SilentlyContinue # same: nothing to remove when the import failed
 }
 
 Describe 'Format-LogText' {
@@ -138,6 +142,61 @@ Describe 'Initialize-LogSession validates the source' {
 
     It 'accepts a leaf name' {
         { Initialize-LogSession -Source 'Get-Probe_1.2' -Directory $TestDrive } | Should -Not -Throw
+    }
+}
+
+Describe 'Initialize-LogSession default folder' {
+    BeforeEach {
+        $script:Temp = New-LogTestDirectory
+        Mock Read-EnvironmentVariable -ModuleName SupportPath (New-SupportPathEnvironmentMock -Temp $script:Temp)
+        Mock Test-SystemIdentity -ModuleName SupportPath { $false }
+    }
+
+    AfterEach {
+        Close-LogSession
+    }
+
+    It 'logs to the machine SUPPORT_LOGS_PATH, with no Logs folder added, when no folder is given' {
+        $machine = Join-Path -Path $TestDrive -ChildPath 'machine-logs'
+        Mock Read-EnvironmentVariable -ModuleName SupportPath (New-SupportPathEnvironmentMock -Temp $script:Temp -SupportLogsPath $machine)
+        $session = Initialize-LogSession -Source 'Get-Probe'
+
+        $session.Path | Should -Be (Join-Path -Path $machine -ChildPath 'Get-Probe.log')
+        Test-Path -LiteralPath $machine -PathType Container | Should -BeTrue
+    }
+
+    It 'falls back to the user TEMP when the machine variable is not set' {
+        $session = Initialize-LogSession -Source 'Get-Probe'
+
+        $session.Path | Should -Be (Join-Path -Path $script:Temp -ChildPath 'Get-Probe.log')
+    }
+
+    It 'falls back to the machine TEMP, not the process TEMP, under SYSTEM' {
+        $machineTemp = Join-Path -Path $TestDrive -ChildPath 'machine-temp'
+        Mock Read-EnvironmentVariable -ModuleName SupportPath (New-SupportPathEnvironmentMock -Temp $script:Temp -MachineTemp $machineTemp)
+        Mock Test-SystemIdentity -ModuleName SupportPath { $true }
+        $session = Initialize-LogSession -Source 'Get-Probe'
+
+        $session.Path | Should -Be (Join-Path -Path $machineTemp -ChildPath 'Get-Probe.log')
+    }
+
+    It 'never writes under the current directory' {
+        $cwd = New-LogTestDirectory
+        Push-Location -LiteralPath $cwd
+        try {
+            $null = Initialize-LogSession -Source 'Get-Probe'
+        } finally {
+            Pop-Location
+        }
+
+        Test-Path -LiteralPath (Join-Path -Path $cwd -ChildPath 'Logs') | Should -BeFalse
+    }
+
+    It 'lets -Path win over the machine variable' {
+        $explicit = Join-Path -Path $script:Temp -ChildPath 'explicit.log'
+        Mock Read-EnvironmentVariable -ModuleName SupportPath (New-SupportPathEnvironmentMock -Temp $script:Temp -SupportLogsPath (Join-Path -Path $TestDrive -ChildPath 'machine-logs'))
+
+        (Initialize-LogSession -Source 'Get-Probe' -Path $explicit).Path | Should -Be $explicit
     }
 }
 

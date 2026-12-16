@@ -10,7 +10,7 @@ Module: [SearchableLog](index.md). Source: [`Modules/SearchableLog/Public/Initia
 
 Sets the session that Write-Log uses. There is no background runspace and nothing to wait for at exit, so the logger is safe in a Tanium package and in a scheduled task.
 
-With no Path, the log is written to \`&lt;Directory&gt;/Logs/&lt;Source&gt;.log\`; Directory defaults to the current location, so a script should pass its own folder to keep the log beside it. The folder is created when it does not exist. The file is written as plain ASCII, one entry per line, and rotates to \`&lt;path&gt;.1\` when it reaches MaxBytes, keeping one backup.
+With no Path and no Directory, the log is written to \`&lt;logs folder&gt;/&lt;Source&gt;.log\`, where the logs folder is the machine SUPPORT\_LOGS\_PATH variable, else the user's temp folder (the machine TEMP when running as SYSTEM), as Resolve-SupportPath decides. With a Directory, the log is written to \`&lt;Directory&gt;/Logs/&lt;Source&gt;.log\`. The folder is created when it does not exist. The file is written as plain ASCII, one entry per line, and rotates to \`&lt;path&gt;.1\` when it reaches MaxBytes, keeping one backup.
 
 A log that cannot be written warns once and never stops the caller.
 
@@ -44,7 +44,7 @@ Full path of the log file. Overrides Directory and the default name.
 
 ### -Directory
 
-Folder that holds the Logs folder when Path is not given. Defaults to the current location.
+Folder that holds a Logs folder for the log, when Path is not given. When blank, the log goes to the support logs folder described above, not to the current location.
 
 - Type: `string`
 - Mandatory: No
@@ -84,6 +84,14 @@ $session = Initialize-LogSession -Source 'Get-Probe' -Directory $PSScriptRoot
 Logs to \`&lt;script folder&gt;/Logs/Get-Probe.log\` at Info and above.
 
 ### Example 2
+
+```powershell
+$session = Initialize-LogSession -Source 'Get-Probe'
+```
+
+Logs to \`&lt;SUPPORT\_LOGS\_PATH&gt;/Get-Probe.log\`, or to \`&lt;temp folder&gt;/Get-Probe.log\` when the machine variable is not set.
+
+### Example 3
 
 ```powershell
 Initialize-LogSession -Source 'Deploy-Package' -Path 'C:\ProgramData\Logs\deploy.log' -MinimumLevel Debug -MaxBytes 1MB

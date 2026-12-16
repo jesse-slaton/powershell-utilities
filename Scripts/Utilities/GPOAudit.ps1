@@ -19,12 +19,15 @@
     Supports -WhatIf and -Confirm: the whole export is one confirmed operation.
 
 .PARAMETER OutputPath
-    Folder that receives the HTML reports. Must already exist. Defaults to C:\GPOExport.
+    Folder that receives the HTML reports. Must already exist. When blank, the machine
+    SUPPORT_PATH variable is used, else the user's temp folder (the machine TEMP when running as
+    SYSTEM).
 
 .EXAMPLE
     .\GPOAudit.ps1
 
-    Writes one HTML report per GPO to C:\GPOExport.
+    Writes one HTML report per GPO to the machine SUPPORT_PATH folder, or the temp folder when
+    that variable is not set.
 
 .EXAMPLE
     .\GPOAudit.ps1 -OutputPath 'D:\Reports\GPO'
@@ -40,10 +43,12 @@
 
 [CmdletBinding(SupportsShouldProcess)]
 param (
-    [string]$OutputPath = 'C:\GPOExport'
+    [string]$OutputPath
 )
 
 Set-StrictMode -Version 3.0
+
+Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/SupportPath/SupportPath.psd1') -ErrorAction Stop
 
 function Get-ShortenedName {
     <#
@@ -68,12 +73,7 @@ function Export-GPOAudit {
         Exports an HTML report for every Group Policy Object in the domain.
 
     .PARAMETER OutputPath
-        Folder that receives the HTML reports. Must already exist. Defaults to C:\GPOExport.
-
-    .EXAMPLE
-        Export-GPOAudit
-
-        Writes one HTML report per GPO to C:\GPOExport.
+        Folder that receives the HTML reports. Must already exist.
 
     .EXAMPLE
         Export-GPOAudit -OutputPath 'D:\Reports\GPO'
@@ -82,7 +82,8 @@ function Export-GPOAudit {
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param (
-        [string]$OutputPath = 'C:\GPOExport'
+        [Parameter(Mandatory)]
+        [string]$OutputPath
     )
 
     try {
@@ -124,4 +125,4 @@ function Export-GPOAudit {
     }
 }
 
-Export-GPOAudit -OutputPath $OutputPath
+Export-GPOAudit -OutputPath (Resolve-SupportPath -Kind Support -Path $OutputPath)

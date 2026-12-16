@@ -297,6 +297,53 @@ function Remove-CommandStub {
     }
 }
 
+function New-SupportPathEnvironmentMock {
+    <#
+    .SYNOPSIS
+        Returns a Mock body for Read-EnvironmentVariable that answers with fixed values.
+
+    .DESCRIPTION
+        Use it for scripts that call Resolve-SupportPath: the SupportPath module's environment read
+        is replaced, so no real machine variable is read or set. The values are written into the
+        returned script block as text, because a mock body that reads a test variable cannot see it
+        while the script under test is running. Pass the result to Mock with -ModuleName SupportPath.
+
+    .PARAMETER Temp
+        The user's TEMP (process scope).
+
+    .PARAMETER MachineTemp
+        The machine-scope TEMP, used when the process runs as SYSTEM.
+
+    .PARAMETER SupportPath
+        The machine-scope SUPPORT_PATH. Leave out for not set.
+
+    .PARAMETER SupportLogsPath
+        The machine-scope SUPPORT_LOGS_PATH. Leave out for not set.
+
+    .EXAMPLE
+        Mock Read-EnvironmentVariable -ModuleName SupportPath (New-SupportPathEnvironmentMock -Temp $TestDrive -SupportPath 'D:\Support')
+    #>
+    [CmdletBinding()]
+    [OutputType([scriptblock])]
+    param(
+        [string]$Temp,
+        [string]$MachineTemp,
+        [string]$SupportPath,
+        [string]$SupportLogsPath
+    )
+
+    $answers = [ordered]@{
+        'Process/TEMP'              = $Temp
+        'Machine/TEMP'              = $MachineTemp
+        'Machine/SUPPORT_PATH'      = $SupportPath
+        'Machine/SUPPORT_LOGS_PATH' = $SupportLogsPath
+    }
+    $cases = foreach ($key in $answers.Keys) {
+        if ($answers[$key]) { "'$key' { '$($answers[$key].Replace("'", "''"))' }" }
+    }
+    [scriptblock]::Create("switch (`"`$Target/`$Name`") { $($cases -join ' ') default { `$null } }")
+}
+
 function Get-PowerShellEncodingProblem {
     <#
     .SYNOPSIS
@@ -632,4 +679,4 @@ function Get-RejectedTextCharacter {
 # Vendored emoji ranges, loaded once per session (#193).
 $script:EmojiData = Import-PowerShellDataFile -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath 'EmojiData.psd1')
 
-Export-ModuleMember -Function Get-RepoRoot, Get-TrackedScript, Resolve-ScriptUnderTest, Get-ScriptFunctionDefinition, Register-CommandStub, Remove-CommandStub, Get-PowerShellEncodingProblem, Get-Utf16ByteOrderMark, Get-RejectedCharacterName, Get-TextFileContent, Get-EmojiExcludePattern, Test-ExcludedPath, Get-RejectedTextCharacter
+Export-ModuleMember -Function New-SupportPathEnvironmentMock, Get-RepoRoot, Get-TrackedScript, Resolve-ScriptUnderTest, Get-ScriptFunctionDefinition, Register-CommandStub, Remove-CommandStub, Get-PowerShellEncodingProblem, Get-Utf16ByteOrderMark, Get-RejectedCharacterName, Get-TextFileContent, Get-EmojiExcludePattern, Test-ExcludedPath, Get-RejectedTextCharacter

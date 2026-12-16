@@ -1,6 +1,8 @@
 Set-StrictMode -Version 3.0
 BeforeAll {
     Import-Module "$PSScriptRoot/../TestHelpers.psm1" -Force
+    # Loaded here so the script's own import is a no-op and the environment mocks below apply to it.
+    Import-Module (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/SupportPath/SupportPath.psd1') -Force
     $script:ScriptPath = Resolve-ScriptUnderTest -Name $PSCommandPath
     . (Get-ScriptFunctionDefinition -Path $script:ScriptPath)
 
@@ -23,6 +25,10 @@ BeforeAll {
         $items = foreach ($key in $Data.Keys) { '<Data Name="{0}">{1}</Data>' -f $key, [System.Security.SecurityElement]::Escape([string]$Data[$key]) }
         New-EventStub -TimeCreated $TimeCreated -Xml ('<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><EventData>{0}</EventData></Event>' -f ($items -join ''))
     }
+}
+
+AfterAll {
+    Remove-Module -Name SupportPath -Force -ErrorAction SilentlyContinue # nothing to remove when the import failed
 }
 
 Describe 'Find-WMIPigs.ps1' {
@@ -55,6 +61,34 @@ Describe 'Find-WMIPigs.ps1 capture timing' {
         Mock Start-Sleep { }
         Mock Get-WinEvent { @() }
         Mock Export-WmiUsageReport { }
+        # No machine variable is set, the user TEMP is a folder that exists, and the caller is not SYSTEM.
+        Mock Read-EnvironmentVariable -ModuleName SupportPath (New-SupportPathEnvironmentMock -Temp $TestDrive)
+        Mock Test-SystemIdentity -ModuleName SupportPath { $false }
+    }
+
+    It 'writes to -OutputPath when it is given, ahead of the machine variable' {
+        Mock Read-EnvironmentVariable -ModuleName SupportPath (New-SupportPathEnvironmentMock -Temp $TestDrive -SupportPath (Join-Path -Path $TestDrive -ChildPath 'machine'))
+        $given = Join-Path -Path $TestDrive -ChildPath 'given'
+        & $script:ScriptPath -OutputPath $given
+        Should -Invoke Export-WmiUsageReport -Times 1 -Exactly -ParameterFilter { $OutputPath -eq $given }
+    }
+
+    It 'writes to the machine SUPPORT_PATH when -OutputPath is omitted' {
+        $machine = Join-Path -Path $TestDrive -ChildPath 'machine'
+        Mock Read-EnvironmentVariable -ModuleName SupportPath (New-SupportPathEnvironmentMock -Temp $TestDrive -SupportPath $machine)
+        & $script:ScriptPath
+        Should -Invoke Export-WmiUsageReport -Times 1 -Exactly -ParameterFilter { $OutputPath -eq $machine }
+    }
+
+    It 'falls back to the user TEMP, never a fixed folder, when neither is set' {
+        & $script:ScriptPath
+        Should -Invoke Export-WmiUsageReport -Times 1 -Exactly -ParameterFilter { $OutputPath -eq $TestDrive }
+    }
+
+    It 'creates a missing output folder' {
+        $missing = Join-Path -Path $TestDrive -ChildPath 'new/folder'
+        & $script:ScriptPath -OutputPath $missing
+        Test-Path -LiteralPath $missing -PathType Container | Should -BeTrue
     }
 
     It 'waits five seconds when -DurationSeconds is omitted' {
@@ -331,31 +365,31 @@ Describe 'Export-WmiUsageReport' {
     }
 
     It 'names the CSV and JSON files alike, with underscores in place of the spaces' {
-        Export-WmiUsageReport -Rows $script:Rows -LogStartTime '2026-12-11_10-15' 3> $null
-        $script:CsvPath | Should -BeExactly 'C:\DesktopSupportTools\WMIUsage-PC01_2026-12-11_10-15.csv'
-        $script:JsonPath | Should -BeExactly 'C:\DesktopSupportTools\WMIUsage-PC01_2026-12-11_10-15.json'
+        Export-WmiUsageReport -OutputPath 'C:\Out' -Rows $script:Rows -LogStartTime '2026-12-11_10-15' 3> $null
+        $script:CsvPath | Should -BeExactly ([System.IO.Path]::Combine('C:\Out', 'WMIUsage-PC01_2026-12-11_10-15.csv'))
+        $script:JsonPath | Should -BeExactly ([System.IO.Path]::Combine('C:\Out', 'WMIUsage-PC01_2026-12-11_10-15.json'))
     }
 
     It 'writes the CSV without type information, forced over an existing file' {
-        Export-WmiUsageReport -Rows $script:Rows -LogStartTime '2026-12-11_10-15' 3> $null
+        Export-WmiUsageReport -OutputPath 'C:\Out' -Rows $script:Rows -LogStartTime '2026-12-11_10-15' 3> $null
         Should -Invoke Export-Csv -ParameterFilter { $NoTypeInformation -and $Force }
     }
 
     It 'turns off WhatIf and Confirm on both writes, which the script gate has already answered' {
-        Export-WmiUsageReport -Rows $script:Rows -LogStartTime '2026-12-11_10-15' 3> $null
+        Export-WmiUsageReport -OutputPath 'C:\Out' -Rows $script:Rows -LogStartTime '2026-12-11_10-15' 3> $null
         Should -Invoke Export-Csv -ParameterFilter { $PesterBoundParameters.ContainsKey('Confirm') -and -not $PesterBoundParameters['Confirm'] -and $PesterBoundParameters.ContainsKey('WhatIf') -and -not $PesterBoundParameters['WhatIf'] }
         Should -Invoke Out-File -ParameterFilter { $PesterBoundParameters.ContainsKey('Confirm') -and -not $PesterBoundParameters['Confirm'] -and $PesterBoundParameters.ContainsKey('WhatIf') -and -not $PesterBoundParameters['WhatIf'] }
     }
 
     It 'writes one CSV row per report row, with the report columns' {
-        Export-WmiUsageReport -Rows $script:Rows -LogStartTime '2026-12-11_10-15' 3> $null
+        Export-WmiUsageReport -OutputPath 'C:\Out' -Rows $script:Rows -LogStartTime '2026-12-11_10-15' 3> $null
         $script:CsvRows.Count | Should -Be 2
         $script:CsvRows[0].'Process Name' | Should -Be 'a.exe'
         $script:CsvRows[1].Operation | Should -Be 'op2'
     }
 
     It 'writes the same rows to the JSON file' {
-        Export-WmiUsageReport -Rows $script:Rows -LogStartTime '2026-12-11_10-15' 3> $null
+        Export-WmiUsageReport -OutputPath 'C:\Out' -Rows $script:Rows -LogStartTime '2026-12-11_10-15' 3> $null
         $json = @($script:JsonText | ConvertFrom-Json)
         $json.Count | Should -Be 2
         $json[0].'WMI Query' | Should -Be 'q1'
@@ -363,7 +397,7 @@ Describe 'Export-WmiUsageReport' {
     }
 
     It 'does not touch the pipeline' {
-        @(Export-WmiUsageReport -Rows $script:Rows -LogStartTime '2026-12-11_10-15' 3> $null) | Should -BeNullOrEmpty
+        @(Export-WmiUsageReport -OutputPath 'C:\Out' -Rows $script:Rows -LogStartTime '2026-12-11_10-15' 3> $null) | Should -BeNullOrEmpty
     }
 }
 

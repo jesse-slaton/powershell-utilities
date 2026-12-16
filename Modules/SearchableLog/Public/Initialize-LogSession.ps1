@@ -8,9 +8,11 @@ function Initialize-LogSession {
         Sets the session that Write-Log uses. There is no background runspace and nothing to wait
         for at exit, so the logger is safe in a Tanium package and in a scheduled task.
 
-        With no Path, the log is written to `<Directory>/Logs/<Source>.log`; Directory defaults to
-        the current location, so a script should pass its own folder to keep the log beside it. The
-        folder is created when it does not exist. The file is written as plain ASCII, one entry per
+        With no Path and no Directory, the log is written to `<logs folder>/<Source>.log`, where the
+        logs folder is the machine SUPPORT_LOGS_PATH variable, else the user's temp folder (the
+        machine TEMP when running as SYSTEM), as Resolve-SupportPath decides. With a Directory, the
+        log is written to `<Directory>/Logs/<Source>.log`. The folder is created when it does not
+        exist. The file is written as plain ASCII, one entry per
         line, and rotates to `<path>.1` when it reaches MaxBytes, keeping one backup.
 
         A log that cannot be written warns once and never stops the caller.
@@ -25,7 +27,8 @@ function Initialize-LogSession {
         Full path of the log file. Overrides Directory and the default name.
 
     .PARAMETER Directory
-        Folder that holds the Logs folder when Path is not given. Defaults to the current location.
+        Folder that holds a Logs folder for the log, when Path is not given. When blank, the log goes
+        to the support logs folder described above, not to the current location.
 
     .PARAMETER MinimumLevel
         Lowest level that is written. Debug, Verbose, Info (the default), Warn or Error.
@@ -37,6 +40,12 @@ function Initialize-LogSession {
         $session = Initialize-LogSession -Source 'Get-Probe' -Directory $PSScriptRoot
 
         Logs to `<script folder>/Logs/Get-Probe.log` at Info and above.
+
+    .EXAMPLE
+        $session = Initialize-LogSession -Source 'Get-Probe'
+
+        Logs to `<SUPPORT_LOGS_PATH>/Get-Probe.log`, or to `<temp folder>/Get-Probe.log` when the
+        machine variable is not set.
 
     .EXAMPLE
         Initialize-LogSession -Source 'Deploy-Package' -Path 'C:\ProgramData\Logs\deploy.log' -MinimumLevel Debug -MaxBytes 1MB
@@ -79,8 +88,11 @@ function Initialize-LogSession {
     if ($Path) {
         $logPath = $Path
     } else {
-        $base = if ($Directory) { $Directory } else { (Get-Location).ProviderPath }
-        $logDirectory = Join-Path -Path $base -ChildPath 'Logs'
+        $logDirectory = if ($Directory) {
+            Join-Path -Path $Directory -ChildPath 'Logs'
+        } else {
+            Resolve-SupportPath -Kind Logs
+        }
         $logPath = Join-Path -Path $logDirectory -ChildPath ('{0}.log' -f $Source)
     }
 
