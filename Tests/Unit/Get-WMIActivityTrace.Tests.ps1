@@ -360,8 +360,8 @@ Import-Module $Helpers
 function Get-Process { }
 function Start-Sleep { }
 function Get-WinEvent { }
-function Enable-WmiActivityTrace { Add-Content -LiteralPath $Marker -Value 'Enable-WmiActivityTrace' }
-function Disable-WmiActivityTrace { Add-Content -LiteralPath $Marker -Value 'Disable-WmiActivityTrace' }
+function Enable-WmiActivityTrace { Add-Content -LiteralPath $Marker -Value 'Enable-WmiActivityTrace' -Confirm:$false }
+function Disable-WmiActivityTrace { Add-Content -LiteralPath $Marker -Value 'Disable-WmiActivityTrace' -Confirm:$false }
 Invoke-WmiActivityTrace -Confirm
 '@
         $shell = (Get-Process -Id $PID).Path
