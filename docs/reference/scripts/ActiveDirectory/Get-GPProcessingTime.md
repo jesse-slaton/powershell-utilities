@@ -19,14 +19,14 @@ The last user and computer Group Policy processing event is used.
 ### Syntax (Get-GPProcessingTime)
 
 ```powershell
-Get-GPProcessingTime [[-Computer] <String[]>] [-ShowDetails] [<CommonParameters>]
+Get-GPProcessingTime [[-ComputerName] <String[]>] [-ShowDetails] [<CommonParameters>]
 ```
 
 ### Parameters (Get-GPProcessingTime)
 
-#### -Computer (Get-GPProcessingTime)
+#### -ComputerName (Get-GPProcessingTime)
 
-Type the NetBIOS name, an Internet Protocol (IP) address, or the fully qualified domain name of the computer. The default value is the local computer.
+Type the NetBIOS name, an Internet Protocol (IP) address, or the fully qualified domain name of the computer. The default value is the local computer. Accepts pipeline input by value and by property name (ComputerName, Name or DNSHostName, so Get-ADComputer output binds); the old name -Computer still works as an alias.
 
 To get Group Policy processing information from remote computers, the firewall port for the event log service must be configured to allow remote access.
 
@@ -36,8 +36,8 @@ This cmdlet does not rely on Windows PowerShell remoting. You can use the Comput
 - Mandatory: No
 - Position: 0
 - Default value: `"localhost"`
-- Pipeline input: ByPropertyName
-- Aliases: `ipaddress`, `host`
+- Pipeline input: ByValue, ByPropertyName
+- Aliases: `Computer`, `ipaddress`, `host`, `Name`, `DNSHostName`
 
 #### -ShowDetails (Get-GPProcessingTime)
 
@@ -54,7 +54,7 @@ The ShowDetails switch is optional, when set, additional Group Policy processing
 #### Example 1 (Get-GPProcessingTime)
 
 ```powershell
-Get-GPProcessingTime -Computer TestClient1,TestClient2,TestClient3
+Get-GPProcessingTime -ComputerName TestClient1,TestClient2,TestClient3
 ```
 
 Lists additional details of the Group Policy processing duration information
@@ -70,7 +70,7 @@ Lists additional details of the Group Policy processing duration information
 #### Example 2 (Get-GPProcessingTime)
 
 ```powershell
-Get-GPProcessingTime -Computer TestClient1 -ShowDetails
+Get-GPProcessingTime -ComputerName TestClient1 -ShowDetails
 ```
 
 ```text

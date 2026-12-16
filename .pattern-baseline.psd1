@@ -118,7 +118,7 @@
     }
     'Tests/Unit/MsiTools.Tests.ps1' = @{
         'literal-path' = 8
-        'silentlycontinue-comment' = 9
+        'silentlycontinue-comment' = 4
     }
     'Tests/Unit/OfficeC2R.Tests.ps1' = @{
         'silentlycontinue-comment' = 13

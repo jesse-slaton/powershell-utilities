@@ -77,12 +77,11 @@ function Start-WmiTrace {
         [string]$LogName
     )
 
-    # A non-interactive -Confirm makes ShouldProcess throw; stop instead of tracing anyway.
+    # A non-interactive -Confirm makes ShouldProcess throw; end the run with an error instead of tracing anyway.
     try {
         $proceed = $PSCmdlet.ShouldProcess($LogName, 'Clear and enable the trace log and enable process creation auditing')
     } catch {
-        Write-Error -ErrorRecord $_
-        return
+        throw
     }
     if (-not $proceed) { return }
 
@@ -107,12 +106,11 @@ function Stop-WmiTrace {
         [string]$LogName
     )
 
-    # A non-interactive -Confirm makes ShouldProcess throw; stop instead of leaving auditing on.
+    # A non-interactive -Confirm makes ShouldProcess throw; end the run with an error instead of leaving auditing on.
     try {
         $proceed = $PSCmdlet.ShouldProcess($LogName, 'Disable the trace log and process creation auditing')
     } catch {
-        Write-Error -ErrorRecord $_
-        return
+        throw
     }
     if (-not $proceed) { return }
 
@@ -323,9 +321,8 @@ try {
         return
     }
 } catch {
-    # A non-interactive -Confirm cannot prompt; report it and change nothing.
-    Write-Error -ErrorRecord $_
-    return
+    # A non-interactive -Confirm cannot prompt; end the run with an error and change nothing.
+    throw
 }
 
 # -Confirm was answered above, so the nested calls pass -Confirm:$false. Otherwise each would

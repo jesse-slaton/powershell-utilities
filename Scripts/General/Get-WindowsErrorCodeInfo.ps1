@@ -22,8 +22,8 @@
     Looks up two exit codes from the pipeline.
 
 .NOTES
-    Needs network access to gist.githubusercontent.com unless -LocalJSONFilePath is
-    used. Works in Windows PowerShell 5.1 and PowerShell 7. No admin rights needed.
+    Needs network access to gist.githubusercontent.com unless -Path is
+    used. The old names -LocalJSONFilePath and -GithubJSONUrl still work as aliases. Works in Windows PowerShell 5.1 and PowerShell 7. No admin rights needed.
 .LINK
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/General/Get-WindowsErrorCodeInfo/
 #>
@@ -35,8 +35,8 @@ Function Get-WindowsErrorCodeInfo {
     Looks up Windows error (exit) codes in a JSON list downloaded from a GitHub gist.
 
 .DESCRIPTION
-    In its begin block, loads the error-code list: from .\ErrorCodes.json in the current
-    folder when LocalJSONFilePath is set, otherwise by downloading GithubJSONUrl with
+    In its begin block, loads the error-code list: from the JSON file at Path when Path
+    is set, otherwise by downloading Uri with
     Invoke-WebRequest and converting it from JSON. With ExitCode, outputs the entries
     whose exitCode property equals ExitCode. Without it, outputs every entry. If loading
     the list throws, outputs the string "Something went wrong! please try running the
@@ -46,12 +46,13 @@ Function Get-WindowsErrorCodeInfo {
     Exit code to look up, for example 5. Accepts pipeline input. When omitted or
     empty, every entry is returned.
 
-.PARAMETER LocalJSONFilePath
-    When set to any non-empty value, the list is read from .\ErrorCodes.json in the
-    current folder instead of being downloaded. The value itself is not used as the
-    path.
+.PARAMETER Path
+    Path to a local JSON error-code list to read instead of downloading Uri. For
+    compatibility with the old -LocalJSONFilePath switch-like use, a value that is not
+    an existing file reads .\ErrorCodes.json from the current folder and writes a
+    warning.
 
-.PARAMETER GithubJSONUrl
+.PARAMETER Uri
     URL of the JSON list to download. Defaults to a public gist
     (WindowsErrorCode.JSON on gist.githubusercontent.com).
 
@@ -61,9 +62,9 @@ Function Get-WindowsErrorCodeInfo {
     Downloads the list and returns any entries whose exitCode is 5.
 
 .EXAMPLE
-    Get-WindowsErrorCodeInfo -ExitCode 1603 -LocalJSONFilePath yes
+    Get-WindowsErrorCodeInfo -ExitCode 1603 -Path .\ErrorCodes.json
 
-    Reads .\ErrorCodes.json from the current folder and returns any entries whose
+    Reads the local list instead of downloading it and returns any entries whose
     exitCode is 1603.
 .LINK
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/General/Get-WindowsErrorCodeInfo/
@@ -71,17 +72,22 @@ Function Get-WindowsErrorCodeInfo {
     [cmdletbinding()]
     Param(
         [Parameter(ValueFromPipeline = $true)][String]$ExitCode,
-        [String]$LocalJSONFilePath,
-        [String]$GithubJSONUrl = "https://gist.githubusercontent.com/PrateekKumarSingh/72e5deda930831f0bb41a3518d2464e1/raw/ce98cc4120066b53ae738abf7d38668980cbaafd/WindowsErrorCode.JSON"
+        [Alias('LocalJSONFilePath')][String]$Path,
+        [Alias('GithubJSONUrl')][String]$Uri = "https://gist.githubusercontent.com/PrateekKumarSingh/72e5deda930831f0bb41a3518d2464e1/raw/ce98cc4120066b53ae738abf7d38668980cbaafd/WindowsErrorCode.JSON"
     )
 
     Begin {
         Try {
 
-            If ($LocalJSONFilePath) {
-                $JSON = Get-Content .\ErrorCodes.json -Raw | ConvertFrom-Json
-            } ElseIf ($GithubJSONUrl) {
-                $JSON = (Invoke-WebRequest -Uri $GithubJSONUrl -TimeoutSec 60).content | ConvertFrom-Json
+            If ($Path) {
+                $jsonFile = $Path
+                if (-not (Test-Path -LiteralPath $jsonFile -PathType Leaf)) {
+                    Write-Warning "'$Path' is not a file; reading .\ErrorCodes.json instead. Pass the file path to -Path."
+                    $jsonFile = '.\ErrorCodes.json'
+                }
+                $JSON = Get-Content -LiteralPath $jsonFile -Raw | ConvertFrom-Json
+            } ElseIf ($Uri) {
+                $JSON = (Invoke-WebRequest -Uri $Uri -TimeoutSec 60).content | ConvertFrom-Json
             }
         } Catch {
             "Something went wrong! please try running the script again."
@@ -91,7 +97,7 @@ Function Get-WindowsErrorCodeInfo {
     Process {
         Foreach ($Item in $ExitCode) {
             If ($Item) {
-                $JSON.PSObject.BaseObject | Where { $_.exitCode -eq $ExitCode }
+                $JSON.PSObject.BaseObject | Where { $_.exitCode -eq $Item }
             } else {
                 $JSON.PSObject.BaseObject
                 break;

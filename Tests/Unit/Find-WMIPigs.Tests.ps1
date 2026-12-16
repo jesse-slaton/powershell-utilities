@@ -444,3 +444,32 @@ Describe 'Start-WmiTrace and Stop-WmiTrace' {
             ForEach-Object { $_.Mandatory } | Should -BeTrue
     }
 }
+
+Describe 'Find-WMIPigs -Confirm without a console' {
+    It 'exits nonzero and changes nothing when <Site> cannot ask the confirmation' -ForEach @(
+        @{ Site = 'Start-WmiTrace'; Call = "Start-WmiTrace -LogName 'Trace' -Confirm" }
+        @{ Site = 'Stop-WmiTrace'; Call = "Stop-WmiTrace -LogName 'Trace' -Confirm" }
+        @{ Site = 'the script'; Call = '& $Script -Confirm' }
+    ) {
+        # A non-interactive child cannot prompt, so ShouldProcess throws. The stand-ins record any change.
+        $child = Join-Path -Path $TestDrive -ChildPath 'unpromptable.ps1'
+        $marker = Join-Path -Path $TestDrive -ChildPath 'changes.txt'
+        Set-Content -LiteralPath $child -Value @"
+param(`$Helpers, `$Script, `$Marker)
+Import-Module `$Helpers
+. (Get-ScriptFunctionDefinition -Path `$Script)
+function wevtutil { Add-Content -LiteralPath `$Marker -Value 'wevtutil' }
+function auditpol.exe { Add-Content -LiteralPath `$Marker -Value 'auditpol' }
+function Get-Item { Add-Content -LiteralPath `$Marker -Value 'Get-Item' }
+function New-ItemProperty { Add-Content -LiteralPath `$Marker -Value 'New-ItemProperty' }
+function Start-Sleep { Add-Content -LiteralPath `$Marker -Value 'Start-Sleep' }
+function Get-WinEvent { Add-Content -LiteralPath `$Marker -Value 'Get-WinEvent' }
+$Call
+"@
+        $shell = (Get-Process -Id $PID).Path
+        $output = (& $shell -NoProfile -NonInteractive -File $child "$PSScriptRoot/../TestHelpers.psm1" $script:ScriptPath $marker *>&1) -join "`n"
+        $LASTEXITCODE | Should -Not -Be 0
+        $output | Should -Match 'NonInteractive'
+        Test-Path -LiteralPath $marker | Should -BeFalse
+    }
+}

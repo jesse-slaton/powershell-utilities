@@ -46,9 +46,8 @@ function Reset-Display {
             return
         }
     } catch {
-        # A non-interactive -Confirm cannot prompt; report it and change nothing.
-        Write-Error -ErrorRecord $_
-        return
+        # A non-interactive -Confirm cannot prompt; end the run with an error and change nothing.
+        throw
     }
 
     $monitors = Get-CimInstance -Namespace root\CIMV2 -ClassName Win32_PnPEntity |

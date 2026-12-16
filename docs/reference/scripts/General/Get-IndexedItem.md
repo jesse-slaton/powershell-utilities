@@ -17,7 +17,7 @@ Searches the Windows index on the local computer or a remote file serving comput
 ### Syntax (Get-IndexedItem)
 
 ```powershell
-Get-IndexedItem [[-Filter] <String[]>] [[-path] <String>] [[-orderby] <String[]>] [[-First] <int>] [[-Value] <String>] [[-Property] <String[]>] [-recurse] [-list] [-NoFiles] [<CommonParameters>]
+Get-IndexedItem [[-Filter] <String[]>] [[-Path] <String>] [[-OrderBy] <String[]>] [[-First] <int>] [[-Value] <String>] [[-Property] <String[]>] [-Recurse] [-List] [-NoFiles] [<CommonParameters>]
 ```
 
 ### Parameters (Get-IndexedItem)
@@ -33,7 +33,7 @@ Alias WHERE, INCLUDE A single string containing a WHERE condition, or multiple c
 - Pipeline input: No
 - Aliases: `Where`, `Include`
 
-#### -path (Get-IndexedItem)
+#### -Path (Get-IndexedItem)
 
 A single string containing a path which should be searched. This may be a UNC path to a share on a remote computer
 
@@ -43,7 +43,7 @@ A single string containing a path which should be searched. This may be a UNC pa
 - Default value: None
 - Pipeline input: No
 
-#### -orderby (Get-IndexedItem)
+#### -OrderBy (Get-IndexedItem)
 
 Alias SORT Either a single string containing one or more Order BY conditions, or multiple string each with a single condition which will be joined together
 
@@ -87,7 +87,7 @@ Alias SELECT One or more field names to return instead of the full default field
 - Pipeline input: No
 - Aliases: `Select`
 
-#### -recurse (Get-IndexedItem)
+#### -Recurse (Get-IndexedItem)
 
 If Path is specified only a single folder is searched Unless -Recurse is specified If path is not specified the whole index is searched, and recurse is ignored.
 
@@ -97,7 +97,7 @@ If Path is specified only a single folder is searched Unless -Recurse is specifi
 - Default value: None
 - Pipeline input: No
 
-#### -list (Get-IndexedItem)
+#### -List (Get-IndexedItem)
 
 Instead of querying the index produces a list of known field names, with short names and aliases which may be used instead.
 
