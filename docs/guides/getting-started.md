@@ -71,11 +71,11 @@ relative to the script. Copy the module folder too if you copy such a script els
 ## Load a function library
 
 Some scripts only define a function. Their synopsis starts with "Defines", for example
-`Set-ProperCase.ps1`. Dot-source the script to define the function in your session, then call it:
+`ConvertTo-TextCase.ps1`. Dot-source the script to define its functions in your session, then call one:
 
 ```powershell
-. ./Scripts/General/Set-ProperCase.ps1
-Set-ProperCase 'JOHN SMITH'
+. ./Scripts/General/ConvertTo-TextCase.ps1
+ConvertTo-TextCase 'JOHN SMITH' -Case Proper
 ```
 
 ## Import a module

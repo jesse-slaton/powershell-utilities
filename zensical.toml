@@ -35,6 +35,7 @@ nav = [
         { "Test-XmlFile" = "reference/scripts/FileSystem/Test-XmlFile.md" },
       ] },
       { "General" = [
+        { "ConvertTo-TextCase" = "reference/scripts/General/ConvertTo-TextCase.md" },
         { "CreateSupportPath" = "reference/scripts/General/CreateSupportPath.md" },
         { "DSQuery Shortcut" = "reference/scripts/General/DSQuery-Shortcut.md" },
         { "Get-COMObject" = "reference/scripts/General/Get-COMObject.md" },
@@ -45,7 +46,6 @@ nav = [
         { "New-MtrWallpaper" = "reference/scripts/General/New-MtrWallpaper.md" },
         { "Restart-DLO" = "reference/scripts/General/Restart-DLO.md" },
         { "Search-WindowsIndex" = "reference/scripts/General/Search-WindowsIndex.md" },
-        { "Set-ProperCase" = "reference/scripts/General/Set-ProperCase.md" },
         { "Test-VPNConnection" = "reference/scripts/General/Test-VPNConnection.md" },
       ] },
       { "Network" = [
