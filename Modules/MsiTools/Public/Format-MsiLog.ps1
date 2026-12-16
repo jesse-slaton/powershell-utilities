@@ -4,7 +4,7 @@ function Format-MsiLog {
         Writes text to the console, coloring each line by its leading level word.
 
     .DESCRIPTION
-        Splits each Log string on line breaks (LF or CRLF) and writes every line with
+        Splits each input string on line breaks (LF or CRLF) and writes every line with
         Write-Host. A line whose first word (letters, digits or underscore, followed by
         whitespace) is Verbose, Debug, Info, Warning or Error is written in Gray,
         DarkGray, White, Yellow or Red respectively; any other line is written in the
@@ -16,8 +16,9 @@ function Format-MsiLog {
 
         Formerly Colorize-MsiLog; that name is kept as an alias.
 
-    .PARAMETER Log
-        Text to write. Accepts pipeline input; each string may contain several lines.
+    .PARAMETER InputObject
+        Text to write. Accepts pipeline input by value or by property name; each string may contain
+        several lines. Formerly -Log; that name is kept as an alias.
 
     .EXAMPLE
         Get-Content -Path 'C:\Temp\install.log' | Format-MsiLog
@@ -25,7 +26,7 @@ function Format-MsiLog {
         Writes install.log to the console, one line at a time.
 
     .EXAMPLE
-        Format-MsiLog -Log "Error something failed`nInfo done"
+        Format-MsiLog -InputObject "Error something failed`nInfo done"
 
         Writes "Error something failed" in red and "Info done" in white.
 
@@ -37,8 +38,9 @@ function Format-MsiLog {
     [CmdletBinding()]
     [Alias('Colorize-MsiLog')]
     param (
-        [Parameter(ValueFromPipeline = $true)]
-        [string]$Log
+        [Parameter(ValueFromPipeline = $true, ValueFromPipelineByPropertyName = $true)]
+        [Alias('Log')]
+        [string[]]$InputObject
     )
 
     Begin {
@@ -52,7 +54,7 @@ function Format-MsiLog {
     }
 
     Process {
-        $Log -split "\r?\n" | ForEach-Object {
+        $InputObject | ForEach-Object { $_ -split "\r?\n" } | ForEach-Object {
             if ($_ -match '^(?<level>\w+)\s+') {
                 $level = $Matches['level']
                 $color = $ColorMap[$level]
