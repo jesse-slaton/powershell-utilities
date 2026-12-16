@@ -78,6 +78,22 @@ Describe 'Read-StigAuditReport and Assert-StigReportHost' {
         $hostInfo = [pscustomobject]@{ CSName = 'HOST01'; Version = '10.0.26100'; BuildNumber = 26100 }
         { Assert-StigReportHost -Report $report -HostInfo $hostInfo -Definition (New-TestDefinition) } | Should -Throw "*$Name*"
     }
+    It 'refuses a report that matches only an overridden COMPUTERNAME, not the CIM computer name' {
+        $report = New-TestReport; $report.ComputerName = 'OTHER'
+        $previous = $env:COMPUTERNAME
+        try {
+            $env:COMPUTERNAME = 'OTHER'
+            { Assert-StigReportHost -Report $report -HostInfo ([pscustomobject]@{ CSName = 'HOST01'; Version = '10.0.26100'; BuildNumber = 26100 }) -Definition (New-TestDefinition) } | Should -Throw '*ComputerName*'
+        } finally { $env:COMPUTERNAME = $previous }
+    }
+    It 'uses COMPUTERNAME only when CIM gives no computer name' {
+        $report = New-TestReport; $report.ComputerName = 'HOST01'
+        $previous = $env:COMPUTERNAME
+        try {
+            $env:COMPUTERNAME = 'HOST01'
+            { Assert-StigReportHost -Report $report -HostInfo ([pscustomobject]@{ CSName = ''; Version = '10.0.26100'; BuildNumber = 26100 }) -Definition (New-TestDefinition) } | Should -Not -Throw
+        } finally { $env:COMPUTERNAME = $previous }
+    }
     It 'accepts the computer name in another case' {
         $report = New-TestReport; $report.ComputerName = 'host01'
         { Assert-StigReportHost -Report $report -HostInfo ([pscustomobject]@{ CSName = 'HOST01'; Version = '10.0.26100'; BuildNumber = 26100 }) -Definition (New-TestDefinition) } | Should -Not -Throw
@@ -207,6 +223,10 @@ Describe 'Get-StigReducedMof' {
     ) {
         $mof = New-TestMof -Instance @(& $Edit $script:Registry $script:PolicyFile $script:Refresh $script:Document)
         { Get-StigReducedMof -Text $mof -Changes (Get-TestChange -RuleId 'V-100', 'V-200') -SelectedRuleId 'V-100', 'V-200' } | Should -Throw $Message
+    }
+    It 'refuses a Registry resource for a sub-rule that PowerSTIG data lists as RegistryPolicyFile' {
+        $changes = @(Get-TestChange -RuleId 'V-100'); $changes[0].ResourceName = 'RegistryPolicyFile'
+        { Get-StigReducedMof -Text (New-TestMof -Instance $script:Registry, $script:Document) -Changes $changes -SelectedRuleId 'V-100' } | Should -Throw '*resource type*'
     }
     It 'refuses a reduced MOF that keeps a different set on the second check' {
         $script:SelectCalls = 0

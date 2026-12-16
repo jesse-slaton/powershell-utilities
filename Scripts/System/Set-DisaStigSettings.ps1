@@ -88,8 +88,9 @@ function Read-StigAuditReport {
 function Assert-StigReportHost {
     param($Report, $HostInfo, $Definition)
     $reportName = [string](Get-StigObjectValue -InputObject $Report -Name 'ComputerName')
-    $names = @([string]$HostInfo.CSName, [string]$env:COMPUTERNAME) | Where-Object { $_ }
-    if (-not $reportName -or @($names | Where-Object { $_ -ieq $reportName }).Count -eq 0) { throw "Audit report ComputerName is '$reportName', not this computer ($($names -join ', ')). Run the audit on this computer." }
+    # CIM's CSName wins, as in the audit writer; $env:COMPUTERNAME can be overridden, so it is only a fallback.
+    $hostName = [string]$HostInfo.CSName; if (-not $hostName) { $hostName = [string]$env:COMPUTERNAME }
+    if (-not $reportName -or $reportName -ine $hostName) { throw "Audit report ComputerName is '$reportName', not this computer ($hostName). Run the audit on this computer." }
     $checks = @(
         @('OSVersion', [string]$HostInfo.Version), @('OSBuild', [string][int]$HostInfo.BuildNumber),
         @('Benchmark', [string]$Definition.Benchmark), @('BenchmarkVersion', [string]$Definition.BenchmarkVersion)
@@ -333,6 +334,7 @@ function Select-StigMofInstance {
         $mismatch = @()
         if ((Get-StigMofProperty -Instance $instance -Name 'ModuleName') -cne $spec.Module -or (Get-StigMofProperty -Instance $instance -Name 'ModuleVersion') -cne $spec.Version) { $mismatch += 'module' }
         if ($key -notmatch $spec.Hive -or (ConvertTo-StigRegistryTarget -Key $key -ValueName ([string](Get-StigMofProperty -Instance $instance -Name 'ValueName'))) -cne $change.Target) { $mismatch += 'key or value name' }
+        if ($spec.Type -cne $change.ResourceName) { $mismatch += 'resource type' }
         if ((Get-StigMofProperty -Instance $instance -Name 'ValueType') -ne $change.ValueType) { $mismatch += 'value type' }
         if ($valueData.Count -ne 1 -or $valueData[0] -cne $change.ValueData) { $mismatch += 'value data' }
         if ((Get-StigMofProperty -Instance $instance -Name 'Ensure') -ne 'Present') { $mismatch += 'Ensure' }
