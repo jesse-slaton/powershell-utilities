@@ -12,9 +12,9 @@
     Date: 2023-04-20
 
 .EXAMPLE
-    To run this script, open a PowerShell console and navigate to the directory containing the script.
-    Then run it by typing:
-    .\ScriptName.ps1
+    .\CreateSupportPath.ps1
+
+    Run it from a PowerShell console in the folder that holds the script.
 #>
 
 [CmdletBinding()]

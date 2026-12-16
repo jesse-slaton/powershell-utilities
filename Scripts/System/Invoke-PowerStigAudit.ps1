@@ -29,9 +29,11 @@
     OutputPath.
 .EXAMPLE
     .\Invoke-PowerStigAudit.ps1 -OutputPath C:\Temp\stig-audit.json
+
     Audits the local computer and writes the JSON report.
 .EXAMPLE
     .\Invoke-PowerStigAudit.ps1 -OutputPath C:\Temp\stig-audit.json -ChecklistPath C:\Temp\stig-audit.ckl -Verbose
+
     Also writes a STIG Viewer checklist and prints the STIG version and release.
 .NOTES
     Windows PowerShell 5.1 (Desktop edition, 64-bit) only; PowerShell 7 and a 32-bit process on

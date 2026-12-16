@@ -14,14 +14,17 @@
 
 .EXAMPLE
     Test-JsonFile -Path "C:\config.json"
+
     Tests if config.json contains valid JSON content.
 
 .EXAMPLE
     Get-ChildItem "C:\configs\*.json" | Test-JsonFile
+
     Tests all JSON files in the configs directory using pipeline input.
 
 .EXAMPLE
     Test-JsonFile -Path "C:\data\settings.json" -Verbose
+
     Tests the file with verbose output showing validation details.
 
 .NOTES

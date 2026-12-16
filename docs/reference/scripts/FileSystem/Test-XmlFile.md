@@ -39,22 +39,25 @@ The path to the XML file(s) to test. Supports multiple paths and pipeline input.
 
 ```powershell
 Test-XmlFile -Path "C:\config.xml"
-Tests if config.xml contains valid XML content.
 ```
+
+Tests if config.xml contains valid XML content.
 
 #### Example 2 (Test-XmlFile)
 
 ```powershell
 Get-ChildItem "C:\configs\*.xml" | Test-XmlFile
-Tests all XML files in the configs directory using pipeline input.
 ```
+
+Tests all XML files in the configs directory using pipeline input.
 
 #### Example 3 (Test-XmlFile)
 
 ```powershell
 Test-XmlFile -Path "C:\data\settings.xml" -Verbose
-Tests the file with verbose output showing validation details.
 ```
+
+Tests the file with verbose output showing validation details.
 
 ### Notes (Test-XmlFile)
 

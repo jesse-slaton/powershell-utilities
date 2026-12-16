@@ -38,22 +38,25 @@ The path to the file or folder to reset. This parameter is mandatory. Supports b
 
 ```powershell
 Reset-AclInheritance -Path "C:\temp"
-Resets ACL inheritance for the C:\temp folder and all its contents.
 ```
+
+Resets ACL inheritance for the C:\\temp folder and all its contents.
 
 #### Example 2 (Reset-AclInheritance)
 
 ```powershell
 Reset-AclInheritance -Path "C:\MyFile.txt" -Verbose
-Resets ACL inheritance for a single file with detailed progress output.
 ```
+
+Resets ACL inheritance for a single file with detailed progress output.
 
 #### Example 3 (Reset-AclInheritance)
 
 ```powershell
 Reset-AclInheritance -Path "C:\SecureFolder" -WhatIf
-Shows what would happen if you reset the ACL without actually making changes.
 ```
+
+Shows what would happen if you reset the ACL without actually making changes.
 
 ### Notes (Reset-AclInheritance)
 

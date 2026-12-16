@@ -643,16 +643,37 @@ function Sync-ReferenceDoc {
 
 function Test-ParameterName {
     param([pscustomobject]$Command, [string]$Name)
-    $names = @($Command.Parameters | ForEach-Object { $_.Name; $_.Aliases })
-    if ($Command.Advanced) { $names += @([System.Management.Automation.Cmdlet]::CommonParameters) }
-    if ($Command.ShouldProcess) { $names += 'WhatIf', 'Confirm' }
-    if ($names -contains $Name) { return 'Ok' }
-    $candidates = @($names | Where-Object { $_.StartsWith($Name, [StringComparison]::OrdinalIgnoreCase) })
+    # Each spelling (name or alias) maps to the parameter it binds, so a prefix that matches a
+    # parameter and its own alias is not ambiguous, as PowerShell itself binds it.
+    $spellings = @(foreach ($parameter in $Command.Parameters) {
+            foreach ($spelling in @($parameter.Name) + @($parameter.Aliases)) { [pscustomobject]@{ Spelling = $spelling; Target = $parameter.Name } }
+        })
+    $extra = @()
+    if ($Command.Advanced) { $extra += @([System.Management.Automation.Cmdlet]::CommonParameters) }
+    if ($Command.ShouldProcess) { $extra += 'WhatIf', 'Confirm' }
+    $spellings += @($extra | ForEach-Object { [pscustomobject]@{ Spelling = $_; Target = $_ } })
+    if (@($spellings | Where-Object { $_.Spelling -eq $Name }).Count -gt 0) { return 'Ok' }
+    $candidates = @($spellings | Where-Object { $_.Spelling.StartsWith($Name, [StringComparison]::OrdinalIgnoreCase) } | Select-Object -ExpandProperty Target -Unique)
     switch ($candidates.Count) {
         0 { 'UnknownParameter' }
         1 { 'Ok' }
         default { 'AmbiguousParameter' }
     }
+}
+
+function Get-ExampleProseLine {
+    # Get-Help treats an example's whole first paragraph as code, so a description with no blank
+    # line before it lands in the code. Returns the index of the first line that starts after a
+    # complete statement and reads as prose (a capitalized word followed by another word), or -1.
+    param([AllowEmptyCollection()][string[]]$Code)
+    for ($index = 1; $index -lt $Code.Count; $index++) {
+        $tokens = $null
+        $parseErrors = $null
+        $null = [Parser]::ParseInput(($Code[0..($index - 1)] -join "`n"), [ref]$tokens, [ref]$parseErrors)
+        if (@($parseErrors | Where-Object { $_.IncompleteInput }).Count -gt 0) { continue }
+        if ($Code[$index] -cmatch '^\s*[A-Z][a-z]+[:,]?\s+[A-Za-z]') { return $index }
+    }
+    -1
 }
 
 function Test-ReferenceDocExample {
@@ -662,8 +683,8 @@ function Test-ReferenceDocExample {
     .DESCRIPTION
         Parses the code of each example (never runs it) and checks every call to a command the
         model knows: the documented scripts and functions, their aliases, and the other functions
-        in the same file. Returns UnknownParameter and AmbiguousParameter findings, plus an
-        Unchecked finding for an example that calls no known command.
+        in the same file. Returns UnknownParameter, AmbiguousParameter and ProseInCode findings,
+        plus an Unchecked finding for an example that calls no known command.
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory)][pscustomobject]$Model)
@@ -678,8 +699,10 @@ function Test-ReferenceDocExample {
         $local = @{ $script.Command.Name = $script.Command }
         foreach ($function in $script.FileFunctions) { $local[$function.Name] = $function }
         if ($script.Command.Help) { $items.Add([pscustomobject]@{ Path = $script.Path; Command = $script.Command; Local = $local }) }
-        foreach ($function in $script.Functions) {
-            & $register $function.Name $function
+        foreach ($function in $script.Functions) { & $register $function.Name $function }
+        # Every function with help is checked, not only those rendered on the page: a helper's
+        # examples are still read by Get-Help.
+        foreach ($function in @($script.FileFunctions | Where-Object { $_.Help })) {
             $items.Add([pscustomobject]@{ Path = $script.Path; Command = $function; Local = $local })
         }
     }
@@ -696,7 +719,15 @@ function Test-ReferenceDocExample {
             $number++
             $tokens = $null
             $parseErrors = $null
-            $code = (Split-Example -Text $example).Code -join "`n"
+            $lines = @((Split-Example -Text $example).Code)
+            $prose = Get-ExampleProseLine -Code $lines
+            if ($prose -ge 0) {
+                [pscustomobject]@{
+                    Path = $item.Path; Command = $item.Command.Name; Example = $number; Status = 'ProseInCode'
+                    Message = "$($item.Path): $($item.Command.Name) example $number has prose in its code paragraph ('$($lines[$prose].Trim())'); put a blank line between the command and its description."
+                }
+            }
+            $code = $lines -join "`n"
             $ast = [Parser]::ParseInput($code, [ref]$tokens, [ref]$parseErrors)
             $checked = $false
             foreach ($call in $ast.FindAll({ param($node) $node -is [CommandAst] }, $true)) {

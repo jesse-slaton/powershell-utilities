@@ -44,15 +44,17 @@ Optional path of a STIG Viewer .ckl checklist to create with New-StigCheckList. 
 
 ```powershell
 .\Invoke-PowerStigAudit.ps1 -OutputPath C:\Temp\stig-audit.json
-Audits the local computer and writes the JSON report.
 ```
+
+Audits the local computer and writes the JSON report.
 
 ### Example 2
 
 ```powershell
 .\Invoke-PowerStigAudit.ps1 -OutputPath C:\Temp\stig-audit.json -ChecklistPath C:\Temp\stig-audit.ckl -Verbose
-Also writes a STIG Viewer checklist and prints the STIG version and release.
 ```
+
+Also writes a STIG Viewer checklist and prints the STIG version and release.
 
 ## Notes
 

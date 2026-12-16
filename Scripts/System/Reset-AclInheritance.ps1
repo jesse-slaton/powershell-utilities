@@ -18,14 +18,17 @@ Function Reset-AclInheritance {
 
     .EXAMPLE
     Reset-AclInheritance -Path "C:\temp"
+
     Resets ACL inheritance for the C:\temp folder and all its contents.
 
     .EXAMPLE
     Reset-AclInheritance -Path "C:\MyFile.txt" -Verbose
+
     Resets ACL inheritance for a single file with detailed progress output.
 
     .EXAMPLE
     Reset-AclInheritance -Path "C:\SecureFolder" -WhatIf
+
     Shows what would happen if you reset the ACL without actually making changes.
 
     .NOTES

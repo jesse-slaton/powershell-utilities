@@ -30,22 +30,25 @@ Documented in the help but not declared in the param block.
 
 ```powershell
 Test-JsonFile -Path "C:\config.json"
-Tests if config.json contains valid JSON content.
 ```
+
+Tests if config.json contains valid JSON content.
 
 ### Example 2
 
 ```powershell
 Get-ChildItem "C:\configs\*.json" | Test-JsonFile
-Tests all JSON files in the configs directory using pipeline input.
 ```
+
+Tests all JSON files in the configs directory using pipeline input.
 
 ### Example 3
 
 ```powershell
 Test-JsonFile -Path "C:\data\settings.json" -Verbose
-Tests the file with verbose output showing validation details.
 ```
+
+Tests the file with verbose output showing validation details.
 
 ## Notes
 

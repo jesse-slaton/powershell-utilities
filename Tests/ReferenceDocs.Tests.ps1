@@ -191,12 +191,35 @@ Describe 'Reference drift check' {
 }
 
 Describe 'Example parameter check' {
-    It 'flags unknown parameters, accepts prefixes and aliases, and reports prose-only examples' {
+    It 'flags unknown parameters and prose in code, accepts prefixes and aliases, and checks helper functions' {
         $config = New-FixtureRepo -Name 'examples'
+        # -F matches FilePath and its own FullName alias, one parameter, so it binds; Invoke-Inner
+        # is a helper that is not rendered on the page, but its example is still checked.
+        Set-Content -LiteralPath (Join-Path -Path $config.Root -ChildPath 'Scripts/Tools/Helper.ps1') -Value @'
+<#
+.SYNOPSIS
+    Runs the helper.
+.EXAMPLE
+    ./Helper.ps1 -F app.msi
+#>
+[CmdletBinding()]
+param([Alias('FullName')][string]$FilePath)
+function Invoke-Inner {
+    <#
+    .SYNOPSIS
+        Inner helper.
+    .EXAMPLE
+        Invoke-Inner -Nope 1
+    #>
+    param([int]$Count)
+}
+'@
         $findings = @(Test-ReferenceDocExample -Model (Get-ReferenceDocModel -Config $config) | ForEach-Object { "$($_.Status) $($_.Command) $($_.Example)" })
         $findings | Should -Be @(
+            'ProseInCode Get-Thing.ps1 1'
             'UnknownParameter Get-Thing.ps1 2'
             'Unchecked Get-Thing.ps1 3'
+            'UnknownParameter Invoke-Inner 1'
             'UnknownParameter Convert-Thing 1'
         )
     }
