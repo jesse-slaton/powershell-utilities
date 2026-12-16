@@ -12,7 +12,7 @@ Sets the session that Write-Log uses. There is no background runspace and nothin
 
 With no Path and no Directory, the log is written to \`&lt;logs folder&gt;/&lt;Source&gt;.log\`, where the logs folder is the machine SUPPORT\_LOGS\_PATH variable, else the user's temp folder (the machine TEMP when running as SYSTEM), as Resolve-SupportPath decides. With a Directory, the log is written to \`&lt;Directory&gt;/Logs/&lt;Source&gt;.log\`. The folder is created when it does not exist. The file is written as plain ASCII, one entry per line, and rotates to \`&lt;path&gt;.1\` when it reaches MaxBytes, keeping one backup.
 
-A log that cannot be written warns once and never stops the caller.
+A log that cannot be written warns once and never stops the caller. When no logs folder can be found at all (no machine variable and no temp folder), the session warns once and writes to the PowerShell streams only; its Path is then empty.
 
 ## Syntax
 
