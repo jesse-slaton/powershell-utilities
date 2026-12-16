@@ -2,6 +2,7 @@ Set-StrictMode -Version 3.0
 BeforeAll {
     Import-Module "$PSScriptRoot/../TestHelpers.psm1" -Force
     Register-CommandStub -Name Get-ADComputer -Parameter Filter, Properties
+    Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/SupportPath/SupportPath.psd1') -Force
     $script:ScriptPath = Resolve-ScriptUnderTest -Name $PSCommandPath
     . (Get-ScriptFunctionDefinition -Path $script:ScriptPath)
 
@@ -16,6 +17,7 @@ BeforeAll {
 
 AfterAll {
     Remove-CommandStub -Name Get-ADComputer
+    Remove-Module -Name SupportPath -Force -ErrorAction SilentlyContinue # nothing to remove when the import failed
 }
 
 Describe 'Get-AllWorkstationsOUs' {
@@ -100,5 +102,56 @@ Describe 'Get-AllWorkstationsOUs' {
         Get-AllWorkstationsOUs -OutputPath $csv
 
         @(Import-Csv -Path $csv) | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Get-AllWorkstationsOUs output folder' {
+    BeforeEach {
+        Mock Get-ADComputer {
+            [pscustomobject]@{ Name = 'PC01'; OperatingSystem = 'Windows 10 Pro'; DistinguishedName = 'CN=PC01,OU=Workstations,DC=corp,DC=contoso' }
+        }
+        Mock Export-Csv { }
+        Mock Test-SystemIdentity -ModuleName SupportPath { $false }
+        $script:Temp = Join-Path -Path $TestDrive -ChildPath 'user-temp'
+        Mock Read-EnvironmentVariable -ModuleName SupportPath (New-SupportPathEnvironmentMock -Temp $script:Temp)
+    }
+
+    It 'writes workstationOUs.csv to the machine SUPPORT_PATH when -OutputPath is omitted' {
+        $machine = Join-Path -Path $TestDrive -ChildPath 'machine-support'
+        Mock Read-EnvironmentVariable -ModuleName SupportPath (New-SupportPathEnvironmentMock -Temp $script:Temp -SupportPath $machine)
+        $expected = Join-Path -Path $machine -ChildPath 'workstationOUs.csv'
+
+        Get-AllWorkstationsOUs
+
+        Should -Invoke Export-Csv -Times 1 -Exactly -ParameterFilter { $Path -eq $expected }
+    }
+
+    It 'falls back to the user TEMP when no variable is set' {
+        $expected = Join-Path -Path $script:Temp -ChildPath 'workstationOUs.csv'
+
+        Get-AllWorkstationsOUs
+
+        Should -Invoke Export-Csv -Times 1 -Exactly -ParameterFilter { $Path -eq $expected }
+    }
+
+    It 'falls back to the machine TEMP under SYSTEM' {
+        $machineTemp = Join-Path -Path $TestDrive -ChildPath 'machine-temp'
+        Mock Read-EnvironmentVariable -ModuleName SupportPath (New-SupportPathEnvironmentMock -Temp $script:Temp -MachineTemp $machineTemp)
+        Mock Test-SystemIdentity -ModuleName SupportPath { $true }
+        $expected = Join-Path -Path $machineTemp -ChildPath 'workstationOUs.csv'
+
+        Get-AllWorkstationsOUs
+
+        Should -Invoke Export-Csv -Times 1 -Exactly -ParameterFilter { $Path -eq $expected }
+    }
+
+    It 'uses -OutputPath as given, ahead of the machine variable' {
+        $machine = Join-Path -Path $TestDrive -ChildPath 'machine-support'
+        Mock Read-EnvironmentVariable -ModuleName SupportPath (New-SupportPathEnvironmentMock -Temp $script:Temp -SupportPath $machine)
+        $given = Join-Path -Path $TestDrive -ChildPath 'given.csv'
+
+        Get-AllWorkstationsOUs -OutputPath $given
+
+        Should -Invoke Export-Csv -Times 1 -Exactly -ParameterFilter { $Path -eq $given }
     }
 }

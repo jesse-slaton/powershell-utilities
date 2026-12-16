@@ -48,7 +48,7 @@ Machine for the machine-wide list (elevated), or User for the current user's lis
 
 ### -OutputPath
 
-Path of the JSON result. It must end in .json. The HTML report is written beside it with the same base name and the .html extension. Defaults to a generated baseline-audit-&lt;computer&gt;-&lt;benchmark&gt;-&lt;timestamp&gt;.json in the current folder. The parent folder must already exist.
+Path of the JSON result. It must end in .json. The HTML report is written beside it with the same base name and the .html extension. When blank, a generated baseline-audit-&lt;computer&gt;-&lt;benchmark&gt;-&lt;timestamp&gt;.json is written to the machine SUPPORT\_PATH folder, else the user's temp folder (the machine TEMP when running as SYSTEM). The parent folder must already exist.
 
 - Type: `string`
 - Mandatory: No
@@ -82,7 +82,7 @@ Runs a CIS machine audit in an elevated session and writes C:\\Audit\\cis.json a
 .\Invoke-HardeningKittyAudit.ps1 -Benchmark Microsoft -Scope User
 ```
 
-Audits the current user's settings against the Microsoft baseline as a normal user, with the result files in the current folder.
+Audits the current user's settings against the Microsoft baseline as a normal user, with the result files in the machine SUPPORT\_PATH folder, or the temp folder when that is not set.
 
 ### Example 3
 

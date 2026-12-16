@@ -35,8 +35,10 @@
 
 .PARAMETER OutputPath
     Path of the JSON result. It must end in .json. The HTML report is written beside it with the
-    same base name and the .html extension. Defaults to a generated baseline-audit-<computer>-<benchmark>-<timestamp>.json
-    in the current folder. The parent folder must already exist.
+    same base name and the .html extension. When blank, a generated
+    baseline-audit-<computer>-<benchmark>-<timestamp>.json is written to the machine SUPPORT_PATH
+    folder, else the user's temp folder (the machine TEMP when running as SYSTEM). The parent
+    folder must already exist.
 
 .PARAMETER HardeningKittyModulePath
     Optional path to the installed HardeningKitty 0.9.4 manifest or module folder. Use it when the
@@ -52,7 +54,7 @@
     .\Invoke-HardeningKittyAudit.ps1 -Benchmark Microsoft -Scope User
 
     Audits the current user's settings against the Microsoft baseline as a normal user, with the
-    result files in the current folder.
+    result files in the machine SUPPORT_PATH folder, or the temp folder when that is not set.
 
 .EXAMPLE
     Import-Module .\Modules\BaselineAudit\BaselineAudit.psd1
@@ -101,6 +103,7 @@ param(
 Set-StrictMode -Version 3.0
 
 Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/BaselineAudit/BaselineAudit.psd1') -ErrorAction Stop
+Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/SupportPath/SupportPath.psd1') -ErrorAction Stop
 
 function Test-BaselineAuditWindowsHost {
     [CmdletBinding()]
@@ -395,7 +398,8 @@ function ConvertFrom-HardeningKittyReport {
         [string]$FindingListPath,
 
         [Parameter(Mandatory)]
-        [string]$ReportPath,
+        [Alias('ReportPath')]
+        [string]$Path,
 
         [Parameter(Mandatory)]
         [string]$Benchmark,
@@ -404,12 +408,12 @@ function ConvertFrom-HardeningKittyReport {
         [string]$BenchmarkVersion
     )
 
-    if (-not (Test-Path -LiteralPath $ReportPath -PathType Leaf)) {
-        throw "HardeningKitty wrote no report file at '$ReportPath'. The audit did not complete; check the HardeningKitty messages above."
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        throw "HardeningKitty wrote no report file at '$Path'. The audit did not complete; check the HardeningKitty messages above."
     }
 
     $listRows = @(Import-Csv -LiteralPath $FindingListPath -ErrorAction Stop)
-    $reportRows = @(Import-Csv -LiteralPath $ReportPath -ErrorAction Stop)
+    $reportRows = @(Import-Csv -LiteralPath $Path -ErrorAction Stop)
 
     $reportIndex = @{}
     foreach ($reportRow in $reportRows) {
@@ -548,7 +552,7 @@ function Invoke-BaselineAuditCommand {
     )
 
     $resolvedOutputPath = if ([string]::IsNullOrWhiteSpace($OutputPath)) {
-        Join-Path -Path (Get-Location -PSProvider FileSystem).ProviderPath -ChildPath ('baseline-audit-{0}-{1}-{2}.json' -f [Environment]::MachineName, $Benchmark, [datetime]::UtcNow.ToString('yyyyMMdd-HHmmss', [System.Globalization.CultureInfo]::InvariantCulture))
+        [System.IO.Path]::Combine((Resolve-SupportPath -Kind Support), ('baseline-audit-{0}-{1}-{2}.json' -f [Environment]::MachineName, $Benchmark, [datetime]::UtcNow.ToString('yyyyMMdd-HHmmss', [System.Globalization.CultureInfo]::InvariantCulture)))
     } else {
         $OutputPath
     }
@@ -616,7 +620,7 @@ function Invoke-HardeningKittyAuditRun {
     try {
         $null = Invoke-HardeningKitty -Mode Audit -FileFindingList $listPath -Report -ReportFile $reportPath -SkipMachineInformation -SkipUserInformation
         $finishedUtc = [datetime]::UtcNow
-        $rows = @(ConvertFrom-HardeningKittyReport -FindingListPath $listPath -ReportPath $reportPath -Benchmark $list.Benchmark -BenchmarkVersion $list.BenchmarkVersion)
+        $rows = @(ConvertFrom-HardeningKittyReport -FindingListPath $listPath -Path $reportPath -Benchmark $list.Benchmark -BenchmarkVersion $list.BenchmarkVersion)
     } finally {
         if (Test-Path -LiteralPath $reportPath -PathType Leaf) {
             # HardeningKitty's report is a temporary file; a failure to delete it is not an audit failure.
