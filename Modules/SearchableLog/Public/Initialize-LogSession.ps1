@@ -93,7 +93,7 @@ function Initialize-LogSession {
         $logPath = $Path
     } else {
         $logDirectory = if ($Directory) {
-            Join-Path -Path $Directory -ChildPath 'Logs'
+            [System.IO.Path]::Combine($Directory, 'Logs')
         } else {
             # No logs folder at all (no machine variable and no TEMP) must not stop the caller:
             # the session then writes to its PowerShell streams only.
@@ -105,7 +105,9 @@ function Initialize-LogSession {
             }
         }
         if ($logDirectory) {
-            $logPath = Join-Path -Path $logDirectory -ChildPath ('{0}.log' -f $Source)
+            # Combine, not Join-Path: Join-Path fails on a drive that does not exist (a removed
+            # D:), and that folder must reach the create-and-warn path below instead.
+            $logPath = [System.IO.Path]::Combine($logDirectory, ('{0}.log' -f $Source))
         }
     }
 

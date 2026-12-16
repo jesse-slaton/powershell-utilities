@@ -206,6 +206,18 @@ Describe 'Initialize-LogSession default folder' {
         "$($logged | Where-Object { $_ -is [System.Management.Automation.InformationRecord] })" | Should -BeLike '*still here*'
     }
 
+    It 'warns once, without throwing, when the machine logs folder is on a drive that does not exist' {
+        $missing = 'NoSuchDrive:\Logs'
+        Mock Read-EnvironmentVariable -ModuleName SupportPath (New-SupportPathEnvironmentMock -Temp $script:Temp -SupportLogsPath $missing)
+        $output = @(Initialize-LogSession -Source 'Get-Probe' -ErrorAction Stop 3>&1)
+        $warnings = @($output | Where-Object { $_ -is [System.Management.Automation.WarningRecord] })
+        $session = @($output | Where-Object { $_ -isnot [System.Management.Automation.WarningRecord] })[0]
+
+        $warnings | Should -HaveCount 1
+        $warnings[0].Message | Should -BeLike '*NoSuchDrive*'
+        $session.Path | Should -BeLike 'NoSuchDrive:\Logs*Get-Probe.log'
+    }
+
     It 'lets -Path win over the machine variable' {
         $explicit = Join-Path -Path $script:Temp -ChildPath 'explicit.log'
         Mock Read-EnvironmentVariable -ModuleName SupportPath (New-SupportPathEnvironmentMock -Temp $script:Temp -SupportLogsPath (Join-Path -Path $TestDrive -ChildPath 'machine-logs'))
