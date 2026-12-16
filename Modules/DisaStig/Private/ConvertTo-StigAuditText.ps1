@@ -109,7 +109,7 @@ function Get-StigConfigurationText {
         Builds a StigAuditConfiguration configuration for node localhost that imports PowerSTIG and
         declares the composite resource of the target with OsVersion, OsRole for a server, StigVersion
         and, when both are given, DomainName and ForestName. Single quotes in the domain and forest names
-        are doubled.
+        are doubled. A SkipRule line is added only when SkipRule has IDs, so the default text is unchanged.
 
     .PARAMETER Target
         Target from Resolve-StigAuditTarget.
@@ -126,6 +126,10 @@ function Get-StigConfigurationText {
     .PARAMETER ForestName
         Forest name to pass to PowerSTIG. Empty by default.
 
+    .PARAMETER SkipRule
+        Rule IDs for PowerSTIG to skip. Empty by default. Throws when an ID does not match V-<digits>
+        with an optional .<letter> suffix, so no other text reaches the configuration.
+
     .EXAMPLE
         Get-StigConfigurationText -Target $target -StigVersion '2.3'
 
@@ -139,12 +143,19 @@ function Get-StigConfigurationText {
     .NOTES
         Private to DisaStig; Invoke-StigMofCompile is the only caller. Returns text only.
     #>
-    param($Target, [string]$StigVersion, [string]$PowerStigVersion = '4.30.0', [string]$DomainName = '', [string]$ForestName = '')
+    param($Target, [string]$StigVersion, [string]$PowerStigVersion = '4.30.0', [string]$DomainName = '', [string]$ForestName = '', [string[]]$SkipRule = @())
+    $skipLine = ''
+    if ($SkipRule -and $SkipRule.Count -gt 0) {
+        foreach ($id in $SkipRule) {
+            if ($id -cnotmatch '^V-\d+(\.[a-z])?$') { throw "SkipRule ID '$id' is not a rule ID such as V-253291." }
+        }
+        $skipLine = "            SkipRule = @('{0}')`n" -f ($SkipRule -join "', '")
+    }
     $osRoleLine = ''
     if ($Target.Technology -eq 'WindowsServer') { $osRoleLine = "            OsRole = '$($Target.OsRole)'`n" }
     $domainLines = ''
     if ($DomainName -and $ForestName) {
         $domainLines = "            DomainName = '{0}'`n            ForestName = '{1}'`n" -f ($DomainName -replace "'", "''"), ($ForestName -replace "'", "''")
     }
-    return "configuration StigAuditConfiguration`n{`n    Import-DscResource -ModuleName PowerSTIG -ModuleVersion $PowerStigVersion`n    Node localhost`n    {`n        $($Target.Technology) Baseline`n        {`n            OsVersion = '$($Target.OsVersion)'`n$osRoleLine            StigVersion = '$StigVersion'`n$domainLines        }`n    }`n}`n"
+    return "configuration StigAuditConfiguration`n{`n    Import-DscResource -ModuleName PowerSTIG -ModuleVersion $PowerStigVersion`n    Node localhost`n    {`n        $($Target.Technology) Baseline`n        {`n            OsVersion = '$($Target.OsVersion)'`n$osRoleLine            StigVersion = '$StigVersion'`n$domainLines$skipLine        }`n    }`n}`n"
 }

@@ -43,6 +43,10 @@ function Invoke-StigMofCompile {
     .PARAMETER ForestName
         Forest name to pass to PowerSTIG. Empty by default.
 
+    .PARAMETER SkipRule
+        Rule IDs for PowerSTIG to skip, such as 'V-253291'. Empty by default, which compiles the whole
+        baseline. Each ID must match V-<digits> with an optional .<letter> suffix.
+
     .EXAMPLE
         $compile = Invoke-StigMofCompile -Target $target -StigVersion '2.3'
 
@@ -53,17 +57,22 @@ function Invoke-StigMofCompile {
 
         Compiles the MOF with the domain and forest names.
 
+    .EXAMPLE
+        Invoke-StigMofCompile -Target $target -StigVersion $stigVersion -SkipRule 'V-253260', 'V-253261'
+
+        Compiles the MOF with the two rules turned into PowerSTIG skip resources.
+
     .NOTES
         Part of the DisaStig module. Needs PowerSTIG 4.30.0 and its required modules. Writes only under
         $env:TEMP.
     #>
-    param($Target, [string]$StigVersion, [string]$DomainName = '', [string]$ForestName = '')
+    param($Target, [string]$StigVersion, [string]$DomainName = '', [string]$ForestName = '', [string[]]$SkipRule = @())
     $tempDirectory = Join-Path -Path $env:TEMP -ChildPath ('StigAudit-' + [guid]::NewGuid().ToString('N'))
     $configFile = Join-Path -Path $tempDirectory -ChildPath 'StigAuditConfiguration.ps1'
     $utf8NoBom = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false
     try {
         $null = New-Item -ItemType Directory -Path $tempDirectory -Force -ErrorAction Stop
-        [System.IO.File]::WriteAllText($configFile, (Get-StigConfigurationText -Target $Target -StigVersion $StigVersion -DomainName $DomainName -ForestName $ForestName), $utf8NoBom)
+        [System.IO.File]::WriteAllText($configFile, (Get-StigConfigurationText -Target $Target -StigVersion $StigVersion -DomainName $DomainName -ForestName $ForestName -SkipRule $SkipRule), $utf8NoBom)
         . $configFile
         $null = StigAuditConfiguration -OutputPath $tempDirectory
         $mofPath = Join-Path -Path $tempDirectory -ChildPath 'localhost.mof'

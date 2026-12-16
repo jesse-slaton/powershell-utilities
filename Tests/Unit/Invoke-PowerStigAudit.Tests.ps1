@@ -967,6 +967,14 @@ Describe 'Get-StigConfigurationText' {
             $text + $serverText | Should -Not -Match 'Start-DscConfiguration'
         }
     }
+    It 'adds SkipRule only when IDs are given and refuses an ID that is not a rule ID' {
+        InModuleScope DisaStig {
+            $client = [pscustomobject]@{ Technology = 'WindowsClient'; OsVersion = '11'; OsRole = '' }
+            Get-StigConfigurationText -Target $client -StigVersion '2.7' | Should -Not -Match 'SkipRule'
+            Get-StigConfigurationText -Target $client -StigVersion '2.7' -SkipRule 'V-1', 'V-2.a' | Should -Match "SkipRule = @\('V-1', 'V-2\.a'\)"
+            { Get-StigConfigurationText -Target $client -StigVersion '2.7' -SkipRule "V-1'); Remove-Item x; ('" } | Should -Throw '*not a rule ID*'
+        }
+    }
 }
 
 Describe 'Invoke-StigMofCompile' {
