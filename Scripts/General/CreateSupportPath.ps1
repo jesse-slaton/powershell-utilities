@@ -193,8 +193,15 @@ function Enable-FolderCompression {
         [string]$Path
     )
 
+    # Win32_Directory.Name has no trailing separator except on a drive root such as D:\, so a
+    # path such as D:\SupportLogs\ would match no instance. Trim it, then put the root back.
+    $name = $Path.TrimEnd('\', '/')
+    if ($name -match '^[A-Za-z]:$') {
+        $name += '\'
+    }
+
     # WQL string escaping: double each backslash, then escape each single quote.
-    $escaped = $Path.Replace('\', '\\').Replace("'", "\'")
+    $escaped = $name.Replace('\', '\\').Replace("'", "\'")
     $query = "Select * from Win32_Directory WHERE Name = '$escaped'"
 
     $directory = Get-CimInstance -Query $query -Namespace root/CIMV2 -ErrorAction Stop

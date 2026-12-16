@@ -181,6 +181,21 @@ Describe 'Enable-FolderCompression' {
         }
     }
 
+    It 'queries <Expected> for <Given>, trimming a trailing separator but keeping a drive root' -ForEach @(
+        @{ Given = 'D:\SupportLogs\'; Expected = 'D:\\SupportLogs' }
+        @{ Given = 'D:\SupportLogs\\'; Expected = 'D:\\SupportLogs' }
+        @{ Given = 'D:\SupportLogs/'; Expected = 'D:\\SupportLogs' }
+        @{ Given = 'D:\'; Expected = 'D:\\' }
+    ) {
+        Enable-FolderCompression -Path $Given
+        Should -Invoke Get-CimInstance -Times 1 -Exactly -ParameterFilter {
+            $Query -eq "Select * from Win32_Directory WHERE Name = '$Expected'"
+        }
+        Should -Invoke Invoke-CimMethod -Times 1 -Exactly -ParameterFilter {
+            $Query -eq "Select * from Win32_Directory WHERE Name = '$Expected'"
+        }
+    }
+
     It 'does nothing when the folder is already compressed' {
         Mock Get-CimInstance { [pscustomobject]@{ Compressed = $true } }
         Enable-FolderCompression -Path 'C:\Support\Logs'
