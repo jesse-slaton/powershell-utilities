@@ -81,7 +81,7 @@
                 './Tests/Unit/SearchableLog.Tests.ps1'
                 './Tests/Unit/SecurityPosture.Tests.ps1'
                 './Tests/Unit/Set-DisaStigSettings.Tests.ps1'
-                './Tests/Unit/Set-ProperCase.Tests.ps1'
+                './Tests/Unit/ConvertTo-TextCase.Tests.ps1'
                 './Tests/Unit/StorageHealth.Tests.ps1'
                 './Tests/Unit/Test-Command.Tests.ps1'
                 './Tests/Unit/Test-JsonFile.Tests.ps1'

@@ -1,0 +1,122 @@
+Set-StrictMode -Version 3.0
+BeforeAll {
+    Import-Module "$PSScriptRoot/../TestHelpers.psm1" -Force
+    $script:ScriptPath = Resolve-ScriptUnderTest -Name $PSCommandPath
+    . (Get-ScriptFunctionDefinition -Path $script:ScriptPath)
+}
+
+Describe 'ConvertTo-TextCase' {
+    It 'converts <Case> case from mixed input' -ForEach @(
+        @{ Case = 'Proper'; Text = 'JOHN smith-JONES'; Expected = 'John Smith-Jones' }
+        @{ Case = 'Title'; Text = 'hello world'; Expected = 'Hello World' }
+        @{ Case = 'Upper'; Text = 'Hello_World fooBar'; Expected = 'HELLO_WORLD FOOBAR' }
+        @{ Case = 'Lower'; Text = 'Hello_World HTTPServer'; Expected = 'hello_world httpserver' }
+        @{ Case = 'Sentence'; Text = 'hELLO there. how ARE you? fine! ok'; Expected = 'Hello there. How are you? Fine! Ok' }
+        @{ Case = 'Camel'; Text = 'first name-last_name'; Expected = 'firstNameLastName' }
+        @{ Case = 'Camel'; Text = 'HTTPServer'; Expected = 'httpServer' }
+        @{ Case = 'Camel'; Text = 'alreadyCamelCase'; Expected = 'alreadyCamelCase' }
+        @{ Case = 'Pascal'; Text = 'first name-last_name'; Expected = 'FirstNameLastName' }
+        @{ Case = 'Pascal'; Text = 'parseHTTPResponse'; Expected = 'ParseHttpResponse' }
+        @{ Case = 'Snake'; Text = 'Hello World-foo bar'; Expected = 'hello_world_foo_bar' }
+        @{ Case = 'Snake'; Text = 'HTTPServer'; Expected = 'http_server' }
+        @{ Case = 'Snake'; Text = 'myBase64Value'; Expected = 'my_base64_value' }
+        @{ Case = 'Kebab'; Text = 'Hello_World foo'; Expected = 'hello-world-foo' }
+        @{ Case = 'Kebab'; Text = 'parseHTTPResponse'; Expected = 'parse-http-response' }
+    ) {
+        ConvertTo-TextCase -InputObject $Text -Case $Case | Should -BeExactly $Expected
+    }
+
+    It 'defaults to Proper' {
+        ConvertTo-TextCase -InputObject 'JOHN SMITH' | Should -BeExactly 'John Smith'
+    }
+
+    It 'takes the text and case positionally' {
+        ConvertTo-TextCase -InputObject 'hello world' -Case Snake | Should -BeExactly 'hello_world'
+    }
+
+    It 'converts each piped value' {
+        $result = @('first one', 'SECOND_ONE', 'thirdOne' | ConvertTo-TextCase -Case Kebab)
+        $result | Should -HaveCount 3
+        $result | Should -BeExactly @('first-one', 'second-one', 'third-one')
+    }
+
+    It 'returns a string and an empty string for an empty string' {
+        ConvertTo-TextCase -InputObject 'abc' | Should -BeOfType [string]
+        ConvertTo-TextCase -InputObject '' -Case Camel | Should -BeExactly ''
+    }
+
+    It 'converts non-string input by its string form' {
+        ConvertTo-TextCase -InputObject 42 -Case Snake | Should -BeExactly '42'
+    }
+
+    It 'does not change the variable it was given' {
+        $original = 'JOHN SMITH'
+        $null = ConvertTo-TextCase -InputObject $original -Case Lower
+        $original | Should -BeExactly 'JOHN SMITH'
+    }
+
+    It 'uses the casing rules of -Culture' {
+        ConvertTo-TextCase -InputObject 'i' -Case Upper -Culture 'tr-TR' | Should -BeExactly ([string][char]0x0130)
+        ConvertTo-TextCase -InputObject 'i' -Case Upper -Culture 'en-US' | Should -BeExactly 'I'
+    }
+
+    It 'rejects an unknown case and a null input' {
+        { ConvertTo-TextCase -InputObject 'a' -Case Bogus } | Should -Throw
+        { ConvertTo-TextCase -InputObject $null } | Should -Throw -ExceptionType ([System.Management.Automation.ParameterBindingException])
+    }
+
+    It 'does not load the Microsoft.VisualBasic assembly' {
+        (Get-Item -Path Function:\ConvertTo-TextCase).ScriptBlock.ToString() | Should -Not -Match 'VisualBasic'
+    }
+}
+
+Describe 'Set-ProperCase' {
+    It 'converts to proper case' -ForEach @(
+        @{ Text = 'JOHN SMITH'; Expected = 'John Smith' }
+        @{ Text = 'hello world'; Expected = 'Hello World' }
+        @{ Text = 'mIxEd cAsE wOrDs'; Expected = 'Mixed Case Words' }
+        @{ Text = 'route 66 east'; Expected = 'Route 66 East' }
+    ) {
+        Set-ProperCase -InputString $Text | Should -BeExactly $Expected
+    }
+
+    It 'takes the text positionally' {
+        Set-ProperCase 'JOHN SMITH' | Should -BeExactly 'John Smith'
+    }
+
+    It 'converts each piped value' {
+        $result = @('first one', 'SECOND ONE' | Set-ProperCase)
+        $result | Should -BeExactly @('First One', 'Second One')
+    }
+
+    It 'has a mandatory InputString that accepts pipeline input' {
+        $attribute = (Get-Command -Name Set-ProperCase).Parameters['InputString'].Attributes |
+            Where-Object { $_ -is [System.Management.Automation.ParameterAttribute] }
+        $attribute.Mandatory | Should -BeTrue
+        $attribute.ValueFromPipeline | Should -BeTrue
+    }
+
+    It 'rejects a null InputString' {
+        { Set-ProperCase -InputString $null } | Should -Throw -ExceptionType ([System.Management.Automation.ParameterBindingException])
+    }
+
+    It 'is a thin wrapper that calls ConvertTo-TextCase -Case Proper' {
+        $ast = (Get-Item -Path Function:\Set-ProperCase).ScriptBlock.Ast
+        $calls = @($ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true))
+        $calls | Should -HaveCount 1
+        "$($calls[0])" | Should -BeExactly 'ConvertTo-TextCase -InputObject $InputString -Case Proper'
+    }
+}
+
+Describe 'ConvertTo-TextCase.ps1' {
+    BeforeAll {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
+        $script:Top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
+        $script:Functions = @($ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.FunctionDefinitionAst] }).Name
+    }
+
+    It 'only defines ConvertTo-TextCase and Set-ProperCase and runs nothing else' {
+        $script:Top | Should -BeNullOrEmpty
+        $script:Functions | Should -BeExactly @('ConvertTo-TextCase', 'Set-ProperCase')
+    }
+}

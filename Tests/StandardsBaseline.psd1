@@ -383,6 +383,12 @@
         'MissingRequires' = 1
         'MissingStrictMode' = 1
     }
+    'Scripts/General/ConvertTo-TextCase.ps1' = @{
+        'MissingParamBlock' = 1
+        'MissingRequires' = 1
+        'MissingStrictMode' = 1
+        'PSUseShouldProcessForStateChangingFunctions' = 1
+    }
     'Scripts/General/Restart-DLO.ps1' = @{
         'KeywordCase' = 3
         'LocalCasing' = 1
@@ -393,14 +399,6 @@
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
-    }
-    'Scripts/General/Set-ProperCase.ps1' = @{
-        'KeywordCase' = 1
-        'LocalCasing' = 1
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-        'PSUseShouldProcessForStateChangingFunctions' = 1
     }
     'Scripts/General/Test-VPNConnection.ps1' = @{
         'KeywordCase' = 35
