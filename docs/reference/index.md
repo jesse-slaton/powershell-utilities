@@ -15,7 +15,7 @@ One page per script and per exported module function, generated from the comment
 | [Test-Threatpulse](scripts/Development/Test-Threatpulse.md) | Development | Tests whether web traffic is going through the Symantec (Broadcom) WSS/ThreatPulse proxy. |
 | [Get-WiredLANProfile](scripts/FileSystem/Get-WiredLANProfile.md) | FileSystem | Outputs the 802.1X settings of the first wired LAN profile and the dot3svc status. |
 | [Read-XmlFile](scripts/FileSystem/Read-XmlFile.md) | FileSystem | Defines the Read-XmlFile function, which loads a file as an \[xml\] document. |
-| [Test-JsonFile](scripts/FileSystem/Test-JsonFile.md) | FileSystem | Tests whether a file contains valid JSON content. |
+| [Test-JsonFile](scripts/FileSystem/Test-JsonFile.md) | FileSystem | Defines Test-JsonFile, a function that tests whether a file contains valid JSON content. |
 | [Test-XmlFile](scripts/FileSystem/Test-XmlFile.md) | FileSystem | Defines Test-XmlFile. |
 | [CreateSupportPath](scripts/General/CreateSupportPath.md) | General | This PowerShell script creates a Logs directory under the Support directory and compresses it if it doesn't exist. |
 | [DSQuery Shortcut](scripts/General/DSQuery-Shortcut.md) | General | Creates "Manage Distribution Lists" shortcuts that open the Active Directory Find dialog. |
