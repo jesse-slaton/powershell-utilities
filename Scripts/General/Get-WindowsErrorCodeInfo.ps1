@@ -24,6 +24,8 @@
 .NOTES
     Needs network access to gist.githubusercontent.com unless -LocalJSONFilePath is
     used. Works in Windows PowerShell 5.1 and PowerShell 7. No admin rights needed.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/General/Get-WindowsErrorCodeInfo/
 #>
 
 # The comment-based help above describes this script, not the function below.
@@ -63,6 +65,8 @@ Function Get-WindowsErrorCodeInfo {
 
     Reads .\ErrorCodes.json from the current folder and returns any entries whose
     exitCode is 1603.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/General/Get-WindowsErrorCodeInfo/
 #>
     [cmdletbinding()]
     Param(

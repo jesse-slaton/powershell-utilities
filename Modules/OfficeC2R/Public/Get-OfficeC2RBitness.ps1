@@ -30,6 +30,8 @@ function Get-OfficeC2RBitness {
         None. Windows only. Reads HKLM without administrator rights. Only Click-to-Run
         installations are detected; MSI-based Office is reported as not found. Part of the
         OfficeC2R module.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/OfficeC2R/Get-OfficeC2RBitness/
     #>
     [CmdletBinding()]
     [Alias('Get-OfficeClickToRunBitness')]

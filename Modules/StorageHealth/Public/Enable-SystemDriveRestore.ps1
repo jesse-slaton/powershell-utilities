@@ -34,6 +34,8 @@ function Enable-SystemDriveRestore {
         PowerShell: vssadmin.exe is not visible to a 32-bit process on 64-bit Windows, so from
         32-bit PowerShell this throws before changing anything. Part of the StorageHealth
         module.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/StorageHealth/Enable-SystemDriveRestore/
     #>
     [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Medium')]
     [OutputType([string])]

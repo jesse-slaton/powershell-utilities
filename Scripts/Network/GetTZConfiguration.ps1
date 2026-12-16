@@ -24,6 +24,8 @@
     That error stops only that statement, so the script continues: the matching field
     is empty and the line is still written. Works in PowerShell 7.
     EnableTimeZoneUpdate.ps1 and EnableNTPClient.ps1 change the settings it checks.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Network/GetTZConfiguration/
 #>
 
 #Requires -Version 7.0

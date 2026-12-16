@@ -65,6 +65,8 @@ function Get-OfficeC2RVersion {
         registry reader, Get-OfficeC2RConfigurationValue, instead of the inlined one. A fix to
         the lookup in either repository needs a manual port to the other. The request has a 30
         second timeout.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/OfficeC2R/Get-OfficeC2RVersion/
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

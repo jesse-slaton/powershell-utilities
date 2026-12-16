@@ -34,6 +34,8 @@
     Requires administrator rights. The argument must be only the uninstaller path,
     optionally followed by ' /modify'; any quotes or other arguments in it become part of
     the path passed to Start-Process.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Application/RemoveTableauDesktop/
 #>
 
 [CmdletBinding(SupportsShouldProcess)]

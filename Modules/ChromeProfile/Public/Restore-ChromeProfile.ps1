@@ -47,6 +47,8 @@ function Restore-ChromeProfile {
         come back as ordinary, non-hidden items), and folder names with '[' or ']' are used
         literally. A -Path or -ProfilePath on a provider other than the file system (Variable:\,
         HKCU:\) is an error and writes nothing. Part of the ChromeProfile module.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/ChromeProfile/Restore-ChromeProfile/
     #>
     [CmdletBinding()]
     [OutputType([System.IO.DirectoryInfo])]

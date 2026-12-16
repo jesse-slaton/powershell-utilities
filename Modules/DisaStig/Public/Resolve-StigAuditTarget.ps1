@@ -62,6 +62,8 @@ function Resolve-StigAuditTarget {
 
     .NOTES
         Part of the DisaStig module. Reads nothing; maps the values it is given.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/DisaStig/Resolve-StigAuditTarget/
     #>
     param([string]$Caption, [string]$Version, [int]$BuildNumber, [int]$ProductType, [int]$DomainRole, [int]$OperatingSystemSKU = 0)
     $unsupported = "PowerSTIG 4.30.0 has no STIG for $Caption (version $Version, build $BuildNumber). Supported: Windows 10, Windows 11, Windows Server 2016, Windows Server 2019, Windows Server 2022, Windows Server 2025."

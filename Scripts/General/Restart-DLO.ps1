@@ -34,6 +34,8 @@
     exist).
     Deletes user settings, so run it as the user whose DLO profile should be reset.
     Uses the CIM cmdlets; requires PowerShell 7.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/General/Restart-DLO/
 #>
 
 [CmdletBinding(SupportsShouldProcess)]

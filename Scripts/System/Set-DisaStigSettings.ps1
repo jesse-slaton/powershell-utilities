@@ -58,6 +58,8 @@
 
     Not standalone: the script imports this repository's DisaStig module from
     ../../Modules/DisaStig relative to the script, so copy that folder with it.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/Set-DisaStigSettings/
 #>
 [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
 param(

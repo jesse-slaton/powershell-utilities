@@ -36,6 +36,8 @@ function Get-StigPowerStigModuleBase {
 
     .NOTES
         Part of the DisaStig module. Reads only.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/DisaStig/Get-StigPowerStigModuleBase/
     #>
     $moduleRoot = Join-Path -Path $env:ProgramFiles -ChildPath 'WindowsPowerShell\Modules'
     $module = @(Get-Module -ListAvailable -Name PowerSTIG | Where-Object { $_.Version -eq [version]'4.30.0' -and (Test-StigModuleBaseUnderRoot -ModuleBase $_.ModuleBase -Root $moduleRoot) }) | Select-Object -First 1

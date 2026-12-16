@@ -37,6 +37,8 @@ function Restore-ChromeBookmark {
     .NOTES
         Run as the user whose bookmarks are restored, with Chrome closed (Chrome rewrites the
         file on exit). No admin rights needed. Part of the ChromeProfile module.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/ChromeProfile/Restore-ChromeBookmark/
     #>
     [CmdletBinding()]
     [Alias('Restore-ChromeBookmarks')]

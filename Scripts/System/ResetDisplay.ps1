@@ -20,6 +20,8 @@
     Requires administrator rights (Disable-PnpDevice and Enable-PnpDevice) and the
     PnpDevice module that ships with Windows 8 / Server 2012 and later. Changes device
     state.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/ResetDisplay/
 #>
 
 [CmdletBinding(SupportsShouldProcess)]

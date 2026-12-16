@@ -25,6 +25,8 @@
 
 .NOTES
     Requires administrator rights. Changes system configuration.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/RemoveWSUSSettings/
 #>
 
 [CmdletBinding(SupportsShouldProcess)]

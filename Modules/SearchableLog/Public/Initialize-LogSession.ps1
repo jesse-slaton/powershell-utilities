@@ -45,6 +45,8 @@ function Initialize-LogSession {
 
     .NOTES
         Added by #194. Part of Modules/SearchableLog.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/SearchableLog/Initialize-LogSession/
     #>
     [CmdletBinding()]
     param(

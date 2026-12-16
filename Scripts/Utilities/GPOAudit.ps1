@@ -34,6 +34,8 @@
 .NOTES
     Requires the GroupPolicy module (RSAT Group Policy Management Tools), a domain-joined
     computer, and read access to the domain's GPOs. The output folder must exist.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Utilities/GPOAudit/
 #>
 
 [CmdletBinding(SupportsShouldProcess)]

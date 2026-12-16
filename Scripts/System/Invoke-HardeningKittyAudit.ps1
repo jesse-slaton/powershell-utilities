@@ -81,6 +81,8 @@
     The audit is read-only: no setting is changed. Read the saved result later with the
     BaselineAudit module on PowerShell 7 (Read-BaselineAuditResult, Get-BaselineAuditSummary,
     Export-BaselineAuditHtml).
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/Invoke-HardeningKittyAudit/
 #>
 [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Low')]
 param(

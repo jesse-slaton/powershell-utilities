@@ -48,6 +48,8 @@ function Resolve-StigAuditDomain {
 
     .NOTES
         Part of the DisaStig module. Queries the domain only; changes nothing.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/DisaStig/Resolve-StigAuditDomain/
     #>
     [CmdletBinding()]
     param([bool]$PartOfDomain, [string]$Domain)

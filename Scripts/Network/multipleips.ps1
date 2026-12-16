@@ -22,6 +22,8 @@
     access to the domain and DNS. Can take a long time in a large domain because each
     computer's address is looked up in DNS. No admin rights needed. Works in PowerShell 7
     on Windows with the ActiveDirectory module.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Network/multipleips/
 #>
 
 #Requires -Version 7.0

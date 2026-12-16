@@ -28,6 +28,8 @@ function Test-ShadowCopy {
         PowerShell 7, from 64-bit or 32-bit PowerShell: on 64-bit
         Windows a 32-bit caller is answered through the 64-bit shadow copy provider. Part of
         the StorageHealth module.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/StorageHealth/Test-ShadowCopy/
     #>
     [CmdletBinding()]
     [OutputType([bool])]

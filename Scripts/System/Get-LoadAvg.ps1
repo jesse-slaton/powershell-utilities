@@ -35,6 +35,8 @@
     ActiveDirectory module (RSAT) and the DnsClient module. Needs network access to a
     domain controller and to the target computers, ICMP allowed, and CIM/WinRM access
     with rights to query Win32_Processor on them (normally administrator).
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/Get-LoadAvg/
 #>
 
 [CmdletBinding()]

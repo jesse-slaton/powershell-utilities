@@ -37,6 +37,8 @@
 
     Under pwsh, PowerShellGet works on the PowerShell 7 module folders, so it does not
     see or update modules installed for Windows PowerShell.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/UpdatePSModules/
 #>
 
 # The comment-based help above describes this script, not the function below.
@@ -48,6 +50,8 @@ function Test-IsAdministrator {
     .DESCRIPTION
         Wrapped in its own function so tests can mock it; the Windows principal check
         cannot run on a non-Windows host.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/UpdatePSModules/
     #>
     [CmdletBinding()]
     param ()
@@ -82,6 +86,8 @@ function Update-Modules {
         Update-Modules -Name 'Az.*' -WhatIf
 
         Shows what would be updated and uninstalled for the Az modules without changing them.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/UpdatePSModules/
     #>
     param (
         [switch]$AllowPrerelease,

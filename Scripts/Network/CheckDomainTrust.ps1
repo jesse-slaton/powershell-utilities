@@ -40,6 +40,8 @@
     (nltest /sc_verify needs them). Uses nltest.exe instead of Test-ComputerSecureChannel,
     which PowerShell 7 does not have, so it runs on Windows PowerShell 5.1 and PowerShell 7.
     Resolve-DnsName needs the DnsClient module (Windows 8 / Server 2012 or later).
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Network/CheckDomainTrust/
 #>
 [CmdletBinding()]
 param (

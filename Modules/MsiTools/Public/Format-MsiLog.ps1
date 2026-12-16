@@ -31,6 +31,8 @@ function Format-MsiLog {
 
     .NOTES
         None. Part of the MsiTools module.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/MsiTools/Format-MsiLog/
     #>
     [CmdletBinding()]
     [Alias('Colorize-MsiLog')]

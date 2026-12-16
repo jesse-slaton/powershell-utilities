@@ -28,6 +28,8 @@
     Dot-sourcing the script sets strict mode -Version 3.0 in the caller's session.
 
 .LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/FileSystem/Test-JsonFile/
+.LINK
     ConvertFrom-Json
     Test-XmlFile
 #>

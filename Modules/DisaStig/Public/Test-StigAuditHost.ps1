@@ -54,6 +54,8 @@ function Test-StigAuditHost {
 
     .NOTES
         Part of the DisaStig module. Reads only; no admin rights needed.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/DisaStig/Test-StigAuditHost/
     #>
     param(
         [string]$Edition = $PSVersionTable.PSEdition,

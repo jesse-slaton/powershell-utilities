@@ -33,6 +33,8 @@ function Format-LogText {
 
     .NOTES
         Added by #194. Part of Modules/SearchableLog.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/SearchableLog/Format-LogText/
     #>
     [CmdletBinding()]
     param(

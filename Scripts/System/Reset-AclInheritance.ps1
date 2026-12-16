@@ -38,6 +38,8 @@ Function Reset-AclInheritance {
     Similar to: icacls.exe <Path> /reset /t
 
     .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/Reset-AclInheritance/
+    .LINK
     Get-Acl
     Set-Acl
     #>
@@ -139,6 +141,8 @@ function Write-SecurityDescriptor {
 
     .NOTES
     Internal helper for Reset-AclInheritance.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/Reset-AclInheritance/
     #>
     [CmdletBinding()]
     param(

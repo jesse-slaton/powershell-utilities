@@ -48,6 +48,8 @@ function Test-SSD {
         The both-checks-failed error is written with -ErrorAction Continue (the STANDARDS.md
         rule for per-item failures), so the caller's -ErrorAction or $ErrorActionPreference
         neither suppresses it nor makes it terminating; filter it from the error stream instead.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/StorageHealth/Test-SSD/
     #>
     [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Low')]
     [OutputType([bool])]

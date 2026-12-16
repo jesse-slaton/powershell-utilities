@@ -18,6 +18,8 @@
 .NOTES
     Needs outbound HTTP access to test.threatpulse.com. No admin rights needed. The request
     times out after 30 seconds.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Development/Test-Threatpulse/
 #>
 
 [CmdletBinding()]

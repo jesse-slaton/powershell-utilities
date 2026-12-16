@@ -38,6 +38,8 @@ function Backup-ChromeBookmark {
         Run as the user whose bookmarks are backed up. No admin rights needed unless the
         destination requires them. Restore-ChromeBookmark copies the file back. Part of the
         ChromeProfile module.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/ChromeProfile/Backup-ChromeBookmark/
     #>
     [CmdletBinding()]
     [Alias('Backup-ChromeBookmarks')]

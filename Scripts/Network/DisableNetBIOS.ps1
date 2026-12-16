@@ -15,6 +15,8 @@
 
 .NOTES
     Requires administrator rights. Uses the CIM cmdlets, so it runs on PowerShell 7.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Network/DisableNetBIOS/
 #>
 
 #Requires -Version 7.0

@@ -24,6 +24,8 @@
 
 .NOTES
     None.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Office/Test-Command/
 #>
 
 # The comment-based help above describes this script, not the function below.
@@ -52,6 +54,8 @@ function Test-Command {
 
     .NOTES
         None.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Office/Test-Command/
     #>
     [CmdletBinding()]
     param (

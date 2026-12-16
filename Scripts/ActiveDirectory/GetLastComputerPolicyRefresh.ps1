@@ -28,6 +28,8 @@
 .NOTES
     Windows PowerShell 5.1 or PowerShell 7 on Windows. Reading the key needs no
     administrator rights.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/ActiveDirectory/GetLastComputerPolicyRefresh/
 #>
 
 # The comment-based help above describes this script, not the function below.

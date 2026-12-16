@@ -36,6 +36,8 @@
     replaced the copy of v1.1.0 removed in #39. Needs network access to the domain and to
     the ServiceNow instance, and an account that ServiceNow accepts for basic
     authentication with read access to sys_user.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/General/Get-ServiceNowUserList/
 #>
 param(
     # ServiceNow instance host name, without https://.
