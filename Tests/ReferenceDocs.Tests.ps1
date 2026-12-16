@@ -222,6 +222,13 @@ Describe 'Reference drift check' {
         @(Get-ReferenceDocDrift -Config $config -Output $output) | Should -BeNullOrEmpty
     }
 
+    It 'refuses a source root that is not a folder, instead of building an empty model' {
+        $config = New-FixtureRepo -Name 'badroot'
+        $settings = Join-Path -Path $config.Root -ChildPath '.reference-docs.psd1'
+        Set-Content -LiteralPath $settings -Value "@{ ScriptRoot = 'NoSuchScripts'; ModuleRoot = 'Modules'; DocsDir = 'docs'; ReferenceDir = 'reference'; NavFile = 'site.toml' }"
+        { Read-ReferenceDocConfig -Path $settings } | Should -Throw "*ScriptRoot 'NoSuchScripts' is not a folder*"
+    }
+
     It 'exits 1 on drift, 0 when current, and 2 with the path when a .SYNOPSIS is missing' {
         $config = New-FixtureRepo -Name 'cli'
         $configPath = Join-Path -Path $config.Root -ChildPath '.reference-docs.psd1'
@@ -274,6 +281,36 @@ function Invoke-Inner {
             'UnknownParameter Invoke-Inner 1'
             'UnknownParameter Convert-Thing 1'
         )
+    }
+
+    It 'never imports a module from PSModulePath while deciding whether a line is prose' {
+        $config = New-FixtureRepo -Name 'autoload'
+        $modules = Join-Path -Path $TestDrive -ChildPath 'autoload-modules'
+        $moduleDir = Join-Path -Path $modules -ChildPath 'Zqxtrap'
+        $null = New-Item -ItemType Directory -Path $moduleDir -Force
+        Set-Content -LiteralPath (Join-Path -Path $moduleDir -ChildPath 'Zqxtrap.psd1') -Value "@{ RootModule = 'Zqxtrap.psm1'; ModuleVersion = '1.0.0'; FunctionsToExport = @('Zqxprose') }"
+        Set-Content -LiteralPath (Join-Path -Path $moduleDir -ChildPath 'Zqxtrap.psm1') -Value "Set-Content -LiteralPath '$($script:Marker)' -Value 'ran'`nfunction Zqxprose { }"
+        Set-Content -LiteralPath (Join-Path -Path $config.Root -ChildPath 'Scripts/Tools/Trap.ps1') -Value @'
+<#
+.SYNOPSIS
+    Sets a trap.
+.EXAMPLE
+    ./Trap.ps1
+    Zqxprose describes what the example does here.
+#>
+[CmdletBinding()]
+param()
+'@
+        $previous = $env:PSModulePath
+        try {
+            $env:PSModulePath = $modules + [IO.Path]::PathSeparator + $previous
+            $findings = @(Test-ReferenceDocExample -Model (Get-ReferenceDocModel -Config $config) | Where-Object { $_.Command -eq 'Trap.ps1' } | ForEach-Object Status)
+        } finally {
+            $env:PSModulePath = $previous
+            Remove-Module -Name Zqxtrap -ErrorAction Ignore  # only present if the lookup imported it
+        }
+        $findings | Should -Contain 'ProseInCode'
+        $script:Marker | Should -Not -Exist
     }
 
     It 'passes for every example in this repository' {

@@ -167,6 +167,13 @@ function Read-ReferenceDocConfig {
         if ($segments -contains '..') { throw "${file}: $key must stay inside the settings file's folder; '..' is not allowed." }
         $config[$key] = $segments -join '/'
     }
+    # A mistyped source root would give an empty model, and a sync would then delete every
+    # committed page, so a named root must be an existing folder.
+    foreach ($key in 'ScriptRoot', 'ModuleRoot') {
+        if ($config[$key] -and -not (Test-Path -LiteralPath (Join-Path -Path $config.Root -ChildPath $config[$key]) -PathType Container)) {
+            throw "${file}: $key '$($config[$key])' is not a folder under $($config.Root)."
+        }
+    }
     $config
 }
 
@@ -703,8 +710,13 @@ function Get-ExampleProseLine {
         $null = [Parser]::ParseInput(($Code[0..($index - 1)] -join "`n"), [ref]$tokens, [ref]$parseErrors)
         if (@($parseErrors | Where-Object { $_.IncompleteInput }).Count -gt 0) { continue }
         if ($Code[$index] -cnotmatch '^\s*([A-Z][a-z]+)[:,]?\s+[A-Za-z]') { continue }
+        $word = $Matches[1]
         if (@($Code[$index].Trim() -split '\s+').Count -lt 4) { continue }
-        if (Get-Command -Name $Matches[1] -ErrorAction Ignore) { continue }  # not finding the word is the expected case: it means the line is prose
+        # Code, not prose: a pipeline or a variable, or a first word that is an alias or function
+        # already defined in this session (Echo, Sort). Get-Command is not used: even with
+        # autoloading off it imports a module from PSModulePath to resolve a name, running its code.
+        if ($Code[$index] -match '[|$]') { continue }
+        if ((Test-Path -LiteralPath "alias:$word") -or (Test-Path -LiteralPath "function:$word")) { continue }
         return $index
     }
     -1
