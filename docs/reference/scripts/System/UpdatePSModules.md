@@ -12,16 +12,7 @@ Running the script only defines the Update-Modules function; dot-source it (. .\
 
 Update-Modules returns with a warning unless the session is elevated. It lists the modules installed with Install-Module (Get-InstalledModule) that match -Name. For each one it compares the installed version with Find-Module and, when the gallery version is newer, runs Update-Module -Scope AllUsers -AcceptLicense -Force. It then uninstalls every installed version except the most recently published one. At the end it lists the modules whose version changed. Progress is written with Write-Host.
 
-```text
-Function parameters:
--Name <string>       Module name or wildcard to process. Default '*'.
--AllowPrerelease     Passed to Update-Module (and Uninstall-Module always gets
-                     -AllowPrerelease). The version check uses Find-Module without
-                     -AllowPrerelease, so an update runs only when a newer stable
-                     version exists.
--WhatIf              Passed to Update-Module and Uninstall-Module so nothing is
-                     changed; the version check against the gallery still runs.
-```
+The function's parameters are described in its own help (Get-Help Update-Modules, after dot-sourcing).
 
 ## Syntax
 
@@ -68,3 +59,59 @@ Wrapped in its own function so tests can mock it; the Windows principal check ca
 ```powershell
 Test-IsAdministrator [<CommonParameters>]
 ```
+
+## Function Update-Modules
+
+Updates installed PowerShell Gallery modules and removes their older versions.
+
+### Description (Update-Modules)
+
+Returns with a warning unless the session is elevated. Lists the modules installed with Install-Module that match -Name, runs Update-Module -Scope AllUsers when the gallery has a newer version, then uninstalls every installed version except the most recently published one. Ends by listing the modules whose version changed.
+
+### Syntax (Update-Modules)
+
+```powershell
+Update-Modules [[-Name] <string>] [-AllowPrerelease] [-WhatIf]
+```
+
+### Parameters (Update-Modules)
+
+#### -AllowPrerelease (Update-Modules)
+
+Passed to Update-Module (Uninstall-Module always gets -AllowPrerelease). The version check uses Find-Module without -AllowPrerelease, so an update runs only when a newer stable version exists.
+
+- Type: `switch`
+- Mandatory: No
+- Position: Named
+- Default value: None
+- Pipeline input: No
+
+#### -Name (Update-Modules)
+
+Module name or wildcard to process. Default '\*'.
+
+- Type: `string`
+- Mandatory: No
+- Position: 0
+- Default value: `'*'`
+- Pipeline input: No
+
+#### -WhatIf (Update-Modules)
+
+Passed to Update-Module and Uninstall-Module so nothing is changed; the version check against the gallery still runs.
+
+- Type: `switch`
+- Mandatory: No
+- Position: Named
+- Default value: None
+- Pipeline input: No
+
+### Examples (Update-Modules)
+
+#### Example 1 (Update-Modules)
+
+```powershell
+Update-Modules -Name 'Az.*' -WhatIf
+```
+
+Shows what would be updated and uninstalled for the Az modules without changing them.

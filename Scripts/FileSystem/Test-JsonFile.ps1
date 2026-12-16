@@ -1,36 +1,30 @@
 <#
 .SYNOPSIS
-    Tests whether a file contains valid JSON content.
+    Defines Test-JsonFile, a function that tests whether a file contains valid JSON content.
 
 .DESCRIPTION
-    This function validates that a file contains well-formed JSON by attempting to parse
-    its contents using ConvertFrom-Json. Returns $true if the file is valid JSON, $false
-    otherwise. An empty or whitespace-only file, or a file that cannot be read, returns
-    $false. Supports pipeline input for processing multiple files at once.
+    Running the script only defines the Test-JsonFile function; dot-source it
+    (. .\Test-JsonFile.ps1) to make the function available, then call it.
 
-.PARAMETER Path
-    The path to the JSON file(s) to test. Supports multiple paths and pipeline input.
-    Accepts both FullName property from file objects and direct path strings.
+    Test-JsonFile takes -Path, one or more file paths, also from the pipeline by
+    property name (FullName), so Get-ChildItem output can be piped in. It returns $true
+    for each file that holds well-formed JSON and $false otherwise, including for an
+    empty or unreadable file, and warns about a path that does not exist. Its full help
+    is shown by Get-Help Test-JsonFile after dot-sourcing.
 
 .EXAMPLE
+    . .\Test-JsonFile.ps1
     Test-JsonFile -Path "C:\config.json"
 
-    Tests if config.json contains valid JSON content.
+    Defines the function, then tests whether config.json contains valid JSON.
 
 .EXAMPLE
+    . .\Test-JsonFile.ps1
     Get-ChildItem "C:\configs\*.json" | Test-JsonFile
 
-    Tests all JSON files in the configs directory using pipeline input.
-
-.EXAMPLE
-    Test-JsonFile -Path "C:\data\settings.json" -Verbose
-
-    Tests the file with verbose output showing validation details.
+    Defines the function, then tests every JSON file in the configs folder.
 
 .NOTES
-    Author: System Administrator
-    Purpose: JSON file validation
-    Returns: Boolean ($true for valid JSON, $false for invalid)
     Dot-sourcing the script sets strict mode -Version 3.0 in the caller's session.
 
 .LINK
@@ -45,6 +39,44 @@ param ()
 Set-StrictMode -Version 3.0
 
 function Test-JsonFile {
+    <#
+    .SYNOPSIS
+        Tests whether a file contains valid JSON content.
+
+    .DESCRIPTION
+        This function validates that a file contains well-formed JSON by attempting to parse
+        its contents using ConvertFrom-Json. Returns $true if the file is valid JSON, $false
+        otherwise. An empty or whitespace-only file, or a file that cannot be read, returns
+        $false. Supports pipeline input for processing multiple files at once.
+
+    .PARAMETER Path
+        The path to the JSON file(s) to test. Supports multiple paths and pipeline input.
+        Accepts both FullName property from file objects and direct path strings.
+
+    .EXAMPLE
+        Test-JsonFile -Path "C:\config.json"
+
+        Tests if config.json contains valid JSON content.
+
+    .EXAMPLE
+        Get-ChildItem "C:\configs\*.json" | Test-JsonFile
+
+        Tests all JSON files in the configs directory using pipeline input.
+
+    .EXAMPLE
+        Test-JsonFile -Path "C:\data\settings.json" -Verbose
+
+        Tests the file with verbose output showing validation details.
+
+    .NOTES
+        Author: System Administrator
+        Purpose: JSON file validation
+        Returns: Boolean ($true for valid JSON, $false for invalid)
+
+    .LINK
+        ConvertFrom-Json
+        Test-XmlFile
+    #>
     [cmdletbinding()]
     param (
         [alias('FullName')]

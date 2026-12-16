@@ -15,14 +15,8 @@
     uninstalls every installed version except the most recently published one. At the
     end it lists the modules whose version changed. Progress is written with Write-Host.
 
-    Function parameters:
-    -Name <string>       Module name or wildcard to process. Default '*'.
-    -AllowPrerelease     Passed to Update-Module (and Uninstall-Module always gets
-                         -AllowPrerelease). The version check uses Find-Module without
-                         -AllowPrerelease, so an update runs only when a newer stable
-                         version exists.
-    -WhatIf              Passed to Update-Module and Uninstall-Module so nothing is
-                         changed; the version check against the gallery still runs.
+    The function's parameters are described in its own help (Get-Help Update-Modules,
+    after dot-sourcing).
 
 .EXAMPLE
     . .\UpdatePSModules.ps1
@@ -62,6 +56,33 @@ function Test-IsAdministrator {
 }
 
 function Update-Modules {
+    <#
+    .SYNOPSIS
+        Updates installed PowerShell Gallery modules and removes their older versions.
+
+    .DESCRIPTION
+        Returns with a warning unless the session is elevated. Lists the modules installed
+        with Install-Module that match -Name, runs Update-Module -Scope AllUsers when the
+        gallery has a newer version, then uninstalls every installed version except the
+        most recently published one. Ends by listing the modules whose version changed.
+
+    .PARAMETER AllowPrerelease
+        Passed to Update-Module (Uninstall-Module always gets -AllowPrerelease). The
+        version check uses Find-Module without -AllowPrerelease, so an update runs only
+        when a newer stable version exists.
+
+    .PARAMETER Name
+        Module name or wildcard to process. Default '*'.
+
+    .PARAMETER WhatIf
+        Passed to Update-Module and Uninstall-Module so nothing is changed; the version
+        check against the gallery still runs.
+
+    .EXAMPLE
+        Update-Modules -Name 'Az.*' -WhatIf
+
+        Shows what would be updated and uninstalled for the Az modules without changing them.
+    #>
     param (
         [switch]$AllowPrerelease,
         [string]$Name = '*',
