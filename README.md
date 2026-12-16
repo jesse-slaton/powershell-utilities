@@ -40,6 +40,7 @@ or copy its folder into a folder on `$env:PSModulePath` and run `Import-Module M
 | --- | --- | --- |
 | `BaselineAudit` | Read, summarize and view the baseline audit result that the HardeningKitty and PowerSTIG audit scripts write. Viewing a saved result needs only PowerShell 7, not the audit tool. | `Read-BaselineAuditResult`, `Get-BaselineAuditSummary`, `Export-BaselineAuditHtml` |
 | `ChromeProfile` | Back up and restore a Google Chrome profile or its bookmarks, and list installed extensions. | `Backup-ChromeProfile`, `Restore-ChromeProfile`, `Backup-ChromeBookmark`, `Restore-ChromeBookmark`, `Get-ChromeExtension` |
+| `DisaStig` | The PowerSTIG helpers that `Invoke-PowerStigAudit.ps1` uses: host and prerequisite checks, STIG selection, STIG data reading and MOF compilation. Windows PowerShell 5.1 (Desktop edition) only. | `Test-StigAuditHost`, `Get-StigMissingPrerequisite`, `Get-StigPowerStigModuleBase`, `Get-StigAuditOperatingSystem`, `Resolve-StigAuditTarget`, `Select-StigRelease`, `Get-StigDefinition`, `Resolve-StigAuditDomain`, `Invoke-StigMofCompile` |
 | `MsiTools` | Color an MSI log on the console and read the properties of an MSI file. | `Format-MsiLog`, `Get-MsiFileInfo` |
 | `OfficeC2R` | Query Office Click-to-Run (update channel, version, bitness) and switch its update channel. | `Get-OfficeC2RChannel`, `Get-OfficeC2RVersion`, `Get-OfficeC2RBitness`, `Get-Bitness`, `Set-OfficeC2RChannel` |
 | `PathRepair` | Find and repair malformed PATH entries, and restore the User PATH from its backup. | `Get-MalformedPathEntry`, `Repair-PathEntry`, `Restore-PathFromBackup` |
@@ -247,6 +248,10 @@ Manifest rules:
 | `PowerShellVersion` | `'7.0'` |
 | `CompatiblePSEditions` | `@('Core')` |
 | `RequiredModules` | Declared, `@()` when there are none |
+
+Exception: `DisaStig` declares `PowerShellVersion = '5.1'` and `CompatiblePSEditions = @('Desktop')`,
+because the PowerSTIG audit it serves runs only on Windows PowerShell 5.1. `Tests/Modules.Tests.ps1`
+lists it by name; every other module follows the table.
 
 Module behavior tests live in `Tests/Unit/` with the script tests rather than inside the module
 folder: CI runs the test files listed in `Tests/shards.psd1` on PowerShell 7, the shared harness

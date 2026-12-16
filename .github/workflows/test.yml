@@ -119,7 +119,8 @@ jobs:
 
   # Runs only the Windows PowerShell 5.1 audit script tests on a real 5.1 host; the rest
   # of the suite stays PowerShell 7 only (#145). This job is the 5.1 syntax check for that
-  # script because the pattern gate's ps51-syntax rule is off here (#256).
+  # script and the DisaStig module those tests import, because the pattern gate's
+  # ps51-syntax rule is off here (#256, #257).
   pester-ps51:
     name: Pester (Windows PowerShell 5.1)
     runs-on: windows-latest

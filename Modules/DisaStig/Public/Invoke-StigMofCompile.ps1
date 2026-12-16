@@ -1,0 +1,75 @@
+#Requires -Version 5.1
+
+<#
+.SYNOPSIS
+    Compiles the PowerSTIG baseline to a MOF file in a new temp folder.
+.DESCRIPTION
+    DisaStig.psm1 dot-sources this file to define one exported function; the function body has the
+    parameter help. Running the file on its own only defines the function.
+.EXAMPLE
+    Import-Module ./Modules/DisaStig/DisaStig.psd1
+
+    Loads the module, which dot-sources this file.
+.NOTES
+    Part of the DisaStig module. Windows PowerShell 5.1 (Desktop edition); the manifest enforces the
+    edition. Running the file changes nothing.
+#>
+[CmdletBinding()]
+param()
+
+Set-StrictMode -Version 3.0
+
+function Invoke-StigMofCompile {
+    <#
+    .SYNOPSIS
+        Compiles the PowerSTIG baseline to a MOF file in a new temp folder.
+
+    .DESCRIPTION
+        Writes the configuration from Get-StigConfigurationText to a unique folder under $env:TEMP,
+        dot-sources and runs it, and returns MofPath and TempDirectory; the caller removes the folder.
+        When compiling fails, the folder is removed and the original error is thrown. Compiling a MOF
+        applies no configuration.
+
+    .PARAMETER Target
+        Target from Resolve-StigAuditTarget.
+
+    .PARAMETER StigVersion
+        STIG version from Select-StigRelease.
+
+    .PARAMETER DomainName
+        Domain name to pass to PowerSTIG. Empty by default.
+
+    .PARAMETER ForestName
+        Forest name to pass to PowerSTIG. Empty by default.
+
+    .EXAMPLE
+        $compile = Invoke-StigMofCompile -Target $target -StigVersion '2.3'
+
+        Compiles the MOF and keeps its path in $compile.MofPath.
+
+    .EXAMPLE
+        Invoke-StigMofCompile -Target $target -StigVersion $stigVersion -DomainName $domain.DomainName -ForestName $domain.ForestName
+
+        Compiles the MOF with the domain and forest names.
+
+    .NOTES
+        Part of the DisaStig module. Needs PowerSTIG 4.30.0 and its required modules. Writes only under
+        $env:TEMP.
+    #>
+    param($Target, [string]$StigVersion, [string]$DomainName = '', [string]$ForestName = '')
+    $tempDirectory = Join-Path -Path $env:TEMP -ChildPath ('StigAudit-' + [guid]::NewGuid().ToString('N'))
+    $configFile = Join-Path -Path $tempDirectory -ChildPath 'StigAuditConfiguration.ps1'
+    $utf8NoBom = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false
+    try {
+        $null = New-Item -ItemType Directory -Path $tempDirectory -Force -ErrorAction Stop
+        [System.IO.File]::WriteAllText($configFile, (Get-StigConfigurationText -Target $Target -StigVersion $StigVersion -DomainName $DomainName -ForestName $ForestName), $utf8NoBom)
+        . $configFile
+        $null = StigAuditConfiguration -OutputPath $tempDirectory
+        $mofPath = Join-Path -Path $tempDirectory -ChildPath 'localhost.mof'
+        if (-not (Test-Path -LiteralPath $mofPath -PathType Leaf)) { throw "PowerSTIG configuration did not produce $mofPath." }
+        return [pscustomobject]@{ MofPath = $mofPath; TempDirectory = $tempDirectory }
+    } catch {
+        if (Test-Path -LiteralPath $tempDirectory) { Remove-Item -LiteralPath $tempDirectory -Recurse -Force -ErrorAction SilentlyContinue }  # keep the original compile error
+        throw
+    }
+}

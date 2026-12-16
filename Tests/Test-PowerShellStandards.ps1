@@ -1410,14 +1410,17 @@ function Get-HeaderViolation {
     )
 
     # Header allowances from STANDARDS.md rule 8: PowerShell 5.1 scripts need 5.1 + Desktop;
-    # Tests/TestHelpers.psm1 needs only 5.1 so the 5.1 CI job can load it.
+    # Tests/TestHelpers.psm1 needs only 5.1 so the 5.1 CI job can load it. Files of a 5.1 module
+    # need only 5.1, because the manifest sets the edition and PowerShell 7 tests import it.
     $desktopOnlyScripts = @('Scripts/System/Invoke-PowerStigAudit.ps1')
     $windowsPowerShell51Helpers = @('Tests/TestHelpers.psm1')
+    $windowsPowerShell51Modules = @('Modules/DisaStig/')
 
     foreach ($relative in Get-TrackedPowerShellFile -RepositoryRoot $RepositoryRoot) {
         $normalized = $relative -replace '\\', '/'
         $isDesktopOnly = $desktopOnlyScripts -contains $normalized
         $isHelper = $windowsPowerShell51Helpers -contains $normalized
+        $isModule51 = @($windowsPowerShell51Modules | Where-Object { $normalized.StartsWith($_, [System.StringComparison]::Ordinal) }).Count -gt 0
         if ($normalized -like 'Tests/*') {
             if (-not $isHelper) { continue }  # Tests/** exempt except the recorded helper.
         } elseif ($relative -notmatch '\.ps1$') { continue }
@@ -1450,6 +1453,9 @@ function Get-HeaderViolation {
             $desktopInHeader = $requiresDesktop.Count -gt 0 -and ($null -eq $firstStatement -or $requiresDesktop[0].Extent.StartLineNumber -lt $firstStatement)
             $requiresInHeader = $requires51InHeader -and $desktopInHeader
             $requiresMessage = 'no #Requires -Version 5.1 and #Requires -PSEdition Desktop lines'
+        } elseif ($isModule51) {
+            $requiresInHeader = $requires51InHeader
+            $requiresMessage = 'no #Requires -Version 5.1 line'
         } else { $requiresMessage = 'no #Requires -Version 7.0 line' }
         if (-not $requiresInHeader) { [pscustomobject]@{ Path = $normalized; Line = 1; Rule = 'MissingRequires'; Message = $requiresMessage } }
 

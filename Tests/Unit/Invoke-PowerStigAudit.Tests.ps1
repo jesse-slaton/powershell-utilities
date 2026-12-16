@@ -17,9 +17,13 @@ BeforeAll {
     Register-CommandStub -Name Test-DscConfiguration -Parameter ReferenceConfiguration, ComputerName
     Register-CommandStub -Name Start-DscConfiguration -Parameter Path, ComputerName -Switch Wait, Force
     $script:ScriptPath = Resolve-ScriptUnderTest -Name $PSCommandPath
+    $script:ModuleFolder = Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/DisaStig'
+    Import-Module -Name (Join-Path -Path $script:ModuleFolder -ChildPath 'DisaStig.psd1') -Force
     . (Get-ScriptFunctionDefinition -Path $script:ScriptPath)
 }
 AfterAll {
+    # The module may already be gone; cleanup must not fail the run.
+    Remove-Module -Name DisaStig -Force -ErrorAction SilentlyContinue
     Remove-CommandStub -Name Get-CimInstance, Get-DscResource, Get-ExecutionPolicy, Get-Service, Get-Stig, Invoke-DscResource, New-StigCheckList, Test-DscConfiguration, Start-DscConfiguration
 }
 
@@ -49,6 +53,15 @@ Describe 'Invoke-PowerStigAudit source' {
             $invoke.Extent.Text | Should -Not -Match '-Method\s+(Set|Test)\b'
         }
         (Get-Content -LiteralPath $script:ScriptPath -Raw) | Should -Not -Match '-Method\s+(Set|Test)\b'
+    }
+    It 'keeps the DisaStig module free of configuration-applying DSC commands' {
+        foreach ($file in @(Get-ChildItem -LiteralPath $script:ModuleFolder -Recurse -Include '*.ps1', '*.psm1' -File)) {
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
+            $commands = @($ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ })
+            foreach ($name in 'Start-DscConfiguration', 'Set-DscLocalConfigurationManager', 'Restore-DscConfiguration', 'Publish-DscConfiguration', 'Remove-DscConfigurationDocument', 'Invoke-CimMethod', 'Set-ExecutionPolicy', 'Invoke-DscResource') {
+                $commands | Should -Not -Contain $name -Because "$($file.Name) must not apply configuration"
+            }
+        }
     }
 }
 
@@ -108,7 +121,7 @@ Describe 'Resolve-StigAuditTarget' {
 
 Describe 'Select-StigRelease' {
     BeforeEach {
-        Mock Get-Stig {
+        Mock Get-Stig -ModuleName DisaStig {
             @(
                 [pscustomobject]@{ TechnologyVersion = '11'; TechnologyRole = ''; Version = [version]'2.6' }
                 [pscustomobject]@{ TechnologyVersion = '11'; TechnologyRole = ''; Version = [version]'2.7' }
@@ -153,12 +166,12 @@ Describe 'Get-StigMissingPrerequisite' {
             [pscustomobject]@{ Scope = 'CurrentUser'; ExecutionPolicy = 'Undefined' }
             [pscustomobject]@{ Scope = 'LocalMachine'; ExecutionPolicy = 'RemoteSigned' }
         )
-        foreach ($item in Get-StigRequiredModule) { $script:InstalledModules[$item.Name] = [version]$item.Version }
-        Mock Test-StigAuditElevated { $script:Elevated }
-        Mock Get-ExecutionPolicy { $script:MachinePolicies }
-        Mock Get-CimInstance { throw 'must not be called when a machine policy is defined' }
-        Mock Get-Service { if ($script:WinRmError) { throw 'not found' }; [pscustomobject]@{ Status = $script:WinRmStatus } } -ParameterFilter { $Name -eq 'WinRM' }
-        Mock Get-Module {
+        foreach ($item in (InModuleScope DisaStig { Get-StigRequiredModule })) { $script:InstalledModules[$item.Name] = [version]$item.Version }
+        Mock Test-StigAuditElevated -ModuleName DisaStig { $script:Elevated }
+        Mock Get-ExecutionPolicy -ModuleName DisaStig { $script:MachinePolicies }
+        Mock Get-CimInstance -ModuleName DisaStig { throw 'must not be called when a machine policy is defined' }
+        Mock Get-Service -ModuleName DisaStig { if ($script:WinRmError) { throw 'not found' }; [pscustomobject]@{ Status = $script:WinRmStatus } } -ParameterFilter { $Name -eq 'WinRM' }
+        Mock Get-Module -ModuleName DisaStig {
             if ($Name -eq 'PowerSTIG') {
                 foreach ($extra in $script:ExtraPowerStigBases) { [pscustomobject]@{ Name = 'PowerSTIG'; Version = [version]'4.30.0'; ModuleBase = $extra } }
                 foreach ($v in $script:PowerStigVersions) {
@@ -294,7 +307,7 @@ Describe 'Get-StigMissingPrerequisite' {
             [pscustomobject]@{ Scope = 'LocalMachine'; ExecutionPolicy = 'Undefined' }
         )
         $script:ProductType = $ProductType
-        Mock Get-CimInstance { [pscustomobject]@{ ProductType = $script:ProductType } } -ParameterFilter { $ClassName -eq 'Win32_OperatingSystem' }
+        Mock Get-CimInstance -ModuleName DisaStig { [pscustomobject]@{ ProductType = $script:ProductType } } -ParameterFilter { $ClassName -eq 'Win32_OperatingSystem' }
         $text = @(Get-StigMissingPrerequisite) -join '; '
         if ($HasFinding) {
             $text | Should -Match 'Machine execution policy Restricted \(Windows default\)'
@@ -304,7 +317,7 @@ Describe 'Get-StigMissingPrerequisite' {
         }
     }
     It 'reports that the machine execution policy could not be determined when the lookup fails' {
-        Mock Get-ExecutionPolicy { throw 'policy lookup failed' }
+        Mock Get-ExecutionPolicy -ModuleName DisaStig { throw 'policy lookup failed' }
         $text = @(Get-StigMissingPrerequisite) -join '; '
         $text | Should -Match 'Machine execution policy \(could not be determined: policy lookup failed\)'
     }
@@ -313,7 +326,7 @@ Describe 'Get-StigMissingPrerequisite' {
             [pscustomobject]@{ Scope = 'MachinePolicy'; ExecutionPolicy = 'Undefined' }
             [pscustomobject]@{ Scope = 'LocalMachine'; ExecutionPolicy = 'Undefined' }
         )
-        Mock Get-CimInstance { throw 'cim failed' } -ParameterFilter { $ClassName -eq 'Win32_OperatingSystem' }
+        Mock Get-CimInstance -ModuleName DisaStig { throw 'cim failed' } -ParameterFilter { $ClassName -eq 'Win32_OperatingSystem' }
         $text = @(Get-StigMissingPrerequisite) -join '; '
         $text | Should -Match 'Machine execution policy \(could not be determined: cim failed\)'
     }
@@ -322,7 +335,7 @@ Describe 'Get-StigMissingPrerequisite' {
             [pscustomobject]@{ Scope = 'MachinePolicy'; ExecutionPolicy = 'Undefined' }
             [pscustomobject]@{ Scope = 'LocalMachine'; ExecutionPolicy = 'Undefined' }
         )
-        Mock Get-CimInstance { [pscustomobject]@{ ProductType = 4 } } -ParameterFilter { $ClassName -eq 'Win32_OperatingSystem' }
+        Mock Get-CimInstance -ModuleName DisaStig { [pscustomobject]@{ ProductType = 4 } } -ParameterFilter { $ClassName -eq 'Win32_OperatingSystem' }
         $text = @(Get-StigMissingPrerequisite) -join '; '
         $text | Should -Match 'Machine execution policy \(could not be determined: Unsupported Windows ProductType 4\.\)'
     }
@@ -331,7 +344,7 @@ Describe 'Get-StigMissingPrerequisite' {
             [pscustomobject]@{ Scope = 'MachinePolicy'; ExecutionPolicy = 'Undefined' }
             [pscustomobject]@{ Scope = 'LocalMachine'; ExecutionPolicy = 'Default' }
         )
-        Mock Get-CimInstance { [pscustomobject]@{ ProductType = 1 } } -ParameterFilter { $ClassName -eq 'Win32_OperatingSystem' }
+        Mock Get-CimInstance -ModuleName DisaStig { [pscustomobject]@{ ProductType = 1 } } -ParameterFilter { $ClassName -eq 'Win32_OperatingSystem' }
         $text = @(Get-StigMissingPrerequisite) -join '; '
         $text | Should -Match 'Machine execution policy Restricted \(Windows default\)'
     }
@@ -371,7 +384,7 @@ Describe 'Get-StigPowerStigModuleBase' {
         $script:MachineBase = Join-Path -Path $env:ProgramFiles -ChildPath 'WindowsPowerShell/Modules/PowerSTIG/4.30.0'
         $script:PerUserBase = Join-Path -Path $TestDrive -ChildPath 'Users/me/Documents/WindowsPowerShell/Modules/PowerSTIG/4.30.0'
         $script:Bases = @($script:PerUserBase, $script:MachineBase)
-        Mock Get-Module { foreach ($b in $script:Bases) { [pscustomobject]@{ Name = 'PowerSTIG'; Version = [version]'4.30.0'; ModuleBase = $b } } } -ParameterFilter { $ListAvailable -and $Name -eq 'PowerSTIG' }
+        Mock Get-Module -ModuleName DisaStig { foreach ($b in $script:Bases) { [pscustomobject]@{ Name = 'PowerSTIG'; Version = [version]'4.30.0'; ModuleBase = $b } } } -ParameterFilter { $ListAvailable -and $Name -eq 'PowerSTIG' }
     }
     It 'returns the machine-wide copy when a per-user copy is listed first' {
         Get-StigPowerStigModuleBase | Should -Be $script:MachineBase
@@ -442,9 +455,11 @@ Describe 'Get-StigDefinition' {
         foreach ($key in $metadata) { $org.SubRules[0].Properties.ContainsKey($key) | Should -BeFalse }
     }
     It 'turns fullversion into V<version>R<release> without dropping a trailing zero' {
-        ConvertTo-StigBenchmarkVersion -FullVersion '2.7' | Should -Be 'V2R7'
-        ConvertTo-StigBenchmarkVersion -FullVersion '2.10' | Should -Be 'V2R10'
-        ConvertTo-StigBenchmarkVersion -FullVersion '1.1' | Should -Be 'V1R1'
+        InModuleScope DisaStig {
+            ConvertTo-StigBenchmarkVersion -FullVersion '2.7' | Should -Be 'V2R7'
+            ConvertTo-StigBenchmarkVersion -FullVersion '2.10' | Should -Be 'V2R10'
+            ConvertTo-StigBenchmarkVersion -FullVersion '1.1' | Should -Be 'V1R1'
+        }
     }
     It 'throws when the processed STIG file is missing' {
         { Get-StigDefinition -ModuleBase $script:ModuleBase -Target $script:Target -StigVersion '9.9' } | Should -Throw '*processed STIG data was not found*'
@@ -880,48 +895,52 @@ Describe 'ConvertFrom-StigDscResult' {
 
 Describe 'Resolve-StigAuditDomain' {
     It 'returns no domain or forest for a workgroup computer and never looks up a forest' {
-        Mock Get-StigAuditForestName { throw 'must not be called' }
+        Mock Get-StigAuditForestName -ModuleName DisaStig { throw 'must not be called' }
         $domain = Resolve-StigAuditDomain -PartOfDomain $false -Domain 'WORKGROUP'
         $domain.DomainName | Should -Be ''
         $domain.ForestName | Should -Be ''
-        Should -Invoke Get-StigAuditForestName -Times 0 -Exactly
+        Should -Invoke Get-StigAuditForestName -ModuleName DisaStig -Times 0 -Exactly
     }
     It 'returns the domain and its forest for a joined computer' {
-        Mock Get-StigAuditForestName { 'corp.example' }
+        Mock Get-StigAuditForestName -ModuleName DisaStig { 'corp.example' }
         $domain = Resolve-StigAuditDomain -PartOfDomain $true -Domain 'child.corp.example'
         $domain.DomainName | Should -Be 'child.corp.example'
         $domain.ForestName | Should -Be 'corp.example'
     }
     It 'warns and uses the domain as the forest when the forest cannot be read' {
-        Mock Get-StigAuditForestName { throw 'no domain controller' }
-        Mock Write-Warning { }
+        Mock Get-StigAuditForestName -ModuleName DisaStig { throw 'no domain controller' }
+        Mock Write-Warning -ModuleName DisaStig { }
         $domain = Resolve-StigAuditDomain -PartOfDomain $true -Domain 'corp.example'
         $domain.ForestName | Should -Be 'corp.example'
-        Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -like '*forest*corp.example*' }
+        Should -Invoke Write-Warning -ModuleName DisaStig -Times 1 -Exactly -ParameterFilter { $Message -like '*forest*corp.example*' }
     }
 }
 
 Describe 'Get-StigConfigurationText' {
     It 'passes DomainName and ForestName only when both are given' {
-        $client = [pscustomobject]@{ Technology = 'WindowsClient'; OsVersion = '11'; OsRole = '' }
-        $joined = Get-StigConfigurationText -Target $client -StigVersion '2.7' -DomainName 'corp.example' -ForestName 'corp.example'
-        $joined | Should -Match "DomainName = 'corp\.example'"
-        $joined | Should -Match "ForestName = 'corp\.example'"
-        Get-StigConfigurationText -Target $client -StigVersion '2.7' | Should -Not -Match 'DomainName|ForestName'
+        InModuleScope DisaStig {
+            $client = [pscustomobject]@{ Technology = 'WindowsClient'; OsVersion = '11'; OsRole = '' }
+            $joined = Get-StigConfigurationText -Target $client -StigVersion '2.7' -DomainName 'corp.example' -ForestName 'corp.example'
+            $joined | Should -Match "DomainName = 'corp\.example'"
+            $joined | Should -Match "ForestName = 'corp\.example'"
+            Get-StigConfigurationText -Target $client -StigVersion '2.7' | Should -Not -Match 'DomainName|ForestName'
+        }
     }
     It 'generates client and server configurations with the pinned versions and no apply call' {
-        $client = [pscustomobject]@{ Technology = 'WindowsClient'; OsVersion = '11'; OsRole = '' }
-        $text = Get-StigConfigurationText -Target $client -StigVersion '2.7'
-        $text | Should -Match 'WindowsClient Baseline'
-        $text | Should -Match "OsVersion = '11'"
-        $text | Should -Match "StigVersion = '2.7'"
-        $text | Should -Match 'ModuleVersion 4\.30\.0'
-        $text | Should -Not -Match 'OsRole'
-        $server = [pscustomobject]@{ Technology = 'WindowsServer'; OsVersion = '2025'; OsRole = 'DC' }
-        $serverText = Get-StigConfigurationText -Target $server -StigVersion '1.1'
-        $serverText | Should -Match 'WindowsServer Baseline'
-        $serverText | Should -Match "OsRole = 'DC'"
-        $text + $serverText | Should -Not -Match 'Start-DscConfiguration'
+        InModuleScope DisaStig {
+            $client = [pscustomobject]@{ Technology = 'WindowsClient'; OsVersion = '11'; OsRole = '' }
+            $text = Get-StigConfigurationText -Target $client -StigVersion '2.7'
+            $text | Should -Match 'WindowsClient Baseline'
+            $text | Should -Match "OsVersion = '11'"
+            $text | Should -Match "StigVersion = '2.7'"
+            $text | Should -Match 'ModuleVersion 4\.30\.0'
+            $text | Should -Not -Match 'OsRole'
+            $server = [pscustomobject]@{ Technology = 'WindowsServer'; OsVersion = '2025'; OsRole = 'DC' }
+            $serverText = Get-StigConfigurationText -Target $server -StigVersion '1.1'
+            $serverText | Should -Match 'WindowsServer Baseline'
+            $serverText | Should -Match "OsRole = 'DC'"
+            $text + $serverText | Should -Not -Match 'Start-DscConfiguration'
+        }
     }
 }
 
@@ -932,7 +951,7 @@ Describe 'Invoke-StigMofCompile' {
         $previousTemp = $env:TEMP
         try {
             $env:TEMP = $tempRoot
-            Mock Get-StigConfigurationText { "throw 'compile boom'" }
+            Mock Get-StigConfigurationText -ModuleName DisaStig { "throw 'compile boom'" }
             { Invoke-StigMofCompile -Target ([pscustomobject]@{ Technology = 'WindowsClient'; OsVersion = '11'; OsRole = '' }) -StigVersion '2.7' } | Should -Throw '*compile boom*'
             @(Get-ChildItem -LiteralPath $tempRoot -Force).Count | Should -Be 0
         } finally {
@@ -1060,7 +1079,7 @@ Describe 'Invoke-StigAudit' {
     }
     It 'passes the domain and forest of a joined computer to the compile' {
         Mock Get-StigAuditOperatingSystem { [pscustomobject]@{ Caption = 'Microsoft Windows 11 Enterprise'; Version = '10.0.26100'; BuildNumber = 26100; ProductType = 1; OperatingSystemSKU = 4; CSName = 'HOST01'; DomainRole = 1; PartOfDomain = $true; Domain = 'corp.example' } }
-        Mock Get-StigAuditForestName { 'corp.example' }
+        Mock Get-StigAuditForestName -ModuleName DisaStig { 'corp.example' }
         $null = Invoke-StigAudit -OutputPath (Join-Path -Path $TestDrive -ChildPath 'report-joined.json')
         Should -Invoke Invoke-StigMofCompile -Times 1 -Exactly -ParameterFilter { $DomainName -eq 'corp.example' -and $ForestName -eq 'corp.example' }
     }
