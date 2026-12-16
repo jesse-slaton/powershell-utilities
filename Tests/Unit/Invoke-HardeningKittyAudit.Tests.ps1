@@ -43,6 +43,8 @@ BeforeDiscovery {
 BeforeAll {
     Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../TestHelpers.psm1') -Force
     Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/BaselineAudit/BaselineAudit.psd1') -Force
+    # The script imports this itself; the function definitions loaded below do not run that import.
+    Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/SupportPath/SupportPath.psd1') -Force
 
     $script:RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
     $script:ScriptPath = Resolve-ScriptUnderTest -Name $PSCommandPath
@@ -116,6 +118,7 @@ ID,Category,Name,Severity,Result,Recommended,TestResult,SeverityFinding,DefaultV
 AfterAll {
     # The stubs are global; removing them keeps a later file from passing only because of them.
     Remove-CommandStub -Name Get-CimInstance, Get-ItemProperty, Invoke-HardeningKitty -ErrorAction SilentlyContinue
+    Remove-Module -Name SupportPath -Force -ErrorAction SilentlyContinue # nothing to remove when the import failed
 }
 
 Describe 'Invoke-HardeningKittyAudit.ps1 mode lock' {
@@ -406,7 +409,7 @@ Describe 'ConvertFrom-HardeningKittyReport' {
         $listPath = Write-Fixture -Name 'mapping-list.csv' -Content $script:ListCsv
         $reportPath = Write-Fixture -Name 'mapping-report.csv' -Content $script:ReportCsv
 
-        $rows = @(ConvertFrom-HardeningKittyReport -FindingListPath $listPath -ReportPath $reportPath -Benchmark 'CIS Microsoft Windows 11 Enterprise' -BenchmarkVersion '4.0.0')
+        $rows = @(ConvertFrom-HardeningKittyReport -FindingListPath $listPath -Path $reportPath -Benchmark 'CIS Microsoft Windows 11 Enterprise' -BenchmarkVersion '4.0.0')
 
         $rows.Count | Should -Be 6
         @($rows | Where-Object { $_.Result -eq 'Passed' }).Count | Should -Be 1
@@ -454,7 +457,7 @@ ID,Category,Name,Severity,Result,Recommended,TestResult,SeverityFinding,DefaultV
 5.23.1,System Services,Server (LanmanServer) (Service Startup type),Medium,4,4,Failed,Medium,False
 '@
 
-        $rows = @(ConvertFrom-HardeningKittyReport -FindingListPath $listPath -ReportPath $reportPath -Benchmark 'CIS Microsoft Windows 11 Enterprise' -BenchmarkVersion '4.0.0')
+        $rows = @(ConvertFrom-HardeningKittyReport -FindingListPath $listPath -Path $reportPath -Benchmark 'CIS Microsoft Windows 11 Enterprise' -BenchmarkVersion '4.0.0')
 
         $rows.Count | Should -Be 2
         ($rows | Where-Object { $_.Name -eq 'Server (LanmanServer)' }).Result | Should -Be 'Passed'
@@ -471,7 +474,7 @@ ID,Category,Name,Severity,Result,Recommended,TestResult,SeverityFinding,DefaultV
 1.1.1,Account Policies,Length of password history maintained,Low,24,24,Manual,Low,False
 '@
 
-        $rows = @(ConvertFrom-HardeningKittyReport -FindingListPath $listPath -ReportPath $reportPath -Benchmark 'CIS Microsoft Windows 11 Enterprise' -BenchmarkVersion '4.0.0')
+        $rows = @(ConvertFrom-HardeningKittyReport -FindingListPath $listPath -Path $reportPath -Benchmark 'CIS Microsoft Windows 11 Enterprise' -BenchmarkVersion '4.0.0')
 
         $rows[0].Result | Should -Be 'NotRead'
     }
@@ -488,10 +491,28 @@ ID,Category,Name,Severity,Result,Recommended,TestResult,SeverityFinding,DefaultV
 '@
 
         $warnings = @()
-        $rows = @(ConvertFrom-HardeningKittyReport -FindingListPath $listPath -ReportPath $reportPath -Benchmark 'CIS Microsoft Windows 11 Enterprise' -BenchmarkVersion '4.0.0' -WarningVariable warnings)
+        $rows = @(ConvertFrom-HardeningKittyReport -FindingListPath $listPath -Path $reportPath -Benchmark 'CIS Microsoft Windows 11 Enterprise' -BenchmarkVersion '4.0.0' -WarningVariable warnings)
 
         $rows.Count | Should -Be 1
         $warnings.Count | Should -BeGreaterThan 0
+    }
+}
+
+Describe 'ConvertFrom-HardeningKittyReport -Path' {
+    It 'names the report parameter Path and keeps ReportPath as an alias' {
+        (Get-Command ConvertFrom-HardeningKittyReport).Parameters['Path'].Aliases | Should -Contain 'ReportPath'
+        (Get-Command ConvertFrom-HardeningKittyReport).Parameters.ContainsKey('ReportPath') | Should -BeFalse
+    }
+
+    It 'reads the same report through the old -ReportPath name' {
+        $listPath = Write-Fixture -Name 'alias-list.csv' -Content $script:ListCsv
+        $reportPath = Write-Fixture -Name 'alias-report.csv' -Content $script:ReportCsv
+
+        $viaPath = @(ConvertFrom-HardeningKittyReport -FindingListPath $listPath -Path $reportPath -Benchmark 'CIS' -BenchmarkVersion '4.0.0')
+        $viaAlias = @(ConvertFrom-HardeningKittyReport -FindingListPath $listPath -ReportPath $reportPath -Benchmark 'CIS' -BenchmarkVersion '4.0.0')
+
+        $viaAlias.Count | Should -BeGreaterThan 0
+        ($viaAlias | ConvertTo-Json -Depth 5) | Should -Be ($viaPath | ConvertTo-Json -Depth 5)
     }
 }
 
@@ -674,13 +695,74 @@ Describe 'Invoke-HardeningKittyAuditRun' {
     }
 }
 
+Describe 'Invoke-BaselineAuditCommand output folder' {
+    BeforeEach {
+        $script:Temp = Join-Path -Path $TestDrive -ChildPath 'user-temp'
+        $null = New-Item -Path $script:Temp -ItemType Directory -Force
+        Mock Invoke-HardeningKittyAuditRun { }
+        Mock Read-EnvironmentVariable -ModuleName SupportPath (New-SupportPathEnvironmentMock -Temp $script:Temp)
+        Mock Test-SystemIdentity -ModuleName SupportPath { $false }
+    }
+
+    It 'writes a generated file name to the machine SUPPORT_PATH when -OutputPath is omitted' {
+        $machine = Join-Path -Path $TestDrive -ChildPath 'machine-support'
+        $null = New-Item -Path $machine -ItemType Directory -Force
+        Mock Read-EnvironmentVariable -ModuleName SupportPath (New-SupportPathEnvironmentMock -Temp $script:Temp -SupportPath $machine)
+
+        Invoke-BaselineAuditCommand -Benchmark 'CIS' -Scope 'Machine'
+
+        Should -Invoke Invoke-HardeningKittyAuditRun -Times 1 -Exactly -ParameterFilter {
+            [System.IO.Path]::GetDirectoryName($OutputPath) -eq $machine -and [System.IO.Path]::GetFileName($OutputPath) -like 'baseline-audit-*-CIS-*.json'
+        }
+    }
+
+    It 'falls back to the user TEMP, not the current folder, when no variable is set' {
+        $current = Join-Path -Path $TestDrive -ChildPath 'current'
+        $null = New-Item -Path $current -ItemType Directory -Force
+        Push-Location -LiteralPath $current
+        try {
+            Invoke-BaselineAuditCommand -Benchmark 'Microsoft' -Scope 'User'
+        } finally {
+            Pop-Location
+        }
+
+        Should -Invoke Invoke-HardeningKittyAuditRun -Times 1 -Exactly -ParameterFilter {
+            [System.IO.Path]::GetDirectoryName($OutputPath) -eq $script:Temp -and [System.IO.Path]::GetFileName($OutputPath) -like 'baseline-audit-*-Microsoft-*.json'
+        }
+    }
+
+    It 'falls back to the machine TEMP under SYSTEM' {
+        $machineTemp = Join-Path -Path $TestDrive -ChildPath 'machine-temp'
+        $null = New-Item -Path $machineTemp -ItemType Directory -Force
+        Mock Read-EnvironmentVariable -ModuleName SupportPath (New-SupportPathEnvironmentMock -Temp $script:Temp -MachineTemp $machineTemp)
+        Mock Test-SystemIdentity -ModuleName SupportPath { $true }
+
+        Invoke-BaselineAuditCommand -Benchmark 'CIS' -Scope 'Machine'
+
+        Should -Invoke Invoke-HardeningKittyAuditRun -Times 1 -Exactly -ParameterFilter {
+            [System.IO.Path]::GetDirectoryName($OutputPath) -eq $machineTemp
+        }
+    }
+
+    It 'uses -OutputPath as given, ahead of the machine variable' {
+        $machine = Join-Path -Path $TestDrive -ChildPath 'machine-support'
+        $null = New-Item -Path $machine -ItemType Directory -Force
+        Mock Read-EnvironmentVariable -ModuleName SupportPath (New-SupportPathEnvironmentMock -Temp $script:Temp -SupportPath $machine)
+        $given = Join-Path -Path $TestDrive -ChildPath 'given.json'
+
+        Invoke-BaselineAuditCommand -Benchmark 'CIS' -Scope 'Machine' -OutputPath $given
+
+        Should -Invoke Invoke-HardeningKittyAuditRun -Times 1 -Exactly -ParameterFilter { $OutputPath -eq $given }
+    }
+}
+
 Describe 'Invoke-HardeningKittyAudit.ps1 -Confirm forwarding' {
     BeforeAll {
         # Run the script's top-level statements after its module import inside a function that
         # has the script's parameters, so $PSBoundParameters behaves as it does for the script.
         $scriptAst = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
         $topLevel = @($scriptAst.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
-        $importIndex = [array]::FindIndex($topLevel, [Predicate[object]] { param($Statement) $Statement.Extent.Text -like 'Import-Module*' })
+        $importIndex = [array]::FindLastIndex($topLevel, [Predicate[object]] { param($Statement) $Statement.Extent.Text -like 'Import-Module*' })
         $body = ($topLevel[($importIndex + 1)..($topLevel.Count - 1)] | ForEach-Object { $_.Extent.Text }) -join [Environment]::NewLine
         $script:ForwardingBlock = [scriptblock]::Create("[CmdletBinding(SupportsShouldProcess)] param([string]`$Benchmark, [string]`$Scope, [string]`$OutputPath, [string]`$HardeningKittyModulePath)`n$body")
     }

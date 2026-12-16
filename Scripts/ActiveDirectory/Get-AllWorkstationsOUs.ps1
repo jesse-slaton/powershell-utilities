@@ -23,8 +23,9 @@
     OutputPath with Export-Csv, overwriting an existing file. Produces no console output.
 
 .PARAMETER OutputPath
-    Path of the CSV file to write. The folder must already exist. Defaults to
-    workstationOUs.csv in the current user's Documents folder.
+    Path of the CSV file to write. The folder must already exist. When blank, writes
+    workstationOUs.csv to the machine SUPPORT_PATH folder, else the user's temp folder
+    (the machine TEMP when running as SYSTEM).
 
 .PARAMETER DaysInactive
     How many days without a logon before a computer counts as inactive. A computer is
@@ -34,7 +35,7 @@
     .\Get-AllWorkstationsOUs.ps1
 
     Writes the list of workstations inactive for 45 days or more to workstationOUs.csv in
-    the current user's Documents folder.
+    the machine SUPPORT_PATH folder, or the temp folder when that is not set.
 
 .EXAMPLE
     .\Get-AllWorkstationsOUs.ps1 -OutputPath 'C:\Reports\workstationOUs.csv' -DaysInactive 90
@@ -52,8 +53,8 @@
 
 [CmdletBinding()]
 param(
-    # CSV file to write. Defaults to workstationOUs.csv in the current user's Documents folder.
-    [string]$OutputPath = (Join-Path -Path ([Environment]::GetFolderPath('MyDocuments')) -ChildPath 'workstationOUs.csv'),
+    # CSV file to write. When blank, workstationOUs.csv in the support folder (SUPPORT_PATH, else temp).
+    [string]$OutputPath,
 
     # How many days without a logon before a computer counts as inactive.
     [ValidateRange(1, 3650)]
@@ -61,6 +62,7 @@ param(
 )
 
 Set-StrictMode -Version 3.0
+Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/SupportPath/SupportPath.psd1') -ErrorAction Stop
 
 function Get-AllWorkstationsOUs {
     <#
@@ -69,10 +71,22 @@ function Get-AllWorkstationsOUs {
     #>
     [CmdletBinding()]
     param(
-        [string]$OutputPath = (Join-Path -Path ([Environment]::GetFolderPath('MyDocuments')) -ChildPath 'workstationOUs.csv'),
+        [string]$OutputPath,
         [ValidateRange(1, 3650)]
         [int]$DaysInactive = 45
     )
+
+    $csvPath = if ([string]::IsNullOrWhiteSpace($OutputPath)) {
+        # Combine, not Join-Path: Join-Path fails on a drive that does not exist. The support
+        # folder may not exist yet, so it is created; TEMP always does.
+        $folder = Resolve-SupportPath -Kind Support
+        if (-not (Test-Path -LiteralPath $folder -PathType Container)) {
+            $null = New-Item -ItemType Directory -Path $folder -Force -ErrorAction Stop
+        }
+        [System.IO.Path]::Combine($folder, 'workstationOUs.csv')
+    } else {
+        $OutputPath
+    }
 
     $cutoff = (Get-Date).AddDays(-$DaysInactive)
     $workstations = Get-ADComputer -Filter {
@@ -89,7 +103,7 @@ function Get-AllWorkstationsOUs {
         }
     }
 
-    $rows | Export-Csv -Path $OutputPath
+    $rows | Export-Csv -LiteralPath $csvPath
 }
 
 Get-AllWorkstationsOUs -OutputPath $OutputPath -DaysInactive $DaysInactive

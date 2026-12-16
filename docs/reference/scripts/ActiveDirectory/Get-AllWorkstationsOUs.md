@@ -24,12 +24,12 @@ Get-AllWorkstationsOUs.ps1 [[-OutputPath] <string>] [[-DaysInactive] <int>] [<Co
 
 ### -OutputPath
 
-Path of the CSV file to write. The folder must already exist. Defaults to workstationOUs.csv in the current user's Documents folder.
+Path of the CSV file to write. The folder must already exist. When blank, writes workstationOUs.csv to the machine SUPPORT\_PATH folder, else the user's temp folder (the machine TEMP when running as SYSTEM).
 
 - Type: `string`
 - Mandatory: No
 - Position: 0
-- Default value: `(Join-Path -Path ([Environment]::GetFolderPath('MyDocuments')) -ChildPath 'workstationOUs.csv')`
+- Default value: None
 - Pipeline input: No
 
 ### -DaysInactive
@@ -50,7 +50,7 @@ How many days without a logon before a computer counts as inactive. A computer i
 .\Get-AllWorkstationsOUs.ps1
 ```
 
-Writes the list of workstations inactive for 45 days or more to workstationOUs.csv in the current user's Documents folder.
+Writes the list of workstations inactive for 45 days or more to workstationOUs.csv in the machine SUPPORT\_PATH folder, or the temp folder when that is not set.
 
 ### Example 2
 

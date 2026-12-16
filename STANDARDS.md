@@ -518,7 +518,9 @@ syntax), and keeps their tests.
 How it is checked: `Tests/Unit/SupportPath.Tests.ps1` covers the order above with the environment
 mocked (parameter, machine variable, user TEMP and SYSTEM TEMP), and
 `Tests/Unit/CreateSupportPath.Tests.ps1` covers the producer, including a rerun with no arguments and
-the non-elevated failure. Moving existing scripts onto the resolver is tracked in #307.
+the non-elevated failure. `Find-WMIPigs.ps1`, `GPOAudit.ps1`, `Invoke-HardeningKittyAudit.ps1`,
+`Get-AllWorkstationsOUs.ps1` and `Initialize-LogSession` resolve their default folder this way, and each
+has tests for the parameter, machine variable and temp cases.
 
 ## 14. Enforcement
 
