@@ -392,6 +392,17 @@ Describe 'Help link check and fix' {
         @(Get-ChildItem -LiteralPath $config.Root -Recurse -File -Filter '*.ps1' | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName).Hash }) | Should -Be $before
     }
 
+    It 'drops an empty .LINK before .NOTES without moving the note text into the new link' {
+        $config = New-LinkFixture -Name 'emptylink'
+        $path = Join-Path -Path $config.Root -ChildPath 'Scripts/Tools/None.ps1'
+        [IO.File]::WriteAllText($path, "<#`n.SYNOPSIS`n    Does it.`n.LINK`n`n`n`n.NOTES`n    Keep this note.`n#>`nparam()`n", [Text.UTF8Encoding]::new($false))
+        $null = Repair-ReferenceDocLink -Model (Get-ReferenceDocModel -Config $config) -Config $config
+        $text = [IO.File]::ReadAllText($path)
+        $text | Should -Match ([regex]::Escape(".NOTES`n    Keep this note.`n"))
+        $text | Should -Match ([regex]::Escape(".LINK`n    https://example.test/docs/reference/scripts/Tools/None/`n#>"))
+        Get-LinkFinding -Config $config | Should -Not -Contain 'None'
+    }
+
     It 'keeps a UTF-8 BOM and CRLF line endings' {
         $config = New-LinkFixture -Name 'bytes'
         $path = Join-Path -Path $config.Root -ChildPath 'Scripts/Tools/None.ps1'

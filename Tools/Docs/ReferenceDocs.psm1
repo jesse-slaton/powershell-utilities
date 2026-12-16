@@ -634,8 +634,9 @@ function Get-HelpWithFirstLink {
     }
     # Walk from the bottom so earlier line numbers stay valid: drop empty sections and the
     # expected link when it sits later as a section of its own, then insert before the first .LINK.
+    # The insertion point is chosen in the original line numbers, then moved up once by the lines
+    # of each dropped section above it.
     $drop = @($sections | Where-Object { -not $_.Value -or ($_.Value -ceq $Url -and $_.Lines.Count -eq 1) } | Sort-Object -Property Start -Descending)
-    foreach ($section in $drop) { $lines.RemoveRange($section.Start, $section.End - $section.Start) }
     $dropped = @($drop | ForEach-Object { $_.Start })
     $remaining = @($sections | Where-Object { $dropped -notcontains $_.Start })
     $at = if ($remaining.Count -gt 0) { $remaining[0].Start } else { $lines.Count - 1 }
@@ -643,6 +644,7 @@ function Get-HelpWithFirstLink {
     # goes before the last keyword there instead of at the end.
     if ($remaining.Count -eq 0 -and $After -match '^[ \t]*(\r?\n)?[ \t]*#(?![>])' -and $keywords.Count -gt 0) { $at = $keywords[-1] }
     $at -= @($drop | Where-Object { $_.Start -lt $at } | ForEach-Object { $_.End - $_.Start } | Measure-Object -Sum).Sum
+    foreach ($section in $drop) { $lines.RemoveRange($section.Start, $section.End - $section.Start) }
     $lines.InsertRange([int]$at, [string[]]$block)
     $lines -join ''
 }
