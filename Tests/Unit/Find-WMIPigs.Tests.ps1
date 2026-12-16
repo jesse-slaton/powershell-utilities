@@ -85,6 +85,15 @@ Describe 'Find-WMIPigs.ps1 capture timing' {
         Should -Invoke Export-WmiUsageReport -Times 1 -Exactly -ParameterFilter { $OutputPath -eq $TestDrive }
     }
 
+    It 'falls back to the machine TEMP, not the profile TEMP, under SYSTEM' {
+        $machineTemp = Join-Path -Path $TestDrive -ChildPath 'machine-temp'
+        $null = New-Item -ItemType Directory -Path $machineTemp -Force -Confirm:$false
+        Mock Read-EnvironmentVariable -ModuleName SupportPath (New-SupportPathEnvironmentMock -Temp (Join-Path -Path $TestDrive -ChildPath 'profile-temp') -MachineTemp $machineTemp)
+        Mock Test-SystemIdentity -ModuleName SupportPath { $true }
+        & $script:ScriptPath
+        Should -Invoke Export-WmiUsageReport -Times 1 -Exactly -ParameterFilter { $OutputPath -eq $machineTemp }
+    }
+
     It 'creates a missing output folder' {
         $missing = Join-Path -Path $TestDrive -ChildPath 'new/folder'
         & $script:ScriptPath -OutputPath $missing
