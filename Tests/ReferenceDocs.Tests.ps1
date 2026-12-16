@@ -191,11 +191,14 @@ Describe 'Reference drift check' {
         $null = Sync-ReferenceDoc -Config $config -Output $output
         $page = Join-Path -Path $config.Root -ChildPath 'docs/reference/scripts/Tools/Get-Thing.md'
         $copy = Join-Path -Path $config.Root -ChildPath 'docs/reference/scripts/Tools/get-thing.md'
-        Copy-Item -LiteralPath $page -Destination $copy
-        if (@(Get-ChildItem -LiteralPath (Split-Path -Path $page -Parent) -Filter '*.md').Count -lt 3) {
+        # On a case-insensitive file system (Windows, default macOS) the lower-case name already
+        # resolves to the page, and copying onto it would be a copy onto itself. .NET asks the file
+        # system; Test-Path matches without case on macOS even on a case-sensitive volume.
+        if ([IO.File]::Exists($copy)) {
             Set-ItResult -Skipped -Because 'the file system ignores case, so both names are one file'
             return
         }
+        Copy-Item -LiteralPath $page -Destination $copy
         @(Get-ReferenceDocDrift -Config $config -Output $output | ForEach-Object { "$($_.State): $($_.Path)" }) |
             Should -Be @('extra: docs/reference/scripts/Tools/get-thing.md')
     }
