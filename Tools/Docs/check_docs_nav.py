@@ -9,6 +9,7 @@ Tests:  python3 -m unittest Tools/Docs/check_docs_nav.py
 
 import contextlib
 import io
+import posixpath
 import sys
 import tempfile
 import tomllib
@@ -39,7 +40,12 @@ def missing_pages(config_path):
         page = target.split("#", 1)[0].split("?", 1)[0]
         if "://" in page or page.startswith(("/", "mailto:")) or not page.endswith(".md"):
             continue
-        if not (docs_dir / page).is_file():
+        # Normalize lexically (no symlink resolution, so a symlinked page inside docs_dir still
+        # counts); a target that climbs out of docs_dir is never published.
+        normalized = posixpath.normpath(page.replace("\\", "/"))
+        if normalized == ".." or normalized.startswith("../"):
+            problems.append(f"{config_path}: nav entry '{title}' -> {target}: outside {docs_dir}")
+        elif not (docs_dir / normalized).is_file():
             problems.append(f"{config_path}: nav entry '{title}' -> {target}: no such page in {docs_dir}")
     return problems
 
@@ -83,6 +89,28 @@ class CheckDocsNavTests(unittest.TestCase):
         toml = ('[project]\ndocs_dir = "docs"\nnav = ["index.md", { "Setup" = "guides/setup.md#install" },'
                 ' { "Repo" = "https://github.com/jesse-slaton/powershell-utilities" }]\n')
         self.assertEqual(self.run_main(toml, pages=["index.md", "guides/setup.md"]), (0, ""))
+
+    def test_target_outside_docs_dir_fails_even_if_the_file_exists(self):
+        toml = '[project]\nnav = [{ "Readme" = "../README.md" }, { "Sneaky" = "guides/../../x.md" }]\n'
+        with tempfile.TemporaryDirectory() as root:
+            Path(root, "docs", "guides").mkdir(parents=True)
+            Path(root, "README.md").write_text("# Readme\n", encoding="utf-8")
+            Path(root, "x.md").write_text("# X\n", encoding="utf-8")
+            Path(root, "zensical.toml").write_text(toml, encoding="utf-8")
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr):
+                code = main([str(Path(root, "zensical.toml"))])
+        self.assertEqual(code, 1)
+        self.assertIn("'Readme' -> ../README.md: outside", stderr.getvalue())
+        self.assertIn("'Sneaky' -> guides/../../x.md: outside", stderr.getvalue())
+
+    def test_symlinked_page_inside_docs_dir_passes(self):
+        with tempfile.TemporaryDirectory() as root:
+            Path(root, "docs").mkdir()
+            Path(root, "real.md").write_text("# Real\n", encoding="utf-8")
+            Path(root, "docs", "linked.md").symlink_to(Path(root, "real.md"))
+            Path(root, "zensical.toml").write_text('[project]\nnav = ["linked.md"]\n', encoding="utf-8")
+            self.assertEqual(main([str(Path(root, "zensical.toml"))]), 0)
 
     def test_unreadable_config_exits_2(self):
         self.assertEqual(self.run_main("not toml = = 1\n")[0], 2)
