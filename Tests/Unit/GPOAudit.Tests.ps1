@@ -266,7 +266,7 @@ param($Helpers, $Script, $Marker)
 Import-Module $Helpers
 . (Get-ScriptFunctionDefinition -Path $Script)
 function Get-GPO { [pscustomobject]@{ DisplayName = 'Policy'; Id = [guid]::NewGuid() } }
-function Get-GPOReport { Add-Content -LiteralPath $Marker -Value 'Get-GPOReport' }
+function Get-GPOReport { Add-Content -LiteralPath $Marker -Value 'Get-GPOReport' -Confirm:$false }
 Export-GPOAudit -OutputPath 'C:\GPOExport' -Confirm
 '@
         $shell = (Get-Process -Id $PID).Path
