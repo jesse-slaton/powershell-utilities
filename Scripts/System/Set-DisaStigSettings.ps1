@@ -90,7 +90,7 @@ function Assert-StigReportHost {
     $reportName = [string](Get-StigObjectValue -InputObject $Report -Name 'ComputerName')
     # CIM's CSName wins, as in the audit writer; $env:COMPUTERNAME can be overridden, so it is only a fallback.
     $hostName = [string]$HostInfo.CSName; if (-not $hostName) { $hostName = [string]$env:COMPUTERNAME }
-    if (-not $reportName -or $reportName -ine $hostName) { throw "Audit report ComputerName is '$reportName', not this computer ($hostName). Run the audit on this computer." }
+    if (-not $reportName -or $reportName -ne $hostName) { throw "Audit report ComputerName is '$reportName', not this computer ($hostName). Run the audit on this computer." }
     $checks = @(
         @('OSVersion', [string]$HostInfo.Version), @('OSBuild', [string][int]$HostInfo.BuildNumber),
         @('Benchmark', [string]$Definition.Benchmark), @('BenchmarkVersion', [string]$Definition.BenchmarkVersion)
