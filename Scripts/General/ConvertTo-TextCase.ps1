@@ -143,10 +143,47 @@ function ConvertTo-TextCase {
             }
             if ($current.Length -gt 0) { $current.ToString() }
         }
-        # A sentence ends at . ! or ?, optionally followed by closing quotes or brackets. A
-        # surrogate pair counts as a letter, so a sentence that starts with a letter outside the
-        # Basic Multilingual Plane is capitalized at that letter.
-        $sentencePattern = '(^[^\p{L}\p{Cs}]*|[.!?][\p{Pe}\p{Pf}"'']*\s+[^\p{L}\p{Cs}]*)(\p{L}|\p{Cs}{2})'
+        # A sentence ends at . ! or ?, optionally followed by closing quotes or brackets, then
+        # white space. Its first letter is capitalized. The text is read by Unicode scalar value,
+        # so a letter outside the Basic Multilingual Plane counts as a letter and an emoji or
+        # other symbol does not; a lone surrogate is copied unchanged.
+        $toSentence = {
+            param([string]$Value)
+            $builder = [System.Text.StringBuilder]::new($Value.Length)
+            $atStart = $true
+            $afterEnd = $false
+            $i = 0
+            while ($i -lt $Value.Length) {
+                $rune = [System.Text.Rune]::ReplacementChar
+                if ([System.Text.Rune]::TryGetRuneAt($Value, $i, [ref]$rune)) {
+                    $piece = $rune.ToString()
+                    $category = [System.Globalization.CharUnicodeInfo]::GetUnicodeCategory($rune.Value)
+                    $isSpace = [System.Text.Rune]::IsWhiteSpace($rune)
+                } else {
+                    $piece = [string]$Value[$i]
+                    $category = [System.Globalization.UnicodeCategory]::Surrogate
+                    $isSpace = $false
+                }
+                $i += $piece.Length
+                if ($atStart -and [int]$category -le 4) {
+                    # UnicodeCategory 0-4: upper, lower, title, modifier and other letters.
+                    $piece = $textInfo.ToUpper($piece)
+                    $atStart = $false
+                }
+                $null = $builder.Append($piece)
+                if ($piece -in '.', '!', '?') {
+                    $afterEnd = $true
+                } elseif ($afterEnd) {
+                    if ($isSpace) {
+                        $atStart = $true
+                        $afterEnd = $false
+                    } elseif (-not ($piece -in '"', "'" -or $category -in [System.Globalization.UnicodeCategory]::ClosePunctuation, [System.Globalization.UnicodeCategory]::FinalQuotePunctuation)) {
+                        $afterEnd = $false
+                    }
+                }
+            }
+            $builder.ToString()
+        }
     }
     process {
         $text = [string]$InputObject
@@ -158,12 +195,7 @@ function ConvertTo-TextCase {
             'Upper' { $textInfo.ToUpper($text); break }
             'Lower' { $textInfo.ToLower($text); break }
             'Sentence' {
-                $lower = $textInfo.ToLower($text)
-                $capitalize = {
-                    param($match)
-                    $match.Groups[1].Value + $textInfo.ToUpper($match.Groups[2].Value)
-                }
-                [regex]::Replace($lower, $sentencePattern, $capitalize)
+                & $toSentence $textInfo.ToLower($text)
                 break
             }
             default {
