@@ -117,9 +117,9 @@ jobs:
           fi
           echo "All Pester shards succeeded."
 
-  # Runs only the Windows PowerShell 5.1 audit script tests on a real 5.1 host; the rest
-  # of the suite stays PowerShell 7 only (#145). This job is the 5.1 syntax check for that
-  # script and the DisaStig module those tests import, because the pattern gate's
+  # Runs only the Windows PowerShell 5.1 PowerSTIG script tests on a real 5.1 host; the rest
+  # of the suite stays PowerShell 7 only (#145). This job is the 5.1 syntax check for those
+  # scripts and the DisaStig module their tests import, because the pattern gate's
   # ps51-syntax rule is off here (#256, #257).
   pester-ps51:
     name: Pester (Windows PowerShell 5.1)
@@ -140,19 +140,23 @@ jobs:
         shell: powershell
         run: $PSVersionTable
 
-      - name: Run the PowerSTIG audit tests on Windows PowerShell 5.1
+      - name: Run the PowerSTIG script tests on Windows PowerShell 5.1
         shell: powershell
         run: |
           $pwshModules = Join-Path -Path ([Environment]::GetFolderPath('MyDocuments')) -ChildPath 'PowerShell\Modules'
           $env:PSModulePath = "$pwshModules;$env:PSModulePath"
           Import-Module Pester -RequiredVersion 5.6.1
           $config = New-PesterConfiguration
-          $config.Run.Path = './Tests/Unit/Invoke-PowerStigAudit.Tests.ps1'
+          $paths = @('./Tests/Unit/Invoke-PowerStigAudit.Tests.ps1', './Tests/Unit/Set-DisaStigSettings.Tests.ps1')
+          $config.Run.Path = $paths
           $config.Run.Exit = $false
           $config.Run.PassThru = $true
           $config.Output.Verbosity = 'Detailed'
           $result = Invoke-Pester -Configuration $config
-          if ($result.TotalCount -eq 0) { throw 'No tests ran in Tests/Unit/Invoke-PowerStigAudit.Tests.ps1.' }
+          foreach ($path in $paths) {
+            $container = @($result.Containers | Where-Object { $_.Item.FullName -like ('*' + (Split-Path -Leaf $path)) })
+            if ($container.Count -eq 0 -or $container[0].TotalCount -eq 0) { throw "No tests ran in $path." }
+          }
           if ($result.Result -ne 'Passed') { exit 1 }
 
   # Informational only: never fails the build and is not a required check. A job of its own so

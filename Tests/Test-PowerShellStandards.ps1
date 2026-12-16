@@ -1412,7 +1412,7 @@ function Get-HeaderViolation {
     # Header allowances from STANDARDS.md rule 8: PowerShell 5.1 scripts need 5.1 + Desktop;
     # Tests/TestHelpers.psm1 needs only 5.1 so the 5.1 CI job can load it. Files of a 5.1 module
     # need only 5.1, because the manifest sets the edition and PowerShell 7 tests import it.
-    $desktopOnlyScripts = @('Scripts/System/Invoke-PowerStigAudit.ps1')
+    $desktopOnlyScripts = @('Scripts/System/Invoke-PowerStigAudit.ps1', 'Scripts/System/Set-DisaStigSettings.ps1')
     $windowsPowerShell51Helpers = @('Tests/TestHelpers.psm1')
     $windowsPowerShell51Modules = @('Modules/DisaStig/')
 
