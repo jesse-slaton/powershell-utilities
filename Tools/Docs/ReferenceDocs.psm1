@@ -626,7 +626,11 @@ function Sync-ReferenceDoc {
     [CmdletBinding(SupportsShouldProcess)]
     param([Parameter(Mandatory)][hashtable]$Config, [Parameter(Mandatory)][pscustomobject]$Output)
     $encoding = [Text.UTF8Encoding]::new($false)
-    foreach ($item in @(Get-ReferenceDocDrift -Config $Config -Output $Output)) {
+    $drift = @(Get-ReferenceDocDrift -Config $Config -Output $Output)
+    # Deletions first: after a case-only rename on a case-insensitive file system the extra old
+    # name and the missing new name are one physical file, so deleting after writing would
+    # remove the page just written.
+    foreach ($item in @($drift | Where-Object { $_.State -eq 'extra' }) + @($drift | Where-Object { $_.State -ne 'extra' })) {
         try {
             if ($item.State -eq 'extra') {
                 $target = Join-Path -Path $Config.Root -ChildPath $item.Path

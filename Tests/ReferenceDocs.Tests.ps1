@@ -209,6 +209,19 @@ Describe 'Reference drift check' {
         { Get-FixtureOutput -Config $config } | Should -Throw '*docs/reference/scripts/Tools/Get-Thing.md would be written by both*'
     }
 
+    It 'keeps a page whose name changed only in case' {
+        $config = New-FixtureRepo -Name 'recase'
+        $output = Get-FixtureOutput -Config $config
+        $null = Sync-ReferenceDoc -Config $config -Output $output
+        $folder = Join-Path -Path $config.Root -ChildPath 'docs/reference/scripts/Tools'
+        # Leave the page under an older lower-case name, as a case-only rename of the script would.
+        Move-Item -LiteralPath (Join-Path -Path $folder -ChildPath 'Get-Thing.md') -Destination (Join-Path -Path $folder -ChildPath 'get-thing.md.tmp')
+        Move-Item -LiteralPath (Join-Path -Path $folder -ChildPath 'get-thing.md.tmp') -Destination (Join-Path -Path $folder -ChildPath 'get-thing.md')
+        $null = Sync-ReferenceDoc -Config $config -Output $output
+        @(Get-ChildItem -LiteralPath $folder -Filter '*.md' | ForEach-Object Name | Where-Object { $_ -ieq 'Get-Thing.md' }) | Should -BeExactly @('Get-Thing.md')
+        @(Get-ReferenceDocDrift -Config $config -Output $output) | Should -BeNullOrEmpty
+    }
+
     It 'exits 1 on drift, 0 when current, and 2 with the path when a .SYNOPSIS is missing' {
         $config = New-FixtureRepo -Name 'cli'
         $configPath = Join-Path -Path $config.Root -ChildPath '.reference-docs.psd1'
