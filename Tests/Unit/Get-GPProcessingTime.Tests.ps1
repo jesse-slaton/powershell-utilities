@@ -159,9 +159,15 @@ Describe 'Get-GPProcessingTime' {
         Should -Invoke Test-Connection -Times 3 -Exactly
     }
 
-    It 'binds ComputerName by property name from piped objects' {
-        $result = @([pscustomobject]@{ ComputerName = 'PC01' }, [pscustomobject]@{ ComputerName = 'PC02' } | Get-GPProcessingTime -ShowDetails)
+    It 'binds <Property> by property name from piped objects' -ForEach @(
+        @{ Property = 'ComputerName' }
+        @{ Property = 'Name' }
+        @{ Property = 'DNSHostName' }
+    ) {
+        $null = @([pscustomobject]@{ $Property = 'PC01' }, [pscustomobject]@{ $Property = 'PC02' } | Get-GPProcessingTime -ShowDetails)
 
-        $result.Count | Should -Be 2
+        Should -Invoke Test-Connection -Times 1 -Exactly -ParameterFilter { $ComputerName -eq 'PC01' }
+        Should -Invoke Test-Connection -Times 1 -Exactly -ParameterFilter { $ComputerName -eq 'PC02' }
+        Should -Invoke Test-Connection -Times 2 -Exactly
     }
 }

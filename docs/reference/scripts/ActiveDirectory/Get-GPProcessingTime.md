@@ -26,7 +26,7 @@ Get-GPProcessingTime [[-ComputerName] <String[]>] [-ShowDetails] [<CommonParamet
 
 #### -ComputerName (Get-GPProcessingTime)
 
-Type the NetBIOS name, an Internet Protocol (IP) address, or the fully qualified domain name of the computer. The default value is the local computer. Accepts pipeline input by value and by property name; the old name -Computer still works as an alias.
+Type the NetBIOS name, an Internet Protocol (IP) address, or the fully qualified domain name of the computer. The default value is the local computer. Accepts pipeline input by value and by property name (ComputerName, Name or DNSHostName, so Get-ADComputer output binds); the old name -Computer still works as an alias.
 
 To get Group Policy processing information from remote computers, the firewall port for the event log service must be configured to allow remote access.
 
@@ -37,7 +37,7 @@ This cmdlet does not rely on Windows PowerShell remoting. You can use the Comput
 - Position: 0
 - Default value: `"localhost"`
 - Pipeline input: ByValue, ByPropertyName
-- Aliases: `Computer`, `ipaddress`, `host`
+- Aliases: `Computer`, `ipaddress`, `host`, `Name`, `DNSHostName`
 
 #### -ShowDetails (Get-GPProcessingTime)
 
