@@ -326,8 +326,8 @@ function Export-WmiUsageReport {
     # The script's ShouldProcess gate has already been answered; without these a -Confirm on
     # the script would prompt again for each file.
     $baseName = "WMIUsage-$env:COMPUTERNAME $LogStartTime".Replace(' ', '_')
-    $Rows | Export-Csv -Path ([System.IO.Path]::Combine($OutputPath, "$baseName.csv")) -NoTypeInformation -Force -WhatIf:$false -Confirm:$false
-    $Rows | ConvertTo-Json | Out-File -FilePath ([System.IO.Path]::Combine($OutputPath, "$baseName.json")) -WhatIf:$false -Confirm:$false
+    $Rows | Export-Csv -LiteralPath ([System.IO.Path]::Combine($OutputPath, "$baseName.csv")) -NoTypeInformation -Force -WhatIf:$false -Confirm:$false
+    $Rows | ConvertTo-Json | Out-File -LiteralPath ([System.IO.Path]::Combine($OutputPath, "$baseName.json")) -WhatIf:$false -Confirm:$false
 }
 
 $startTime = Get-Date

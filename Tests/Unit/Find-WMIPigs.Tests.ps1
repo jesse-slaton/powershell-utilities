@@ -356,8 +356,8 @@ Describe 'Export-WmiUsageReport' {
         $script:CsvRows = [System.Collections.Generic.List[object]]::new()
         $script:JsonPath = $null
         $script:JsonText = $null
-        Mock Export-Csv { $script:CsvPath = $Path; $script:CsvRows.Add($InputObject) }
-        Mock Out-File { $script:JsonPath = $FilePath; $script:JsonText = $InputObject }
+        Mock Export-Csv { $script:CsvPath = $LiteralPath; $script:CsvRows.Add($InputObject) }
+        Mock Out-File { $script:JsonPath = $LiteralPath; $script:JsonText = $InputObject }
         $script:Rows = @(
             [pscustomobject]@{ 'Time Created' = 't1'; 'Process ID' = '10'; 'Process Name' = 'a.exe'; 'Operation' = 'op1'; 'WMI Namespace' = 'ns'; 'WMI Query' = 'q1'; 'WMI Operation Start Time' = [datetime]'2026-12-11T10:00:00'; 'WMI Operation Stop Time' = [datetime]'2026-12-11T10:00:01'; 'WMI Operation Elapsed Time (ms)' = 1000.0; 'Command Line' = 'c1'; 'Parent Process Name' = 'p1' }
             [pscustomobject]@{ 'Time Created' = 't2'; 'Process ID' = '11'; 'Process Name' = 'b.exe'; 'Operation' = 'op2'; 'WMI Namespace' = 'ns'; 'WMI Query' = 'q2'; 'WMI Operation Start Time' = [datetime]'2026-12-11T10:00:00'; 'WMI Operation Stop Time' = [datetime]'2026-12-11T10:00:02'; 'WMI Operation Elapsed Time (ms)' = 2000.0; 'Command Line' = 'c2'; 'Parent Process Name' = 'p2' }
@@ -398,6 +398,26 @@ Describe 'Export-WmiUsageReport' {
 
     It 'does not touch the pipeline' {
         @(Export-WmiUsageReport -OutputPath 'C:\Out' -Rows $script:Rows -LogStartTime '2026-12-11_10-15' 3> $null) | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Export-WmiUsageReport with a real folder' {
+    BeforeAll {
+        $script:SavedComputerName = $env:COMPUTERNAME
+    }
+
+    AfterAll {
+        $env:COMPUTERNAME = $script:SavedComputerName
+    }
+
+    It 'writes both files into a folder whose name has wildcard brackets' {
+        $env:COMPUTERNAME = 'PC01'
+        $folder = Join-Path -Path $TestDrive -ChildPath 'Site[1]'
+        $null = New-Item -ItemType Directory -Path $folder -Force -Confirm:$false
+        $rows = @([pscustomobject]@{ 'Process Name' = 'a.exe'; 'WMI Query' = 'q1' })
+        Export-WmiUsageReport -OutputPath $folder -Rows $rows -LogStartTime '2026-12-11_10-15'
+        Test-Path -LiteralPath (Join-Path -Path $folder -ChildPath 'WMIUsage-PC01_2026-12-11_10-15.csv') -PathType Leaf | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path -Path $folder -ChildPath 'WMIUsage-PC01_2026-12-11_10-15.json') -PathType Leaf | Should -BeTrue
     }
 }
 

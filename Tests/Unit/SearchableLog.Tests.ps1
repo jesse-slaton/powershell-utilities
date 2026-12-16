@@ -192,6 +192,20 @@ Describe 'Initialize-LogSession default folder' {
         Test-Path -LiteralPath (Join-Path -Path $cwd -ChildPath 'Logs') | Should -BeFalse
     }
 
+    It 'warns once and logs to the streams only when no logs folder can be found' {
+        Mock Read-EnvironmentVariable -ModuleName SupportPath { $null }
+        $output = @(Initialize-LogSession -Source 'Get-Probe' 3>&1)
+        $warnings = @($output | Where-Object { $_ -is [System.Management.Automation.WarningRecord] })
+        $session = @($output | Where-Object { $_ -isnot [System.Management.Automation.WarningRecord] })[0]
+
+        $warnings | Should -HaveCount 1
+        $warnings[0].Message | Should -BeLike '*streams only*'
+        $session.Path | Should -BeNullOrEmpty
+        $logged = @(Write-Log -Message 'still here' 6>&1 3>&1)
+        @($logged | Where-Object { $_ -is [System.Management.Automation.WarningRecord] }) | Should -BeNullOrEmpty
+        "$($logged | Where-Object { $_ -is [System.Management.Automation.InformationRecord] })" | Should -BeLike '*still here*'
+    }
+
     It 'lets -Path win over the machine variable' {
         $explicit = Join-Path -Path $script:Temp -ChildPath 'explicit.log'
         Mock Read-EnvironmentVariable -ModuleName SupportPath (New-SupportPathEnvironmentMock -Temp $script:Temp -SupportLogsPath (Join-Path -Path $TestDrive -ChildPath 'machine-logs'))

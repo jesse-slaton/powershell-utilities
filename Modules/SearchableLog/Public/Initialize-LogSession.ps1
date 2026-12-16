@@ -15,7 +15,9 @@ function Initialize-LogSession {
         exist. The file is written as plain ASCII, one entry per
         line, and rotates to `<path>.1` when it reaches MaxBytes, keeping one backup.
 
-        A log that cannot be written warns once and never stops the caller.
+        A log that cannot be written warns once and never stops the caller. When no logs folder
+        can be found at all (no machine variable and no temp folder), the session warns once and
+        writes to the PowerShell streams only; its Path is then empty.
 
     .PARAMETER Source
         Name of the script or function that owns the log, written in every entry and used as the
@@ -85,15 +87,26 @@ function Initialize-LogSession {
         throw ('Source must not be a Windows device name: {0}' -f $Source)
     }
 
+    $logPath = $null
+    $resolveError = $null
     if ($Path) {
         $logPath = $Path
     } else {
         $logDirectory = if ($Directory) {
             Join-Path -Path $Directory -ChildPath 'Logs'
         } else {
-            Resolve-SupportPath -Kind Logs
+            # No logs folder at all (no machine variable and no TEMP) must not stop the caller:
+            # the session then writes to its PowerShell streams only.
+            try {
+                Resolve-SupportPath -Kind Logs
+            } catch {
+                $resolveError = $_
+                $null
+            }
         }
-        $logPath = Join-Path -Path $logDirectory -ChildPath ('{0}.log' -f $Source)
+        if ($logDirectory) {
+            $logPath = Join-Path -Path $logDirectory -ChildPath ('{0}.log' -f $Source)
+        }
     }
 
     # Establish the session first, so a folder that cannot be created still warns once through
@@ -106,6 +119,12 @@ function Initialize-LogSession {
         WriteWarningShown = $false
     }
     $script:LogSession = $session
+
+    if (-not $logPath) {
+        $session.WriteWarningShown = $true
+        Write-Warning ('SearchableLog has no log folder, so it writes to the PowerShell streams only: {0}' -f $resolveError.Exception.Message)
+        return $session
+    }
 
     $parent = Split-Path -Parent -Path $logPath
     if ($parent -and -not (Test-Path -LiteralPath $parent -PathType Container)) {
