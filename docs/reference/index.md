@@ -69,3 +69,4 @@ One page per script and per exported module function, generated from the comment
 | [SearchableLog](modules/SearchableLog/index.md) | Synchronous single-file logger that writes plain-ASCII, one-line-per-entry logs, with a console status-mark helper. |
 | [SecurityPosture](modules/SecurityPosture/index.md) | Security posture checks: BitLocker volume status with its Active Directory recovery backup, and Device Guard security properties and status. |
 | [StorageHealth](modules/StorageHealth/index.md) | Disk, SMART, SSD and Volume Shadow Copy checks for the local computer. |
+| [SupportPath](modules/SupportPath/index.md) | Picks the folder a script writes its output to: the script parameter, else the machine SUPPORT\_PATH or SUPPORT\_LOGS\_PATH variable that CreateSupportPath.ps1 sets, else the right temp folder. |

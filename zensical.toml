@@ -153,6 +153,10 @@ nav = [
         { "Test-ShadowCopy" = "reference/modules/StorageHealth/Test-ShadowCopy.md" },
         { "Test-SSD" = "reference/modules/StorageHealth/Test-SSD.md" },
       ] },
+      { "SupportPath" = [
+        { "Overview" = "reference/modules/SupportPath/index.md" },
+        { "Resolve-SupportPath" = "reference/modules/SupportPath/Resolve-SupportPath.md" },
+      ] },
     ] },
   ] },
   # reference-nav:end
