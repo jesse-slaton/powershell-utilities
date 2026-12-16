@@ -28,8 +28,8 @@ BeforeAll {
     }
     $script:Header = "/*`r`n@TargetNode='localhost'`r`n*/`r`n`r`n"
     $script:Registry = 'instance of MSFT_RegistryResource as $MSFT_RegistryResource1ref' + "`r`n{`r`nResourceID = ""[Registry][V-100][medium][SRG-OS-1]::[WindowsClient]Baseline"";`r`n ValueName = ""Enabled"";`r`n Key = ""HKEY_LOCAL_MACHINE\\SOFTWARE\\Test"";`r`n Ensure = ""Present"";`r`n Force = True;`r`n SourceInfo = ""C:\\x\\windows.Registry.ps1::71::17::Registry"";`r`n ValueType = ""DWord"";`r`n ModuleName = ""PSDscResources"";`r`n ValueData = {`r`n    ""1""`r`n};`r`n ModuleVersion = ""2.12.0.0"";`r`n ConfigurationName = ""StigAuditConfiguration"";`r`n};"
-    $script:PolicyFile = 'instance of MSFT_RegistryPolicyFile as $MSFT_RegistryPolicyFile1ref' + "`r`n{`r`nResourceID = ""[RegistryPolicyFile][V-200.a][high][SRG-OS-2]::[WindowsClient]Baseline"";`r`n ValueName = ""Mode"";`r`n Ensure = ""Present"";`r`n Key = ""SOFTWARE\\Policies\\Test"";`r`n ValueData = {`r`n    ""2""`r`n};`r`n ValueType = ""Dword"";`r`n ModuleName = ""GPRegistryPolicyDsc"";`r`n TargetType = ""ComputerConfiguration"";`r`n ModuleVersion = ""1.3.1"";`r`n};"
-    $script:Refresh = 'instance of MSFT_RefreshRegistryPolicy as $MSFT_RefreshRegistryPolicy1ref' + "`r`n{`r`nModuleName = ""GPRegistryPolicyDsc"";`r`n IsSingleInstance = ""Yes"";`r`n ModuleVersion = ""1.3.1"";`r`n ResourceID = ""[RefreshRegistryPolicy]PowerSTIGRefreshRegistryPolicy::[WindowsClient]Baseline"";`r`n};"
+    $script:PolicyFile = 'instance of MSFT_RegistryPolicyFile as $MSFT_RegistryPolicyFile1ref' + "`r`n{`r`nResourceID = ""[RegistryPolicyFile][V-200.a][high][SRG-OS-2]::[WindowsClient]Baseline"";`r`n ValueName = ""Mode"";`r`n Ensure = ""Present"";`r`n Key = ""SOFTWARE\\Policies\\Test"";`r`n ValueData = {`r`n    ""2""`r`n};`r`n ValueType = ""Dword"";`r`n ModuleName = ""GPRegistryPolicyDsc"";`r`n TargetType = ""ComputerConfiguration"";`r`n ModuleVersion = ""1.3.1"";`r`n ConfigurationName = ""StigAuditConfiguration"";`r`n};"
+    $script:Refresh = 'instance of MSFT_RefreshRegistryPolicy as $MSFT_RefreshRegistryPolicy1ref' + "`r`n{`r`nModuleName = ""GPRegistryPolicyDsc"";`r`n IsSingleInstance = ""Yes"";`r`n ModuleVersion = ""1.3.1"";`r`n ResourceID = ""[RefreshRegistryPolicy]PowerSTIGRefreshRegistryPolicy::[WindowsClient]Baseline"";`r`n ConfigurationName = ""StigAuditConfiguration"";`r`n};"
     $script:SkipScript = 'instance of MSFT_ScriptResource as $MSFT_ScriptResource1ref' + "`r`n{`r`nResourceID = ""[Script][V-300][medium][[Skip] SRG-OS-3]::[WindowsClient]Baseline"";`r`n TestScript = ""\n  return `$true\n"";`r`n SourceInfo = ""C:\\x\\windows.Script.skip.ps1::10::5::Script"";`r`n SetScript = "" "";`r`n};"
     $script:Document = "instance of OMI_ConfigurationDocument`r`n`r`n {`r`n Version=""2.0.0"";`r`n CompatibleVersionAdditionalProperties= {""Omi_BaseResource:ConfigurationName""};`r`n Name=""StigAuditConfiguration"";`r`n };`r`n"
     function New-TestMof { param([string[]]$Instance) $script:Header + ($Instance -join "`r`n`r`n") }
@@ -94,6 +94,9 @@ Describe 'Resolve-StigRuleSelection' {
     It 'refuses <Case>' -ForEach @(
         @{ Case = 'an empty RuleId'; RuleId = @(); Edit = { }; Message = '*empty*' }
         @{ Case = 'a sub-rule ID'; RuleId = 'V-200.a'; Edit = { }; Message = '*not a rule ID*' }
+        @{ Case = 'an ID with a trailing newline'; RuleId = "V-100`n"; Edit = { }; Message = '*not a rule ID*' }
+        @{ Case = 'an ID with non-ASCII digits'; RuleId = "V-$([char]0x0661)00"; Edit = { }; Message = '*not a rule ID*' }
+        @{ Case = 'a rule listed twice in the report'; RuleId = 'V-400'; Edit = { param($d, $r) $r.Results = @($r.Results) + [pscustomobject]@{ Id = 'V-400'; Result = 'Failed' } }; Message = '*report has rule V-400 more than once*' }
         @{ Case = 'a duplicate ID'; RuleId = 'V-100', 'v-100'; Edit = { }; Message = '*more than once*' }
         @{ Case = 'an ID not in the report'; RuleId = 'V-999'; Edit = { }; Message = '*not in the audit report*' }
         @{ Case = 'a Manual report row'; RuleId = 'V-400'; Edit = { }; Message = '*Manual in the audit report*' }
@@ -110,19 +113,27 @@ Describe 'Resolve-StigRuleSelection' {
         @{ Case = 'empty value data'; RuleId = 'V-100'; Edit = { param($d) $d.Rules[0].SubRules[0].Properties.ValueData = '' }; Message = '*no value data*' }
         @{ Case = 'a target another rule also sets'; RuleId = 'V-100'; Edit = { param($d) $d.Rules[2].SubRules[0].Properties.Key = 'HKEY_LOCAL_MACHINE\software\TEST\'; $d.Rules[2].SubRules[0].Properties.ValueName = 'enabled' }; Message = '*V-300 also sets*' }
     ) {
-        $definition = New-TestDefinition
-        & $Edit $definition
-        { Resolve-StigRuleSelection -RuleId $RuleId -Report (New-TestReport) -Definition $definition } | Should -Throw $Message
+        $definition = New-TestDefinition; $report = New-TestReport
+        & $Edit $definition $report
+        { Resolve-StigRuleSelection -RuleId $RuleId -Report $report -Definition $definition } | Should -Throw $Message
     }
     It 'gives every unselected rule to SkipRule' {
         Get-StigSkipRule -Definition (New-TestDefinition) -SelectedRuleId 'V-100' | Should -Be @('V-200', 'V-300', 'V-400')
     }
-    It 'warns about remote-access settings and always about console access' {
-        $winRm = [pscustomobject]@{ SubRuleId = 'V-1'; Key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WinRM\Service'; ValueName = 'AllowBasic'; ValueData = '0' }
-        $warnings = @(Get-StigCutOffWarning -Changes (@($winRm) + @(Get-TestChange -RuleId 'V-100')))
-        $warnings.Count | Should -Be 2
-        $warnings[0] | Should -Match 'WinRM'
-        $warnings[1] | Should -Match 'console'
+    It 'warns that <Key>\<ValueName> affects <Expected>' -ForEach @(
+        @{ Key = 'SOFTWARE\Policies\Microsoft\Windows\WinRM\Service'; ValueName = 'AllowBasic'; Expected = 'WinRM' }
+        @{ Key = 'SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services'; ValueName = 'fDisableCdm'; Expected = 'Remote Desktop' }
+        @{ Key = 'SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters'; ValueName = 'RequireSecuritySignature'; Expected = 'network logon' }
+        @{ Key = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\Kerberos\Parameters'; ValueName = 'SupportedEncryptionTypes'; Expected = 'network logon' }
+        @{ Key = 'SOFTWARE\Policies\Microsoft\WindowsFirewall\DomainProfile'; ValueName = 'EnableFirewall'; Expected = 'Windows Firewall' }
+        @{ Key = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'; ValueName = 'LocalAccountTokenFilterPolicy'; Expected = 'UAC' }
+        @{ Key = 'SOFTWARE\Policies\Microsoft\Windows NT\Rpc'; ValueName = 'RestrictRemoteClients'; Expected = 'remote RPC' }
+        @{ Key = 'SOFTWARE\Policies\Microsoft\Windows\NetworkProvider\HardenedPaths'; ValueName = '\\*\SYSVOL'; Expected = 'SYSVOL' }
+        @{ Key = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'; ValueName = 'LegalNoticeText'; Expected = 'only console access' }
+    ) {
+        $warnings = @(Get-StigCutOffWarning -Changes ([pscustomobject]@{ SubRuleId = 'V-1'; Key = "HKEY_LOCAL_MACHINE\$Key"; ValueName = $ValueName; ValueData = '1' }))
+        $warnings[-1] | Should -Match 'console'
+        if ($Expected -eq 'only console access') { $warnings.Count | Should -Be 1 } else { $warnings.Count | Should -Be 2; $warnings[0] | Should -Match $Expected }
     }
 }
 
@@ -164,18 +175,43 @@ Describe 'Get-StigReducedMof' {
         $reduced.Text | Should -Not -Match 'RefreshRegistryPolicy'
     }
     It 'refuses <Case>' -ForEach @(
-        @{ Case = 'a resource of an unselected rule'; Edit = { param($r, $p) ($r -replace 'V-100\]', 'V-300]'), $p }; Message = '*not selected*' }
-        @{ Case = 'a skip resource of a selected rule'; Edit = { param($r, $p) $r, $p, ($script:SkipScript -replace 'V-300', 'V-100') }; Message = '*skipped selected*' }
-        @{ Case = 'another resource class'; Edit = { param($r, $p) ($r -replace 'MSFT_RegistryResource', 'MSFT_AccountPolicy'), $p }; Message = '*only Registry*' }
-        @{ Case = 'an instance without a ResourceID'; Edit = { param($r, $p) $r, $p, 'instance of NTFSAccessControlEntry as $N1ref { Ensure = "Present"; };' }; Message = '*without a ResourceID*' }
-        @{ Case = 'other value data'; Edit = { param($r, $p) ($r -replace '"1"', '"0"'), $p }; Message = '*value data*' }
-        @{ Case = 'a per-user policy file'; Edit = { param($r, $p) $r, ($p -replace 'ComputerConfiguration', 'UserConfiguration') }; Message = '*TargetType*' }
-        @{ Case = 'a DependsOn property'; Edit = { param($r, $p) ($r -replace ' Force = True;', ' DependsOn = {"[Script]x"};'), $p }; Message = '*DependsOn*' }
-        @{ Case = 'a missing selected sub-rule'; Edit = { param($r, $p) , $r }; Message = '*no resource for selected sub-rule V-200.a*' }
-        @{ Case = 'a duplicate ResourceID'; Edit = { param($r, $p) $r, $r, $p }; Message = '*twice*' }
+        @{ Case = 'a resource of an unselected rule'; Edit = { param($r, $p, $f, $d) ($r -replace 'V-100\]', 'V-300]'), $p, $f, $d }; Message = '*not selected*' }
+        @{ Case = 'a skip resource of a selected rule'; Edit = { param($r, $p, $f, $d) $r, $p, ($script:SkipScript -replace 'V-300', 'V-100'), $f, $d }; Message = '*skipped selected*' }
+        @{ Case = 'another resource class'; Edit = { param($r, $p, $f, $d) ($r -replace 'MSFT_RegistryResource', 'MSFT_AccountPolicy'), $p, $f, $d }; Message = '*only Registry*' }
+        @{ Case = 'a Registry resource with a RegistryPolicyFile ResourceID'; Edit = { param($r, $p, $f, $d) ($r -replace '\[Registry\]\[V-100\]', '[RegistryPolicyFile][V-100]'), $p, $f, $d }; Message = '*only Registry*' }
+        @{ Case = 'an instance without a ResourceID'; Edit = { param($r, $p, $f, $d) $r, $p, 'instance of NTFSAccessControlEntry as $N1ref { Ensure = "Present"; };', $f, $d }; Message = '*without a ResourceID*' }
+        @{ Case = 'other value data'; Edit = { param($r, $p, $f, $d) ($r -replace '"1"', '"0"'), $p, $f, $d }; Message = '*value data*' }
+        @{ Case = 'another value name'; Edit = { param($r, $p, $f, $d) ($r -replace '"Enabled"', '"Other"'), $p, $f, $d }; Message = '*key or value name*' }
+        @{ Case = 'a Registry key without the hive'; Edit = { param($r, $p, $f, $d) ($r -replace '"HKEY_LOCAL_MACHINE\\\\', '"'), $p, $f, $d }; Message = '*key or value name*' }
+        @{ Case = 'a policy file key with a hive'; Edit = { param($r, $p, $f, $d) $r, ($p -replace '"SOFTWARE\\\\Policies', '"HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies'), $f, $d }; Message = '*key or value name*' }
+        @{ Case = 'another value type'; Edit = { param($r, $p, $f, $d) ($r -replace '"DWord"', '"String"'), $p, $f, $d }; Message = '*value type*' }
+        @{ Case = 'another module version'; Edit = { param($r, $p, $f, $d) ($r -replace '2\.12\.0\.0', '2.11.0.0'), $p, $f, $d }; Message = '*module*' }
+        @{ Case = 'Ensure Absent'; Edit = { param($r, $p, $f, $d) ($r -replace '"Present"', '"Absent"'), $p, $f, $d }; Message = '*Ensure*' }
+        @{ Case = 'a per-user policy file'; Edit = { param($r, $p, $f, $d) $r, ($p -replace 'ComputerConfiguration', 'UserConfiguration'), $f, $d }; Message = '*TargetType*' }
+        @{ Case = 'a DependsOn property'; Edit = { param($r, $p, $f, $d) ($r -replace ' Force = True;', ' DependsOn = {"[Script]x"};'), $p, $f, $d }; Message = '*DependsOn*' }
+        @{ Case = 'an unquoted value'; Edit = { param($r, $p, $f, $d) ($r -replace '"DWord"', 'DWord'), $p, $f, $d }; Message = '*not a quoted string*' }
+        @{ Case = 'a ResourceID array'; Edit = { param($r, $p, $f, $d) ($r -replace 'ResourceID = ("[^"]*");', 'ResourceID = {$1};'), $p, $f, $d }; Message = '*not a quoted string*' }
+        @{ Case = 'a SourceInfo reference'; Edit = { param($r, $p, $f, $d) ($r -replace 'SourceInfo = "[^"]*";', 'SourceInfo = $X1ref;'), $p, $f, $d }; Message = '*not a quoted string*' }
+        @{ Case = 'Force that is not a boolean'; Edit = { param($r, $p, $f, $d) ($r -replace 'Force = True', 'Force = "True"'), $p, $f, $d }; Message = '*Force*' }
+        @{ Case = 'another ConfigurationName'; Edit = { param($r, $p, $f, $d) ($r -replace '"StigAuditConfiguration"', '"Other"'), $p, $f, $d }; Message = '*ConfigurationName*' }
+        @{ Case = 'a duplicate alias'; Edit = { param($r, $p, $f, $d) $r, ($p -replace 'MSFT_RegistryPolicyFile1ref', 'MSFT_RegistryResource1ref'), $f, $d }; Message = '*alias*twice*' }
+        @{ Case = 'a missing selected sub-rule'; Edit = { param($r, $p, $f, $d) $r, $f, $d }; Message = '*no resource for selected sub-rule V-200.a*' }
+        @{ Case = 'a duplicate ResourceID'; Edit = { param($r, $p, $f, $d) $r, ($r -replace 'Resource1ref', 'Resource2ref'), $p, $f, $d }; Message = '*ResourceID*twice*' }
+        @{ Case = 'the same target under another ResourceID'; Edit = { param($r, $p, $f, $d) $r, ($r -replace 'SRG-OS-1', 'SRG-OS-9' -replace 'Resource1ref', 'Resource2ref'), $p, $f, $d }; Message = '*sets*twice*' }
+        @{ Case = 'no configuration document'; Edit = { param($r, $p, $f, $d) $r, $p, $f }; Message = '*no configuration document*' }
+        @{ Case = 'two configuration documents'; Edit = { param($r, $p, $f, $d) $r, $p, $f, $d, $d }; Message = '*unexpected configuration document*' }
+        @{ Case = 'an extra configuration document property'; Edit = { param($r, $p, $f, $d) $r, $p, $f, ($d -replace 'Version="2\.0\.0";', 'Version="2.0.0"; Evil="x";') }; Message = '*unexpected configuration document*' }
+        @{ Case = 'no RefreshRegistryPolicy for a policy file rule'; Edit = { param($r, $p, $f, $d) $r, $p, $d }; Message = '*no RefreshRegistryPolicy*' }
+        @{ Case = 'a RefreshRegistryPolicy DependsOn'; Edit = { param($r, $p, $f, $d) $r, $p, ($f -replace 'IsSingleInstance', 'DependsOn = {"[Script]x"}; IsSingleInstance'), $d }; Message = '*RefreshRegistryPolicy*unexpected*' }
+        @{ Case = 'a RefreshRegistryPolicy that is not single instance'; Edit = { param($r, $p, $f, $d) $r, $p, ($f -replace '"Yes"', '"No"'), $d }; Message = '*RefreshRegistryPolicy*unexpected*' }
     ) {
-        $mof = New-TestMof -Instance (@(& $Edit $script:Registry $script:PolicyFile) + $script:Refresh + $script:Document)
+        $mof = New-TestMof -Instance @(& $Edit $script:Registry $script:PolicyFile $script:Refresh $script:Document)
         { Get-StigReducedMof -Text $mof -Changes (Get-TestChange -RuleId 'V-100', 'V-200') -SelectedRuleId 'V-100', 'V-200' } | Should -Throw $Message
+    }
+    It 'refuses a reduced MOF that keeps a different set on the second check' {
+        $script:SelectCalls = 0
+        Mock Select-StigMofInstance { $script:SelectCalls++; [pscustomobject]@{ Kept = @(@($Instances)[0..(2 - $script:SelectCalls)]); Dropped = @() } }
+        { Get-StigReducedMof -Text (New-TestMof -Instance $script:Registry, $script:Document) -Changes (Get-TestChange -RuleId 'V-100') -SelectedRuleId 'V-100' } | Should -Throw '*second check*'
     }
 }
 
@@ -204,6 +240,18 @@ Describe 'Set-StigSetting' {
         $result.Changes.SubRuleId | Should -Be 'V-100'
         Should -Invoke Invoke-StigMofCompile -Times 0 -Exactly
         Should -Invoke Write-Warning -Times 1 -Exactly
+    }
+    It 'loads modules with WhatIfPreference off under a global -WhatIf, then restores it for ShouldProcess' {
+        Mock Import-Module { $script:ImportWhatIf = $global:WhatIfPreference }
+        $previous = $global:WhatIfPreference
+        try {
+            $global:WhatIfPreference = $true
+            $result = Set-StigSetting -AuditPath $script:AuditPath -RuleId 'V-100' -Confirm:$false
+            $after = $global:WhatIfPreference
+        } finally { $global:WhatIfPreference = $previous }
+        $script:ImportWhatIf | Should -BeFalse
+        $after | Should -BeTrue
+        $result.Compiled | Should -BeFalse
     }
     It 'refuses before compiling when the report does not match this computer' {
         Mock Get-StigAuditOperatingSystem { [pscustomobject]@{ Caption = 'x'; Version = '10.0.26100'; BuildNumber = 26100; ProductType = 1; OperatingSystemSKU = 4; CSName = 'OTHER'; DomainRole = 1; PartOfDomain = $false; Domain = 'WORKGROUP' } }
@@ -249,5 +297,6 @@ try { $null = Set-StigSetting -AuditPath 'x' -RuleId 'V-100' -Confirm } catch { 
         $shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
         $output = @($Answer, 'N', 'N' | & $shell -NoProfile -File $child "$PSScriptRoot/../TestHelpers.psm1" $script:ScriptPath) -join "`n"
         ([regex]::Matches($output, 'CALL:(\w+)') | ForEach-Object { $_.Groups[1].Value }) -join ',' | Should -Be $Expected
+        $output | Should -Match 'for\s+1\s+setting\s+in\s+V-100'
     }
 }

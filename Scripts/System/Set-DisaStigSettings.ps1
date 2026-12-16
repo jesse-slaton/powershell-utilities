@@ -11,15 +11,19 @@
     version, OS build, benchmark and benchmark version. Each rule must be in the report, automated,
     not a duplicate of another rule, with no skipped sub-rule, and every sub-rule must be a
     PowerSTIG Registry or RegistryPolicyFile setting that writes a String or DWord value under
-    HKEY_LOCAL_MACHINE with Ensure Present. A rule that shares its key and value name with any
-    other rule is refused. Any failed check stops the script before anything is compiled.
+    HKEY_LOCAL_MACHINE with Ensure Present, a value name and value data. A rule that shares its key
+    and value name with any other registry rule is refused. A rule listed twice in the report is
+    refused. Any failed check stops the script before anything is compiled.
 
     The script then prints a warning for each setting that can cut off remote access (WinRM, Remote
-    Desktop, network logon, the firewall, or UAC remote token filtering), asks for confirmation once,
-    and compiles the PowerSTIG baseline with every other rule given to SkipRule. It reads the
-    compiled MOF and keeps only the selected Registry and RegistryPolicyFile resources, the
-    RefreshRegistryPolicy resource when a RegistryPolicyFile rule is selected, and the
-    configuration document. It drops PowerSTIG skip resources of unselected rules and stops on any
+    Desktop, network logon, the firewall, UAC remote token filtering, remote RPC or hardened UNC
+    paths), asks for confirmation once, and compiles the PowerSTIG baseline with every other rule
+    given to SkipRule. PowerSTIG skips a rule whose full ID, or the part before the dot, is in
+    SkipRule; it never matches by prefix, so V-2532 does not skip V-253291. The script reads the
+    compiled MOF and keeps only the selected Registry and RegistryPolicyFile resources and the
+    configuration document. PowerSTIG always adds a RefreshRegistryPolicy resource, which runs
+    gpupdate /force after a RegistryPolicyFile change; it is kept only when a RegistryPolicyFile
+    rule is selected. The script drops PowerSTIG skip resources of unselected rules and stops on any
     other resource, on a value that differs from the STIG data, or on a missing selected sub-rule.
     The reduced MOF is parsed and checked again, and returned as text with the list of settings.
 
@@ -105,13 +109,17 @@ function Resolve-StigRuleSelection {
     if ($null -eq $RuleId -or @($RuleId).Count -eq 0) { throw 'RuleId is empty. Give at least one rule ID such as V-253291.' }
     $selected = @()
     foreach ($id in $RuleId) {
-        if ([string]$id -notmatch '^V-(\d+)$') { throw "RuleId '$id' is not a rule ID such as V-253291. Sub-rule IDs such as V-253260.a are refused; give the rule ID." }
+        if ([string]$id -cnotmatch '\A[Vv]-([0-9]+)\z') { throw "RuleId '$id' is not a rule ID such as V-253291. Sub-rule IDs such as V-253260.a are refused; give the rule ID." }
         $normalized = 'V-' + $Matches[1]
         if ($selected -contains $normalized) { throw "RuleId $normalized is given more than once." }
         $selected += $normalized
     }
     $rowsById = @{}
-    foreach ($row in @($Report.Results)) { $rowsById[[string](Get-StigObjectValue -InputObject $row -Name 'Id')] = $row }
+    foreach ($row in @($Report.Results)) {
+        $rowId = [string](Get-StigObjectValue -InputObject $row -Name 'Id')
+        if ($rowsById.ContainsKey($rowId)) { throw "Audit report has rule $rowId more than once." }
+        $rowsById[$rowId] = $row
+    }
     $rulesById = @{}
     foreach ($rule in @($Definition.Rules)) { $rulesById[[string]$rule.Id] = $rule }
     $targetOwners = @{}
@@ -162,14 +170,16 @@ function Get-StigCutOffWarning {
     $patterns = [ordered]@{
         '\\WinRM(\\|$)' = 'WinRM remote management'
         '\\Terminal Serv(ices|er)(\\|$)' = 'Remote Desktop'
-        '\\Control\\Lsa(\\|$)|\\Services\\(Netlogon|LanmanServer|LanmanWorkstation)\\' = 'network logon (LSA, Netlogon or SMB)'
+        '\\Control\\Lsa(\\|$)|\\Services\\(Netlogon|LanmanServer|LanmanWorkstation)\\|\\Policies\\System\\Kerberos\\|\\CredentialsDelegation\\' = 'network logon (LSA, Netlogon, SMB, Kerberos or CredSSP)'
         '\\WindowsFirewall(\\|$)' = 'Windows Firewall'
-        '\\Policies\\System(\\|$)' = 'UAC and remote token filtering'
+        '\\Policies\\System\\(LocalAccountTokenFilterPolicy|FilterAdministratorToken|EnableLUA|ConsentPrompt\w*)$' = 'UAC and remote token filtering'
+        '\\Windows NT\\Rpc(\\|$)' = 'remote RPC management'
+        '\\NetworkProvider\\HardenedPaths(\\|$)' = 'domain logon and Group Policy (SYSVOL/NETLOGON)'
     }
     $warnings = @()
     foreach ($change in @($Changes)) {
         foreach ($pattern in $patterns.Keys) {
-            if ($change.Key -match $pattern) { $warnings += "$($change.SubRuleId) sets $($change.Key)\$($change.ValueName) = $($change.ValueData), which affects $($patterns[$pattern]) and can cut off remote access." }
+            if ("$($change.Key)\$($change.ValueName)" -match $pattern) { $warnings += "$($change.SubRuleId) sets $($change.Key)\$($change.ValueName) = $($change.ValueData), which affects $($patterns[$pattern]) and can cut off remote access." }
         }
     }
     return @($warnings + 'Keep local console access to this computer before you apply STIG settings; a wrong setting can block remote logon.')
@@ -253,24 +263,37 @@ function ConvertFrom-StigMofText {
     return @($instances)
 }
 function Get-StigMofProperty {
-    param($Instance, [string]$Name)
+    param($Instance, [string]$Name, [switch]$Array)
     if (-not $Instance.Properties.Contains($Name)) { return $null }
     $value = $Instance.Properties[$Name]
-    if ($value.Kind -eq 'Array') { return @($value.Value | ForEach-Object { if ($_.Kind -ne 'String') { $null } else { $_.Value } }) }
-    if ($value.Kind -ne 'String' -and $value.Kind -ne 'Word') { return $null }
-    return [string]$value.Value
+    $items = @(if ($Array -and $value.Kind -eq 'Array') { $value.Value } else { $value })
+    if (@($items | Where-Object { $_.Kind -cne 'String' }).Count -gt 0) { throw "Compiled MOF has $Name in $($Instance.Class) that is not a quoted string." }
+    if ($Array) { return @($items | ForEach-Object { [string]$_.Value }) }
+    return [string]$items[0].Value
+}
+function Assert-StigMofResourceProperty {
+    param($Instance)
+    foreach ($name in @($Instance.Properties.Keys)) {
+        if ($name -cne 'Force') { $null = Get-StigMofProperty -Instance $Instance -Name $name -Array:($name -ceq 'ValueData') }
+    }
+    if ((Get-StigMofProperty -Instance $Instance -Name 'ConfigurationName') -cne 'StigAuditConfiguration') { throw "Compiled MOF has $(Get-StigMofProperty -Instance $Instance -Name 'ResourceID') without ConfigurationName StigAuditConfiguration." }
+    if ($Instance.Properties.Contains('Force') -and ($Instance.Properties['Force'].Kind -cne 'Word' -or $Instance.Properties['Force'].Value -notmatch '\A(true|false)\z')) { throw "Compiled MOF has $(Get-StigMofProperty -Instance $Instance -Name 'ResourceID') with Force that is not True or False." }
 }
 function Select-StigMofInstance {
     param([object[]]$Instances, [object[]]$Changes, [string[]]$SelectedRuleId)
     $resources = @{
-        MSFT_RegistryResource = @{ Type = 'Registry'; Module = 'PSDscResources'; Version = '2.12.0.0'; Names = 'ResourceID', 'ValueName', 'Key', 'Ensure', 'Force', 'SourceInfo', 'ValueType', 'ModuleName', 'ValueData', 'ModuleVersion', 'ConfigurationName' }
-        MSFT_RegistryPolicyFile = @{ Type = 'RegistryPolicyFile'; Module = 'GPRegistryPolicyDsc'; Version = '1.3.1'; Names = 'ResourceID', 'ValueName', 'Ensure', 'Key', 'ValueData', 'SourceInfo', 'ValueType', 'ModuleName', 'TargetType', 'ModuleVersion', 'ConfigurationName' }
+        MSFT_RegistryResource = @{ Type = 'Registry'; Module = 'PSDscResources'; Version = '2.12.0.0'; Hive = '\AHKEY_LOCAL_MACHINE\\'; Names = 'ResourceID', 'ValueName', 'Key', 'Ensure', 'Force', 'SourceInfo', 'ValueType', 'ModuleName', 'ValueData', 'ModuleVersion', 'ConfigurationName' }
+        MSFT_RegistryPolicyFile = @{ Type = 'RegistryPolicyFile'; Module = 'GPRegistryPolicyDsc'; Version = '1.3.1'; Hive = '\A(?!HKEY_)'; Names = 'ResourceID', 'ValueName', 'Ensure', 'Key', 'ValueData', 'SourceInfo', 'ValueType', 'ModuleName', 'TargetType', 'ModuleVersion', 'ConfigurationName' }
     }
     $changeById = @{}
     foreach ($change in @($Changes)) { $changeById[$change.SubRuleId] = $change }
     $needRefresh = @($Changes | Where-Object { $_.ResourceName -eq 'RegistryPolicyFile' }).Count -gt 0
-    $kept = @(); $dropped = @(); $seen = @{}; $documents = 0; $refreshes = 0
+    $kept = @(); $dropped = @(); $seen = @{}; $aliases = @{}; $documents = 0; $refreshes = 0
     foreach ($instance in @($Instances)) {
+        if ($instance.Alias) {
+            if ($aliases.ContainsKey($instance.Alias)) { throw "Compiled MOF has alias $($instance.Alias) twice." }
+            $aliases[$instance.Alias] = $true
+        }
         $resourceId = Get-StigMofProperty -Instance $instance -Name 'ResourceID'
         if ($instance.Class -ceq 'OMI_ConfigurationDocument') {
             $extra = @($instance.Properties.Keys | Where-Object { @('Version', 'MinimumCompatibleVersion', 'CompatibleVersionAdditionalProperties', 'Author', 'GenerationDate', 'GenerationHost', 'Name') -notcontains $_ })
@@ -282,6 +305,9 @@ function Select-StigMofInstance {
         if ($seen.ContainsKey($resourceId)) { throw "Compiled MOF has ResourceID $resourceId twice." }
         $seen[$resourceId] = $true
         if ($instance.Class -ceq 'MSFT_RefreshRegistryPolicy' -and $resourceId -match '^\[RefreshRegistryPolicy\]PowerSTIGRefreshRegistryPolicy::\[Windows(Client|Server)\]Baseline$' -and (Get-StigMofProperty -Instance $instance -Name 'ModuleName') -eq 'GPRegistryPolicyDsc' -and (Get-StigMofProperty -Instance $instance -Name 'ModuleVersion') -eq '1.3.1') {
+            $extra = @($instance.Properties.Keys | Where-Object { @('ResourceID', 'IsSingleInstance', 'ModuleName', 'ModuleVersion', 'SourceInfo', 'ConfigurationName') -notcontains $_ })
+            if ($extra.Count -gt 0 -or (Get-StigMofProperty -Instance $instance -Name 'IsSingleInstance') -cne 'Yes') { throw "Compiled MOF has RefreshRegistryPolicy $resourceId with unexpected properties." }
+            Assert-StigMofResourceProperty -Instance $instance
             $refreshes++
             if ($needRefresh) { $kept += $instance } else { $dropped += $instance }
             continue
@@ -301,10 +327,12 @@ function Select-StigMofInstance {
         $change = $changeById[$subRuleId]
         $extra = @($instance.Properties.Keys | Where-Object { $spec.Names -notcontains $_ })
         if ($extra.Count -gt 0) { throw "Compiled MOF resource $resourceId has unexpected properties: $($extra -join ', ')." }
-        $valueData = @(Get-StigMofProperty -Instance $instance -Name 'ValueData')
+        Assert-StigMofResourceProperty -Instance $instance
+        $key = [string](Get-StigMofProperty -Instance $instance -Name 'Key')
+        $valueData = @(Get-StigMofProperty -Instance $instance -Name 'ValueData' -Array)
         $mismatch = @()
         if ((Get-StigMofProperty -Instance $instance -Name 'ModuleName') -cne $spec.Module -or (Get-StigMofProperty -Instance $instance -Name 'ModuleVersion') -cne $spec.Version) { $mismatch += 'module' }
-        if ((ConvertTo-StigRegistryTarget -Key ([string](Get-StigMofProperty -Instance $instance -Name 'Key')) -ValueName ([string](Get-StigMofProperty -Instance $instance -Name 'ValueName'))) -cne $change.Target) { $mismatch += 'key or value name' }
+        if ($key -notmatch $spec.Hive -or (ConvertTo-StigRegistryTarget -Key $key -ValueName ([string](Get-StigMofProperty -Instance $instance -Name 'ValueName'))) -cne $change.Target) { $mismatch += 'key or value name' }
         if ((Get-StigMofProperty -Instance $instance -Name 'ValueType') -ne $change.ValueType) { $mismatch += 'value type' }
         if ($valueData.Count -ne 1 -or $valueData[0] -cne $change.ValueData) { $mismatch += 'value data' }
         if ((Get-StigMofProperty -Instance $instance -Name 'Ensure') -ne 'Present') { $mismatch += 'Ensure' }
@@ -333,15 +361,22 @@ function Get-StigReducedMof {
 function Set-StigSetting {
     [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
     param([string]$AuditPath, [string[]]$RuleId)
-    Test-StigAuditHost
-    $report = Read-StigAuditReport -Path $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($AuditPath)
-    $missing = @(Get-StigMissingPrerequisite)
-    if ($missing.Count -gt 0) { throw ('Cannot run PowerSTIG. Missing: ' + ($missing -join '; ')) }
-    Import-Module -Name PowerSTIG -RequiredVersion 4.30.0 -ErrorAction Stop
-    $moduleBase = Get-StigPowerStigModuleBase; $hostInfo = Get-StigAuditOperatingSystem
-    $target = Resolve-StigAuditTarget -Caption $hostInfo.Caption -Version $hostInfo.Version -BuildNumber $hostInfo.BuildNumber -ProductType $hostInfo.ProductType -DomainRole $hostInfo.DomainRole -OperatingSystemSKU $hostInfo.OperatingSystemSKU
-    $stigVersion = Select-StigRelease -Technology $target.Technology -OsVersion $target.OsVersion -OsRole $target.OsRole
-    $definition = Get-StigDefinition -ModuleBase $moduleBase -Target $target -StigVersion $stigVersion
+    # Modules read the global preference; with -File -WhatIf, the modules loaded here would print
+    # What if lines for their own Set-Alias calls. The preflight only reads, and ShouldProcess below
+    # still sees -WhatIf.
+    $whatIf = $global:WhatIfPreference
+    try {
+        $global:WhatIfPreference = $false
+        Test-StigAuditHost
+        $report = Read-StigAuditReport -Path $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($AuditPath)
+        $missing = @(Get-StigMissingPrerequisite)
+        if ($missing.Count -gt 0) { throw ('Cannot run PowerSTIG. Missing: ' + ($missing -join '; ')) }
+        Import-Module -Name PowerSTIG -RequiredVersion 4.30.0 -ErrorAction Stop
+        $moduleBase = Get-StigPowerStigModuleBase; $hostInfo = Get-StigAuditOperatingSystem
+        $target = Resolve-StigAuditTarget -Caption $hostInfo.Caption -Version $hostInfo.Version -BuildNumber $hostInfo.BuildNumber -ProductType $hostInfo.ProductType -DomainRole $hostInfo.DomainRole -OperatingSystemSKU $hostInfo.OperatingSystemSKU
+        $stigVersion = Select-StigRelease -Technology $target.Technology -OsVersion $target.OsVersion -OsRole $target.OsRole
+        $definition = Get-StigDefinition -ModuleBase $moduleBase -Target $target -StigVersion $stigVersion
+    } finally { $global:WhatIfPreference = $whatIf }
     Assert-StigReportHost -Report $report -HostInfo $hostInfo -Definition $definition
     $changes = @(Resolve-StigRuleSelection -RuleId $RuleId -Report $report -Definition $definition)
     $selectedIds = @($changes | ForEach-Object { $_.RuleId } | Select-Object -Unique)
@@ -353,7 +388,7 @@ function Set-StigSetting {
     }
     $compile = $null
     try {
-        if (-not $PSCmdlet.ShouldProcess($result.ComputerName, "Compile a reduced STIG configuration for $($changes.Count) settings in $($selectedIds -join ', ')")) { return $result }
+        if (-not $PSCmdlet.ShouldProcess($result.ComputerName, "Compile a reduced STIG configuration for $($changes.Count) $(if ($changes.Count -eq 1) { 'setting' } else { 'settings' }) in $($selectedIds -join ', ')")) { return $result }
         $domain = Resolve-StigAuditDomain -PartOfDomain $hostInfo.PartOfDomain -Domain $hostInfo.Domain -WarningAction $WarningPreference
         $compile = Invoke-StigMofCompile -Target $target -StigVersion $stigVersion -DomainName $domain.DomainName -ForestName $domain.ForestName -SkipRule (Get-StigSkipRule -Definition $definition -SelectedRuleId $selectedIds)
         $reduced = Get-StigReducedMof -Text ([System.IO.File]::ReadAllText($compile.MofPath)) -Changes $changes -SelectedRuleId $selectedIds
