@@ -56,3 +56,7 @@ help-coverage-report.json
 /opencode.json
 /.vscode/mcp.json
 /AGENTS.md
+
+# Documentation site: local venv and build output (properdocs.yml)
+.venv-docs/
+/site/
