@@ -64,7 +64,8 @@ flowchart LR
 ## Run the checks locally
 
 `.gates.toml` lists the local gate. Run these from the repository root before you push. A step
-whose tool is not installed is skipped by the gate, but CI runs the same checks.
+whose tool is not installed is skipped by the gate. CI runs every check below except
+`actionlint`, which runs locally only, so run it whenever you change a workflow.
 
 | Step | Command | What it checks |
 | --- | --- | --- |
@@ -74,7 +75,7 @@ whose tool is not installed is skipped by the gate, but CI runs the same checks.
 | Markdown | `Tools/Lint/node_modules/.bin/markdownlint-cli2 "**/*.[mM][dD]"` | Markdown structure, with `.markdownlint-cli2.jsonc` |
 | Reference pages | `pwsh -NoProfile -File ./Tools/Docs/Build-ReferenceDocs.ps1 -Check` | The reference pages match the help |
 | Docs nav | `python3 -m unittest Tools/Docs/check_docs_nav.py && python3 Tools/Docs/check_docs_nav.py` | Every nav entry has a page |
-| Workflows | `actionlint` | The GitHub Actions workflow files |
+| Workflows | `actionlint` | The GitHub Actions workflow files (local only; CI does not run it) |
 
 Install the pinned Markdown linter with `npm ci --prefix Tools/Lint`, which needs Node.js 22 or
 later. The versions of `typos` and `markdownlint-cli2` are pinned in `.lint-tools.toml`. The
