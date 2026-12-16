@@ -143,6 +143,7 @@ Describe 'Get-StigMissingPrerequisite' {
         $script:WinRmError = $false
         $script:PowerStigVersions = @([version]'4.30.0')
         $script:PowerStigModuleBases = @{}
+        $script:ExtraPowerStigBases = @()
         $script:InstalledModules = @{}
         $script:ModuleBaseOverrides = @{}
         $script:MachinePolicies = @(
@@ -159,6 +160,7 @@ Describe 'Get-StigMissingPrerequisite' {
         Mock Get-Service { if ($script:WinRmError) { throw 'not found' }; [pscustomobject]@{ Status = $script:WinRmStatus } } -ParameterFilter { $Name -eq 'WinRM' }
         Mock Get-Module {
             if ($Name -eq 'PowerSTIG') {
+                foreach ($extra in $script:ExtraPowerStigBases) { [pscustomobject]@{ Name = 'PowerSTIG'; Version = [version]'4.30.0'; ModuleBase = $extra } }
                 foreach ($v in $script:PowerStigVersions) {
                     $base = Join-Path -Path (Join-Path -Path $script:ModuleRoot -ChildPath 'PowerSTIG') -ChildPath $v.ToString()
                     if ($script:PowerStigModuleBases.ContainsKey($v.ToString())) { $base = $script:PowerStigModuleBases[$v.ToString()] }
@@ -224,6 +226,13 @@ Describe 'Get-StigMissingPrerequisite' {
         $text = @(Get-StigMissingPrerequisite) -join '; '
         $text | Should -Match 'PowerSTIG 4\.30\.0 \(found outside .*PowerSTIG.*4\.30\.0\)'
         $text | Should -Match ([regex]::Escape($outside))
+    }
+    It 'rejects a second PowerSTIG 4.30.0 copy outside the WindowsPowerShell Modules folder even when the machine-wide copy is present' {
+        $perUser = Join-Path -Path $TestDrive -ChildPath 'Users/me/Documents/WindowsPowerShell/Modules/PowerSTIG/4.30.0'
+        $script:ExtraPowerStigBases = @($perUser)
+        $text = @(Get-StigMissingPrerequisite) -join '; '
+        $text | Should -Match 'PowerSTIG 4\.30\.0 only in .*another copy is at'
+        $text | Should -Match ([regex]::Escape($perUser))
     }
     It 'names missing elevation, WinRM, PowerSTIG, and absent or wrong-version required modules' {
         $script:Elevated = $false
@@ -354,6 +363,24 @@ Describe 'Get-StigMissingPrerequisite' {
     }
 }
 
+Describe 'Get-StigPowerStigModuleBase' {
+    BeforeAll { $script:PreviousProgramFiles = $env:ProgramFiles }
+    AfterAll { $env:ProgramFiles = $script:PreviousProgramFiles }
+    BeforeEach {
+        $env:ProgramFiles = Join-Path -Path $TestDrive -ChildPath 'ProgramFiles'
+        $script:MachineBase = Join-Path -Path $env:ProgramFiles -ChildPath 'WindowsPowerShell/Modules/PowerSTIG/4.30.0'
+        $script:PerUserBase = Join-Path -Path $TestDrive -ChildPath 'Users/me/Documents/WindowsPowerShell/Modules/PowerSTIG/4.30.0'
+        $script:Bases = @($script:PerUserBase, $script:MachineBase)
+        Mock Get-Module { foreach ($b in $script:Bases) { [pscustomobject]@{ Name = 'PowerSTIG'; Version = [version]'4.30.0'; ModuleBase = $b } } } -ParameterFilter { $ListAvailable -and $Name -eq 'PowerSTIG' }
+    }
+    It 'returns the machine-wide copy when a per-user copy is listed first' {
+        Get-StigPowerStigModuleBase | Should -Be $script:MachineBase
+    }
+    It 'throws when the only 4.30.0 copy is outside the WindowsPowerShell Modules folder' {
+        $script:Bases = @($script:PerUserBase)
+        { Get-StigPowerStigModuleBase } | Should -Throw '*not installed in*'
+    }
+}
 Describe 'Get-StigDefinition' {
     BeforeAll {
         $script:ModuleBase = Join-Path -Path $TestDrive -ChildPath 'PowerSTIG'

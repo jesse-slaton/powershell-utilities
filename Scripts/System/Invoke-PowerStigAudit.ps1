@@ -180,6 +180,14 @@ function Get-StigMissingPrerequisite {
             $found = @($powerStig | ForEach-Object { $_.Version.ToString() }) -join ', '
             if ($found) { $missing += "PowerSTIG 4.30.0 (found: $found)" } else { $missing += 'PowerSTIG 4.30.0 (not installed)' }
         }
+    } else {
+        # Import-Module, Get-Stig and Import-DscResource resolve PowerSTIG by name, and a per-user
+        # copy comes first on PSModulePath, so a second 4.30.0 copy would be loaded instead.
+        $shadowing = @($exactPowerStig | Where-Object { -not (Test-StigModuleBaseUnderRoot -ModuleBase $_.ModuleBase -Root $moduleRoot) })
+        if ($shadowing.Count -gt 0) {
+            $paths = @($shadowing | ForEach-Object { [string]$_.ModuleBase }) -join ', '
+            $missing += "PowerSTIG 4.30.0 only in ${moduleRoot} (another copy is at $paths; remove it so the audit cannot load it)"
+        }
     }
     foreach ($required in Get-StigRequiredModule) {
         $installed = @(Get-Module -ListAvailable -Name $required.Name)
@@ -212,8 +220,9 @@ function Test-StigModuleBaseUnderRoot {
     return $normalizedBase.StartsWith($normalizedRoot, [System.StringComparison]::OrdinalIgnoreCase)
 }
 function Get-StigPowerStigModuleBase {
-    $module = @(Get-Module -ListAvailable -Name PowerSTIG | Where-Object { $_.Version -eq [version]'4.30.0' }) | Select-Object -First 1
-    if ($null -eq $module) { throw 'PowerSTIG 4.30.0 is not installed.' }
+    $moduleRoot = Join-Path -Path $env:ProgramFiles -ChildPath 'WindowsPowerShell\Modules'
+    $module = @(Get-Module -ListAvailable -Name PowerSTIG | Where-Object { $_.Version -eq [version]'4.30.0' -and (Test-StigModuleBaseUnderRoot -ModuleBase $_.ModuleBase -Root $moduleRoot) }) | Select-Object -First 1
+    if ($null -eq $module) { throw "PowerSTIG 4.30.0 is not installed in $moduleRoot." }
     return [string]$module.ModuleBase
 }
 function Select-StigRelease {
