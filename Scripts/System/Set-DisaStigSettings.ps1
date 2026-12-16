@@ -395,7 +395,7 @@ function Set-StigSetting {
     $compile = $null
     try {
         if (-not $PSCmdlet.ShouldProcess($result.ComputerName, "Compile a reduced STIG configuration for $($changes.Count) $(if ($changes.Count -eq 1) { 'setting' } else { 'settings' }) in $($selectedIds -join ', ')")) { return $result }
-        $domain = Resolve-StigAuditDomain -PartOfDomain $hostInfo.PartOfDomain -Domain $hostInfo.Domain -WarningAction $WarningPreference
+        $domain = Resolve-StigAuditDomain -PartOfDomain $hostInfo.PartOfDomain -DomainName $hostInfo.Domain -WarningAction $WarningPreference
         $compile = Invoke-StigMofCompile -Target $target -StigVersion $stigVersion -DomainName $domain.DomainName -ForestName $domain.ForestName -SkipRule (Get-StigSkipRule -Definition $definition -SelectedRuleId $selectedIds)
         $reduced = Get-StigReducedMof -Text ([System.IO.File]::ReadAllText($compile.MofPath)) -Changes $changes -SelectedRuleId $selectedIds
         $result.Compiled = $true; $result.MofText = $reduced.Text; $result.KeptResourceIds = $reduced.Kept; $result.DroppedResourceIds = $reduced.Dropped

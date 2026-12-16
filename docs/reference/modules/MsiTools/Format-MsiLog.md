@@ -10,7 +10,7 @@ Aliases: `Colorize-MsiLog`.
 
 ## Description
 
-Splits each Log string on line breaks (LF or CRLF) and writes every line with Write-Host. A line whose first word (letters, digits or underscore, followed by whitespace) is Verbose, Debug, Info, Warning or Error is written in Gray, DarkGray, White, Yellow or Red respectively; any other line is written in the default color. Writes to the host only and outputs nothing to the pipeline.
+Splits each input string on line breaks (LF or CRLF) and writes every line with Write-Host. A line whose first word (letters, digits or underscore, followed by whitespace) is Verbose, Debug, Info, Warning or Error is written in Gray, DarkGray, White, Yellow or Red respectively; any other line is written in the default color. Writes to the host only and outputs nothing to the pipeline.
 
 Standard Windows Installer log lines start with text such as "MSI (s)" or "Action", not with these level words, so most lines of a normal MSI log are written uncolored.
 
@@ -19,20 +19,21 @@ Formerly Colorize-MsiLog; that name is kept as an alias.
 ## Syntax
 
 ```powershell
-Format-MsiLog [[-Log] <string>] [<CommonParameters>]
+Format-MsiLog [[-InputObject] <string[]>] [<CommonParameters>]
 ```
 
 ## Parameters
 
-### -Log
+### -InputObject
 
-Text to write. Accepts pipeline input; each string may contain several lines.
+Text to write. Accepts pipeline input by value or by property name; each string may contain several lines. Formerly -Log; that name is kept as an alias.
 
-- Type: `string`
+- Type: `string[]`
 - Mandatory: No
 - Position: 0
 - Default value: None
-- Pipeline input: ByValue
+- Pipeline input: ByValue, ByPropertyName
+- Aliases: `Log`
 
 ## Examples
 
@@ -47,7 +48,7 @@ Writes install.log to the console, one line at a time.
 ### Example 2
 
 ```powershell
-Format-MsiLog -Log "Error something failed`nInfo done"
+Format-MsiLog -InputObject "Error something failed`nInfo done"
 ```
 
 Writes "Error something failed" in red and "Info done" in white.

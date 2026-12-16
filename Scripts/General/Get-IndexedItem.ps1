@@ -119,13 +119,13 @@ Function Get-IndexedItem {
     #start (Get-IndexedItem -filter "kind=recordedtv","title='$t'" -path \\atom-engine\users  -recurse | Select-List -Property ORIGINALBROADCASTDATE,PROGRAMDESCRIPTION)
     [CmdletBinding()]
     Param ( [Alias("Where", "Include")][String[]]$Filter ,
-        [String]$path,
-        [Alias("Sort")][String[]]$orderby,
+        [String]$Path,
+        [Alias("Sort")][String[]]$OrderBy,
         [Alias("Top")][int]$First,
         [Alias("Group")][String]$Value,
         [Alias("Select")][String[]]$Property,
-        [Switch]$recurse,
-        [Switch]$list,
+        [Switch]$Recurse,
+        [Switch]$List,
         [Switch]$NoFiles)
 
     #Alias definitions take the form  AliasName = "Full.Canonical.Name" ;
@@ -152,7 +152,7 @@ Function Get-IndexedItem {
     $RecordedTVPrefix = "System.RecordedTV." ; $RecordedTVFields = "ChannelNumber|EpisodeName|OriginalBroadcastDate|ProgramDescription|RecordingTime|StationName"
     $SearchPrefix = "System.Search."     ; $SearchFields = "AutoSummary|HitCount|Rank|Store"
 
-    if ($list) {
+    if ($List) {
         #Output a list of the fields and aliases we currently support.
         $( foreach ($type in $fieldTypes) {
                 (get-variable "$($type)Fields").value -split "\|" | select-object @{n = "FullName" ; e = { (get-variable "$($type)prefix").value + $_ } },
@@ -174,7 +174,7 @@ Function Get-IndexedItem {
     }
 
     #IF a UNC name was specified as the path, build the FROM ... WHERE clause to include the computer name.
-    if ($path -match "\\\\([^\\]+)\\.") {
+    if ($Path -match "\\\\([^\\]+)\\.") {
         $sql += " FROM $($matches[1]).SYSTEMINDEX WHERE "
     } else { $sql += " FROM SYSTEMINDEX WHERE " }
 
@@ -196,12 +196,13 @@ Function Get-IndexedItem {
     }
 
     #If a path was given add SCOPE or DIRECTORY to WHERE depending on whether -recurse was specified.
-    if ($path) {
-        if ($path -notmatch "\w{4}:") { $path = "file:" + (resolve-path -path $path).providerPath }  # Path has to be in the form "file:C:/users"
-        $path = $path -replace "\\", "/"
+    if ($Path) {
+        $searchPath = $Path
+        if ($searchPath -notmatch "\w{4}:") { $searchPath = "file:" + (resolve-path -path $searchPath).providerPath }  # Path has to be in the form "file:C:/users"
+        $searchPath = $searchPath -replace "\\", "/"
         if ($sql -notmatch "WHERE\s$") { $sql += " AND " }                       #If the SQL statement doesn't end with "WHERE", add "AND"
-        if ($recurse) { $sql += " SCOPE = '$path' " }     #INDEX uses SCOPE <folder> for recursive search,
-        else { $sql += " DIRECTORY = '$path' " }     # and DIRECTORY <folder> for non-recursive
+        if ($Recurse) { $sql += " SCOPE = '$searchPath' " }     #INDEX uses SCOPE <folder> for recursive search,
+        else { $sql += " DIRECTORY = '$searchPath' " }     # and DIRECTORY <folder> for non-recursive
     }
 
     if ($Value) {
@@ -214,7 +215,7 @@ Function Get-IndexedItem {
     if ($sql -match "WHERE\s*$") { Write-warning "You need to specify either a path , or a filter." ; return }
 
     #Add any order-by condition(s). Note there is an extra trailing comma to ensure field names are recognised when prefixes are inserted .
-    if ($Value) { $SQL = "GROUP ON $Value, OVER ( $SQL )" } elseif ($orderby) { $sql += " ORDER BY " + ($orderby -join " , " ) + "," }
+    if ($Value) { $SQL = "GROUP ON $Value, OVER ( $SQL )" } elseif ($OrderBy) { $sql += " ORDER BY " + ($OrderBy -join " , " ) + "," }
 
     # For each entry in the PROPERTYALIASES Hash table look for the KEY part being used as a field name
     # and replace it with the associated value. The operation becomes

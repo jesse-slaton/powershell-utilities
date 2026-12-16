@@ -13,7 +13,7 @@ Returns empty names for a computer that is not domain joined. For a domain-joine
 ## Syntax
 
 ```powershell
-Resolve-StigAuditDomain [[-PartOfDomain] <bool>] [[-Domain] <string>] [<CommonParameters>]
+Resolve-StigAuditDomain [[-PartOfDomain] <bool>] [[-DomainName] <string>] [<CommonParameters>]
 ```
 
 ## Parameters
@@ -26,24 +26,25 @@ Whether the computer is domain joined, from Win32\_ComputerSystem.
 - Mandatory: No
 - Position: 0
 - Default value: None
-- Pipeline input: No
+- Pipeline input: ByPropertyName
 
-### -Domain
+### -DomainName
 
-Domain name from Win32\_ComputerSystem.
+Domain name from Win32\_ComputerSystem. Formerly -Domain; that name is kept as an alias. Both parameters accept pipeline input by property name, so a Win32\_ComputerSystem object can be piped in; each piped object is resolved separately.
 
 - Type: `string`
 - Mandatory: No
 - Position: 1
 - Default value: None
-- Pipeline input: No
+- Pipeline input: ByPropertyName
+- Aliases: `Domain`
 
 ## Examples
 
 ### Example 1
 
 ```powershell
-Resolve-StigAuditDomain -PartOfDomain $true -Domain 'corp.example.com'
+Resolve-StigAuditDomain -PartOfDomain $true -DomainName 'corp.example.com'
 ```
 
 Returns the domain and its forest.
@@ -51,7 +52,7 @@ Returns the domain and its forest.
 ### Example 2
 
 ```powershell
-Resolve-StigAuditDomain -PartOfDomain $false -Domain 'WORKGROUP'
+Resolve-StigAuditDomain -PartOfDomain $false -DomainName 'WORKGROUP'
 ```
 
 Returns an empty DomainName and ForestName.

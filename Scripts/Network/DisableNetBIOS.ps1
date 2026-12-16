@@ -47,15 +47,15 @@ function Request-NetBiosConfirmation {
         Asks whether one adapter may be changed, through the caller's confirmation context.
 
     .DESCRIPTION
-        Takes the confirmation scriptblock so every adapter shares the calling cmdlet's
+        Takes the confirmation scriptblock (ConfirmAction, named so it does not shadow the -Confirm common parameter) so every adapter shares the calling cmdlet's
         instance: a 'Yes to All' answer then covers the remaining adapters instead of prompting
         again. The check itself is a nested function so tests can replace it and exercise the
         non-interactive -Confirm failure without prompting.
     #>
-    param ($Adapter, [scriptblock]$Confirm)
+    param ($Adapter, [scriptblock]$ConfirmAction)
 
-    # relative-import-ok: $Confirm is a scriptblock value, not a path
-    & $Confirm $Adapter
+    # relative-import-ok: $ConfirmAction is a scriptblock value, not a path
+    & $ConfirmAction $Adapter
 }
 
 function Disable-NetBiosOverTcpIp {
@@ -76,7 +76,7 @@ function Disable-NetBiosOverTcpIp {
     foreach ($nic in $nics) {
         # A non-interactive -Confirm makes ShouldProcess throw; report it and go on to the next adapter.
         try {
-            if (Request-NetBiosConfirmation -Adapter $nic -Confirm $confirm) {
+            if (Request-NetBiosConfirmation -Adapter $nic -ConfirmAction $confirm) {
                 Invoke-NetBiosDisable -Adapter $nic
             }
         } catch {

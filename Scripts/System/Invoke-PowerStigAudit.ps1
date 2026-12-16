@@ -330,7 +330,7 @@ function Invoke-StigAudit {
     $stigVersion = Select-StigRelease -Technology $target.Technology -OsVersion $target.OsVersion -OsRole $target.OsRole
     $definition = Get-StigDefinition -ModuleBase $moduleBase -Target $target -StigVersion $stigVersion
     $startedUtc = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
-    $domain = Resolve-StigAuditDomain -PartOfDomain $hostInfo.PartOfDomain -Domain $hostInfo.Domain -WarningAction $WarningPreference
+    $domain = Resolve-StigAuditDomain -PartOfDomain $hostInfo.PartOfDomain -DomainName $hostInfo.Domain -WarningAction $WarningPreference
     $compile = Invoke-StigMofCompile -Target $target -StigVersion $stigVersion -DomainName $domain.DomainName -ForestName $domain.ForestName
     try {
         $dscResult = Test-DscConfiguration -ReferenceConfiguration $compile.MofPath -ErrorAction Stop
