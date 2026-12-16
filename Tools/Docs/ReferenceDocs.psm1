@@ -473,6 +473,17 @@ function ConvertTo-ReferenceDocPage {
     }
     foreach ($function in @($Model.Modules | ForEach-Object { $_.Functions })) { $links[$function.Command.Name] = $function.Page }
     $pages = [ordered]@{}
+    # Two sources can map to one page (DSQuery Shortcut.ps1 and DSQuery-Shortcut.ps1, or names
+    # that differ only in case on a case-insensitive file system); one would silently overwrite
+    # the other, so every collision is collected and the run stops.
+    $owners = [Dictionary[string, string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $collisions = [List[string]]::new()
+    $addPage = {
+        param([string]$Key, [string]$Source, [object[]]$Blocks)
+        if ($owners.ContainsKey($Key)) { $collisions.Add("$Key would be written by both $($owners[$Key]) and $Source.") ; return }
+        $owners[$Key] = $Source
+        $pages[$Key] = $Blocks
+    }
     foreach ($script in $Model.Scripts) {
         $names = @($script.Functions | ForEach-Object { Format-CodeSpan -Text $_.Name }) -join ', '
         $blocks = @("# $(Get-OneLine -Text $script.Name)", ($marker -f $script.Path))
@@ -483,7 +494,7 @@ function ConvertTo-ReferenceDocPage {
             $blocks += "## Function $($function.Name)", (Get-OneLine -Text $function.Help.Synopsis)
             $blocks += Get-CommandSection -Command $function -Level 3 -Suffix " ($($function.Name))" -Page $script.Page -Links $links
         }
-        $pages["$base/$($script.Page)"] = $blocks
+        & $addPage "$base/$($script.Page)" $script.Path $blocks
     }
     foreach ($module in $Model.Modules) {
         $manifest = $module.Manifest
@@ -497,14 +508,14 @@ function ConvertTo-ReferenceDocPage {
                     })) -join "`n")
         $aliasRows = @($module.Functions | ForEach-Object { $function = $_; $_.Command.Aliases | ForEach-Object { "| $(Format-CodeSpan -Text $_) | [$($function.Command.Name)]($(Split-Path -Path $function.Page -Leaf)) |" } })
         if ($aliasRows) { $blocks += '## Aliases', ((@('| Alias | Command |', '| --- | --- |') + $aliasRows) -join "`n") }
-        $pages["$base/$($module.Page)"] = $blocks
+        & $addPage "$base/$($module.Page)" $module.Path $blocks
         foreach ($function in $module.Functions) {
             $command = $function.Command
             $blocks = @("# $(Get-OneLine -Text $command.Name)", ($marker -f $function.Path), (Get-OneLine -Text $command.Help.Synopsis))
             $blocks += "Module: [$(Get-OneLine -Text $module.Name)](index.md). " + (Get-SourceLine -Label 'Source' -Path $function.Path -Config $Config)
             if ($command.Aliases) { $blocks += "Aliases: $(@($command.Aliases | ForEach-Object { Format-CodeSpan -Text $_ }) -join ', ')." }
             $blocks += Get-CommandSection -Command $command -Level 2 -Page $function.Page -Links $links
-            $pages["$base/$($function.Page)"] = $blocks
+            & $addPage "$base/$($function.Page)" "$($function.Path) ($($command.Name))" $blocks
         }
     }
     $index = @('# Reference', ($marker -f 'the source'),
@@ -520,7 +531,8 @@ function ConvertTo-ReferenceDocPage {
                         "| [$(Get-OneLine -Text $_.Name)]($($_.Page)) | $(Get-OneLine -Text $_.Manifest['Description']) |"
                     })) -join "`n")
     }
-    $pages["$base/index.md"] = $index
+    & $addPage "$base/index.md" 'the reference index' $index
+    if ($collisions.Count -gt 0) { throw ("Reference generation failed:`n" + ($collisions -join "`n")) }
     $sorted = [ordered]@{}
     foreach ($key in @(Get-OrdinalSorted -InputObject @($pages.Keys))) { $sorted[$key] = (@($pages[$key] | Where-Object { $_ }) -join "`n`n") + "`n" }
     [pscustomobject]@{ Pages = $sorted; Nav = @(Get-NavLine -Model $Model -Config $Config) }

@@ -200,6 +200,12 @@ Describe 'Reference drift check' {
             Should -Be @('extra: docs/reference/scripts/Tools/get-thing.md')
     }
 
+    It 'stops when two scripts map to the same page instead of overwriting one' {
+        $config = New-FixtureRepo -Name 'collide'
+        Copy-Item -LiteralPath (Join-Path -Path $config.Root -ChildPath 'Scripts/Tools/Get-Thing.ps1') -Destination (Join-Path -Path $config.Root -ChildPath 'Scripts/Tools/Get Thing.ps1')
+        { Get-FixtureOutput -Config $config } | Should -Throw '*docs/reference/scripts/Tools/Get-Thing.md would be written by both*'
+    }
+
     It 'exits 1 on drift, 0 when current, and 2 with the path when a .SYNOPSIS is missing' {
         $config = New-FixtureRepo -Name 'cli'
         $configPath = Join-Path -Path $config.Root -ChildPath '.reference-docs.psd1'
