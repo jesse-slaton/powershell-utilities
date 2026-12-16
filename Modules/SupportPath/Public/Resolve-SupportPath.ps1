@@ -64,9 +64,13 @@ function Resolve-SupportPath {
         Picks the output folder for a script that has no folder parameter.
 
     .NOTES
-        The function body uses only syntax and APIs that Windows PowerShell 5.1 has, so a
-        Tanium sensor can inline it as is. The module itself targets PowerShell 7 like the
-        other modules here. Part of the SupportPath module.
+        To inline the resolver into a Tanium sensor, copy three function definitions: this
+        one and the two private helpers it calls, Read-EnvironmentVariable and
+        Test-SystemIdentity (in Modules/SupportPath/Private). Copy only the function
+        blocks, not the file headers, because each file starts with #Requires -Version 7.0.
+        The three function bodies use only syntax and APIs that Windows PowerShell 5.1 has.
+        The module itself targets PowerShell 7 like the other modules here, so a 5.1
+        sensor cannot import it. Part of the SupportPath module.
     .LINK
         https://jesse-slaton.github.io/powershell-utilities/reference/modules/SupportPath/Resolve-SupportPath/
     #>

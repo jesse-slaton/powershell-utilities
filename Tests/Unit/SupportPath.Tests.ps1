@@ -88,3 +88,37 @@ Describe 'Resolve-SupportPath' {
         $result[0] | Should -BeOfType [string]
     }
 }
+
+Describe 'Resolve-SupportPath inlined without the module' {
+    # The help tells a sensor author to copy the three function definitions and nothing else.
+    # Run exactly those three in a fresh process that never imports the module, so a new
+    # dependency on another module function fails here.
+    It 'resolves with only the three function definitions defined' {
+        $moduleRoot = Join-Path -Path $repoRoot -ChildPath 'Modules/SupportPath'
+        $files = @(
+            (Join-Path -Path $moduleRoot -ChildPath 'Public/Resolve-SupportPath.ps1')
+            (Join-Path -Path $moduleRoot -ChildPath 'Private/Read-EnvironmentVariable.ps1')
+            (Join-Path -Path $moduleRoot -ChildPath 'Private/Test-SystemIdentity.ps1')
+        )
+        $definitions = foreach ($file in $files) {
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$null, [ref]$null)
+            $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false).Extent.Text
+        }
+        $sensorPath = Join-Path -Path $TestDrive -ChildPath 'sensor.ps1'
+        $sensorBody = @(
+            'Set-StrictMode -Version 3.0'
+            '$ErrorActionPreference = ''Stop'''
+            $definitions
+            '$env:TEMP = ''inlined-temp'''
+            '[System.Environment]::SetEnvironmentVariable(''SUPPORT_LOGS_PATH'', $null, ''Process'')'
+            'Resolve-SupportPath -Kind Logs -Path '''''
+        )
+        Set-Content -LiteralPath $sensorPath -Value $sensorBody
+        $pwshPath = (Get-Process -Id $PID).Path
+        # Continue, so a line the child writes to stderr is captured instead of stopping the test.
+        $ErrorActionPreference = 'Continue'
+        $output = & $pwshPath -NoProfile -NonInteractive -File $sensorPath 2>&1
+        $LASTEXITCODE | Should -Be 0 -Because ($output -join [Environment]::NewLine)
+        $output | Should -Be 'inlined-temp'
+    }
+}
