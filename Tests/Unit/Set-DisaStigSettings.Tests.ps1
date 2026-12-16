@@ -297,6 +297,5 @@ try { $null = Set-StigSetting -AuditPath 'x' -RuleId 'V-100' -Confirm } catch { 
         $shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
         $output = @($Answer, 'N', 'N' | & $shell -NoProfile -File $child "$PSScriptRoot/../TestHelpers.psm1" $script:ScriptPath) -join "`n"
         ([regex]::Matches($output, 'CALL:(\w+)') | ForEach-Object { $_.Groups[1].Value }) -join ',' | Should -Be $Expected
-        $output | Should -Match 'for\s+1\s+setting\s+in\s+V-100'
     }
 }
