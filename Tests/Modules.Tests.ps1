@@ -103,7 +103,8 @@ Describe 'Module <Name>' -ForEach $script:moduleCases {
         # Public/ literally, never as a wildcard pattern.
         $copyRoot = Join-Path $TestDrive ('repo[1]-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
         $null = [System.IO.Directory]::CreateDirectory($copyRoot)
-        Copy-Item -LiteralPath $ModuleFolder -Destination (Join-Path $copyRoot $Name) -Recurse
+        # Sibling modules come along because a module may import one by a relative path.
+        Copy-Item -Path (Join-Path (Split-Path -Path $ModuleFolder -Parent) '*') -Destination $copyRoot -Recurse
         $copyManifest = [System.Management.Automation.WildcardPattern]::Escape((Join-Path (Join-Path $copyRoot $Name) "$Name.psd1"))
         try {
             $module = Import-Module -Name $copyManifest -Force -PassThru -ErrorAction Stop
