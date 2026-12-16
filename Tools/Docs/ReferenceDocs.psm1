@@ -714,7 +714,11 @@ function Repair-ReferenceDocLink {
         $output = [Text.UTF8Encoding]::new($false).GetBytes($text)
         if ($bom) { $output = [byte[]](0xEF, 0xBB, 0xBF) + $output }
         if ([Linq.Enumerable]::SequenceEqual([byte[]]$bytes, [byte[]]$output)) { continue }
-        if ($PSCmdlet.ShouldProcess($group.Name, 'Set the first .LINK to the page URL')) { [IO.File]::WriteAllBytes($path, $output) }
+        try {
+            if ($PSCmdlet.ShouldProcess($group.Name, 'Set the first .LINK to the page URL')) { [IO.File]::WriteAllBytes($path, $output) }
+        } catch {
+            throw "Cannot update $($group.Name): $($_.Exception.Message)"
+        }
         "fixed: $($group.Name)"
     }
 }
