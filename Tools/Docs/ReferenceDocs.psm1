@@ -603,7 +603,7 @@ function Get-HelpKeywordLine {
     @(for ($index = 0; $index -lt $Line.Count - 1; $index++) { if ($Line[$index] -match $pattern) { $index } })
 }
 
-function Set-HelpFirstLink {
+function Get-HelpWithFirstLink {
     # Returns the help comment with Url as its first .LINK, or the same text when it already is.
     # Other .LINK sections stay, in order; a first link that is already a page URL of this site
     # (starts with Prefix) is replaced, and an empty .LINK section is dropped.
@@ -708,7 +708,7 @@ function Repair-ReferenceDocLink {
         # Bottom first, so earlier offsets stay valid. A shared comment (a library's script help
         # and its first function) is edited once.
         foreach ($edit in @($edits | Sort-Object -Property Start -Descending -Unique)) {
-            try { $changed = Set-HelpFirstLink -Comment $edit.Text -Url $edit.Url -Prefix $prefix -After $edit.After } catch { throw "$($group.Name): $($_.Exception.Message)" }
+            try { $changed = Get-HelpWithFirstLink -Comment $edit.Text -Url $edit.Url -Prefix $prefix -After $edit.After } catch { throw "$($group.Name): $($_.Exception.Message)" }
             $text = $text.Substring(0, $edit.Start) + $changed + $text.Substring($edit.End)
         }
         $output = [Text.UTF8Encoding]::new($false).GetBytes($text)
