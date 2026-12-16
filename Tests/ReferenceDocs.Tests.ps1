@@ -320,3 +320,118 @@ param()
         @($findings | Where-Object { $_.Status -ne 'Unchecked' } | ForEach-Object Message) | Should -BeNullOrEmpty
     }
 }
+
+Describe 'Help link check and fix' {
+    BeforeAll {
+        $script:Site = 'https://example.test/docs/'
+        function New-LinkFixture {
+            param([string]$Name)
+            $root = Join-Path -Path $TestDrive -ChildPath $Name
+            $help = { param($Extra) "<#`n.SYNOPSIS`n    Does it.`n$Extra#>`n" }
+            $files = @{
+                '.reference-docs.psd1'                = "@{ ScriptRoot = 'Scripts'; ModuleRoot = 'Modules'; DocsDir = 'docs'; ReferenceDir = 'reference'; NavFile = 'site.toml'; SiteUrl = '$($script:Site)' }"
+                'site.toml'                           = "nav = [`n  # reference-nav:begin`n  # reference-nav:end`n]`n"
+                'Scripts/Tools/None.ps1'              = (& $help '') + "param()`n"
+                'Scripts/Tools/Wrong.ps1'             = (& $help ".LINK`n    https://other.test/page`n") + "param()`n"
+                'Scripts/Tools/Stale.ps1'             = (& $help ".LINK`n    $($script:Site)reference/scripts/Tools/OldName/`n.LINK`n    Get-Other`n") + "param()`n"
+                'Scripts/Tools/Later.ps1'             = (& $help ".LINK`n    Get-Other`n.LINK`n    $($script:Site)reference/scripts/Tools/Later/`n") + "param()`n"
+                'Scripts/Tools/Good.ps1'              = (& $help ".LINK`n    $($script:Site)reference/scripts/Tools/Good/`n.LINK`n    Get-Other`n") + "param()`n"
+                'Scripts/Tools/Lib.ps1'               = "function Get-One {`n    <#`n    .SYNOPSIS`n        One.`n    #>`n    param()`n}`nfunction Get-Two {`n    <#`n    .SYNOPSIS`n        Two.`n    .LINK`n        Get-One`n    #>`n    param()`n}`n"
+                'Modules/Demo/Demo.psd1'              = "@{ RootModule = 'Demo.psm1'; ModuleVersion = '1.0.0'; FunctionsToExport = @('Get-Demo') }"
+                'Modules/Demo/Demo.psm1'              = ''
+                'Modules/Demo/Public/Get-Demo.ps1'    = "function Get-Demo {`n    <#`n    .SYNOPSIS`n        Demo.`n    .LINK`n        Get-One`n    #>`n    param()`n}`n"
+            }
+            foreach ($relative in $files.Keys) {
+                $path = Join-Path -Path $root -ChildPath $relative
+                $null = New-Item -ItemType Directory -Path (Split-Path -Path $path -Parent) -Force
+                [IO.File]::WriteAllText($path, $files[$relative], [Text.UTF8Encoding]::new($false))
+            }
+            Read-ReferenceDocConfig -Path (Join-Path -Path $root -ChildPath '.reference-docs.psd1')
+        }
+        function Get-LinkFinding {
+            param([hashtable]$Config)
+            @(Get-ReferenceDocLinkFinding -Model (Get-ReferenceDocModel -Config $Config) -Config $Config | ForEach-Object { "$($_.Name)" })
+        }
+    }
+
+    It 'builds each page URL from SiteUrl, the reference folder and the page path' {
+        $config = New-LinkFixture -Name 'url'
+        Get-ReferenceDocUrl -Config $config -Page 'scripts/Tools/None.md' | Should -BeExactly 'https://example.test/docs/reference/scripts/Tools/None/'
+        Get-ReferenceDocUrl -Config $config -Page 'modules/Demo/Get-Demo.md' | Should -BeExactly 'https://example.test/docs/reference/modules/Demo/Get-Demo/'
+    }
+
+    It 'fails the check for a missing, wrong, stale or later link, and for every function of a library' {
+        $config = New-LinkFixture -Name 'findings'
+        Get-LinkFinding -Config $config | Should -Be @('Later', 'Get-One', 'Get-Two', 'None', 'Stale', 'Wrong', 'Get-Demo')
+    }
+
+    It 'passes without SiteUrl, so the check is off for a repository that sets none' {
+        $config = New-FixtureRepo -Name 'nosite'
+        @(Get-ReferenceDocLinkFinding -Model (Get-ReferenceDocModel -Config $config) -Config $config) | Should -BeNullOrEmpty
+    }
+
+    It 'fixes them, keeps the other .LINK entries after the page URL, and a second run changes nothing' {
+        $config = New-LinkFixture -Name 'fix'
+        $model = Get-ReferenceDocModel -Config $config
+        @(Repair-ReferenceDocLink -Model $model -Config $config).Count | Should -Be 6
+        Get-LinkFinding -Config $config | Should -BeNullOrEmpty
+        $tools = Join-Path -Path $config.Root -ChildPath 'Scripts/Tools'
+        $stale = [IO.File]::ReadAllText((Join-Path -Path $tools -ChildPath 'Stale.ps1'))
+        $stale | Should -Match ([regex]::Escape(".LINK`n    https://example.test/docs/reference/scripts/Tools/Stale/`n.LINK`n    Get-Other`n"))
+        $stale | Should -Not -Match 'OldName'
+        [IO.File]::ReadAllText((Join-Path -Path $tools -ChildPath 'Wrong.ps1')) |
+            Should -Match ([regex]::Escape(".LINK`n    https://example.test/docs/reference/scripts/Tools/Wrong/`n.LINK`n    https://other.test/page`n"))
+        $later = [IO.File]::ReadAllText((Join-Path -Path $tools -ChildPath 'Later.ps1'))
+        ([regex]::Matches($later, 'Tools/Later/')).Count | Should -Be 1
+        $later | Should -Match ([regex]::Escape(".LINK`n    https://example.test/docs/reference/scripts/Tools/Later/`n.LINK`n    Get-Other`n"))
+        $lib = [IO.File]::ReadAllText((Join-Path -Path $tools -ChildPath 'Lib.ps1'))
+        ([regex]::Matches($lib, [regex]::Escape('https://example.test/docs/reference/scripts/Tools/Lib/'))).Count | Should -Be 2
+        $lib | Should -Match ([regex]::Escape("    .LINK`n        https://example.test/docs/reference/scripts/Tools/Lib/`n    .LINK`n        Get-One`n"))
+        $before = @(Get-ChildItem -LiteralPath $config.Root -Recurse -File -Filter '*.ps1' | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName).Hash })
+        @(Repair-ReferenceDocLink -Model (Get-ReferenceDocModel -Config $config) -Config $config) | Should -BeNullOrEmpty
+        @(Get-ChildItem -LiteralPath $config.Root -Recurse -File -Filter '*.ps1' | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName).Hash }) | Should -Be $before
+    }
+
+    It 'keeps a UTF-8 BOM and CRLF line endings' {
+        $config = New-LinkFixture -Name 'bytes'
+        $path = Join-Path -Path $config.Root -ChildPath 'Scripts/Tools/None.ps1'
+        $crlf = [IO.File]::ReadAllText($path).Replace("`n", "`r`n")
+        [IO.File]::WriteAllBytes($path, [byte[]](0xEF, 0xBB, 0xBF) + [Text.UTF8Encoding]::new($false).GetBytes($crlf))
+        $null = Repair-ReferenceDocLink -Model (Get-ReferenceDocModel -Config $config) -Config $config
+        $bytes = [IO.File]::ReadAllBytes($path)
+        $bytes[0..2] | Should -Be @(0xEF, 0xBB, 0xBF)
+        $text = [Text.UTF8Encoding]::new($false).GetString($bytes, 3, $bytes.Length - 3)
+        $text | Should -Match ([regex]::Escape(".LINK`r`n    https://example.test/docs/reference/scripts/Tools/None/`r`n#>"))
+        $text -replace "`r`n", '' | Should -Not -Match "`n"
+    }
+
+    It 'does not change files under -WhatIf' {
+        $config = New-LinkFixture -Name 'whatif'
+        $path = Join-Path -Path $config.Root -ChildPath 'Scripts/Tools/None.ps1'
+        $before = [IO.File]::ReadAllText($path)
+        $null = Repair-ReferenceDocLink -Model (Get-ReferenceDocModel -Config $config) -Config $config -WhatIf *> $null
+        [IO.File]::ReadAllText($path) | Should -BeExactly $before
+    }
+
+    It 'makes the generator -Check exit 1 until -FixLinks is run, and -Check with -FixLinks is refused' {
+        $config = New-LinkFixture -Name 'cli-links'
+        $configPath = Join-Path -Path $config.Root -ChildPath '.reference-docs.psd1'
+        $hostPath = (Get-Process -Id $PID).Path
+        $ErrorActionPreference = 'Continue'
+        $null = & $hostPath -NoProfile -File $script:Generator -ConfigPath $configPath 2>&1
+        $output = & $hostPath -NoProfile -File $script:Generator -ConfigPath $configPath -Check 2>&1
+        $LASTEXITCODE | Should -Be 1
+        ($output -join "`n") | Should -Match ([regex]::Escape("link: Scripts/Tools/None.ps1: None first .LINK is '', expected 'https://example.test/docs/reference/scripts/Tools/None/'"))
+        $null = & $hostPath -NoProfile -File $script:Generator -ConfigPath $configPath -Check -FixLinks 2>&1
+        $LASTEXITCODE | Should -Be 2
+        $null = & $hostPath -NoProfile -File $script:Generator -ConfigPath $configPath -FixLinks 2>&1
+        $LASTEXITCODE | Should -Be 0
+        $null = & $hostPath -NoProfile -File $script:Generator -ConfigPath $configPath -Check 2>&1
+        $LASTEXITCODE | Should -Be 0
+    }
+
+    It 'is satisfied by every documented command in this repository' {
+        $config = Read-ReferenceDocConfig -Path (Join-Path -Path $script:RepoRoot -ChildPath '.reference-docs.psd1')
+        @(Get-ReferenceDocLinkFinding -Model (Get-ReferenceDocModel -Config $config) -Config $config | ForEach-Object { "$($_.Path): $($_.Name)" }) | Should -BeNullOrEmpty
+    }
+}

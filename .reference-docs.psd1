@@ -7,5 +7,8 @@
     DocsDir      = 'docs'
     ReferenceDir = 'reference'
     NavFile      = 'zensical.toml'
+    # Public base URL of the published site (the docs workflow derives the same value for site_url).
+    # Each documented command's first .LINK must be its page URL under it, for Get-Help -Online.
+    SiteUrl      = 'https://jesse-slaton.github.io/powershell-utilities/'
     SourceUrl    = 'https://github.com/jesse-slaton/powershell-utilities/blob/main/'
 }

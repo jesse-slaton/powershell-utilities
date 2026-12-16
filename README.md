@@ -214,6 +214,10 @@ Rules:
   generated from this help by `Tools/Docs/Build-ReferenceDocs.ps1`, so the help stays the single
   source. After a help change, run that script and commit the pages; the gate and the Docs
   workflow run it with `-Check` and fail when a page is out of date (#293).
+- The first `.LINK` of every script and exported function is its page URL (`SiteUrl` in
+  `.reference-docs.psd1`), so `Get-Help <name> -Online` opens the page; other `.LINK` lines follow
+  it. A function library's functions share the library's page URL. `-Check` fails when one is
+  missing or wrong; `Build-ReferenceDocs.ps1 -FixLinks` sets them (#294).
 - `Analyze-HelpCoverage.ps1` grades every file against this standard (Complete, Partial or None)
   without running any script. Run it locally before opening a PR; CI fails on anything outside
   `Tests/**` graded below Complete and on any function nested inside another function, which is
