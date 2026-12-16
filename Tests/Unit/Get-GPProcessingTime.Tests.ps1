@@ -143,4 +143,31 @@ Describe 'Get-GPProcessingTime' {
         $result[0].Cmp_ID | Should -BeNullOrEmpty
         $result[0].Usr_ID | Should -BeNullOrEmpty
     }
+
+    It 'binds the old name -Computer as an alias of -ComputerName' {
+        $script:ComputerEvent = New-GpEvent -Id '8000' -Message 'computer' -ActivityId '22222222-2222-2222-2222-222222222222' -Data @('20', 'x', 'CORP\PC1$')
+
+        (Get-GPProcessingTime -Computer 'PC01').Cmp_PolicyElaspedTimeInSeconds | Should -Be '20'
+        (Get-GPProcessingTime -ComputerName 'PC01').Cmp_PolicyElaspedTimeInSeconds | Should -Be '20'
+    }
+
+    It 'returns one row per computer when names are piped' {
+        $script:EventComputer = 'PC01'
+        $result = @('PC01', 'PC02', 'PC03' | Get-GPProcessingTime -ShowDetails)
+
+        $result.Count | Should -Be 3
+        Should -Invoke Test-Connection -Times 3 -Exactly
+    }
+
+    It 'binds <Property> by property name from piped objects' -ForEach @(
+        @{ Property = 'ComputerName' }
+        @{ Property = 'Name' }
+        @{ Property = 'DNSHostName' }
+    ) {
+        $null = @([pscustomobject]@{ $Property = 'PC01' }, [pscustomobject]@{ $Property = 'PC02' } | Get-GPProcessingTime -ShowDetails)
+
+        Should -Invoke Test-Connection -Times 1 -Exactly -ParameterFilter { $ComputerName -eq 'PC01' }
+        Should -Invoke Test-Connection -Times 1 -Exactly -ParameterFilter { $ComputerName -eq 'PC02' }
+        Should -Invoke Test-Connection -Times 2 -Exactly
+    }
 }

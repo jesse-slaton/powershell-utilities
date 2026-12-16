@@ -33,16 +33,18 @@ function Resolve-StigAuditDomain {
     .PARAMETER PartOfDomain
         Whether the computer is domain joined, from Win32_ComputerSystem.
 
-    .PARAMETER Domain
-        Domain name from Win32_ComputerSystem.
+    .PARAMETER DomainName
+        Domain name from Win32_ComputerSystem. Formerly -Domain; that name is kept as an alias.
+        Both parameters accept pipeline input by property name, so a Win32_ComputerSystem object
+        can be piped in; each piped object is resolved separately.
 
     .EXAMPLE
-        Resolve-StigAuditDomain -PartOfDomain $true -Domain 'corp.example.com'
+        Resolve-StigAuditDomain -PartOfDomain $true -DomainName 'corp.example.com'
 
         Returns the domain and its forest.
 
     .EXAMPLE
-        Resolve-StigAuditDomain -PartOfDomain $false -Domain 'WORKGROUP'
+        Resolve-StigAuditDomain -PartOfDomain $false -DomainName 'WORKGROUP'
 
         Returns an empty DomainName and ForestName.
 
@@ -52,13 +54,22 @@ function Resolve-StigAuditDomain {
         https://jesse-slaton.github.io/powershell-utilities/reference/modules/DisaStig/Resolve-StigAuditDomain/
     #>
     [CmdletBinding()]
-    param([bool]$PartOfDomain, [string]$Domain)
-    if (-not $PartOfDomain -or -not $Domain) { return [pscustomobject]@{ DomainName = ''; ForestName = '' } }
-    $forest = ''
-    try { $forest = [string](Get-StigAuditForestName) } catch { $forest = '' }
-    if (-not $forest) {
-        Write-Warning "Could not read the forest of domain '$Domain'; using the domain name as the forest name."
-        $forest = $Domain
+    param(
+        [Parameter(ValueFromPipelineByPropertyName = $true)]
+        [bool]$PartOfDomain,
+
+        [Parameter(ValueFromPipelineByPropertyName = $true)]
+        [Alias('Domain')]
+        [string]$DomainName
+    )
+    process {
+        if (-not $PartOfDomain -or -not $DomainName) { return [pscustomobject]@{ DomainName = ''; ForestName = '' } }
+        $forest = ''
+        try { $forest = [string](Get-StigAuditForestName) } catch { $forest = '' }
+        if (-not $forest) {
+            Write-Warning "Could not read the forest of domain '$DomainName'; using the domain name as the forest name."
+            $forest = $DomainName
+        }
+        return [pscustomobject]@{ DomainName = $DomainName; ForestName = $forest }
     }
-    return [pscustomobject]@{ DomainName = $Domain; ForestName = $forest }
 }

@@ -3,8 +3,8 @@ BeforeAll {
     Import-Module "$PSScriptRoot/../TestHelpers.psm1" -Force
     Register-CommandStub -Name Get-InstalledModule -Parameter Name -Switch AllVersions
     Register-CommandStub -Name Find-Module -Parameter Name
-    Register-CommandStub -Name Update-Module -Parameter Name, Scope -Switch AllowPrerelease, AcceptLicense, Force, WhatIf
-    Register-CommandStub -Name Uninstall-Module -Parameter Name, RequiredVersion -Switch Force, AllowPrerelease, WhatIf
+    Register-CommandStub -Name Update-Module -Parameter Name, Scope -Switch AllowPrerelease, AcceptLicense, Force, WhatIf, Confirm
+    Register-CommandStub -Name Uninstall-Module -Parameter Name, RequiredVersion -Switch Force, AllowPrerelease, WhatIf, Confirm
     $script:ScriptPath = Resolve-ScriptUnderTest -Name $PSCommandPath
     . (Get-ScriptFunctionDefinition -Path $script:ScriptPath)
 }
@@ -88,22 +88,43 @@ Describe 'Update-Modules' {
         Should -Invoke Uninstall-Module -Times 0 -Exactly -ParameterFilter { $RequiredVersion.ToString() -eq '2.0.0' }
     }
 
-    It 'passes -WhatIf through to Update-Module and Uninstall-Module' {
-        Mock Get-InstalledModule {
-            if ($AllVersions) {
-                return @(
-                    [pscustomobject]@{ Name = 'Foo'; Version = [version]'2.0.0'; PublishedDate = [datetime]'2024-03-01' },
-                    [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' }
-                )
+    Context 'ShouldProcess' {
+        BeforeEach {
+            Mock Get-InstalledModule {
+                if ($AllVersions) {
+                    return @(
+                        [pscustomobject]@{ Name = 'Foo'; Version = [version]'2.0.0'; PublishedDate = [datetime]'2024-03-01' },
+                        [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' }
+                    )
+                }
+                [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.0.0' }
             }
-            [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.0.0' }
+            Mock Find-Module { [pscustomobject]@{ Name = $Name; Version = [version]'2.0.0' } }
         }
+
+        It 'changes nothing with -WhatIf' {
+            Update-Modules -WhatIf
+
+            Should -Invoke Update-Module -Times 0 -Exactly
+            Should -Invoke Uninstall-Module -Times 0 -Exactly
+        }
+
+        It 'proceeds without prompting with -Confirm:$false' {
+            Update-Modules -Confirm:$false
+
+            Should -Invoke Update-Module -Times 1 -Exactly -ParameterFilter { $Name -eq 'Foo' }
+            Should -Invoke Uninstall-Module -Times 1 -Exactly -ParameterFilter { $RequiredVersion.ToString() -eq '1.0.0' }
+        }
+    }
+
+    It 'processes every name piped to -Name' {
+        Mock Get-InstalledModule { [pscustomobject]@{ Name = $Name; Version = [version]'1.0.0' } }
         Mock Find-Module { [pscustomobject]@{ Name = $Name; Version = [version]'2.0.0' } }
 
-        Update-Modules -WhatIf
+        'Foo', 'Bar' | Update-Modules
 
-        Should -Invoke Update-Module -Times 1 -Exactly -ParameterFilter { $WhatIf -eq $true }
-        Should -Invoke Uninstall-Module -Times 1 -Exactly -ParameterFilter { $WhatIf -eq $true }
+        Should -Invoke Update-Module -Times 1 -Exactly -ParameterFilter { $Name -eq 'Foo' }
+        Should -Invoke Update-Module -Times 1 -Exactly -ParameterFilter { $Name -eq 'Bar' }
     }
 
     It 'prints the error line and continues when Find-Module fails for one module' {

@@ -83,3 +83,26 @@ Reset-Display -Confirm
         ([regex]::Matches($output, 'CALL:(\w+)') | ForEach-Object { $_.Groups[1].Value }) -join ',' | Should -Be $Expected
     }
 }
+
+Describe 'Reset-Display -Confirm without a console' {
+    It 'exits nonzero and changes nothing when the confirmation cannot be asked' {
+        # A non-interactive child cannot prompt, so ShouldProcess throws. The stand-ins record any change.
+        $child = Join-Path -Path $TestDrive -ChildPath 'unpromptable.ps1'
+        $marker = Join-Path -Path $TestDrive -ChildPath 'changes.txt'
+        Set-Content -LiteralPath $child -Value @'
+param($Helpers, $Script, $Marker)
+Import-Module $Helpers
+. (Get-ScriptFunctionDefinition -Path $Script)
+function Get-CimInstance { [pscustomobject]@{ DeviceID = 'MONITOR\ABC'; Service = 'monitor' } }
+function Disable-PnpDevice { Add-Content -LiteralPath $Marker -Value 'Disable-PnpDevice' }
+function Enable-PnpDevice { Add-Content -LiteralPath $Marker -Value 'Enable-PnpDevice' }
+function Start-Sleep { }
+Reset-Display -Confirm
+'@
+        $shell = (Get-Process -Id $PID).Path
+        $output = (& $shell -NoProfile -NonInteractive -File $child "$PSScriptRoot/../TestHelpers.psm1" $script:ScriptPath $marker *>&1) -join "`n"
+        $LASTEXITCODE | Should -Not -Be 0
+        $output | Should -Match 'NonInteractive'
+        Test-Path -LiteralPath $marker | Should -BeFalse
+    }
+}

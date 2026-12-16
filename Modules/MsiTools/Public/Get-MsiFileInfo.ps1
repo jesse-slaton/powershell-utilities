@@ -17,9 +17,10 @@ function Get-MsiFileInfo {
         Formerly Get-MSIProperties in Scripts/FileSystem/Get-MSIFileInfo.ps1; that name is
         kept as an alias.
 
-    .PARAMETER FilePath
-        The path to the MSI file(s) to query. Supports pipeline input (for example from
-        Get-ChildItem, which binds by FullName or PSPath) and multiple files. A relative
+    .PARAMETER Path
+        The path to the MSI file(s) to query. Accepts pipeline input by value or by property name
+        (for example from Get-ChildItem, which binds by FullName or PSPath) and multiple files.
+        Formerly -FilePath; that name is kept as an alias. A relative
         path is resolved against the current PowerShell location. Wildcards are not expanded.
 
     .PARAMETER Transform
@@ -33,7 +34,7 @@ function Get-MsiFileInfo {
         return every property.
 
     .EXAMPLE
-        Get-MsiFileInfo -FilePath 'C:\Installers\app.msi'
+        Get-MsiFileInfo -Path 'C:\Installers\app.msi'
 
         Returns every property of app.msi as a hashtable.
 
@@ -43,7 +44,7 @@ function Get-MsiFileInfo {
         Returns the public properties of every MSI in C:\Installers.
 
     .EXAMPLE
-        (Get-MsiFileInfo -FilePath 'C:\app.msi' -Transform 'C:\custom.mst').ProductVersion
+        (Get-MsiFileInfo -Path 'C:\app.msi' -Transform 'C:\custom.mst').ProductVersion
 
         Reads ProductVersion after applying custom.mst.
 
@@ -62,8 +63,8 @@ function Get-MsiFileInfo {
             ValueFromPipeline = $True,
             ValueFromPipelineByPropertyName = $True,
             HelpMessage = 'What is the path of the MSI you would like to query?')]
-        [Alias('FullName', 'PSPath')]
-        [string[]]$FilePath,
+        [Alias('FilePath', 'FullName', 'PSPath')]
+        [string[]]$Path,
 
         [string[]]$Transform,
 
@@ -80,14 +81,14 @@ function Get-MsiFileInfo {
         # and PowerShell then skips the end block. Release the installer here on that path,
         # so its lifetime never depends on the garbage collector.
         try {
-            foreach ($Path in $FilePath) {
+            foreach ($MsiPath in $Path) {
                 $MSIDatabase = $View = $Record = $Provider = $Drive = $null
-                $File = $Path
+                $File = $MsiPath
                 Try {
                     # Resolve inside Try against $PWD (.NET would use the process directory), so a
                     # bad path or drive is this input's error rather than a reuse of the previous $File.
-                    $File = $PSCmdlet.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path, [ref]$Provider, [ref]$Drive)
-                    if ($Provider.Name -ne 'FileSystem') { $File = $Path; throw "Not a file system path ($($Provider.Name) provider)" }
+                    $File = $PSCmdlet.SessionState.Path.GetUnresolvedProviderPathFromPSPath($MsiPath, [ref]$Provider, [ref]$Drive)
+                    if ($Provider.Name -ne 'FileSystem') { $File = $MsiPath; throw "Not a file system path ($($Provider.Name) provider)" }
                     if (-not (Test-Path -LiteralPath $File -PathType Leaf)) {
                         Write-Error -Message "MSI file not found: $File" -Category ObjectNotFound -TargetObject $File
                         continue

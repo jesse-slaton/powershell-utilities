@@ -67,8 +67,20 @@ Describe 'Format-MsiLog' {
         }
     }
 
+    It 'still binds the old -Log name' {
+        Format-MsiLog -Log 'Error boom'
+        Should -Invoke Write-Host -ModuleName MsiTools -Times 1 -Exactly -ParameterFilter { $ForegroundColor -eq 'Red' }
+    }
+
+    It 'handles each of several piped strings and an array argument' {
+        'Error one', 'Info two' | Format-MsiLog
+        Format-MsiLog -InputObject 'Warning three', "Debug four`nplain"
+        Should -Invoke Write-Host -ModuleName MsiTools -Times 5 -Exactly
+        Should -Invoke Write-Host -ModuleName MsiTools -Times 1 -Exactly -ParameterFilter { $Object -eq 'plain' }
+    }
+
     It 'still answers to the Colorize-MsiLog alias' {
-        Colorize-MsiLog -Log 'Error boom'
+        Colorize-MsiLog -InputObject 'Error boom'
         Should -Invoke Write-Host -ModuleName MsiTools -Times 1 -Exactly -ParameterFilter { $ForegroundColor -eq 'Red' }
     }
 }
@@ -110,7 +122,7 @@ Describe 'Get-MsiFileInfo' {
     }
 
     It 'returns every property from the Property table, closes the view and releases the COM objects' {
-        $result = Get-MsiFileInfo -FilePath $msi
+        $result = Get-MsiFileInfo -Path $msi
         $result | Should -BeOfType [hashtable]
         $result.Count | Should -Be 4
         $result['ProductName'] | Should -Be 'Example App'
@@ -127,14 +139,15 @@ Describe 'Get-MsiFileInfo' {
     }
 
     It 'closes the view before releasing the view, then the database, then the installer' {
-        $null = Get-MsiFileInfo -FilePath $msi
+        $null = Get-MsiFileInfo -Path $msi
         # Each fetched record is released in the loop, so the Record slot is empty by the finally block.
         $script:comCalls -join ',' | Should -Be ((@('Release:Record') * 4) + 'Close:View', 'Release:null', 'Release:View', 'Release:Database', 'Release:Installer' -join ',')
     }
 
     It 'releases a record left over by a failed read before the view and the database' {
         Mock Invoke-MsiComMember -ModuleName MsiTools -ParameterFilter { $Name -eq 'StringData' } { throw 'Read failed' }
-        $null = Get-MsiFileInfo -FilePath $msi -ErrorVariable err -ErrorAction SilentlyContinue
+        # The error is collected in $err and asserted below.
+        $null = Get-MsiFileInfo -Path $msi -ErrorVariable err -ErrorAction SilentlyContinue
         "$err" | Should -Match 'app\.msi: Read failed'
         $script:comCalls -join ',' | Should -Be 'Close:View,Release:Record,Release:View,Release:Database,Release:Installer'
     }
@@ -162,38 +175,39 @@ Describe 'Get-MsiFileInfo' {
             $null = $script:comCalls.Add('Close:View')
             throw 'Close failed'
         }
-        { Get-MsiFileInfo -FilePath $msi -ErrorAction Stop } | Should -Throw '*Failed to close the MSI view*'
+        { Get-MsiFileInfo -Path $msi -ErrorAction Stop } | Should -Throw '*Failed to close the MSI view*'
         @($script:comCalls | Where-Object { $_ -eq 'Release:Installer' }).Count | Should -Be 1
         $script:comCalls[-1] | Should -Be 'Release:Installer'
     }
 
     It 'releases the installer when -ErrorAction Stop ends the run on a read failure' {
         Mock Invoke-MsiComMember -ModuleName MsiTools -ParameterFilter { $Name -eq 'OpenView' } { throw 'Open view failed' }
-        { Get-MsiFileInfo -FilePath $msi -ErrorAction Stop } | Should -Throw '*Failed to get MSI file properties*'
+        { Get-MsiFileInfo -Path $msi -ErrorAction Stop } | Should -Throw '*Failed to get MSI file properties*'
         @($script:comCalls | Where-Object { $_ -eq 'Release:Installer' }).Count | Should -Be 1
         $script:comCalls[-1] | Should -Be 'Release:Installer'
     }
 
     It 'returns only upper-case names for -PropertyType Public' {
-        $result = Get-MsiFileInfo -FilePath $msi -PropertyType Public
+        $result = Get-MsiFileInfo -Path $msi -PropertyType Public
         @($result.Keys) | Should -Be @('ALLUSERS')
     }
 
     It 'returns only mixed-case names for -PropertyType Private' {
-        $result = Get-MsiFileInfo -FilePath $msi -PropertyType Private
+        $result = Get-MsiFileInfo -Path $msi -PropertyType Private
         @($result.Keys | Sort-Object) -join ',' | Should -Be 'ProductName,ProductVersion,SecureCustomProperties'
     }
 
     It 'applies each transform in order with error conditions suppressed before reading' {
         $second = Join-Path $TestDrive 'second.mst'
         Set-Content -Path $second -Value 'not a real mst'
-        $result = Get-MsiFileInfo -FilePath $msi -Transform $mst, $second
+        $result = Get-MsiFileInfo -Path $msi -Transform $mst, $second
         $result['AppliedTransforms'] | Should -Be ('{0};{1}' -f (Get-Item $mst).FullName, (Get-Item $second).FullName)
         Should -Invoke Invoke-MsiComMember -ModuleName MsiTools -Times 2 -Exactly -ParameterFilter { $Name -eq 'ApplyTransform' -and $Arguments[1] -eq 63 }
     }
 
     It 'reports a missing transform as an error for that MSI and reads nothing' {
-        $result = Get-MsiFileInfo -FilePath $msi -Transform (Join-Path $TestDrive 'missing.mst') -ErrorVariable err -ErrorAction SilentlyContinue
+        # The error is collected in $err and asserted below.
+        $result = Get-MsiFileInfo -Path $msi -Transform (Join-Path $TestDrive 'missing.mst') -ErrorVariable err -ErrorAction SilentlyContinue
         $result | Should -BeNullOrEmpty
         "$err" | Should -Match 'app\.msi: Transform file not found: .*missing\.mst'
         Should -Invoke Invoke-MsiComMember -ModuleName MsiTools -Times 0 -Exactly -ParameterFilter { $Name -eq 'OpenView' }
@@ -204,20 +218,20 @@ Describe 'Get-MsiFileInfo' {
             $rows = @(@('Foo', 'a'), @('FOO', 'b'))
             [pscustomobject]@{ Kind = 'View'; Queue = [System.Collections.Queue]::new($rows) }
         }
-        $result = Get-MsiFileInfo -FilePath $msi
+        $result = Get-MsiFileInfo -Path $msi
         $result | Should -BeOfType [hashtable]
         @($result.Count, $result['Foo'], $result['FOO']) | Should -Be @(2, 'a', 'b')
     }
 
-    It 'resolves relative -FilePath and -Transform against the current location' {
+    It 'resolves relative -Path and -Transform against the current location' {
         Push-Location $TestDrive
-        try { $null = Get-MsiFileInfo -FilePath 'app.msi' -Transform 'custom.mst' } finally { Pop-Location }
+        try { $null = Get-MsiFileInfo -Path 'app.msi' -Transform 'custom.mst' } finally { Pop-Location }
         Should -Invoke Invoke-MsiComMember -ModuleName MsiTools -Times 1 -Exactly -ParameterFilter { $Name -eq 'OpenDatabase' -and $Arguments[0] -eq (Get-Item $msi).FullName }
         Should -Invoke Invoke-MsiComMember -ModuleName MsiTools -Times 1 -Exactly -ParameterFilter { $Name -eq 'ApplyTransform' -and $Arguments[0] -eq (Get-Item $mst).FullName }
     }
 
     It 'accepts MSI files from the pipeline and returns one result per file' {
-        $second = Join-Path $TestDrive 'second.msi'
+        $second = Join-Path -Path $TestDrive -ChildPath 'second.msi'
         Set-Content -Path $second -Value 'not a real msi'
         $results = @(Get-ChildItem -Path $TestDrive -Filter '*.msi' | Get-MsiFileInfo)
         $results.Count | Should -Be 2
@@ -226,7 +240,8 @@ Describe 'Get-MsiFileInfo' {
 
     It 'writes a non-terminating error for a missing file and opens nothing' {
         $missing = Join-Path $TestDrive 'missing.msi'
-        $result = Get-MsiFileInfo -FilePath $missing -ErrorVariable err -ErrorAction SilentlyContinue
+        # The error is collected in $err and asserted below.
+        $result = Get-MsiFileInfo -Path $missing -ErrorVariable err -ErrorAction SilentlyContinue
         $result | Should -BeNullOrEmpty
         "$err" | Should -Match 'MSI file not found'
         Should -Invoke Invoke-MsiComMember -ModuleName MsiTools -Times 0 -Exactly -ParameterFilter { $Name -eq 'OpenDatabase' }
@@ -239,7 +254,8 @@ Describe 'Get-MsiFileInfo' {
         "$($err[0])" | Should -Match 'for NoSuchDrive:\\x\.msi: '
         "$($err[1])" | Should -Match 'for Env:\\PATH: Not a file system path'
         Should -Invoke Invoke-MsiComMember -ModuleName MsiTools -Times 1 -Exactly -ParameterFilter { $Name -eq 'OpenDatabase' }
-        Get-MsiFileInfo -FilePath $msi -Transform $mst, 'NoSuchDrive:\x.mst' -ErrorVariable err -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+        # The error is collected in $err and asserted below.
+        Get-MsiFileInfo -Path $msi -Transform $mst, 'NoSuchDrive:\x.mst' -ErrorVariable err -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
         "$err" | Should -Match 'app\.msi: .*NoSuchDrive'
     }
 
@@ -247,7 +263,7 @@ Describe 'Get-MsiFileInfo' {
         # A file named PATH in the current directory is what Env:\PATH would wrongly resolve to.
         Set-Content -Path (Join-Path $TestDrive 'PATH') -Value 'not a real mst'
         Push-Location $TestDrive
-        try { $out = @(Get-MsiFileInfo -FilePath $msi -Transform 'Env:\PATH' -ErrorAction Continue 2>&1) } finally { Pop-Location }
+        try { $out = @(Get-MsiFileInfo -Path $msi -Transform 'Env:\PATH' -ErrorAction Continue 2>&1) } finally { Pop-Location }
         $out.Count | Should -Be 1
         $out[0] | Should -BeOfType [System.Management.Automation.ErrorRecord]
         "$($out[0])" | Should -Match 'app\.msi: Transform Env:\\PATH is not a file system path'
@@ -256,13 +272,28 @@ Describe 'Get-MsiFileInfo' {
 
     It 'reports a COM failure as a non-terminating error that names the file' {
         Mock Invoke-MsiComMember -ModuleName MsiTools -ParameterFilter { $Name -eq 'OpenDatabase' } { throw 'Open database failed' }
-        $result = Get-MsiFileInfo -FilePath $msi -ErrorVariable err -ErrorAction SilentlyContinue
+        # The error is collected in $err and asserted below.
+        $result = Get-MsiFileInfo -Path $msi -ErrorVariable err -ErrorAction SilentlyContinue
         $result | Should -BeNullOrEmpty
         "$err" | Should -Match 'app\.msi: .*Open database failed'
     }
 
+    It 'still binds the old -FilePath name' {
+        (Get-MsiFileInfo -FilePath $msi)['ProductName'] | Should -Be 'Example App'
+    }
+
+    It 'handles each of several piped paths, by value and by FullName or PSPath' {
+        $second = Join-Path -Path $TestDrive -ChildPath 'second.msi'
+        Set-Content -LiteralPath $second -Value 'x'
+        $items = @($msi, $second)
+        @($items | Get-MsiFileInfo).Count | Should -Be 2
+        @(Get-ChildItem -Path $msi, $second | Get-MsiFileInfo).Count | Should -Be 2
+        @([pscustomobject]@{ FilePath = $msi }, [pscustomobject]@{ PSPath = $second } | Get-MsiFileInfo).Count | Should -Be 2
+        Should -Invoke Invoke-MsiComMember -ModuleName MsiTools -Times 3 -Exactly -ParameterFilter { $Name -eq 'OpenDatabase' -and $Arguments[0] -eq (Get-Item -Path $second).FullName }
+    }
+
     It 'still answers to the Get-MSIProperties alias' {
-        (Get-MSIProperties -FilePath $msi)['ProductName'] | Should -Be 'Example App'
+        (Get-MSIProperties -Path $msi)['ProductName'] | Should -Be 'Example App'
     }
 }
 
@@ -352,11 +383,11 @@ Describe 'Get-MsiFileInfo against the real Windows Installer COM object' -Skip:(
     It 'reads the Property table of a real MSI and releases it, so the file can be deleted' {
         $msi = Join-Path $TestDrive 'real.msi'
         New-TestMsi -Path $msi
-        $result = Get-MsiFileInfo -FilePath $msi -ErrorAction Stop
+        $result = Get-MsiFileInfo -Path $msi -ErrorAction Stop
         $result.Count | Should -Be 3
         $result['ProductName'] | Should -Be 'Pester Real COM'
         $result['ProductVersion'] | Should -Be '1.0.0'
-        @((Get-MsiFileInfo -FilePath $msi -PropertyType Public -ErrorAction Stop).Keys) | Should -Be @('ALLUSERS')
+        @((Get-MsiFileInfo -Path $msi -PropertyType Public -ErrorAction Stop).Keys) | Should -Be @('ALLUSERS')
         # No garbage collection here: the delete succeeds only if Get-MsiFileInfo released the database.
         Remove-Item -LiteralPath $msi -ErrorAction Stop
         Test-Path -LiteralPath $msi | Should -BeFalse

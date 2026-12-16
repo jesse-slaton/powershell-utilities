@@ -19,21 +19,21 @@ Formerly Get-MSIProperties in Scripts/FileSystem/Get-MSIFileInfo.ps1; that name 
 ## Syntax
 
 ```powershell
-Get-MsiFileInfo [-FilePath] <string[]> [[-Transform] <string[]>] [[-PropertyType] <string>] [<CommonParameters>]
+Get-MsiFileInfo [-Path] <string[]> [[-Transform] <string[]>] [[-PropertyType] <string>] [<CommonParameters>]
 ```
 
 ## Parameters
 
-### -FilePath
+### -Path
 
-The path to the MSI file(s) to query. Supports pipeline input (for example from Get-ChildItem, which binds by FullName or PSPath) and multiple files. A relative path is resolved against the current PowerShell location. Wildcards are not expanded.
+The path to the MSI file(s) to query. Accepts pipeline input by value or by property name (for example from Get-ChildItem, which binds by FullName or PSPath) and multiple files. Formerly -FilePath; that name is kept as an alias. A relative path is resolved against the current PowerShell location. Wildcards are not expanded.
 
 - Type: `string[]`
 - Mandatory: Yes
 - Position: 0
 - Default value: None
 - Pipeline input: ByValue, ByPropertyName
-- Aliases: `FullName`, `PSPath`
+- Aliases: `FilePath`, `FullName`, `PSPath`
 
 ### -Transform
 
@@ -61,7 +61,7 @@ Public returns only public properties (names in all upper case, which users can 
 ### Example 1
 
 ```powershell
-Get-MsiFileInfo -FilePath 'C:\Installers\app.msi'
+Get-MsiFileInfo -Path 'C:\Installers\app.msi'
 ```
 
 Returns every property of app.msi as a hashtable.
@@ -77,7 +77,7 @@ Returns the public properties of every MSI in C:\\Installers.
 ### Example 3
 
 ```powershell
-(Get-MsiFileInfo -FilePath 'C:\app.msi' -Transform 'C:\custom.mst').ProductVersion
+(Get-MsiFileInfo -Path 'C:\app.msi' -Transform 'C:\custom.mst').ProductVersion
 ```
 
 Reads ProductVersion after applying custom.mst.
