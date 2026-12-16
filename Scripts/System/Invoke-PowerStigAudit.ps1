@@ -9,12 +9,13 @@
     DSC configuration to a unique temp folder, and tests the computer with
     Test-DscConfiguration -ReferenceConfiguration. For supported automated rules (Registry,
     WindowsFeature, and WindowsOptionalFeature) it reads the current value with
-    Invoke-DscResource -Method Get and leaves CurrentValue null for other resource types; it
-    never asks for Method Set. CurrentValue lists Name=Value pairs joined by '; '; a value
-    containing ';', '=', or a double quote is wrapped in double quotes with embedded quotes
-    doubled, and array values are joined with ', '. It never calls Start-DscConfiguration and
-    changes no settings. The shared contract JSON is UTF-8 without a BOM; an optional STIG
-    Viewer checklist
+    Invoke-DscResource -Method Get using the module name and version from that sub-rule's DSC
+    result entry, and leaves CurrentValue null for other resource types or when no module metadata
+    is available; it never asks for Method Set. CurrentValue lists only the sub-rule's compared
+    Name=Value pairs sorted by name and joined by '; '; a value containing ';', '=', or a double
+    quote is wrapped in double quotes with embedded quotes doubled, and array values are joined
+    with ', '. It never calls Start-DscConfiguration and changes no settings. The shared contract
+    JSON is UTF-8 without a BOM; an optional STIG Viewer checklist
     is created with New-StigCheckList, and each automated rule's checklist status is then set from
     the report's result. Manual rules are Manual, missing results NotRead, and nothing unread is
     Passed. A rule PowerSTIG skips because its organizational value is empty is NotRead. On a
@@ -35,11 +36,13 @@
 .NOTES
     Windows PowerShell 5.1 (Desktop edition, 64-bit) only; PowerShell 7 and a 32-bit process on
     64-bit Windows are refused. Requires administrator elevation, a running WinRM service, and
-    PowerSTIG 4.30.0 with its 14 required modules installed
-    outside this repository. From an elevated PowerShell 7 session, save PowerSTIG and the exact
-    versions of its 14 required modules listed in the 4.30.0 manifest RequiredModules with
-    Save-PSResource -Path "$env:ProgramFiles\WindowsPowerShell\Modules" (the LCM runs as SYSTEM and
-    searches there); the composite resources import fixed module versions.
+    PowerSTIG 4.30.0 with its 14 required modules installed at exactly the listed versions under
+    $env:ProgramFiles\WindowsPowerShell\Modules (outside this repository). Newer versions and
+    copies in other folders do not satisfy the check: the composite resources import fixed module
+    versions, and the LCM runs as SYSTEM, which does not see per-user module folders; the check
+    accepts only that folder. From an elevated
+    PowerShell 7 session, save PowerSTIG and those exact versions listed in the 4.30.0 manifest
+    RequiredModules with Save-PSResource -Path "$env:ProgramFiles\WindowsPowerShell\Modules".
 
     The DSC Local Configuration Manager runs as SYSTEM and uses the machine-wide execution policy
     (MachinePolicy Group Policy first, then LocalMachine), not the caller's Process or CurrentUser
@@ -166,23 +169,60 @@ function Get-StigMissingPrerequisite {
             $missing += "Machine execution policy $($machinePolicy.Policy) ($($machinePolicy.Source)); run Set-ExecutionPolicy -Scope LocalMachine RemoteSigned from an elevated 64-bit Windows PowerShell 5.1 session"
         }
     }
+    $moduleRoot = Join-Path -Path $env:ProgramFiles -ChildPath 'WindowsPowerShell\Modules'
     $powerStig = @(Get-Module -ListAvailable -Name PowerSTIG)
-    if (@($powerStig | Where-Object { $_.Version -eq [version]'4.30.0' }).Count -eq 0) {
-        $found = @($powerStig | ForEach-Object { $_.Version.ToString() }) -join ', '
-        if ($found) { $missing += "PowerSTIG 4.30.0 (found: $found)" } else { $missing += 'PowerSTIG 4.30.0 (not installed)' }
+    $exactPowerStig = @($powerStig | Where-Object { $_.Version -eq [version]'4.30.0' })
+    if (@($exactPowerStig | Where-Object { Test-StigModuleBaseUnderRoot -ModuleBase $_.ModuleBase -Root $moduleRoot }).Count -eq 0) {
+        if ($exactPowerStig.Count -gt 0) {
+            $paths = @($exactPowerStig | ForEach-Object { [string]$_.ModuleBase }) -join ', '
+            $missing += "PowerSTIG 4.30.0 (found outside ${moduleRoot}: $paths)"
+        } else {
+            $found = @($powerStig | ForEach-Object { $_.Version.ToString() }) -join ', '
+            if ($found) { $missing += "PowerSTIG 4.30.0 (found: $found)" } else { $missing += 'PowerSTIG 4.30.0 (not installed)' }
+        }
+    } else {
+        # Import-Module, Get-Stig and Import-DscResource resolve PowerSTIG by name, and a per-user
+        # copy comes first on PSModulePath, so a second 4.30.0 copy would be loaded instead.
+        $shadowing = @($exactPowerStig | Where-Object { -not (Test-StigModuleBaseUnderRoot -ModuleBase $_.ModuleBase -Root $moduleRoot) })
+        if ($shadowing.Count -gt 0) {
+            $paths = @($shadowing | ForEach-Object { [string]$_.ModuleBase }) -join ', '
+            $missing += "PowerSTIG 4.30.0 only in ${moduleRoot} (another copy is at $paths; remove it so the audit cannot load it)"
+        }
     }
     foreach ($required in Get-StigRequiredModule) {
         $installed = @(Get-Module -ListAvailable -Name $required.Name)
-        if (@($installed | Where-Object { $_.Version -ge [version]$required.Version }).Count -eq 0) {
-            $found = @($installed | ForEach-Object { $_.Version.ToString() }) -join ', '
-            if ($found) { $missing += "$($required.Name) $($required.Version) (found: $found)" } else { $missing += "$($required.Name) $($required.Version) (not installed)" }
+        $exact = @($installed | Where-Object { $_.Version -eq [version]$required.Version })
+        if (@($exact | Where-Object { Test-StigModuleBaseUnderRoot -ModuleBase $_.ModuleBase -Root $moduleRoot }).Count -eq 0) {
+            if ($exact.Count -gt 0) {
+                $paths = @($exact | ForEach-Object { [string]$_.ModuleBase }) -join ', '
+                $missing += "$($required.Name) $($required.Version) (found outside ${moduleRoot}: $paths)"
+            } else {
+                $found = @($installed | ForEach-Object { $_.Version.ToString() }) -join ', '
+                if ($found) { $missing += "$($required.Name) $($required.Version) (found: $found)" } else { $missing += "$($required.Name) $($required.Version) (not installed)" }
+            }
         }
     }
     return $missing
 }
+function Test-StigModuleBaseUnderRoot {
+    param([string]$ModuleBase, [string]$Root)
+    if (-not $ModuleBase -or -not $Root) { return $false }
+    # GetFullPath resolves '..' segments so a path cannot climb out of the root; 8.3 short names
+    # and \\?\ paths are not expanded and are refused, which is the safe direction.
+    try {
+        $fullRoot = [System.IO.Path]::GetFullPath($Root)
+        $fullBase = [System.IO.Path]::GetFullPath($ModuleBase)
+    } catch {
+        return $false
+    }
+    $normalizedRoot = $fullRoot.Replace('/', '\').TrimEnd('\') + '\'
+    $normalizedBase = $fullBase.Replace('/', '\').TrimEnd('\')
+    return $normalizedBase.StartsWith($normalizedRoot, [System.StringComparison]::OrdinalIgnoreCase)
+}
 function Get-StigPowerStigModuleBase {
-    $module = @(Get-Module -ListAvailable -Name PowerSTIG | Where-Object { $_.Version -eq [version]'4.30.0' }) | Select-Object -First 1
-    if ($null -eq $module) { throw 'PowerSTIG 4.30.0 is not installed.' }
+    $moduleRoot = Join-Path -Path $env:ProgramFiles -ChildPath 'WindowsPowerShell\Modules'
+    $module = @(Get-Module -ListAvailable -Name PowerSTIG | Where-Object { $_.Version -eq [version]'4.30.0' -and (Test-StigModuleBaseUnderRoot -ModuleBase $_.ModuleBase -Root $moduleRoot) }) | Select-Object -First 1
+    if ($null -eq $module) { throw "PowerSTIG 4.30.0 is not installed in $moduleRoot." }
     return [string]$module.ModuleBase
 }
 function Select-StigRelease {
@@ -333,12 +373,17 @@ function Get-StigResultRuleId {
     if ($match.Success) { return $match.Groups[1].Value }
     return ''
 }
-# CurrentValue text joins 'Name=Value' pairs with '; '. Base-resource members and null values are
-# skipped; a value containing ';', '=', a double quote, or a newline is wrapped in double quotes
-# with embedded double quotes doubled so the text stays unambiguous.
+# CurrentValue text joins 'Name=Value' pairs with '; '. When PropertyNames is given, only those
+# compared properties are printed. Base-resource members and null values are skipped; a value
+# containing ';', '=', a double quote, or a newline is wrapped in double quotes with embedded
+# double quotes doubled so the text stays unambiguous.
 function ConvertTo-StigCurrentValueText {
-    param($Value)
+    param($Value, [string[]]$PropertyNames)
     if ($null -eq $Value) { return $null }
+    $filterNames = $null
+    if ($PSBoundParameters.ContainsKey('PropertyNames')) {
+        $filterNames = @($PropertyNames | ForEach-Object { [string]$_ })
+    }
     $pairs = @()
     if ($Value -is [System.Collections.IDictionary]) {
         foreach ($key in @($Value.Keys)) { $pairs += [pscustomobject]@{ Name = [string]$key; Value = $Value[$key] } }
@@ -363,8 +408,21 @@ function ConvertTo-StigCurrentValueText {
         }
     }
     $skipNames = @('PSComputerName', 'PSShowComputerName', 'CimClass', 'CimInstanceProperties', 'CimSystemProperties', 'CimOptions', 'CimInstanceId', 'IgnoredProperties', 'ConfigurationName', 'DependsOn', 'ModuleName', 'ModuleVersion', 'PsDscRunAsCredential', 'ResourceId', 'SourceInfo')
+    $selected = @()
+    foreach ($pair in $pairs) {
+        if ($skipNames -contains $pair.Name -or $null -eq $pair.Value) { continue }
+        if ($null -ne $filterNames) {
+            $matched = $false
+            foreach ($name in $filterNames) { if ($name -ieq $pair.Name) { $matched = $true; break } }
+            if (-not $matched) { continue }
+            # Print the rule's own property name, so CurrentValue reads like RecommendedValue even
+            # when the resource returns another case (PSDscResources Registry returns 'key').
+            $pair = [pscustomobject]@{ Name = $name; Value = $pair.Value }
+        }
+        $selected += $pair
+    }
     $parts = @()
-    foreach ($pair in @($pairs | Where-Object { $skipNames -notcontains $_.Name -and $null -ne $_.Value } | Sort-Object -Property Name)) {
+    foreach ($pair in @($selected | Sort-Object -Property Name)) {
         $text = ''
         if ($pair.Value -is [System.Array]) { $text = (@($pair.Value) | ForEach-Object { [string]$_ }) -join ', ' }
         else { $text = [string]$pair.Value }
@@ -375,7 +433,7 @@ function ConvertTo-StigCurrentValueText {
     return ($parts -join '; ')
 }
 function Get-StigResourceCurrentValue {
-    param($Resource, [hashtable]$ResourceCache = @{})
+    param($Resource, $ResultEntry)
     if ($null -eq $Resource) { return $null }
     $resourceName = ''
     $nameProperty = $Resource.PSObject.Properties['ResourceName']
@@ -387,48 +445,44 @@ function Get-StigResourceCurrentValue {
     # wrong properties. AuditSetting is left out too: its Get echoes DesiredValue rather than
     # reporting the observed value, so it would show the target as the current state.
     if (@('Registry', 'WindowsFeature', 'WindowsOptionalFeature') -notcontains $resourceName) { return $null }
+    if ($null -eq $ResultEntry) { return $null }
+    $moduleName = ''
+    $moduleVersion = ''
+    $moduleNameProperty = $ResultEntry.PSObject.Properties | Where-Object { $_.Name -ieq 'ModuleName' } | Select-Object -First 1
+    if ($null -ne $moduleNameProperty -and $null -ne $moduleNameProperty.Value) { $moduleName = [string]$moduleNameProperty.Value }
+    $moduleVersionProperty = $ResultEntry.PSObject.Properties | Where-Object { $_.Name -ieq 'ModuleVersion' } | Select-Object -First 1
+    if ($null -ne $moduleVersionProperty -and $null -ne $moduleVersionProperty.Value) { $moduleVersion = [string]$moduleVersionProperty.Value }
+    if (-not $moduleName -or -not $moduleVersion) { return $null }
     $properties = @{}
     $propertiesProperty = $Resource.PSObject.Properties['Properties']
-    if ($null -ne $propertiesProperty -and $null -ne $propertiesProperty.Value) { $properties = $propertiesProperty.Value }
-    if (-not $ResourceCache.ContainsKey($resourceName)) {
-        $ResourceCache[$resourceName] = $null
-        try {
-            $ResourceCache[$resourceName] = @(Get-DscResource -Name $resourceName -ErrorAction Stop) | Select-Object -First 1
-        } catch {
-            return $null
-        }
+    if ($null -eq $propertiesProperty -or $propertiesProperty.Value -isnot [System.Collections.IDictionary]) { return $null }
+    foreach ($key in @($propertiesProperty.Value.Keys)) { $properties[[string]$key] = $propertiesProperty.Value[$key] }
+    # Registry Get needs ValueData to bind as string[]; Get does not read it, so dropping empty
+    # strings only keeps the binding valid.
+    if ($resourceName -eq 'Registry' -and $properties.ContainsKey('ValueData')) {
+        $valueData = @($properties['ValueData'] | Where-Object { $null -ne $_ -and [string]$_ -ne '' })
+        $properties['ValueData'] = [string[]]$valueData
     }
-    $dscResource = $ResourceCache[$resourceName]
-    if ($null -eq $dscResource) { return $null }
+    $comparedNames = @($properties.Keys | ForEach-Object { [string]$_ } | Sort-Object)
     try {
-        $moduleName = ''
-        $moduleVersion = ''
-        $moduleProperty = $dscResource.PSObject.Properties['Module']
-        if ($null -ne $moduleProperty -and $null -ne $moduleProperty.Value) {
-            $moduleNameProperty = $moduleProperty.Value.PSObject.Properties['Name']
-            if ($null -ne $moduleNameProperty) { $moduleName = [string]$moduleNameProperty.Value }
-            $moduleVersionProperty = $moduleProperty.Value.PSObject.Properties['Version']
-            if ($null -ne $moduleVersionProperty -and $null -ne $moduleVersionProperty.Value) { $moduleVersion = [string]$moduleVersionProperty.Value }
-        }
-        if (-not $moduleName -or -not $moduleVersion) { return $null }
-        $moduleSpecification = @{ ModuleName = $moduleName; ModuleVersion = $moduleVersion }
+        $moduleSpecification = @{ ModuleName = $moduleName; RequiredVersion = $moduleVersion }
         $result = Invoke-DscResource -Name $resourceName -ModuleName $moduleSpecification -Method Get -Property $properties -ErrorAction Stop
-        return ConvertTo-StigCurrentValueText -Value $result
+        return ConvertTo-StigCurrentValueText -Value $result -PropertyNames $comparedNames
     } catch {
         return $null
     }
 }
-# CurrentValue uses an assumed Test-DscConfiguration -ReferenceConfiguration result shape that still
-# needs a real Windows PowerShell 5.1 run to confirm: one result object with
-# ResourcesInDesiredState and ResourcesNotInDesiredState lists whose entries expose a ResourceId
-# string like '[RegistryPolicyFile][V-100.a][high][SRG]::[WindowsClient]Baseline'. The read-only
-# Get path calls Invoke-DscResource -Method Get only for the allow-listed resource types above,
-# using the module name and version that Get-DscResource resolves, once per distinct resource
-# type. Any Get failure leaves CurrentValue null (or '<id>: (unread)' for a multi-sub-rule), and
-# Invoke-DscResource is only ever called with Method Get.
+# Test-DscConfiguration -ReferenceConfiguration returns one result object with
+# ResourcesInDesiredState and ResourcesNotInDesiredState lists; entries expose ResourceId,
+# ModuleName, and ModuleVersion. The read-only Get path calls Invoke-DscResource -Method Get only
+# for the allow-listed resource types above, using the module name and version from the
+# sub-rule's DSC result entry and printing only its compared property names. Any Get failure
+# leaves CurrentValue null (or '<id>: (unread)' for a multi-sub-rule), and Invoke-DscResource is
+# only ever called with Method Get.
 function ConvertFrom-StigDscResult {
     param($DscResult, $Definition)
     $states = @{}
+    $resultEntries = @{}
     if ($null -ne $DscResult) {
         $entry = @($DscResult) | Select-Object -First 1
         if ($null -ne $entry) {
@@ -438,12 +492,15 @@ function ConvertFrom-StigDscResult {
                 foreach ($resource in @($property.Value)) {
                     if ($null -eq $resource) { continue }
                     $ruleId = Get-StigResultRuleId -Resource $resource
-                    if ($ruleId -and -not $states.ContainsKey($ruleId)) { $states[$ruleId] = $pair[1] }
+                    if ($ruleId) {
+                        if (-not $states.ContainsKey($ruleId)) { $states[$ruleId] = $pair[1] }
+                        if (-not $resultEntries.ContainsKey($ruleId)) { $resultEntries[$ruleId] = $resource }
+                    }
                 }
             }
         }
     }
-    $computed = @{}; $current = @{}; $resourceCache = @{}
+    $computed = @{}; $current = @{}
     foreach ($rule in $Definition.Rules) {
         if ($rule.IsManual -or $rule.DuplicateOf) { continue }
         $result = 'NotRead'
@@ -470,7 +527,11 @@ function ConvertFrom-StigDscResult {
                 if ($skipped -contains $subId) { continue }
                 $subResource = @($subResources | Where-Object { $_.Id -eq $subId } | Select-Object -First 1)
                 $valueText = $null
-                if ($subResource.Count -gt 0) { $valueText = Get-StigResourceCurrentValue -Resource $subResource[0] -ResourceCache $resourceCache }
+                if ($subResource.Count -gt 0) {
+                    $resultEntry = $null
+                    if ($resultEntries.ContainsKey($subId)) { $resultEntry = $resultEntries[$subId] }
+                    $valueText = Get-StigResourceCurrentValue -Resource $subResource[0] -ResultEntry $resultEntry
+                }
                 if ($null -ne $valueText) {
                     if ($expected.Count -eq 1) { $texts += $valueText } else { $texts += ('{0}: {1}' -f $subId, $valueText) }
                 } elseif ($expected.Count -gt 1) {

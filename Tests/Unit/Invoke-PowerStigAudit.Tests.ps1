@@ -128,12 +128,24 @@ Describe 'Select-StigRelease' {
 }
 
 Describe 'Get-StigMissingPrerequisite' {
+    BeforeAll {
+        $script:PreviousProgramFiles = $env:ProgramFiles
+    }
+    AfterAll {
+        $env:ProgramFiles = $script:PreviousProgramFiles
+    }
     BeforeEach {
+        $script:ProgramFiles = Join-Path -Path $TestDrive -ChildPath 'ProgramFiles'
+        $script:ModuleRoot = Join-Path -Path $script:ProgramFiles -ChildPath 'WindowsPowerShell/Modules'
+        $env:ProgramFiles = $script:ProgramFiles
         $script:Elevated = $true
         $script:WinRmStatus = 'Running'
         $script:WinRmError = $false
         $script:PowerStigVersions = @([version]'4.30.0')
+        $script:PowerStigModuleBases = @{}
+        $script:ExtraPowerStigBases = @()
         $script:InstalledModules = @{}
+        $script:ModuleBaseOverrides = @{}
         $script:MachinePolicies = @(
             [pscustomobject]@{ Scope = 'MachinePolicy'; ExecutionPolicy = 'Undefined' }
             [pscustomobject]@{ Scope = 'UserPolicy'; ExecutionPolicy = 'Undefined' }
@@ -147,16 +159,82 @@ Describe 'Get-StigMissingPrerequisite' {
         Mock Get-CimInstance { throw 'must not be called when a machine policy is defined' }
         Mock Get-Service { if ($script:WinRmError) { throw 'not found' }; [pscustomobject]@{ Status = $script:WinRmStatus } } -ParameterFilter { $Name -eq 'WinRM' }
         Mock Get-Module {
-            if ($Name -eq 'PowerSTIG') { foreach ($v in $script:PowerStigVersions) { [pscustomobject]@{ Name = 'PowerSTIG'; Version = $v } }; return }
-            if ($script:InstalledModules.ContainsKey([string]$Name)) { [pscustomobject]@{ Name = [string]$Name; Version = $script:InstalledModules[[string]$Name] } }
+            if ($Name -eq 'PowerSTIG') {
+                foreach ($extra in $script:ExtraPowerStigBases) { [pscustomobject]@{ Name = 'PowerSTIG'; Version = [version]'4.30.0'; ModuleBase = $extra } }
+                foreach ($v in $script:PowerStigVersions) {
+                    $base = Join-Path -Path (Join-Path -Path $script:ModuleRoot -ChildPath 'PowerSTIG') -ChildPath $v.ToString()
+                    if ($script:PowerStigModuleBases.ContainsKey($v.ToString())) { $base = $script:PowerStigModuleBases[$v.ToString()] }
+                    [pscustomobject]@{ Name = 'PowerSTIG'; Version = $v; ModuleBase = $base }
+                }
+                return
+            }
+            if ($script:InstalledModules.ContainsKey([string]$Name)) {
+                foreach ($v in @($script:InstalledModules[[string]$Name])) {
+                    $key = '{0}|{1}' -f ([string]$Name), $v.ToString()
+                    $base = Join-Path -Path (Join-Path -Path $script:ModuleRoot -ChildPath ([string]$Name)) -ChildPath $v.ToString()
+                    if ($script:ModuleBaseOverrides.ContainsKey($key)) { $base = $script:ModuleBaseOverrides[$key] }
+                    [pscustomobject]@{ Name = [string]$Name; Version = $v; ModuleBase = $base }
+                }
+            }
         } -ParameterFilter { $ListAvailable }
     }
-    It 'returns nothing when every prerequisite is present, including a newer required module' {
-        @(Get-StigMissingPrerequisite).Count | Should -Be 0
-        $script:InstalledModules['AccessControlDsc'] = [version]'1.4.4'
+    It 'returns nothing when every prerequisite is present at its exact version in the WindowsPowerShell Modules folder' {
         @(Get-StigMissingPrerequisite).Count | Should -Be 0
     }
-    It 'names missing elevation, WinRM, PowerSTIG, and absent or too-old required modules' {
+    It 'rejects a required module when only a newer version is installed' {
+        $script:InstalledModules['CertificateDsc'] = [version]'6.0.0'
+        $text = @(Get-StigMissingPrerequisite) -join '; '
+        $text | Should -Match 'CertificateDsc 5\.0\.0 \(found: 6\.0\.0\)'
+    }
+    It 'accepts a required module at its exact version in place, ignoring path case, and rejects a copy outside' {
+        $script:ModuleBaseOverrides['CertificateDsc|5.0.0'] = (Join-Path -Path (Join-Path -Path $script:ModuleRoot -ChildPath 'CertificateDsc') -ChildPath '5.0.0').ToUpperInvariant()
+        @(Get-StigMissingPrerequisite).Count | Should -Be 0
+        $script:ModuleBaseOverrides['nx|1.0'] = Join-Path -Path $TestDrive -ChildPath 'OtherModules/nx/1.0'
+        $text = @(Get-StigMissingPrerequisite) -join '; '
+        $text | Should -Match 'nx 1\.0 \(found outside'
+    }
+    It 'rejects an exact required version outside the WindowsPowerShell Modules folder and names its path' {
+        $outside = Join-Path -Path $TestDrive -ChildPath 'OtherModules/CertificateDsc/5.0.0'
+        $script:ModuleBaseOverrides['CertificateDsc|5.0.0'] = $outside
+        $text = @(Get-StigMissingPrerequisite) -join '; '
+        $text | Should -Match 'CertificateDsc 5\.0\.0 \(found outside .*: .*OtherModules.*CertificateDsc.*5\.0\.0\)'
+        $text | Should -Match ([regex]::Escape($outside))
+    }
+    It 'does not treat a sibling folder whose name starts with Modules as the module folder' {
+        $sibling = Join-Path -Path $script:ProgramFiles -ChildPath 'WindowsPowerShell/Modules2/CertificateDsc/5.0.0'
+        $script:ModuleBaseOverrides['CertificateDsc|5.0.0'] = $sibling
+        $text = @(Get-StigMissingPrerequisite) -join '; '
+        $text | Should -Match 'CertificateDsc 5\.0\.0 \(found outside'
+        $text | Should -Match ([regex]::Escape($sibling))
+    }
+    It 'does not let a path with .. segments climb out of the module folder' {
+        $climb = Join-Path -Path $script:ModuleRoot -ChildPath '../../../Elsewhere/CertificateDsc/5.0.0'
+        $script:ModuleBaseOverrides['CertificateDsc|5.0.0'] = $climb
+        $text = @(Get-StigMissingPrerequisite) -join '; '
+        $text | Should -Match 'CertificateDsc 5\.0\.0 \(found outside'
+    }
+    It 'accepts exact and newer versions installed together and still rejects newer-only' {
+        $script:InstalledModules['CertificateDsc'] = @([version]'5.0.0', [version]'6.0.0')
+        @(Get-StigMissingPrerequisite).Count | Should -Be 0
+        $script:InstalledModules['CertificateDsc'] = @([version]'6.0.0')
+        $text = @(Get-StigMissingPrerequisite) -join '; '
+        $text | Should -Match 'CertificateDsc 5\.0\.0 \(found: 6\.0\.0\)'
+    }
+    It 'rejects PowerSTIG 4.30.0 installed outside the WindowsPowerShell Modules folder' {
+        $outside = Join-Path -Path $TestDrive -ChildPath 'OtherModules/PowerSTIG/4.30.0'
+        $script:PowerStigModuleBases['4.30.0'] = $outside
+        $text = @(Get-StigMissingPrerequisite) -join '; '
+        $text | Should -Match 'PowerSTIG 4\.30\.0 \(found outside .*PowerSTIG.*4\.30\.0\)'
+        $text | Should -Match ([regex]::Escape($outside))
+    }
+    It 'rejects a second PowerSTIG 4.30.0 copy outside the WindowsPowerShell Modules folder even when the machine-wide copy is present' {
+        $perUser = Join-Path -Path $TestDrive -ChildPath 'Users/me/Documents/WindowsPowerShell/Modules/PowerSTIG/4.30.0'
+        $script:ExtraPowerStigBases = @($perUser)
+        $text = @(Get-StigMissingPrerequisite) -join '; '
+        $text | Should -Match 'PowerSTIG 4\.30\.0 only in .*another copy is at'
+        $text | Should -Match ([regex]::Escape($perUser))
+    }
+    It 'names missing elevation, WinRM, PowerSTIG, and absent or wrong-version required modules' {
         $script:Elevated = $false
         $script:WinRmError = $true
         $script:PowerStigVersions = @([version]'4.29.0')
@@ -285,6 +363,24 @@ Describe 'Get-StigMissingPrerequisite' {
     }
 }
 
+Describe 'Get-StigPowerStigModuleBase' {
+    BeforeAll { $script:PreviousProgramFiles = $env:ProgramFiles }
+    AfterAll { $env:ProgramFiles = $script:PreviousProgramFiles }
+    BeforeEach {
+        $env:ProgramFiles = Join-Path -Path $TestDrive -ChildPath 'ProgramFiles'
+        $script:MachineBase = Join-Path -Path $env:ProgramFiles -ChildPath 'WindowsPowerShell/Modules/PowerSTIG/4.30.0'
+        $script:PerUserBase = Join-Path -Path $TestDrive -ChildPath 'Users/me/Documents/WindowsPowerShell/Modules/PowerSTIG/4.30.0'
+        $script:Bases = @($script:PerUserBase, $script:MachineBase)
+        Mock Get-Module { foreach ($b in $script:Bases) { [pscustomobject]@{ Name = 'PowerSTIG'; Version = [version]'4.30.0'; ModuleBase = $b } } } -ParameterFilter { $ListAvailable -and $Name -eq 'PowerSTIG' }
+    }
+    It 'returns the machine-wide copy when a per-user copy is listed first' {
+        Get-StigPowerStigModuleBase | Should -Be $script:MachineBase
+    }
+    It 'throws when the only 4.30.0 copy is outside the WindowsPowerShell Modules folder' {
+        $script:Bases = @($script:PerUserBase)
+        { Get-StigPowerStigModuleBase } | Should -Throw '*not installed in*'
+    }
+}
 Describe 'Get-StigDefinition' {
     BeforeAll {
         $script:ModuleBase = Join-Path -Path $TestDrive -ChildPath 'PowerSTIG'
@@ -412,6 +508,20 @@ Describe 'ConvertTo-StigCurrentValueText' {
         ConvertTo-StigCurrentValueText -Value @([pscustomobject]@{ A = 1 }) | Should -BeNullOrEmpty
         ConvertTo-StigCurrentValueText -Value $null | Should -BeNullOrEmpty
     }
+    It 'prints only the compared property names sorted, skipping null values and joining arrays' {
+        $value = [pscustomobject][ordered]@{
+            ConfigurationName = 'Baseline'
+            ResourceId = '[WindowsOptionalFeature][V-1]'
+            CustomProperties = @('a', 'b')
+            Description = 'long noisy description'
+            Ensure = 'Present'
+            Name = 'SimpleTCP'
+            Missing = $null
+            ValueData = @('Allow', 'Deny')
+        }
+        ConvertTo-StigCurrentValueText -Value $value -PropertyNames @('ValueData', 'Missing', 'Name', 'Ensure') | Should -Be 'Ensure=Present; Name=SimpleTCP; ValueData=Allow, Deny'
+        ConvertTo-StigCurrentValueText -Value $value -PropertyNames @('valuedata', 'ENSURE') | Should -Be 'ENSURE=Present; valuedata=Allow, Deny'
+    }
 }
 Describe 'ConvertFrom-StigDscResult' {
     BeforeAll {
@@ -499,29 +609,29 @@ Describe 'ConvertFrom-StigDscResult' {
         $passed = @(ConvertFrom-StigDscResult -DscResult $passedResult -Definition $definition)
         ($passed | Where-Object { $_.Id -eq 'V-101' }).Result | Should -Be 'Passed'
     }
-    It 'fills CurrentValue from Invoke-DscResource Get for allow-listed resources and inherits it for duplicates' {
+    It 'fills CurrentValue from Invoke-DscResource Get for allow-listed resources using result-entry module metadata and inherits it for duplicates' {
         $definition = [pscustomobject]@{
             Benchmark = 'Windows 11 STIG'; BenchmarkVersion = 'V2R7'
             Rules = @(
-                [pscustomobject]@{ Id = 'V-100'; Name = 'Automated with value'; Severity = 'High'; IsManual = $false; SubRuleIds = @('V-100'); SkippedSubRuleIds = @(); DuplicateOf = ''; RecommendedValue = 'ValueData=1'; SubRules = @([pscustomobject]@{ Id = 'V-100'; ResourceName = 'Registry'; Properties = @{ Ensure = 'Present'; Key = 'HKLM:\Software\Test'; ValueName = 'TestValue' }; Skipped = $false }) }
+                [pscustomobject]@{ Id = 'V-100'; Name = 'Automated with value'; Severity = 'High'; IsManual = $false; SubRuleIds = @('V-100'); SkippedSubRuleIds = @(); DuplicateOf = ''; RecommendedValue = 'ValueData=1'; SubRules = @([pscustomobject]@{ Id = 'V-100'; ResourceName = 'Registry'; Properties = @{ Ensure = 'Present'; Key = 'HKLM:\Software\Test'; ValueData = '1'; ValueName = 'TestValue' }; Skipped = $false }) }
                 [pscustomobject]@{ Id = 'V-101'; Name = 'Automated whose Get fails'; Severity = 'Medium'; IsManual = $false; SubRuleIds = @('V-101'); SkippedSubRuleIds = @(); DuplicateOf = ''; RecommendedValue = 'ValueData=2'; SubRules = @([pscustomobject]@{ Id = 'V-101'; ResourceName = 'Registry'; Properties = @{ Key = 'HKLM:\Software\Test' }; Skipped = $false }) }
                 [pscustomobject]@{ Id = 'V-102'; Name = 'Duplicate of V-100'; Severity = 'High'; IsManual = $false; SubRuleIds = @(); SkippedSubRuleIds = @(); DuplicateOf = 'V-100'; RecommendedValue = ''; SubRules = @() }
                 [pscustomobject]@{ Id = 'V-200'; Name = 'Manual rule'; Severity = 'Low'; IsManual = $true; SubRuleIds = @(); SkippedSubRuleIds = @(); DuplicateOf = ''; RecommendedValue = ''; SubRules = @([pscustomobject]@{ Id = 'V-200'; ResourceName = 'Registry'; Properties = @{}; Skipped = $false }) }
             )
         }
-        Mock Get-DscResource { [pscustomobject]@{ Name = $Name; Module = [pscustomobject]@{ Name = 'PSDscResources'; Version = '2.12.0.0' } } }
+        Mock Get-DscResource { throw 'Get-DscResource must not be used' }
         Mock Invoke-DscResource {
             if ($Name -eq 'Registry' -and $Property['ValueName'] -eq 'TestValue') {
-                return [pscustomobject]@{ Ensure = 'Present'; Key = 'HKLM:\Software\Test'; ValueName = 'TestValue'; ValueData = '1' }
+                return [pscustomobject]@{ Ensure = 'Present'; Key = 'HKLM:\Software\Test'; ValueName = 'TestValue'; ValueData = '1'; Extra = 'noise' }
             }
             throw 'Get failed'
         }
         $dscResult = [pscustomobject]@{
             ResourcesInDesiredState = @(
-                [pscustomobject]@{ ResourceId = '[Registry][V-100][high][SRG-01]::[WindowsClient]Baseline' }
-                [pscustomobject]@{ ResourceId = '[Registry][V-200][low][SRG-02]::[WindowsClient]Baseline' }
+                [pscustomobject]@{ ResourceId = '[Registry][V-100][high][SRG-01]::[WindowsClient]Baseline'; ModuleName = 'PSDscResources'; ModuleVersion = '2.12.0.0' }
+                [pscustomobject]@{ ResourceId = '[Registry][V-200][low][SRG-02]::[WindowsClient]Baseline'; ModuleName = 'PSDscResources'; ModuleVersion = '2.12.0.0' }
             )
-            ResourcesNotInDesiredState = @([pscustomobject]@{ ResourceId = '[Registry][V-101][medium][SRG-03]::[WindowsClient]Baseline' })
+            ResourcesNotInDesiredState = @([pscustomobject]@{ ResourceId = '[Registry][V-101][medium][SRG-03]::[WindowsClient]Baseline'; ModuleName = 'PSDscResources'; ModuleVersion = '2.12.0.0' })
         }
         $results = @(ConvertFrom-StigDscResult -DscResult $dscResult -Definition $definition)
         ($results | Where-Object { $_.Id -eq 'V-100' }).Result | Should -Be 'Passed'
@@ -532,11 +642,11 @@ Describe 'ConvertFrom-StigDscResult' {
         ($results | Where-Object { $_.Id -eq 'V-102' }).CurrentValue | Should -Be 'Ensure=Present; Key=HKLM:\Software\Test; ValueData=1; ValueName=TestValue'
         ($results | Where-Object { $_.Id -eq 'V-200' }).Result | Should -Be 'Manual'
         ($results | Where-Object { $_.Id -eq 'V-200' }).CurrentValue | Should -BeNullOrEmpty
-        Should -Invoke Invoke-DscResource -Times 2 -Exactly -ParameterFilter { $Method -eq 'Get' -and ("$($ModuleName.ModuleName)$($ModuleName.Name)" -eq 'PSDscResources') -and ("$($ModuleName.ModuleVersion)$($ModuleName.Version)" -eq '2.12.0.0') }
+        Should -Invoke Invoke-DscResource -Times 2 -Exactly -ParameterFilter { $Method -eq 'Get' -and ("$($ModuleName.ModuleName)$($ModuleName.Name)" -eq 'PSDscResources') -and ("$($ModuleName.RequiredVersion)" -eq '2.12.0.0') -and -not "$($ModuleName.ModuleVersion)$($ModuleName.Version)" }
         Should -Invoke Invoke-DscResource -Times 0 -Exactly -ParameterFilter { $Method -eq 'Set' }
-        Should -Invoke Get-DscResource -Times 1 -Exactly -ParameterFilter { $Name -eq 'Registry' }
+        Should -Invoke Get-DscResource -Times 0 -Exactly
     }
-    It 'calls Get only for allow-listed resource types, not AuditSetting, and resolves each distinct resource module once' {
+    It 'calls Get only for allow-listed resource types, not AuditSetting, and takes module metadata from each result entry' {
         $definition = [pscustomobject]@{
             Benchmark = 'Windows 11 STIG'; BenchmarkVersion = 'V2R7'
             Rules = @(
@@ -546,20 +656,17 @@ Describe 'ConvertFrom-StigDscResult' {
                 [pscustomobject]@{ Id = 'V-403'; Name = 'Registry value'; Severity = 'Medium'; IsManual = $false; SubRuleIds = @('V-403'); SkippedSubRuleIds = @(); DuplicateOf = ''; RecommendedValue = ''; SubRules = @([pscustomobject]@{ Id = 'V-403'; ResourceName = 'Registry'; Properties = @{ Key = 'HKLM:\Software\Test'; ValueName = 'Test' }; Skipped = $false }) }
             )
         }
-        Mock Get-DscResource {
-            if ($Name -eq 'AuditSetting') { return [pscustomobject]@{ Name = $Name; Module = [pscustomobject]@{ Name = 'AuditSystemDsc'; Version = '1.1.0' } } }
-            return [pscustomobject]@{ Name = $Name; Module = [pscustomobject]@{ Name = 'PSDscResources'; Version = '2.12.0.0' } }
-        }
+        Mock Get-DscResource { throw 'Get-DscResource must not be used' }
         Mock Invoke-DscResource {
             if ($Name -eq 'AuditSetting') { return [pscustomobject]@{ Property = 'FileSystem'; DesiredValue = 'NTFS|ReFS' } }
             return [pscustomobject]@{ ValueName = 'Test' }
         }
         $dscResult = [pscustomobject]@{
             ResourcesInDesiredState = @(
-                [pscustomobject]@{ ResourceId = '[RegistryPolicyFile][V-400][high][SRG]::[WindowsClient]Baseline' }
-                [pscustomobject]@{ ResourceId = '[AccountPolicy][V-401][medium][SRG]::[WindowsClient]Baseline' }
-                [pscustomobject]@{ ResourceId = '[AuditSetting][V-402][medium][SRG]::[WindowsClient]Baseline' }
-                [pscustomobject]@{ ResourceId = '[Registry][V-403][medium][SRG]::[WindowsClient]Baseline' }
+                [pscustomobject]@{ ResourceId = '[RegistryPolicyFile][V-400][high][SRG]::[WindowsClient]Baseline'; ModuleName = 'PSDscResources'; ModuleVersion = '2.12.0.0' }
+                [pscustomobject]@{ ResourceId = '[AccountPolicy][V-401][medium][SRG]::[WindowsClient]Baseline'; ModuleName = 'PSDscResources'; ModuleVersion = '2.12.0.0' }
+                [pscustomobject]@{ ResourceId = '[AuditSetting][V-402][medium][SRG]::[WindowsClient]Baseline'; ModuleName = 'AuditSystemDsc'; ModuleVersion = '1.1.0' }
+                [pscustomobject]@{ ResourceId = '[Registry][V-403][medium][SRG]::[WindowsClient]Baseline'; ModuleName = 'PSDscResources'; ModuleVersion = '2.12.0.0' }
             )
             ResourcesNotInDesiredState = @()
         }
@@ -569,9 +676,8 @@ Describe 'ConvertFrom-StigDscResult' {
         ($results | Where-Object { $_.Id -eq 'V-401' }).CurrentValue | Should -BeNullOrEmpty
         ($results | Where-Object { $_.Id -eq 'V-402' }).CurrentValue | Should -BeNullOrEmpty
         ($results | Where-Object { $_.Id -eq 'V-403' }).CurrentValue | Should -Be 'ValueName=Test'
-        Should -Invoke Get-DscResource -Times 0 -Exactly -ParameterFilter { $Name -eq 'RegistryPolicyFile' -or $Name -eq 'AccountPolicy' -or $Name -eq 'AuditSetting' }
-        Should -Invoke Get-DscResource -Times 1 -Exactly -ParameterFilter { $Name -eq 'Registry' }
-        Should -Invoke Invoke-DscResource -Times 1 -Exactly -ParameterFilter { $Method -eq 'Get' -and $Name -eq 'Registry' -and ("$($ModuleName.ModuleName)$($ModuleName.Name)" -eq 'PSDscResources') -and ("$($ModuleName.ModuleVersion)$($ModuleName.Version)" -eq '2.12.0.0') }
+        Should -Invoke Get-DscResource -Times 0 -Exactly
+        Should -Invoke Invoke-DscResource -Times 1 -Exactly -ParameterFilter { $Method -eq 'Get' -and $Name -eq 'Registry' -and ("$($ModuleName.ModuleName)$($ModuleName.Name)" -eq 'PSDscResources') -and ("$($ModuleName.RequiredVersion)" -eq '2.12.0.0') -and -not "$($ModuleName.ModuleVersion)$($ModuleName.Version)" }
         Should -Invoke Invoke-DscResource -Times 0 -Exactly -ParameterFilter { $Name -eq 'RegistryPolicyFile' -or $Name -eq 'AccountPolicy' -or $Name -eq 'AuditSetting' }
     }
     It 'skips Get for a skipped sub-rule and prefixes sub-rule IDs on a multi-sub-rule CurrentValue' {
@@ -587,20 +693,21 @@ Describe 'ConvertFrom-StigDscResult' {
                 }
             )
         }
-        Mock Get-DscResource { [pscustomobject]@{ Name = $Name; Module = [pscustomobject]@{ Name = 'PSDscResources'; Version = '2.12.0.0' } } }
+        Mock Get-DscResource { throw 'Get-DscResource must not be used' }
         Mock Invoke-DscResource { [pscustomobject]@{ ValueData = '1'; ValueName = $Property['ValueName'] } }
         $dscResult = [pscustomobject]@{
             ResourcesInDesiredState = @(
-                [pscustomobject]@{ ResourceId = '[Script][V-301.a][medium][SRG]::[WindowsClient]Baseline' }
-                [pscustomobject]@{ ResourceId = '[Registry][V-301.b][medium][SRG]::[WindowsClient]Baseline' }
+                [pscustomobject]@{ ResourceId = '[Script][V-301.a][medium][SRG]::[WindowsClient]Baseline'; ModuleName = 'PSDscResources'; ModuleVersion = '2.12.0.0' }
+                [pscustomobject]@{ ResourceId = '[Registry][V-301.b][medium][SRG]::[WindowsClient]Baseline'; ModuleName = 'PSDscResources'; ModuleVersion = '2.12.0.0' }
             )
             ResourcesNotInDesiredState = @()
         }
         $results = @(ConvertFrom-StigDscResult -DscResult $dscResult -Definition $definition)
         ($results | Where-Object { $_.Id -eq 'V-301' }).Result | Should -Be 'NotRead'
-        ($results | Where-Object { $_.Id -eq 'V-301' }).CurrentValue | Should -Be 'V-301.b: ValueData=1; ValueName=Kept'
-        Should -Invoke Invoke-DscResource -Times 1 -Exactly -ParameterFilter { $Method -eq 'Get' -and $Property['ValueName'] -eq 'Kept' }
+        ($results | Where-Object { $_.Id -eq 'V-301' }).CurrentValue | Should -Be 'V-301.b: ValueName=Kept'
+        Should -Invoke Invoke-DscResource -Times 1 -Exactly -ParameterFilter { $Method -eq 'Get' -and $Property['ValueName'] -eq 'Kept' -and ("$($ModuleName.RequiredVersion)" -eq '2.12.0.0') -and -not "$($ModuleName.ModuleVersion)$($ModuleName.Version)" }
         Should -Invoke Invoke-DscResource -Times 0 -Exactly -ParameterFilter { $Property['ValueName'] -eq 'Skipped' }
+        Should -Invoke Get-DscResource -Times 0 -Exactly
     }
     It 'marks a failed Get in a multi-sub-rule as unread instead of dropping it' {
         $definition = [pscustomobject]@{
@@ -615,21 +722,159 @@ Describe 'ConvertFrom-StigDscResult' {
                 }
             )
         }
-        Mock Get-DscResource { [pscustomobject]@{ Name = $Name; Module = [pscustomobject]@{ Name = 'PSDscResources'; Version = '2.12.0.0' } } }
+        Mock Get-DscResource { throw 'Get-DscResource must not be used' }
         Mock Invoke-DscResource {
             if ($Property['ValueName'] -eq 'Good') { return [pscustomobject]@{ ValueData = '1'; ValueName = 'Good' } }
             throw 'Get failed'
         }
         $dscResult = [pscustomobject]@{
             ResourcesInDesiredState = @(
-                [pscustomobject]@{ ResourceId = '[Registry][V-302.a][medium][SRG]::[WindowsClient]Baseline' }
-                [pscustomobject]@{ ResourceId = '[Registry][V-302.b][medium][SRG]::[WindowsClient]Baseline' }
+                [pscustomobject]@{ ResourceId = '[Registry][V-302.a][medium][SRG]::[WindowsClient]Baseline'; ModuleName = 'PSDscResources'; ModuleVersion = '2.12.0.0' }
+                [pscustomobject]@{ ResourceId = '[Registry][V-302.b][medium][SRG]::[WindowsClient]Baseline'; ModuleName = 'PSDscResources'; ModuleVersion = '2.12.0.0' }
             )
             ResourcesNotInDesiredState = @()
         }
         $results = @(ConvertFrom-StigDscResult -DscResult $dscResult -Definition $definition)
         ($results | Where-Object { $_.Id -eq 'V-302' }).Result | Should -Be 'Passed'
-        ($results | Where-Object { $_.Id -eq 'V-302' }).CurrentValue | Should -Be 'V-302.a: ValueData=1; ValueName=Good; V-302.b: (unread)'
+        ($results | Where-Object { $_.Id -eq 'V-302' }).CurrentValue | Should -Be 'V-302.a: ValueName=Good; V-302.b: (unread)'
+        Should -Invoke Get-DscResource -Times 0 -Exactly
+    }
+    It 'passes Registry ValueData as a string array and drops empty values' {
+        $definition = [pscustomobject]@{
+            Benchmark = 'Windows 11 STIG'; BenchmarkVersion = 'V2R7'
+            Rules = @(
+                [pscustomobject]@{ Id = 'V-500'; Name = 'Registry with value'; Severity = 'High'; IsManual = $false; SubRuleIds = @('V-500'); SkippedSubRuleIds = @(); DuplicateOf = ''; RecommendedValue = 'ValueData=Allow'; SubRules = @([pscustomobject]@{ Id = 'V-500'; ResourceName = 'Registry'; Properties = @{ Ensure = 'Present'; Key = 'HKLM:\Software\Test'; ValueData = 'Allow'; ValueName = 'Value'; ValueType = 'String' }; Skipped = $false }) }
+                [pscustomobject]@{ Id = 'V-501'; Name = 'Registry with empty value'; Severity = 'High'; IsManual = $false; SubRuleIds = @('V-501'); SkippedSubRuleIds = @(); DuplicateOf = ''; RecommendedValue = 'ValueData='; SubRules = @([pscustomobject]@{ Id = 'V-501'; ResourceName = 'Registry'; Properties = @{ Ensure = 'Absent'; Key = 'HKLM:\Software\Test'; ValueData = ''; ValueName = 'Empty'; ValueType = 'String' }; Skipped = $false }) }
+            )
+        }
+        Mock Get-DscResource { throw 'Get-DscResource must not be used' }
+        Mock Invoke-DscResource {
+            return [pscustomobject]@{ Ensure = [string]$Property['Ensure']; Key = [string]$Property['Key']; ValueData = $Property['ValueData']; ValueName = [string]$Property['ValueName']; ValueType = [string]$Property['ValueType'] }
+        }
+        $dscResult = [pscustomobject]@{
+            ResourcesInDesiredState = @(
+                [pscustomobject]@{ ResourceId = '[Registry][V-500][high][SRG]::[WindowsClient]Baseline'; ModuleName = 'PSDscResources'; ModuleVersion = '2.12.0.0' }
+                [pscustomobject]@{ ResourceId = '[Registry][V-501][high][SRG]::[WindowsClient]Baseline'; ModuleName = 'PSDscResources'; ModuleVersion = '2.12.0.0' }
+            )
+            ResourcesNotInDesiredState = @()
+        }
+        $results = @(ConvertFrom-StigDscResult -DscResult $dscResult -Definition $definition)
+        ($results | Where-Object { $_.Id -eq 'V-500' }).CurrentValue | Should -Be 'Ensure=Present; Key=HKLM:\Software\Test; ValueData=Allow; ValueName=Value; ValueType=String'
+        ($results | Where-Object { $_.Id -eq 'V-501' }).CurrentValue | Should -Be 'Ensure=Absent; Key=HKLM:\Software\Test; ValueData=; ValueName=Empty; ValueType=String'
+        Should -Invoke Invoke-DscResource -Times 1 -Exactly -ParameterFilter { $Property['ValueName'] -eq 'Value' -and $Property['ValueData'] -is [string[]] -and @($Property['ValueData']).Count -eq 1 -and $Property['ValueData'][0] -eq 'Allow' }
+        Should -Invoke Invoke-DscResource -Times 1 -Exactly -ParameterFilter { $Property['ValueName'] -eq 'Empty' -and $Property['ValueData'] -is [string[]] -and @($Property['ValueData']).Count -eq 0 }
+    }
+    It 'prints only the sub-rule compared properties from a noisy WindowsOptionalFeature Get result' {
+        $definition = [pscustomobject]@{
+            Benchmark = 'Windows 11 STIG'; BenchmarkVersion = 'V2R7'
+            Rules = @(
+                [pscustomobject]@{ Id = 'V-600'; Name = 'Optional feature'; Severity = 'Medium'; IsManual = $false; SubRuleIds = @('V-600'); SkippedSubRuleIds = @(); DuplicateOf = ''; RecommendedValue = 'Name=SimpleTCP'; SubRules = @([pscustomobject]@{ Id = 'V-600'; ResourceName = 'WindowsOptionalFeature'; Properties = @{ Name = 'SimpleTCP'; Ensure = 'Present' }; Skipped = $false }) }
+            )
+        }
+        Mock Get-DscResource { throw 'Get-DscResource must not be used' }
+        Mock Invoke-DscResource {
+            return [pscustomobject]@{
+                CimInstanceProperties = @(
+                    [pscustomobject]@{ Name = 'ConfigurationName'; Value = 'Baseline' }
+                    [pscustomobject]@{ Name = 'CustomProperties'; Value = @('a', 'b') }
+                    [pscustomobject]@{ Name = 'Description'; Value = 'A long noisy description' }
+                    [pscustomobject]@{ Name = 'DisplayName'; Value = 'Simple TCP/IP Services' }
+                    [pscustomobject]@{ Name = 'Ensure'; Value = 'Present' }
+                    [pscustomobject]@{ Name = 'Name'; Value = 'SimpleTCP' }
+                    [pscustomobject]@{ Name = 'State'; Value = 'Present' }
+                )
+            }
+        }
+        $dscResult = [pscustomobject]@{
+            ResourcesInDesiredState = @([pscustomobject]@{ ResourceId = '[WindowsOptionalFeature][V-600][medium][SRG]::[WindowsClient]Baseline'; ModuleName = 'PSDscResources'; ModuleVersion = '2.12.0.0' })
+            ResourcesNotInDesiredState = @()
+        }
+        $results = @(ConvertFrom-StigDscResult -DscResult $dscResult -Definition $definition)
+        ($results | Where-Object { $_.Id -eq 'V-600' }).CurrentValue | Should -Be 'Ensure=Present; Name=SimpleTCP'
+        Should -Invoke Invoke-DscResource -Times 1 -Exactly -ParameterFilter { $Name -eq 'WindowsOptionalFeature' -and ("$($ModuleName.RequiredVersion)" -eq '2.12.0.0') -and -not "$($ModuleName.ModuleVersion)$($ModuleName.Version)" }
+        Should -Invoke Get-DscResource -Times 0 -Exactly
+    }
+    It 'uses ModuleName and ModuleVersion from each result entry and never calls Get-DscResource' {
+        $definition = [pscustomobject]@{
+            Benchmark = 'Windows 11 STIG'; BenchmarkVersion = 'V2R7'
+            Rules = @(
+                [pscustomobject]@{ Id = 'V-700'; Name = 'Registry rule'; Severity = 'High'; IsManual = $false; SubRuleIds = @('V-700'); SkippedSubRuleIds = @(); DuplicateOf = ''; RecommendedValue = ''; SubRules = @([pscustomobject]@{ Id = 'V-700'; ResourceName = 'Registry'; Properties = @{ Ensure = 'Present'; Key = 'HKLM:\Software\Test'; ValueName = 'One' }; Skipped = $false }) }
+                [pscustomobject]@{ Id = 'V-701'; Name = 'Feature rule'; Severity = 'Medium'; IsManual = $false; SubRuleIds = @('V-701'); SkippedSubRuleIds = @(); DuplicateOf = ''; RecommendedValue = ''; SubRules = @([pscustomobject]@{ Id = 'V-701'; ResourceName = 'WindowsOptionalFeature'; Properties = @{ Ensure = 'Present'; Name = 'Two' }; Skipped = $false }) }
+            )
+        }
+        Mock Get-DscResource { [pscustomobject]@{ Name = $Name; Module = [pscustomobject]@{ Name = 'WrongModule'; Version = '9.9.9' } } }
+        Mock Invoke-DscResource {
+            if ($Name -eq 'Registry') { return [pscustomobject]@{ ValueName = 'One' } }
+            return [pscustomobject]@{ Name = 'Two'; Ensure = 'Present' }
+        }
+        $dscResult = [pscustomobject]@{
+            ResourcesInDesiredState = @(
+                [pscustomobject]@{ ResourceId = '[Registry][V-700][high][SRG]::[WindowsClient]Baseline'; ModuleName = 'PSDscResources'; ModuleVersion = '2.12.0.0' }
+                [pscustomobject]@{ ResourceId = '[WindowsOptionalFeature][V-701][medium][SRG]::[WindowsClient]Baseline'; ModuleName = 'PSDscResources'; ModuleVersion = '2.13.0.0' }
+            )
+            ResourcesNotInDesiredState = @()
+        }
+        $results = @(ConvertFrom-StigDscResult -DscResult $dscResult -Definition $definition)
+        ($results | Where-Object { $_.Id -eq 'V-700' }).CurrentValue | Should -Be 'ValueName=One'
+        ($results | Where-Object { $_.Id -eq 'V-701' }).CurrentValue | Should -Be 'Ensure=Present; Name=Two'
+        Should -Invoke Invoke-DscResource -Times 1 -Exactly -ParameterFilter { $Name -eq 'Registry' -and ("$($ModuleName.ModuleName)$($ModuleName.Name)" -eq 'PSDscResources') -and ("$($ModuleName.RequiredVersion)" -eq '2.12.0.0') -and -not "$($ModuleName.ModuleVersion)$($ModuleName.Version)" }
+        Should -Invoke Invoke-DscResource -Times 1 -Exactly -ParameterFilter { $Name -eq 'WindowsOptionalFeature' -and ("$($ModuleName.ModuleName)$($ModuleName.Name)" -eq 'PSDscResources') -and ("$($ModuleName.RequiredVersion)" -eq '2.13.0.0') -and -not "$($ModuleName.ModuleVersion)$($ModuleName.Version)" }
+        Should -Invoke Get-DscResource -Times 0 -Exactly
+    }
+    It 'leaves CurrentValue null when the result entry is missing or lacks module metadata, without Get-DscResource fallback' {
+        $definition = [pscustomobject]@{
+            Benchmark = 'Windows 11 STIG'; BenchmarkVersion = 'V2R7'
+            Rules = @(
+                [pscustomobject]@{ Id = 'V-710'; Name = 'Entry without module'; Severity = 'High'; IsManual = $false; SubRuleIds = @('V-710'); SkippedSubRuleIds = @(); DuplicateOf = ''; RecommendedValue = ''; SubRules = @([pscustomobject]@{ Id = 'V-710'; ResourceName = 'Registry'; Properties = @{ Ensure = 'Present'; Key = 'HKLM:\Software\Test'; ValueName = 'NoMeta' }; Skipped = $false }) }
+                [pscustomobject]@{ Id = 'V-711'; Name = 'No entry'; Severity = 'High'; IsManual = $false; SubRuleIds = @('V-711'); SkippedSubRuleIds = @(); DuplicateOf = ''; RecommendedValue = ''; SubRules = @([pscustomobject]@{ Id = 'V-711'; ResourceName = 'Registry'; Properties = @{ Ensure = 'Present'; Key = 'HKLM:\Software\Test'; ValueName = 'NoEntry' }; Skipped = $false }) }
+            )
+        }
+        Mock Get-DscResource { [pscustomobject]@{ Name = $Name; Module = [pscustomobject]@{ Name = 'PSDscResources'; Version = '2.12.0.0' } } }
+        Mock Invoke-DscResource { [pscustomobject]@{ ValueName = 'ShouldNotRead'; ValueData = '1' } }
+        $dscResult = [pscustomobject]@{
+            ResourcesInDesiredState = @([pscustomobject]@{ ResourceId = '[Registry][V-710][high][SRG]::[WindowsClient]Baseline'; ModuleName = ''; ModuleVersion = '' })
+            ResourcesNotInDesiredState = @()
+        }
+        $results = @(ConvertFrom-StigDscResult -DscResult $dscResult -Definition $definition)
+        ($results | Where-Object { $_.Id -eq 'V-710' }).Result | Should -Be 'Passed'
+        ($results | Where-Object { $_.Id -eq 'V-710' }).CurrentValue | Should -BeNullOrEmpty
+        ($results | Where-Object { $_.Id -eq 'V-711' }).Result | Should -Be 'NotRead'
+        ($results | Where-Object { $_.Id -eq 'V-711' }).CurrentValue | Should -BeNullOrEmpty
+        Should -Invoke Invoke-DscResource -Times 0 -Exactly
+        Should -Invoke Get-DscResource -Times 0 -Exactly
+    }
+    It 'leaves CurrentValue null when only one of ModuleName and ModuleVersion is present' -ForEach @(
+        @{ Label = 'no version'; Module = 'PSDscResources'; Version = '' }
+        @{ Label = 'no name'; Module = ''; Version = '2.12.0.0' }
+    ) {
+        $definition = [pscustomobject]@{
+            Benchmark = 'Windows 11 STIG'; BenchmarkVersion = 'V2R7'
+            Rules = @([pscustomobject]@{ Id = 'V-720'; Name = 'Half metadata'; Severity = 'High'; IsManual = $false; SubRuleIds = @('V-720'); SkippedSubRuleIds = @(); DuplicateOf = ''; RecommendedValue = ''; SubRules = @([pscustomobject]@{ Id = 'V-720'; ResourceName = 'Registry'; Properties = @{ Ensure = 'Present'; Key = 'HKLM:\Software\Test'; ValueName = 'Half' }; Skipped = $false }) })
+        }
+        Mock Invoke-DscResource { [pscustomobject]@{ ValueName = 'ShouldNotRead' } }
+        $dscResult = [pscustomobject]@{
+            ResourcesInDesiredState = @([pscustomobject]@{ ResourceId = '[Registry][V-720][high][SRG]::[WindowsClient]Baseline'; ModuleName = $Module; ModuleVersion = $Version })
+            ResourcesNotInDesiredState = @()
+        }
+        $results = @(ConvertFrom-StigDscResult -DscResult $dscResult -Definition $definition)
+        $results[0].Result | Should -Be 'Passed'
+        $results[0].CurrentValue | Should -BeNullOrEmpty
+        Should -Invoke Invoke-DscResource -Times 0 -Exactly
+    }
+    It 'keeps the result and leaves CurrentValue null when a sub-rule Properties value is not a dictionary' {
+        $definition = [pscustomobject]@{
+            Benchmark = 'Windows 11 STIG'; BenchmarkVersion = 'V2R7'
+            Rules = @([pscustomobject]@{ Id = 'V-730'; Name = 'Bad properties'; Severity = 'High'; IsManual = $false; SubRuleIds = @('V-730'); SkippedSubRuleIds = @(); DuplicateOf = ''; RecommendedValue = ''; SubRules = @([pscustomobject]@{ Id = 'V-730'; ResourceName = 'Registry'; Properties = [pscustomobject]@{ Key = 'HKLM:\X' }; Skipped = $false }) })
+        }
+        Mock Invoke-DscResource { [pscustomobject]@{ ValueName = 'ShouldNotRead' } }
+        $dscResult = [pscustomobject]@{
+            ResourcesInDesiredState = @()
+            ResourcesNotInDesiredState = @([pscustomobject]@{ ResourceId = '[Registry][V-730][high][SRG]::[WindowsClient]Baseline'; ModuleName = 'PSDscResources'; ModuleVersion = '2.12.0.0' })
+        }
+        $results = @(ConvertFrom-StigDscResult -DscResult $dscResult -Definition $definition)
+        $results[0].Result | Should -Be 'Failed'
+        $results[0].CurrentValue | Should -BeNullOrEmpty
+        Should -Invoke Invoke-DscResource -Times 0 -Exactly
     }
 }
 
@@ -722,8 +967,8 @@ Describe 'Invoke-StigAudit' {
             [pscustomobject]@{
                 PSComputerName = 'localhost'; InDesiredState = $false
                 ResourcesInDesiredState = @(
-                    [pscustomobject]@{ ResourceId = '[RegistryPolicyFile][V-100][high][SRG-OS-1]::[WindowsClient]Baseline' }
-                    [pscustomobject]@{ ResourceId = '[RegistryPolicyFile][V-200][medium][SRG-OS-2]::[WindowsClient]Baseline' }
+                    [pscustomobject]@{ ResourceId = '[RegistryPolicyFile][V-100][high][SRG-OS-1]::[WindowsClient]Baseline'; ModuleName = 'PSDscResources'; ModuleVersion = '2.12.0.0' }
+                    [pscustomobject]@{ ResourceId = '[RegistryPolicyFile][V-200][medium][SRG-OS-2]::[WindowsClient]Baseline'; ModuleName = 'PSDscResources'; ModuleVersion = '2.12.0.0' }
                 )
                 ResourcesNotInDesiredState = @()
             }
@@ -849,19 +1094,20 @@ Describe 'Invoke-StigAudit' {
         $script:Rules = [pscustomobject]@{
             Benchmark = 'Windows 11 STIG'; BenchmarkVersion = 'V2R7'
             Rules = @(
-                [pscustomobject]@{ Id = 'V-100'; Name = 'Automated rule'; Severity = 'High'; IsManual = $false; SubRuleIds = @('V-100'); SkippedSubRuleIds = @(); DuplicateOf = ''; RecommendedValue = 'ValueData=1'; SubRules = @([pscustomobject]@{ Id = 'V-100'; ResourceName = 'Registry'; Properties = @{ Ensure = 'Present'; Key = 'HKLM:\Software\Test'; ValueName = 'TestValue' }; Skipped = $false }) }
+                [pscustomobject]@{ Id = 'V-100'; Name = 'Automated rule'; Severity = 'High'; IsManual = $false; SubRuleIds = @('V-100'); SkippedSubRuleIds = @(); DuplicateOf = ''; RecommendedValue = 'ValueData=1'; SubRules = @([pscustomobject]@{ Id = 'V-100'; ResourceName = 'Registry'; Properties = @{ Ensure = 'Present'; Key = 'HKLM:\Software\Test'; ValueData = '1'; ValueName = 'TestValue' }; Skipped = $false }) }
                 [pscustomobject]@{ Id = 'V-200'; Name = 'Manual rule'; Severity = 'Medium'; IsManual = $true; SubRuleIds = @(); SkippedSubRuleIds = @(); DuplicateOf = ''; RecommendedValue = ''; SubRules = @() }
             )
         }
-        Mock Get-DscResource { [pscustomobject]@{ Name = $Name; Module = [pscustomobject]@{ Name = 'PSDscResources'; Version = '2.12.0.0' } } }
-        Mock Invoke-DscResource { [pscustomobject]@{ Ensure = 'Present'; Key = 'HKLM:\Software\Test'; ValueName = 'TestValue'; ValueData = '1' } }
+        Mock Get-DscResource { throw 'Get-DscResource must not be used' }
+        Mock Invoke-DscResource { [pscustomobject]@{ Ensure = 'Present'; Key = 'HKLM:\Software\Test'; ValueName = 'TestValue'; ValueData = '1'; CustomProperties = @('noise') } }
         $outputPath = Join-Path -Path $TestDrive -ChildPath 'report-current.json'
         $null = Invoke-StigAudit -OutputPath $outputPath
         $json = [System.IO.File]::ReadAllText($outputPath) | ConvertFrom-Json
         ($json.Results | Where-Object { $_.Id -eq 'V-100' }).CurrentValue | Should -Be 'Ensure=Present; Key=HKLM:\Software\Test; ValueData=1; ValueName=TestValue'
         ($json.Results | Where-Object { $_.Id -eq 'V-200' }).CurrentValue | Should -BeNullOrEmpty
-        Should -Invoke Invoke-DscResource -Times 1 -Exactly -ParameterFilter { $Method -eq 'Get' }
+        Should -Invoke Invoke-DscResource -Times 1 -Exactly -ParameterFilter { $Method -eq 'Get' -and $Property['ValueData'] -is [string[]] -and ("$($ModuleName.RequiredVersion)" -eq '2.12.0.0') -and -not "$($ModuleName.ModuleVersion)$($ModuleName.Version)" }
         Should -Invoke Invoke-DscResource -Times 0 -Exactly -ParameterFilter { $Method -eq 'Set' }
+        Should -Invoke Get-DscResource -Times 0 -Exactly
     }
 }
 
