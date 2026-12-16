@@ -46,7 +46,7 @@ Looks up Windows error (exit) codes in a JSON list downloaded from a GitHub gist
 
 ### Description (Get-WindowsErrorCodeInfo)
 
-In its begin block, loads the error-code list: from .\\ErrorCodes.json in the current folder when Path is set, otherwise by downloading Uri with Invoke-WebRequest and converting it from JSON. With ExitCode, outputs the entries whose exitCode property equals ExitCode. Without it, outputs every entry. If loading the list throws, outputs the string "Something went wrong! please try running the script again." Read-only.
+In its begin block, loads the error-code list: from the JSON file at Path when Path is set, otherwise by downloading Uri with Invoke-WebRequest and converting it from JSON. With ExitCode, outputs the entries whose exitCode property equals ExitCode. Without it, outputs every entry. If loading the list throws, outputs the string "Something went wrong! please try running the script again." Read-only.
 
 ### Syntax (Get-WindowsErrorCodeInfo)
 
@@ -68,7 +68,7 @@ Exit code to look up, for example 5. Accepts pipeline input. When omitted or emp
 
 #### -Path (Get-WindowsErrorCodeInfo)
 
-When set to any non-empty value, the list is read from .\\ErrorCodes.json in the current folder instead of being downloaded. The value itself is not used as the path.
+Path to a local JSON error-code list to read instead of downloading Uri. For compatibility with the old -LocalJSONFilePath switch-like use, a value that is not an existing file reads .\\ErrorCodes.json from the current folder and writes a warning.
 
 - Type: `String`
 - Mandatory: No
@@ -101,7 +101,7 @@ Downloads the list and returns any entries whose exitCode is 5.
 #### Example 2 (Get-WindowsErrorCodeInfo)
 
 ```powershell
-Get-WindowsErrorCodeInfo -ExitCode 1603 -Path yes
+Get-WindowsErrorCodeInfo -ExitCode 1603 -Path .\ErrorCodes.json
 ```
 
-Reads .\\ErrorCodes.json from the current folder and returns any entries whose exitCode is 1603.
+Reads the local list instead of downloading it and returns any entries whose exitCode is 1603.

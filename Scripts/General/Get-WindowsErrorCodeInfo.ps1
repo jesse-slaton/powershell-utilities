@@ -35,8 +35,8 @@ Function Get-WindowsErrorCodeInfo {
     Looks up Windows error (exit) codes in a JSON list downloaded from a GitHub gist.
 
 .DESCRIPTION
-    In its begin block, loads the error-code list: from .\ErrorCodes.json in the current
-    folder when Path is set, otherwise by downloading Uri with
+    In its begin block, loads the error-code list: from the JSON file at Path when Path
+    is set, otherwise by downloading Uri with
     Invoke-WebRequest and converting it from JSON. With ExitCode, outputs the entries
     whose exitCode property equals ExitCode. Without it, outputs every entry. If loading
     the list throws, outputs the string "Something went wrong! please try running the
@@ -47,9 +47,10 @@ Function Get-WindowsErrorCodeInfo {
     empty, every entry is returned.
 
 .PARAMETER Path
-    When set to any non-empty value, the list is read from .\ErrorCodes.json in the
-    current folder instead of being downloaded. The value itself is not used as the
-    path.
+    Path to a local JSON error-code list to read instead of downloading Uri. For
+    compatibility with the old -LocalJSONFilePath switch-like use, a value that is not
+    an existing file reads .\ErrorCodes.json from the current folder and writes a
+    warning.
 
 .PARAMETER Uri
     URL of the JSON list to download. Defaults to a public gist
@@ -61,9 +62,9 @@ Function Get-WindowsErrorCodeInfo {
     Downloads the list and returns any entries whose exitCode is 5.
 
 .EXAMPLE
-    Get-WindowsErrorCodeInfo -ExitCode 1603 -Path yes
+    Get-WindowsErrorCodeInfo -ExitCode 1603 -Path .\ErrorCodes.json
 
-    Reads .\ErrorCodes.json from the current folder and returns any entries whose
+    Reads the local list instead of downloading it and returns any entries whose
     exitCode is 1603.
 .LINK
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/General/Get-WindowsErrorCodeInfo/
@@ -79,7 +80,12 @@ Function Get-WindowsErrorCodeInfo {
         Try {
 
             If ($Path) {
-                $JSON = Get-Content .\ErrorCodes.json -Raw | ConvertFrom-Json
+                $jsonFile = $Path
+                if (-not (Test-Path -LiteralPath $jsonFile -PathType Leaf)) {
+                    Write-Warning "'$Path' is not a file; reading .\ErrorCodes.json instead. Pass the file path to -Path."
+                    $jsonFile = '.\ErrorCodes.json'
+                }
+                $JSON = Get-Content -LiteralPath $jsonFile -Raw | ConvertFrom-Json
             } ElseIf ($Uri) {
                 $JSON = (Invoke-WebRequest -Uri $Uri -TimeoutSec 60).content | ConvertFrom-Json
             }
