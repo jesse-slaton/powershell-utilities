@@ -127,8 +127,9 @@ function Get-StigConfigurationText {
         Forest name to pass to PowerSTIG. Empty by default.
 
     .PARAMETER SkipRule
-        Rule IDs for PowerSTIG to skip. Empty by default. Throws when an ID does not match V-<digits>
-        with an optional .<letter> suffix, so no other text reaches the configuration.
+        Rule IDs for PowerSTIG to skip. Empty by default. Throws when any ID, including an empty one,
+        is not exactly V-<ASCII digits> with an optional .<letter> suffix, so no other text reaches
+        the configuration.
 
     .EXAMPLE
         Get-StigConfigurationText -Target $target -StigVersion '2.3'
@@ -145,9 +146,9 @@ function Get-StigConfigurationText {
     #>
     param($Target, [string]$StigVersion, [string]$PowerStigVersion = '4.30.0', [string]$DomainName = '', [string]$ForestName = '', [string[]]$SkipRule = @())
     $skipLine = ''
-    if ($SkipRule -and $SkipRule.Count -gt 0) {
+    if ($null -ne $SkipRule -and @($SkipRule).Count -gt 0) {
         foreach ($id in $SkipRule) {
-            if ($id -cnotmatch '^V-\d+(\.[a-z])?$') { throw "SkipRule ID '$id' is not a rule ID such as V-253291." }
+            if ([string]$id -cnotmatch '\AV-[0-9]+(\.[a-z])?\z') { throw "SkipRule ID '$id' is not a rule ID such as V-253291." }
         }
         $skipLine = "            SkipRule = @('{0}')`n" -f ($SkipRule -join "', '")
     }

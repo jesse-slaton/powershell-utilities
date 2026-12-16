@@ -45,7 +45,8 @@ function Invoke-StigMofCompile {
 
     .PARAMETER SkipRule
         Rule IDs for PowerSTIG to skip, such as 'V-253291'. Empty by default, which compiles the whole
-        baseline. Each ID must match V-<digits> with an optional .<letter> suffix.
+        baseline. Each ID must match V-<digits> with an optional .<letter> suffix. PowerSTIG skips a
+        rule whose full ID, or the part before the dot, is listed; it never matches by prefix.
 
     .EXAMPLE
         $compile = Invoke-StigMofCompile -Target $target -StigVersion '2.3'

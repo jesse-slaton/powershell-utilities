@@ -972,7 +972,8 @@ Describe 'Get-StigConfigurationText' {
             $client = [pscustomobject]@{ Technology = 'WindowsClient'; OsVersion = '11'; OsRole = '' }
             Get-StigConfigurationText -Target $client -StigVersion '2.7' | Should -Not -Match 'SkipRule'
             Get-StigConfigurationText -Target $client -StigVersion '2.7' -SkipRule 'V-1', 'V-2.a' | Should -Match "SkipRule = @\('V-1', 'V-2\.a'\)"
-            { Get-StigConfigurationText -Target $client -StigVersion '2.7' -SkipRule "V-1'); Remove-Item x; ('" } | Should -Throw '*not a rule ID*'
+            foreach ($bad in "V-1'); Remove-Item x; ('", '', "V-1`n", "V-1$([char]0x2019)", "V-$([char]0x0661)") { { Get-StigConfigurationText -Target $client -StigVersion '2.7' -SkipRule $bad } | Should -Throw '*not a rule ID*' }
+            { Get-StigConfigurationText -Target $client -StigVersion '2.7' -SkipRule @($null) } | Should -Throw '*not a rule ID*'
         }
     }
 }
@@ -985,7 +986,8 @@ Describe 'Invoke-StigMofCompile' {
         try {
             $env:TEMP = $tempRoot
             Mock Get-StigConfigurationText -ModuleName DisaStig { "throw 'compile boom'" }
-            { Invoke-StigMofCompile -Target ([pscustomobject]@{ Technology = 'WindowsClient'; OsVersion = '11'; OsRole = '' }) -StigVersion '2.7' } | Should -Throw '*compile boom*'
+            { Invoke-StigMofCompile -Target ([pscustomobject]@{ Technology = 'WindowsClient'; OsVersion = '11'; OsRole = '' }) -StigVersion '2.7' -SkipRule 'V-1', 'V-2' } | Should -Throw '*compile boom*'
+            Should -Invoke Get-StigConfigurationText -ModuleName DisaStig -Times 1 -Exactly -ParameterFilter { ($SkipRule -join ',') -eq 'V-1,V-2' }
             @(Get-ChildItem -LiteralPath $tempRoot -Force).Count | Should -Be 0
         } finally {
             $env:TEMP = $previousTemp
