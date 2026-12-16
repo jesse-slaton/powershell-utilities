@@ -109,7 +109,7 @@ function ConvertTo-TextCase {
         # the last capital of an acronym that is followed by a lower-case letter
         # ("HTTPServer"). Combining marks stay with the letter they follow.
         $runPattern = '[\p{L}\p{M}\p{N}]+'
-        $boundaryPattern = '(?<=[\p{Ll}\p{Lm}\p{Lo}\p{Nd}]\p{M}*)(?=[\p{Lu}\p{Lt}])|(?<=\p{Lu}\p{M}*)(?=\p{Lu}\p{M}*\p{Ll})'
+        $boundaryPattern = '(?<=[\p{Ll}\p{Lm}\p{Lo}\d]\p{M}*)(?=[\p{Lu}\p{Lt}])|(?<=\p{Lu}\p{M}*)(?=\p{Lu}\p{M}*\p{Ll})'
         # A sentence ends at . ! or ?, optionally followed by closing quotes or brackets.
         $sentencePattern = '(^\P{L}*|[.!?][\p{Pe}\p{Pf}"'']*\s+\P{L}*)(\p{L})'
     }
