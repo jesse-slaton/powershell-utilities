@@ -52,6 +52,8 @@ function Get-BitLockerVolumeStatus {
         domain-joined computer with rights to list its BitLocker recovery objects for the AD
         columns. Works in PowerShell 7.x. Part of the SecurityPosture
         module.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/SecurityPosture/Get-BitLockerVolumeStatus/
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

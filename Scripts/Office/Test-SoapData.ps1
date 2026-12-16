@@ -27,6 +27,8 @@
 .NOTES
     None. Making the SOAP request that produces the response needs network access to
     the service.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Office/Test-SoapData/
 #>
 
 # The comment-based help above describes this script, not the function below.
@@ -56,6 +58,8 @@ function Test-SoapData {
 
     .NOTES
         None.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Office/Test-SoapData/
     #>
     [cmdletbinding()]
     param (

@@ -34,6 +34,8 @@ function Get-OfficeC2RChannel {
     .NOTES
         None. Windows only. Reads HKLM without administrator rights. Part of the OfficeC2R
         module.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/OfficeC2R/Get-OfficeC2RChannel/
     #>
     [CmdletBinding()]
     [Alias('Get-Office365Channel')]

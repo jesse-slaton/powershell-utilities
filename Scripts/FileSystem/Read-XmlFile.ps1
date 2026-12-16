@@ -18,6 +18,8 @@
 
 .NOTES
     None.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/FileSystem/Read-XmlFile/
 #>
 
 # The comment-based help above describes this script, not the function below.
@@ -48,6 +50,8 @@ function Read-XmlFile {
 
     .NOTES
         None.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/scripts/FileSystem/Read-XmlFile/
     #>
     [CmdletBinding()]
     param(

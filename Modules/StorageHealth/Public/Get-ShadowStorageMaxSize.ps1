@@ -33,6 +33,8 @@ function Get-ShadowStorageMaxSize {
     .NOTES
         Windows only. Reading Win32_ShadowStorage normally requires administrator rights.
         Runs on PowerShell 7. Part of the StorageHealth module.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/StorageHealth/Get-ShadowStorageMaxSize/
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

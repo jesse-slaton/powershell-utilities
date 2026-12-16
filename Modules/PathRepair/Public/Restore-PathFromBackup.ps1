@@ -44,6 +44,8 @@ function Restore-PathFromBackup {
         repair still warns. It does not back up the User PATH it overwrites, and every
         applying repair replaces BADPATH, so only one generation is kept.
         Part of the PathRepair module.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/PathRepair/Restore-PathFromBackup/
     #>
     [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Medium')]
     param ()

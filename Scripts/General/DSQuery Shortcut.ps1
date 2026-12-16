@@ -26,6 +26,8 @@
     COM object, so Windows only. The shortcut dependency is the Windows Script Host COM
     object model (WScript.Shell), not the VBScript engine; verified with the VBScript
     feature removed on Windows Server 2025, build 26100.33828.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/General/DSQuery-Shortcut/
 #>
 
 [CmdletBinding()]

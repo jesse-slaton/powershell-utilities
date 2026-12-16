@@ -44,6 +44,8 @@ function Get-BaselineAuditSummary {
     .NOTES
         Part of the BaselineAudit module. PowerShell 7.0 or later. No admin rights needed and
         no baseline tool is required or executed.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/BaselineAudit/Get-BaselineAuditSummary/
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

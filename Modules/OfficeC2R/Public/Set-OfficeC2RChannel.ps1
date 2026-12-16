@@ -59,6 +59,8 @@ function Set-OfficeC2RChannel {
         Get-OfficeC2RChannel after the next update.
 
     .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/OfficeC2R/Set-OfficeC2RChannel/
+    .LINK
         https://learn.microsoft.com/microsoft-365-apps/updates/overview-update-channels
     #>
     [CmdletBinding(SupportsShouldProcess)]

@@ -35,6 +35,8 @@ function Write-Log {
 
     .NOTES
         Added by #194. Part of Modules/SearchableLog.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/SearchableLog/Write-Log/
     #>
     [CmdletBinding()]
     param(

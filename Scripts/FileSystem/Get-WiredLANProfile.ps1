@@ -26,6 +26,8 @@
     Requires administrator rights when dot3svc is not running (it changes the service
     startup type and starts it). The parser reads English netsh output. PowerShell 7.0
     or later.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/FileSystem/Get-WiredLANProfile/
 #>
 
 #Requires -Version 7.0

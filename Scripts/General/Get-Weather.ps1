@@ -20,6 +20,8 @@
     Needs network access to api.openweathermap.org and an OpenWeatherMap API key in
     the WEATHER_API_TOKEN environment variable. Works in Windows PowerShell 5.1 and
     PowerShell 7. No admin rights needed.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/General/Get-Weather/
 #>
 
 # The comment-based help above describes this script, not the function below.
@@ -57,6 +59,8 @@ Function Get-Weather {
 
         Returns the weather in metric units and shows the error, if any, as verbose
         output.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/scripts/General/Get-Weather/
     #>
     [CmdletBinding()]
     param (

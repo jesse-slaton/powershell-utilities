@@ -42,6 +42,8 @@ function Get-DriveHealth {
         Windows only. Requires administrator rights and the Storage module (Get-Disk,
         Get-Partition). -Source Smartctl also requires smartctl.exe (smartmontools) on PATH.
         Runs on PowerShell 7. Part of the StorageHealth module.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/StorageHealth/Get-DriveHealth/
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

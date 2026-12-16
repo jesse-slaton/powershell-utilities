@@ -28,6 +28,8 @@
 
 .NOTES
     None.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Office/Get-PowerShellType/
 #>
 
 # The comment-based help above describes this script, not the function below.
@@ -54,6 +56,8 @@ function Get-PowerShellType {
 
     .NOTES
         None.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Office/Get-PowerShellType/
     #>
     [cmdletbinding()]
     param ()

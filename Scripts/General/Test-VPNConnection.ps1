@@ -53,6 +53,7 @@
          Try to use wildcard or regular expression matches if there is an available pattern
          to match multiple values on.
 .LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/General/Test-VPNConnection/
 #>
     [CmdletBinding()]
     Param

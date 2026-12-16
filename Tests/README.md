@@ -80,7 +80,7 @@ top of the settings file shows the local command.
 | `shards.psd1` | Shard names and explicit test path lists the PowerShell 7 Pester CI job passes to `Invoke-Pester`. Data only. |
 | `TextCharacters.Tests.ps1` | Every tracked text file is free of emoji, zero-width and bidirectional controls, no-break spaces, stray byte-order marks, and typographic quotes or dashes outside Markdown prose. Emoji ranges come from `EmojiData.psd1`; `.emoji-allow.toml` lists vendored exceptions. |
 | `EmojiData.psd1` | Unicode emoji ranges vendored from `emoji-data.txt` 17.0, with the source URL and version. Data only. |
-| `ReferenceDocs.Tests.ps1` | Tests for the reference page generator in `Tools/Docs/` against fixture repositories in `$TestDrive` that are only parsed: page output, escaping, syntax lines, the nav block, the drift check and its exit codes. Also checks that every `.EXAMPLE` in this repository passes only parameters its command declares. |
+| `ReferenceDocs.Tests.ps1` | Tests for the reference page generator in `Tools/Docs/` against fixture repositories in `$TestDrive` that are only parsed: page output, escaping, syntax lines, the nav block, the drift check and its exit codes, and the first-`.LINK` check and its `-FixLinks` fix. Also checks that every `.EXAMPLE` in this repository passes only parameters its command declares. |
 | `Analyze-HelpCoverage.Tests.ps1` | Tests for the root `Analyze-HelpCoverage.ps1` help-coverage report, against fixture scripts written to `$TestDrive` and only parsed. |
 | `Install-TestDependencies.ps1` | Installs and imports the pinned Pester and PSScriptAnalyzer versions (see Running). |
 | `Install-TestDependencies.Tests.ps1` | Tests for the installer, with the install commands mocked. |

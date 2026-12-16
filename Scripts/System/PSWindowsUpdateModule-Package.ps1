@@ -25,6 +25,8 @@
 
     Install location (-Scope AllUsers) is $env:ProgramFiles\PowerShell\Modules under
     PowerShell 7. Run the package under the host whose scripts will use PSWindowsUpdate.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/PSWindowsUpdateModule-Package/
 #>
 
 # The comment-based help above describes this script, not the function below.

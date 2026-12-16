@@ -48,6 +48,8 @@
     internet access to the PowerShell Gallery for Join-Object, and PSResourceGet
     (PowerShell 7.4+, or the Microsoft.PowerShell.PSResourceGet module on 7.0-7.3).
     Changes the local audit policy and clears the WMI-Activity/Trace log.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/Get-WMIActivityTrace/
 #>
 
 [CmdletBinding(SupportsShouldProcess)]

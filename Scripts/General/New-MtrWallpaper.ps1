@@ -24,6 +24,8 @@
     Wallpapers must be exactly 3840x1080. To target another folder, paste the function
     into a session and call New-MtrWallpaper -ThisRoot <folder>; dot-sourcing the script
     first runs it against the default folder.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/General/New-MtrWallpaper/
 #>
 
 # The script entry point accepts -WhatIf/-Confirm too; the function inherits the preference.

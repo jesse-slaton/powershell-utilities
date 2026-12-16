@@ -37,6 +37,8 @@ function Get-StigAuditOperatingSystem {
 
     .NOTES
         Part of the DisaStig module. Windows only. Reads only, through CIM.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/DisaStig/Get-StigAuditOperatingSystem/
     #>
     $os = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
     $system = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop

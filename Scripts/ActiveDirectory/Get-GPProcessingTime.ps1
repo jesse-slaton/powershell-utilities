@@ -67,6 +67,8 @@ function Get-GPProcessingTime {
     The current thread culture is set to en-US while events are read and is not restored.
 
 .LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/ActiveDirectory/Get-GPProcessingTime/
+.LINK
     http://technet.microsoft.com/library/cc749336.aspx
 
 #>

@@ -15,6 +15,8 @@
     .\CreateSupportPath.ps1
 
     Run it from a PowerShell console in the folder that holds the script.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/General/CreateSupportPath/
 #>
 
 [CmdletBinding()]

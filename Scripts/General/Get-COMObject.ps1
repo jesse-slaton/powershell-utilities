@@ -25,6 +25,8 @@
 .NOTES
     Windows only. No admin rights needed (HKLM:\Software\Classes is readable by all
     users). Works in Windows PowerShell 5.1 and PowerShell 7.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/General/Get-COMObject/
 #>
 
 # The comment-based help above describes this script, not the function below.

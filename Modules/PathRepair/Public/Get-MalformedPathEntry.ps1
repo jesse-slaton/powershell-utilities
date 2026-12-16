@@ -57,6 +57,8 @@ function Get-MalformedPathEntry {
         not expand, and the pair follows the rule Repair-PathEntry uses in a REG_SZ PATH (no
         join). The entry after the drive root is then checked on its own, as listed above.
         Part of the PathRepair module.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/PathRepair/Get-MalformedPathEntry/
     #>
     [CmdletBinding()]
     [Alias('Get-MalformedPathEntries')]

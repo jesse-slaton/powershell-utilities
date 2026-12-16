@@ -10,7 +10,7 @@ Set-StrictMode -Version 3.0
 
 $script:NavBegin = '# reference-nav:begin'
 $script:NavEnd = '# reference-nav:end'
-$script:ConfigKeys = @('ScriptRoot', 'ModuleRoot', 'PublicDir', 'DocsDir', 'ReferenceDir', 'NavFile', 'SourceUrl')
+$script:ConfigKeys = @('ScriptRoot', 'ModuleRoot', 'PublicDir', 'DocsDir', 'ReferenceDir', 'NavFile', 'SourceUrl', 'SiteUrl')
 
 function Get-OrdinalSorted {
     # Culture-independent order (case-insensitive, ties broken by case), so every machine writes
@@ -158,9 +158,9 @@ function Read-ReferenceDocConfig {
     foreach ($key in 'DocsDir', 'ReferenceDir', 'NavFile') {
         if (-not $data[$key]) { throw "${file}: $key is required." }
     }
-    $config = @{ Root = Split-Path -Path $file -Parent; ScriptRoot = ''; ModuleRoot = ''; PublicDir = 'Public'; SourceUrl = '' }
+    $config = @{ Root = Split-Path -Path $file -Parent; ScriptRoot = ''; ModuleRoot = ''; PublicDir = 'Public'; SourceUrl = ''; SiteUrl = '' }
     foreach ($key in $data.Keys) {
-        if ($key -eq 'SourceUrl') { $config[$key] = if ($data[$key]) { ([string]$data[$key]).TrimEnd('/') + '/' } else { '' }; continue }
+        if ($key -in 'SourceUrl', 'SiteUrl') { $config[$key] = if ($data[$key]) { ([string]$data[$key]).TrimEnd('/') + '/' } else { '' }; continue }
         # Path settings are normalized (separators, '.' segments) so page keys match the paths
         # read back from disk; '..' is refused because every path must stay under the root.
         $segments = @(([string]$data[$key]) -split '[\\/]' | Where-Object { $_ -and $_ -ne '.' })
@@ -386,7 +386,7 @@ function Get-PerSetText {
 function Get-CommandSection {
     # The Markdown blocks for one command. Level is the heading level of its sections; Suffix keeps
     # headings unique when a page documents several commands.
-    param([pscustomobject]$Command, [int]$Level, [string]$Suffix, [string]$Page, [hashtable]$Links)
+    param([pscustomobject]$Command, [int]$Level, [string]$Suffix, [string]$Page, [hashtable]$Links, [string]$OwnUrl)
     $heading = '#' * $Level
     $help = $Command.Help
     if ($help.Description) { "$heading Description$Suffix"; ConvertTo-MarkdownBlock -Text $help.Description }
@@ -431,7 +431,8 @@ function Get-CommandSection {
         ConvertTo-MarkdownBlock -Text $parts.Remarks
     }
     if ($help.Notes) { "$heading Notes$Suffix"; ConvertTo-MarkdownBlock -Text $help.Notes }
-    $related = @($help.Links | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    # The first .LINK is the page's own URL (for Get-Help -Online); the page does not link to itself.
+    $related = @($help.Links | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -cne $OwnUrl })
     if ($related.Count -gt 0) {
         "$heading Related links$Suffix"
         @(foreach ($link in $related) {
@@ -496,10 +497,10 @@ function ConvertTo-ReferenceDocPage {
         $blocks = @("# $(Get-OneLine -Text $script.Name)", ($marker -f $script.Path))
         $blocks += if (Test-Synopsis -Help $script.Command.Help) { Get-OneLine -Text $script.Command.Help.Synopsis } else { "A function library: dot-source it to define $names." }
         $blocks += Get-SourceLine -Label 'Script' -Path $script.Path -Config $Config
-        if ($script.Command.Help) { $blocks += Get-CommandSection -Command $script.Command -Level 2 -Page $script.Page -Links $links }
+        if ($script.Command.Help) { $blocks += Get-CommandSection -Command $script.Command -Level 2 -Page $script.Page -Links $links -OwnUrl (Get-ReferenceDocUrl -Config $Config -Page $script.Page) }
         foreach ($function in $script.Functions) {
             $blocks += "## Function $($function.Name)", (Get-OneLine -Text $function.Help.Synopsis)
-            $blocks += Get-CommandSection -Command $function -Level 3 -Suffix " ($($function.Name))" -Page $script.Page -Links $links
+            $blocks += Get-CommandSection -Command $function -Level 3 -Suffix " ($($function.Name))" -Page $script.Page -Links $links -OwnUrl (Get-ReferenceDocUrl -Config $Config -Page $script.Page)
         }
         & $addPage "$base/$($script.Page)" $script.Path $blocks
     }
@@ -521,7 +522,7 @@ function ConvertTo-ReferenceDocPage {
             $blocks = @("# $(Get-OneLine -Text $command.Name)", ($marker -f $function.Path), (Get-OneLine -Text $command.Help.Synopsis))
             $blocks += "Module: [$(Get-OneLine -Text $module.Name)](index.md). " + (Get-SourceLine -Label 'Source' -Path $function.Path -Config $Config)
             if ($command.Aliases) { $blocks += "Aliases: $(@($command.Aliases | ForEach-Object { Format-CodeSpan -Text $_ }) -join ', ')." }
-            $blocks += Get-CommandSection -Command $command -Level 2 -Page $function.Page -Links $links
+            $blocks += Get-CommandSection -Command $command -Level 2 -Page $function.Page -Links $links -OwnUrl (Get-ReferenceDocUrl -Config $Config -Page $function.Page)
             & $addPage "$base/$($function.Page)" "$($function.Path) ($($command.Name))" $blocks
         }
     }
@@ -543,6 +544,185 @@ function ConvertTo-ReferenceDocPage {
     $sorted = [ordered]@{}
     foreach ($key in @(Get-OrdinalSorted -InputObject @($pages.Keys))) { $sorted[$key] = (@($pages[$key] | Where-Object { $_ }) -join "`n`n") + "`n" }
     [pscustomobject]@{ Pages = $sorted; Nav = @(Get-NavLine -Model $Model -Config $Config) }
+}
+
+function Get-ReferenceDocUrl {
+    <#
+    .SYNOPSIS
+        The public URL of a page: SiteUrl, the reference folder, the page path without .md, and a
+        trailing slash, as Zensical builds it (reference/scripts/FileSystem/Test-JsonFile/).
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][hashtable]$Config, [Parameter(Mandatory)][string]$Page)
+    if (-not $Config.SiteUrl) { return '' }
+    $segments = @("$($Config.ReferenceDir)/$($Page -replace '\.md$', '')" -split '/' | ForEach-Object { [uri]::EscapeDataString($_) })
+    $Config.SiteUrl + ($segments -join '/') + '/'
+}
+
+function Get-ReferenceDocLinkTarget {
+    # Every command whose help must start with its page URL: each script with help, and each
+    # documented function (of a function library, or exported by a module). A library's functions
+    # are documented on the library's page, so the script and its functions share that URL; the
+    # page has no stable per-function anchors, so none is added.
+    param([pscustomobject]$Model, [hashtable]$Config)
+    if (-not $Config.SiteUrl) { return }
+    foreach ($script in $Model.Scripts) {
+        if (Test-Synopsis -Help $script.Command.Help) {
+            [pscustomobject]@{ Name = $script.Name; Path = $script.Path; Function = ''; Command = $script.Command; Expected = Get-ReferenceDocUrl -Config $Config -Page $script.Page }
+        }
+        foreach ($function in $script.Functions) {
+            [pscustomobject]@{ Name = $function.Name; Path = $script.Path; Function = $function.Name; Command = $function; Expected = Get-ReferenceDocUrl -Config $Config -Page $script.Page }
+        }
+    }
+    foreach ($function in @($Model.Modules | ForEach-Object { $_.Functions })) {
+        [pscustomobject]@{ Name = $function.Command.Name; Path = $function.Path; Function = $function.Command.Name; Command = $function.Command; Expected = Get-ReferenceDocUrl -Config $Config -Page $function.Page }
+    }
+}
+
+function Get-ReferenceDocLinkFinding {
+    <#
+    .SYNOPSIS
+        Lists each documented command whose first .LINK is not its page URL.
+    .DESCRIPTION
+        Returns Path, Name, Actual (empty when the help has no .LINK) and Expected. Nothing is
+        returned when the settings file has no SiteUrl.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][pscustomobject]$Model, [Parameter(Mandatory)][hashtable]$Config)
+    foreach ($target in @(Get-ReferenceDocLinkTarget -Model $Model -Config $Config)) {
+        $first = @($target.Command.Help.Links | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ }) | Select-Object -First 1
+        if ($first -cne $target.Expected) {
+            [pscustomobject]@{ Path = $target.Path; Name = $target.Name; Actual = [string]$first; Expected = $target.Expected }
+        }
+    }
+}
+
+function Get-HelpKeywordLine {
+    param([string[]]$Line)
+    $pattern = '^\s*\.(SYNOPSIS|DESCRIPTION|PARAMETER|EXAMPLE|INPUTS|OUTPUTS|NOTES|LINK|COMPONENT|ROLE|FUNCTIONALITY|FORWARDHELPTARGETNAME|FORWARDHELPCATEGORY|REMOTEHELPRUNSPACE|EXTERNALHELP)(?=\s|$)'
+    @(for ($index = 0; $index -lt $Line.Count - 1; $index++) { if ($Line[$index] -match $pattern) { $index } })
+}
+
+function Get-HelpWithFirstLink {
+    # Returns the help comment with Url as its first .LINK, or the same text when it already is.
+    # Other .LINK sections stay, in order; a first link that is already a page URL of this site
+    # (starts with Prefix) is replaced, and an empty .LINK section is dropped.
+    param([string]$Comment, [string]$Url, [string]$Prefix, [string]$After)
+    $eol = if ($Comment.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $lines = [List[string]]::new([string[]][regex]::Split($Comment, '(?<=\n)'))
+    if ($lines.Count -lt 2) { throw 'a single-line help comment cannot be edited.' }
+    $keywords = @(Get-HelpKeywordLine -Line $lines)
+    $sections = @(foreach ($position in $keywords) {
+            if ($lines[$position] -notmatch '^\s*\.LINK(?=\s|$)') { continue }
+            $next = @($keywords | Where-Object { $_ -gt $position }) | Select-Object -First 1
+            $end = if ($null -ne $next) { $next } else { $lines.Count - 1 }
+            $body = @(for ($i = $position + 1; $i -lt $end; $i++) { $lines[$i].Trim() } ) -join ' '
+            $inline = ($lines[$position] -replace '^\s*\.LINK', '').Trim()
+            [pscustomobject]@{ Start = $position; End = $end; Value = "$inline $body".Trim(); Lines = @(for ($i = $position + 1; $i -lt $end; $i++) { if ($lines[$i].Trim()) { $lines[$i] } }) }
+        })
+    $filled = @($sections | Where-Object { $_.Value })
+    if ($filled.Count -gt 0 -and $filled[0].Value -ceq $Url) { return $Comment }
+    $indent = if ($keywords.Count -gt 0) { [regex]::Match($lines[$keywords[0]], '^\s*').Value } else { '' }
+    $block = @("$indent.LINK$eol", "$indent    $Url$eol")
+    if ($filled.Count -gt 0 -and $filled[0].Value.StartsWith($Prefix, [StringComparison]::Ordinal) -and $filled[0].Lines.Count -eq 1) {
+        # A stale generated link is replaced in place.
+        $first = $filled[0]
+        $lines[$first.Start] = "$indent.LINK$eol"
+        $lines.RemoveRange($first.Start + 1, $first.End - $first.Start - 1)
+        $lines.Insert($first.Start + 1, "$indent    $Url$eol")
+        return $lines -join ''
+    }
+    # Walk from the bottom so earlier line numbers stay valid: drop empty sections and the
+    # expected link when it sits later as a section of its own, then insert before the first .LINK.
+    # The insertion point is chosen in the original line numbers, then moved up once by the lines
+    # of each dropped section above it.
+    $drop = @($sections | Where-Object { -not $_.Value -or ($_.Value -ceq $Url -and $_.Lines.Count -eq 1) } | Sort-Object -Property Start -Descending)
+    $dropped = @($drop | ForEach-Object { $_.Start })
+    $remaining = @($sections | Where-Object { $dropped -notcontains $_.Start })
+    $at = if ($remaining.Count -gt 0) { $remaining[0].Start } else { $lines.Count - 1 }
+    # PowerShell reads line comments right after #> as part of the last section, so a new section
+    # goes before the last keyword there instead of at the end.
+    if ($remaining.Count -eq 0 -and $After -match '^[ \t]*(\r?\n)?[ \t]*#(?![>])' -and $keywords.Count -gt 0) { $at = $keywords[-1] }
+    $at -= @($drop | Where-Object { $_.Start -lt $at } | ForEach-Object { $_.End - $_.Start } | Measure-Object -Sum).Sum
+    foreach ($section in $drop) { $lines.RemoveRange($section.Start, $section.End - $section.Start) }
+    $lines.InsertRange([int]$at, [string[]]$block)
+    $lines -join ''
+}
+
+function Find-HelpComment {
+    # The block comment that holds the help of a function, or of the script when Function is empty.
+    # A function's help is inside its body, or in the comment right before it.
+    param([string]$Text, [ScriptBlockAst]$Ast, [object[]]$Token, [string]$Function)
+    $candidates = @($Token | Where-Object { $_.Kind -eq 'Comment' -and $_.Text.StartsWith('<#') -and $_.Text -match '(?im)^\s*\.SYNOPSIS\b' })
+    $functions = @($Ast.FindAll({ $args[0] -is [FunctionDefinitionAst] }, $true))
+    if ($Function) {
+        $target = @($Ast.EndBlock.Statements | Where-Object { $_ -is [FunctionDefinitionAst] -and $_.Name -eq $Function }) | Select-Object -First 1
+        if (-not $target) { return $null }
+        $nested = @($functions | Where-Object { $_ -ne $target -and $_.Extent.StartOffset -gt $target.Extent.StartOffset -and $_.Extent.EndOffset -le $target.Extent.EndOffset })
+        $inside = @($candidates | Where-Object {
+                $c = $_
+                $c.Extent.StartOffset -ge $target.Extent.StartOffset -and $c.Extent.EndOffset -le $target.Extent.EndOffset -and
+                @($nested | Where-Object { $c.Extent.StartOffset -ge $_.Extent.StartOffset -and $c.Extent.EndOffset -le $_.Extent.EndOffset }).Count -eq 0
+            })
+        if ($inside) { return $inside[0] }
+        return @($candidates | Where-Object {
+                $_.Extent.EndOffset -le $target.Extent.StartOffset -and
+                [string]::IsNullOrWhiteSpace($Text.Substring($_.Extent.EndOffset, $target.Extent.StartOffset - $_.Extent.EndOffset))
+            }) | Select-Object -Last 1
+    }
+    @($candidates | Where-Object {
+            $c = $_
+            @($functions | Where-Object { $c.Extent.StartOffset -ge $_.Extent.StartOffset -and $c.Extent.EndOffset -le $_.Extent.EndOffset }).Count -eq 0
+        }) | Select-Object -First 1
+}
+
+function Repair-ReferenceDocLink {
+    <#
+    .SYNOPSIS
+        Makes each documented command's first .LINK its page URL, editing the source help in place.
+    .DESCRIPTION
+        Other .LINK entries stay (after the page URL). A first link that is already a page URL of
+        this site is replaced. File encoding (UTF-8 with or without a BOM) and line endings are
+        kept, and a file with nothing to change is not written. Returns one line per file changed.
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param([Parameter(Mandatory)][pscustomobject]$Model, [Parameter(Mandatory)][hashtable]$Config)
+    $findings = @(Get-ReferenceDocLinkFinding -Model $Model -Config $Config)
+    if ($findings.Count -eq 0) { return }
+    $wanted = @($findings | ForEach-Object { "$($_.Path)|$($_.Name)" })
+    $targets = @(Get-ReferenceDocLinkTarget -Model $Model -Config $Config | Where-Object { $wanted -contains "$($_.Path)|$($_.Name)" })
+    $strict = [Text.UTF8Encoding]::new($false, $true)
+    foreach ($group in @($targets | Group-Object -Property Path)) {
+        $path = Join-Path -Path $Config.Root -ChildPath $group.Name
+        $bytes = [IO.File]::ReadAllBytes($path)
+        $bom = $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
+        try { $text = $strict.GetString($bytes, [int]$bom * 3, $bytes.Length - [int]$bom * 3) } catch { throw "$($group.Name): not valid UTF-8; cannot edit its help." }
+        $tokens = $null
+        $parseErrors = $null
+        $ast = [Parser]::ParseInput($text, [ref]$tokens, [ref]$parseErrors)
+        if ($parseErrors) { throw "$($group.Name): parse error: $($parseErrors[0].Message)" }
+        $edits = foreach ($target in $group.Group) {
+            $comment = Find-HelpComment -Text $text -Ast $ast -Token $tokens -Function $target.Function
+            if (-not $comment) { throw "$($group.Name): cannot find the block comment holding the help of $($target.Name); add its .LINK by hand." }
+            [pscustomobject]@{ Start = $comment.Extent.StartOffset; End = $comment.Extent.EndOffset; Text = $comment.Text; Url = $target.Expected; After = $text.Substring($comment.Extent.EndOffset) }
+        }
+        $prefix = $Config.SiteUrl + $Config.ReferenceDir + '/'
+        # Bottom first, so earlier offsets stay valid. A shared comment (a library's script help
+        # and its first function) is edited once.
+        foreach ($edit in @($edits | Sort-Object -Property Start -Descending -Unique)) {
+            try { $changed = Get-HelpWithFirstLink -Comment $edit.Text -Url $edit.Url -Prefix $prefix -After $edit.After } catch { throw "$($group.Name): $($_.Exception.Message)" }
+            $text = $text.Substring(0, $edit.Start) + $changed + $text.Substring($edit.End)
+        }
+        $output = [Text.UTF8Encoding]::new($false).GetBytes($text)
+        if ($bom) { $output = [byte[]](0xEF, 0xBB, 0xBF) + $output }
+        if ([Linq.Enumerable]::SequenceEqual([byte[]]$bytes, [byte[]]$output)) { continue }
+        try {
+            if ($PSCmdlet.ShouldProcess($group.Name, 'Set the first .LINK to the page URL')) { [IO.File]::WriteAllBytes($path, $output) }
+        } catch {
+            throw "Cannot update $($group.Name): $($_.Exception.Message)"
+        }
+        "fixed: $($group.Name)"
+    }
 }
 
 function Get-NavLine {
@@ -803,4 +983,4 @@ function Test-ReferenceDocExample {
     }
 }
 
-Export-ModuleMember -Function Read-ReferenceDocConfig, Get-ReferenceDocModel, ConvertTo-ReferenceDocPage, Get-ReferenceDocDrift, Sync-ReferenceDoc, Test-ReferenceDocExample
+Export-ModuleMember -Function Read-ReferenceDocConfig, Get-ReferenceDocUrl, Get-ReferenceDocLinkFinding, Repair-ReferenceDocLink, Get-ReferenceDocModel, ConvertTo-ReferenceDocPage, Get-ReferenceDocDrift, Sync-ReferenceDoc, Test-ReferenceDocExample

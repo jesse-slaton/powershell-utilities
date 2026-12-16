@@ -52,6 +52,8 @@ function Select-StigRelease {
     .NOTES
         Part of the DisaStig module. Needs PowerSTIG 4.30.0 imported, because Get-Stig is a PowerSTIG
         command. Reads only.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/DisaStig/Select-StigRelease/
     #>
     param([string]$Technology, [string]$OsVersion, [string]$OsRole)
     $available = @(Get-Stig -Technology $Technology -ErrorAction Stop)

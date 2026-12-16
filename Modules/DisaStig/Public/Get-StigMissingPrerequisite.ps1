@@ -39,6 +39,8 @@ function Get-StigMissingPrerequisite {
 
     .NOTES
         Part of the DisaStig module. Windows only. Reads only; installs and changes nothing.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/DisaStig/Get-StigMissingPrerequisite/
     #>
     $missing = @()
     if (-not (Test-StigAuditElevated)) { $missing += 'Administrator elevation (run Windows PowerShell 5.1 as Administrator)' }

@@ -106,6 +106,8 @@ Function Get-IndexedItem {
 
            Gets all the items which have a the camera maker set to pentax, anywhere on the C: driv
            but ONLY get their focallength property, and return a sorted count of how many of each focal length there are.
+       .LINK
+           https://jesse-slaton.github.io/powershell-utilities/reference/scripts/General/Get-IndexedItem/
         .NOTES
             Requires Windows with the Windows Search service running; the query goes through its
             OLE DB provider (Search.CollatorDSO). Searching a remote computer needs a UNC path to a

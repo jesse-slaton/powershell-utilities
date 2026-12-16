@@ -23,6 +23,8 @@
     Requires administrator rights. Works in PowerShell 7.
     GetTZConfiguration.ps1 reports on these settings, as does
     GetWindowsTimeSettings-Package.ps1, now in jesse-slaton/tanium-powershell.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Network/EnableNTPClient/
 #>
 [CmdletBinding()]
 param ()

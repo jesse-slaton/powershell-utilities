@@ -54,6 +54,8 @@ function Export-BaselineAuditHtml {
         Part of the BaselineAudit module. PowerShell 7.0 or later is required by the manifest,
         so a saved result is viewed with PowerShell 7. No admin rights, no baseline tool
         installation and no Windows are needed. The function writes only the HTML file.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/BaselineAudit/Export-BaselineAuditHtml/
     #>
     [CmdletBinding()]
     [OutputType([System.IO.FileInfo])]

@@ -37,6 +37,8 @@ function Get-ChromeExtension {
         Run as administrator (or Local System) to read other users' profile folders; without
         it, only folders the current account can read are returned. Part of the ChromeProfile
         module.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/ChromeProfile/Get-ChromeExtension/
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

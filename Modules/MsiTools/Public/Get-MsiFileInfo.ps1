@@ -50,6 +50,8 @@ function Get-MsiFileInfo {
     .NOTES
         Windows only: requires the WindowsInstaller.Installer COM object. Part of the
         MsiTools module.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/MsiTools/Get-MsiFileInfo/
     #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseLiteralInitializerForHashtable', '', Justification = 'Needs an ordinal comparer; @{} is case-insensitive.')]
     [CmdletBinding()]

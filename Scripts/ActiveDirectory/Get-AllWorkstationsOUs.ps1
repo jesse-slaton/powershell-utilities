@@ -46,6 +46,8 @@
     Requires the ActiveDirectory module (RSAT) and network access to a domain controller,
     run as a domain user with read access to computer objects. Loading every property for
     every workstation can be slow in a large domain.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/ActiveDirectory/Get-AllWorkstationsOUs/
 #>
 
 [CmdletBinding()]

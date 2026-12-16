@@ -100,6 +100,8 @@ function Repair-PathEntry {
         For the same reason, with an approved join a caller's -WarningVariable collects each
         warning twice; the console and 3>&1 show it once.
         Part of the PathRepair module.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/PathRepair/Repair-PathEntry/
     #>
     [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Medium')]
     [Alias('Repair-PathEntries')]

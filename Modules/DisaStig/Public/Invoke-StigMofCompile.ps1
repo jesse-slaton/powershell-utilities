@@ -66,6 +66,8 @@ function Invoke-StigMofCompile {
     .NOTES
         Part of the DisaStig module. Needs PowerSTIG 4.30.0 and its required modules. Writes only under
         $env:TEMP.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/DisaStig/Invoke-StigMofCompile/
     #>
     param($Target, [string]$StigVersion, [string]$DomainName = '', [string]$ForestName = '', [string[]]$SkipRule = @())
     $tempDirectory = Join-Path -Path $env:TEMP -ChildPath ('StigAudit-' + [guid]::NewGuid().ToString('N'))

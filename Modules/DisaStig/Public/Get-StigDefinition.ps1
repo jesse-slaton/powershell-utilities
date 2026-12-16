@@ -54,6 +54,8 @@ function Get-StigDefinition {
 
     .NOTES
         Part of the DisaStig module. Reads the PowerSTIG data files only.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/DisaStig/Get-StigDefinition/
     #>
     param([string]$ModuleBase, $Target, [string]$StigVersion)
     $rolePart = ''

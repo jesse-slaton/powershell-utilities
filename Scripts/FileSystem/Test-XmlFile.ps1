@@ -33,6 +33,8 @@
     Dependencies: Read-XmlFile function
 
 .LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/FileSystem/Test-XmlFile/
+.LINK
     Read-XmlFile
     Test-JsonFile
 #>

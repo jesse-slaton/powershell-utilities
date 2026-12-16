@@ -36,6 +36,8 @@
     coordinates are sent to Nominatim). Runs on Windows PowerShell 5.1 and PowerShell 7;
     it does not use System.Device, which PowerShell 7 does not have, and does not start
     another PowerShell. No admin rights needed.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Network/GetLocation/
 #>
 [CmdletBinding()]
 param (

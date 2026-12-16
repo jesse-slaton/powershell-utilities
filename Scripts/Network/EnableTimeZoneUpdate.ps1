@@ -24,6 +24,8 @@
     Requires administrator rights. Allowing location access affects the whole device.
     Works in PowerShell 7. GetTZConfiguration.ps1 reports on
     these settings.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Network/EnableTimeZoneUpdate/
 #>
 [CmdletBinding()]
 param ()

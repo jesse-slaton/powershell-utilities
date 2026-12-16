@@ -49,6 +49,8 @@ function Read-BaselineAuditResult {
     .NOTES
         Part of the BaselineAudit module. PowerShell 7.0 or later. No admin rights needed.
         The reader does not change the file and does not run any baseline tool.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/BaselineAudit/Read-BaselineAuditResult/
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

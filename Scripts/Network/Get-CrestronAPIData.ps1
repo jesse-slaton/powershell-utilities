@@ -28,6 +28,8 @@
     the two environment variables above (no credentials are stored in the script), and
     network access to api.crestron.io. Runtime is at least two minutes per device. No
     admin rights needed. Works in PowerShell 7.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Network/Get-CrestronAPIData/
 #>
 [CmdletBinding()]
 param ()

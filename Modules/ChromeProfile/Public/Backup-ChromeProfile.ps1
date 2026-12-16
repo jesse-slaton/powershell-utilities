@@ -51,6 +51,8 @@ function Backup-ChromeProfile {
         Hidden files and folders and empty folders at any depth are included (hidden ones are
         restored as ordinary, non-hidden items), and folder names with '[' or ']' are used
         literally. Part of the ChromeProfile module.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/modules/ChromeProfile/Backup-ChromeProfile/
     #>
     [CmdletBinding()]
     [OutputType([System.IO.FileInfo])]

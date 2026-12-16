@@ -36,6 +36,8 @@
     changes the Office installation), the Office Deployment Tool setup.exe in the current
     directory, and internet access: setup downloads the language pack (the dialog says
     about 500 MB). Assumes 64-bit Office 365 ProPlus (O365ProPlusRetail) Click-to-Run.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Office/ChangeOLP/
 #>
 
 [CmdletBinding(SupportsShouldProcess)]

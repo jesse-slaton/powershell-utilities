@@ -17,6 +17,8 @@
 .NOTES
     Needs the Microsoft.VisualBasic assembly, which is loaded with Add-Type. No admin
     rights or network access needed.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/General/Set-ProperCase/
 #>
 
 # The comment-based help above describes this script, not the function below.
@@ -42,6 +44,8 @@ function Set-ProperCase {
         'hello world' | Set-ProperCase
 
         Returns "Hello World".
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/scripts/General/Set-ProperCase/
     #>
     Param (
         [parameter(Mandatory = $true,

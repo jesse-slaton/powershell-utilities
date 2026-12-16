@@ -54,6 +54,8 @@
     -DurationSeconds are captured, because the trace log is cleared at the start. Process
     names for WMI calls without a matching Security event come from Get-Process, so a
     process that has exited shows no name.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Network/Find-WMIPigs/
 #>
 
 [CmdletBinding(SupportsShouldProcess)]

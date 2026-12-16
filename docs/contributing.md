@@ -34,6 +34,12 @@ no `.PARAMETER` text. `.reference-docs.psd1` at the repository root holds its se
 URL follows from the file path: `reference/scripts/<Category>/<Name>/` for a script and
 `reference/modules/<Module>/<Function>/` for a module function.
 
+The first `.LINK` of each script and exported function is that page's URL (`SiteUrl` in
+`.reference-docs.psd1`), so `Get-Help <name> -Online` opens it; other `.LINK` lines follow it. A
+function library's functions share the library's page URL. After adding or renaming a command,
+run `pwsh -NoProfile -File Tools/Docs/Build-ReferenceDocs.ps1 -FixLinks`, which sets the link and
+regenerates the pages.
+
 ## Check your changes
 
 The pull request check runs four commands. Run them before you push:
@@ -45,7 +51,8 @@ pwsh -NoProfile -File Tools/Docs/Build-ReferenceDocs.ps1 -Check
 .venv-docs/bin/zensical build --strict
 ```
 
-The `-Check` run fails when a reference page or the nav no longer matches the help.
+The `-Check` run fails when a reference page or the nav no longer matches the help, or a first
+`.LINK` is not the page URL.
 
 `zensical build --strict` fails on a broken link or anchor, but it does not fail on a nav entry
 whose page is missing. `check_docs_nav.py` covers that case.

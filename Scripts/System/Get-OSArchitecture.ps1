@@ -27,6 +27,8 @@ because only the address width is checked.
 If the CIM query fails, the function throws a terminating error. It ends the
 script, not the PowerShell session; run with powershell.exe -File, the process
 exit code is 1.
+.LINK
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/Get-OSArchitecture/
 #>
 
 # The comment-based help above describes this script, not the function below.
