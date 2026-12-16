@@ -31,6 +31,10 @@ Describe 'ConvertTo-TextCase' {
         @{ Case = 'Pascal'; Text = "`u{01C6}uro sign"; Expected = "`u{01C5}uroSign" }
         @{ Case = 'Kebab'; Text = "ma`u{00F1}anaTomorrow"; Expected = "ma`u{00F1}ana-tomorrow" }
         @{ Case = 'Sentence'; Text = '"HELLO." hOW ARE YOU? (yes.) no'; Expected = '"Hello." How are you? (Yes.) No' }
+        @{ Case = 'Snake'; Text = "`u{20000} plan"; Expected = "`u{20000}_plan" }
+        @{ Case = 'Kebab'; Text = "foo`u{10400}`u{10428}r"; Expected = "foo-`u{10428}`u{10428}r" }
+        @{ Case = 'Snake'; Text = "hello`u{1F600}world"; Expected = 'hello_world' }
+        @{ Case = 'Sentence'; Text = "hi. `u{10428}ELLO"; Expected = "Hi. `u{10400}ello" }
         @{ Case = 'Sentence'; Text = 'THE PRICE IS 1.5 DOLLARS.'; Expected = 'The price is 1.5 dollars.' }
     ) {
         ConvertTo-TextCase -InputObject $Text -Case $Case | Should -BeExactly $Expected

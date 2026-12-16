@@ -103,15 +103,50 @@ function ConvertTo-TextCase {
     )
     begin {
         $textInfo = $Culture.TextInfo
-        # A run of letters, combining marks and digits is one candidate word; everything else
-        # separates words. Inside a run, a word ends before an upper-case or title-case letter
-        # that follows a lower-case letter or a digit ("fooBar", "Base64Value"), and before
-        # the last capital of an acronym that is followed by a lower-case letter
-        # ("HTTPServer"). Combining marks stay with the letter they follow.
-        $runPattern = '[\p{L}\p{M}\p{N}]+'
-        $boundaryPattern = '(?<=[\p{Ll}\p{Lm}\p{Lo}\d]\p{M}*)(?=[\p{Lu}\p{Lt}])|(?<=\p{Lu}\p{M}*)(?=\p{Lu}\p{M}*\p{Ll})'
-        # A sentence ends at . ! or ?, optionally followed by closing quotes or brackets.
-        $sentencePattern = '(^\P{L}*|[.!?][\p{Pe}\p{Pf}"'']*\s+\P{L}*)(\p{L})'
+        # Words are found by Unicode scalar value (System.Text.Rune), not by UTF-16 code unit,
+        # so a letter outside the Basic Multilingual Plane is classified as the letter it is
+        # rather than as two surrogates. A run of letters, combining marks and digits is one
+        # candidate word; everything else separates words. Inside a run, a word ends before an
+        # upper-case or title-case letter that follows a lower-case letter, another letter
+        # without case, or a decimal digit ("fooBar", "Base64Value"), and before the last
+        # capital of an acronym that is followed by a lower-case letter ("HTTPServer").
+        # Combining marks stay with the letter they follow.
+        $splitWords = {
+            param([string]$Value)
+            $runes = @($Value.EnumerateRunes())
+            $categories = @(foreach ($rune in $runes) { [int][System.Globalization.CharUnicodeInfo]::GetUnicodeCategory($rune.Value) })
+            # UnicodeCategory values: 0-4 letters (upper, lower, title, modifier, other), 5-7 marks,
+            # 8 decimal digit, 9-10 other numbers; anything higher separates words.
+            $current = [System.Text.StringBuilder]::new()
+            $previous = -1
+            for ($i = 0; $i -lt $runes.Count; $i++) {
+                $category = $categories[$i]
+                if ($category -gt 10) {
+                    if ($current.Length -gt 0) { $current.ToString(); $null = $current.Clear() }
+                    $previous = -1
+                    continue
+                }
+                $isMark = $category -ge 5 -and $category -le 7
+                if ($current.Length -gt 0 -and -not $isMark) {
+                    $split = $false
+                    if ($category -in 0, 2 -and $previous -in 1, 3, 4, 8) {
+                        $split = $true
+                    } elseif ($category -eq 0 -and $previous -eq 0) {
+                        $next = $i + 1
+                        while ($next -lt $runes.Count -and $categories[$next] -ge 5 -and $categories[$next] -le 7) { $next++ }
+                        $split = $next -lt $runes.Count -and $categories[$next] -eq 1
+                    }
+                    if ($split) { $current.ToString(); $null = $current.Clear() }
+                }
+                $null = $current.Append($runes[$i].ToString())
+                if (-not $isMark) { $previous = $category }
+            }
+            if ($current.Length -gt 0) { $current.ToString() }
+        }
+        # A sentence ends at . ! or ?, optionally followed by closing quotes or brackets. A
+        # surrogate pair counts as a letter, so a sentence that starts with a letter outside the
+        # Basic Multilingual Plane is capitalized at that letter.
+        $sentencePattern = '(^[^\p{L}\p{Cs}]*|[.!?][\p{Pe}\p{Pf}"'']*\s+[^\p{L}\p{Cs}]*)(\p{L}|\p{Cs}{2})'
     }
     process {
         $text = [string]$InputObject
@@ -132,13 +167,7 @@ function ConvertTo-TextCase {
                 break
             }
             default {
-                $words = @(
-                    foreach ($run in [regex]::Matches($text, $runPattern)) {
-                        foreach ($word in [regex]::Split($run.Value, $boundaryPattern)) {
-                            if ($word.Length -gt 0) { $textInfo.ToLower($word) }
-                        }
-                    }
-                )
+                $words = @(foreach ($word in & $splitWords $text) { $textInfo.ToLower($word) })
                 switch ($Case) {
                     'Snake' { $words -join '_'; break }
                     'Kebab' { $words -join '-'; break }
