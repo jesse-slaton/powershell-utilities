@@ -7,6 +7,10 @@
 
 Set-StrictMode -Version 3.0
 
+# Initialize-LogSession picks its default folder with Resolve-SupportPath. A concatenated
+# package must carry the three SupportPath functions too (see STANDARDS.md, section 13).
+Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../SupportPath/SupportPath.psd1') -ErrorAction Stop
+
 # The folders ship with the module; a missing one is not an error.
 $private = @(Get-ChildItem -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath 'Private') -Filter '*.ps1' -File -ErrorAction SilentlyContinue)
 # Same for Public; the manifest's FunctionsToExport is the authoritative export list.

@@ -24,12 +24,12 @@ GPOAudit.ps1 [[-OutputPath] <string>] [-WhatIf] [-Confirm] [<CommonParameters>]
 
 ### -OutputPath
 
-Folder that receives the HTML reports. Must already exist. Defaults to C:\\GPOExport.
+Folder that receives the HTML reports. Must already exist. When blank, the machine SUPPORT\_PATH variable is used, else the user's temp folder (the machine TEMP when running as SYSTEM).
 
 - Type: `string`
 - Mandatory: No
 - Position: 0
-- Default value: `'C:\GPOExport'`
+- Default value: None
 - Pipeline input: No
 
 ## Examples
@@ -40,7 +40,7 @@ Folder that receives the HTML reports. Must already exist. Defaults to C:\\GPOEx
 .\GPOAudit.ps1
 ```
 
-Writes one HTML report per GPO to C:\\GPOExport.
+Writes one HTML report per GPO to the machine SUPPORT\_PATH folder, or the temp folder when that variable is not set.
 
 ### Example 2
 

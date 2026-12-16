@@ -102,7 +102,9 @@ function Write-LogEntry {
         [string]$Level
     )
 
-    if ($Session.MaxBytes -gt 0 -and (Test-Path -LiteralPath $Session.Path -PathType Leaf)) {
+    # A session with no Path (no logs folder could be found) writes to its stream only.
+    $hasFile = -not [string]::IsNullOrEmpty($Session.Path)
+    if ($hasFile -and $Session.MaxBytes -gt 0 -and (Test-Path -LiteralPath $Session.Path -PathType Leaf)) {
         try {
             $item = Get-Item -LiteralPath $Session.Path -ErrorAction Stop
             if ($item.Length -ge $Session.MaxBytes) {
@@ -120,12 +122,14 @@ function Write-LogEntry {
         }
     }
 
-    try {
-        Add-Content -LiteralPath $Session.Path -Value $Entry -Encoding Ascii -ErrorAction Stop
-    } catch {
-        if (-not $Session.WriteWarningShown) {
-            $Session.WriteWarningShown = $true
-            Write-Warning ('SearchableLog could not write {0}: {1}' -f $Session.Path, $_.Exception.Message)
+    if ($hasFile) {
+        try {
+            Add-Content -LiteralPath $Session.Path -Value $Entry -Encoding Ascii -ErrorAction Stop
+        } catch {
+            if (-not $Session.WriteWarningShown) {
+                $Session.WriteWarningShown = $true
+                Write-Warning ('SearchableLog could not write {0}: {1}' -f $Session.Path, $_.Exception.Message)
+            }
         }
     }
 

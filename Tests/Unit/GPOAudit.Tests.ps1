@@ -1,6 +1,8 @@
 Set-StrictMode -Version 3.0
 BeforeAll {
     Import-Module "$PSScriptRoot/../TestHelpers.psm1" -Force
+    # Loaded here so the script's own import is a no-op and the environment mocks below apply to it.
+    Import-Module (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/SupportPath/SupportPath.psd1') -Force
     Register-CommandStub -Name Get-GPO -Switch All
     Register-CommandStub -Name Get-GPOReport -Parameter Guid, ReportType, Path
     $script:ScriptPath = Resolve-ScriptUnderTest -Name $PSCommandPath
@@ -12,6 +14,7 @@ BeforeAll {
 
 AfterAll {
     Remove-CommandStub -Name Get-GPO, Get-GPOReport
+    Remove-Module -Name SupportPath -Force -ErrorAction SilentlyContinue # nothing to remove when the import failed
 }
 
 Describe 'Export-GPOAudit' {
@@ -50,12 +53,8 @@ Describe 'Export-GPOAudit' {
         $script:Reported[0].Path | Should -BeExactly ([System.IO.Path]::Combine($script:Output, 'Plain Name.html'))
     }
 
-    It 'defaults OutputPath to C:\GPOExport' {
-        Mock Get-GPO { @([pscustomobject]@{ Id = $script:Guid1; DisplayName = 'Policy' }) }
-
-        Export-GPOAudit
-
-        $script:Reported[0].Path | Should -Be ([System.IO.Path]::Combine('C:\GPOExport', 'Policy.html'))
+    It 'requires OutputPath, so the function has no fixed folder' {
+        (Get-Command Export-GPOAudit).Parameters['OutputPath'].Attributes.Where({ $_ -is [System.Management.Automation.ParameterAttribute] }).Mandatory | Should -BeTrue
     }
 
     It 'replaces every character invalid in Windows file names and appends the GPO id' {
@@ -158,7 +157,7 @@ Describe 'Export-GPOAudit' {
         $name = 'x' * $Length
         Mock Get-GPO { @([pscustomobject]@{ Id = $script:Guid1; DisplayName = $name }) }
 
-        Export-GPOAudit
+        Export-GPOAudit -OutputPath 'C:\GPOExport'
 
         $script:Reported[0].Path.EndsWith("{$($script:Guid1)}.html") | Should -Be $Cut
         $script:Reported[0].Path.Length | Should -BeLessOrEqual 259
@@ -240,10 +239,10 @@ Describe 'GPOAudit.ps1' {
         $script:Top = @($script:Ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
     }
 
-    It 'declares OutputPath and SupportsShouldProcess on the script' {
+    It 'declares OutputPath, with no default folder, and SupportsShouldProcess on the script' {
         $parameter = @($script:Ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'OutputPath' })
         $parameter.Count | Should -Be 1
-        $parameter[0].DefaultValue.Extent.Text | Should -Be "'C:\GPOExport'"
+        $parameter[0].DefaultValue | Should -BeNullOrEmpty
         $supports = @($script:Ast.ParamBlock.Attributes |
                 Where-Object { $_.TypeName.Name -eq 'CmdletBinding' } |
                 ForEach-Object { $_.NamedArguments } |
@@ -251,8 +250,47 @@ Describe 'GPOAudit.ps1' {
         $supports.Count | Should -Be 1
     }
 
-    It 'ends by running Export-GPOAudit with the script OutputPath' {
-        "$($script:Top[-1])" | Should -BeExactly 'Export-GPOAudit -OutputPath $OutputPath'
+    It 'ends by running Export-GPOAudit with the resolved folder' {
+        "$($script:Top[-1])" | Should -BeExactly 'Export-GPOAudit -OutputPath (Resolve-SupportPath -Kind Support -Path $OutputPath)'
+    }
+}
+
+Describe 'GPOAudit.ps1 output folder' {
+    BeforeEach {
+        # A mock body cannot read $script: variables while the script under test is running.
+        Mock Get-GPO { @([pscustomobject]@{ Id = '11111111-1111-1111-1111-111111111111'; DisplayName = 'Policy' }) }
+        Mock Get-GPOReport { }
+        # No machine variable is set, the user TEMP is a folder that exists, and the caller is not SYSTEM.
+        Mock Read-EnvironmentVariable -ModuleName SupportPath (New-SupportPathEnvironmentMock -Temp 'C:\Users\bob\Temp')
+        Mock Test-SystemIdentity -ModuleName SupportPath { $false }
+    }
+
+    It 'writes to -OutputPath when it is given, ahead of the machine variable' {
+        Mock Read-EnvironmentVariable -ModuleName SupportPath (New-SupportPathEnvironmentMock -Temp 'C:\Users\bob\Temp' -SupportPath 'D:\Machine')
+        & $script:ScriptPath -OutputPath 'E:\Given'
+        $expected = ([System.IO.Path]::Combine('E:\Given', 'Policy.html'))
+        Should -Invoke Get-GPOReport -Times 1 -Exactly -ParameterFilter { $Path -eq $expected }
+    }
+
+    It 'writes to the machine SUPPORT_PATH when -OutputPath is omitted' {
+        Mock Read-EnvironmentVariable -ModuleName SupportPath (New-SupportPathEnvironmentMock -Temp 'C:\Users\bob\Temp' -SupportPath 'D:\Machine')
+        & $script:ScriptPath
+        $expected = ([System.IO.Path]::Combine('D:\Machine', 'Policy.html'))
+        Should -Invoke Get-GPOReport -Times 1 -Exactly -ParameterFilter { $Path -eq $expected }
+    }
+
+    It 'falls back to the user TEMP, never C:\GPOExport, when neither is set' {
+        & $script:ScriptPath
+        $expected = ([System.IO.Path]::Combine('C:\Users\bob\Temp', 'Policy.html'))
+        Should -Invoke Get-GPOReport -Times 1 -Exactly -ParameterFilter { $Path -eq $expected }
+    }
+
+    It 'falls back to the machine TEMP under SYSTEM' {
+        Mock Read-EnvironmentVariable -ModuleName SupportPath (New-SupportPathEnvironmentMock -Temp 'C:\Windows\system32\config\systemprofile\Temp' -MachineTemp 'C:\Windows\TEMP')
+        Mock Test-SystemIdentity -ModuleName SupportPath { $true }
+        & $script:ScriptPath
+        $expected = ([System.IO.Path]::Combine('C:\Windows\TEMP', 'Policy.html'))
+        Should -Invoke Get-GPOReport -Times 1 -Exactly -ParameterFilter { $Path -eq $expected }
     }
 }
 

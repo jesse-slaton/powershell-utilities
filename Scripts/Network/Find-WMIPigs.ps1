@@ -24,8 +24,10 @@
     process. Every WMI operation is kept, with Security-log details where a match exists; a
     WMI operation that matches more than one Security event produces one row per match. The
     same rows are written to two files with the same base name:
-    C:\DesktopSupportTools\WMIUsage-<COMPUTERNAME>_<yyyy-MM-dd_HH-mm>.csv and
-    C:\DesktopSupportTools\WMIUsage-<COMPUTERNAME>_<yyyy-MM-dd_HH-mm>.json. The rows are
+    <output folder>\WMIUsage-<COMPUTERNAME>_<yyyy-MM-dd_HH-mm>.csv and
+    <output folder>\WMIUsage-<COMPUTERNAME>_<yyyy-MM-dd_HH-mm>.json. The output folder is
+    -OutputPath, else the machine SUPPORT_PATH variable, else the user's temp folder (the machine
+    TEMP when running as SYSTEM); it is created when it does not exist. The rows are
     not written to the pipeline. The only pipeline output is the New-ItemProperty result for
     the registry value and the status lines printed by the two auditpol.exe calls.
 
@@ -35,22 +37,27 @@
 .PARAMETER DurationSeconds
     Number of seconds to capture WMI activity, from 1 to 3600. Defaults to 5.
 
+.PARAMETER OutputPath
+    Folder that receives the CSV and JSON files. When blank, the machine SUPPORT_PATH variable
+    is used, else the user's temp folder (the machine TEMP when running as SYSTEM). Created
+    when it does not exist.
+
 .EXAMPLE
     .\Find-WMIPigs.ps1
 
     Run from an elevated PowerShell session while the suspected WMI-heavy process is busy.
-    Writes the CSV and JSON files under C:\DesktopSupportTools.
+    Writes the CSV and JSON files under the machine SUPPORT_PATH folder, or the temp folder
+    when that variable is not set.
 
 .EXAMPLE
-    .\Find-WMIPigs.ps1 -DurationSeconds 30
+    .\Find-WMIPigs.ps1 -DurationSeconds 30 -OutputPath 'D:\Reports'
 
     Records 30 seconds of WMI activity instead of the default 5 seconds, then writes the CSV
-    and JSON files under C:\DesktopSupportTools.
+    and JSON files under D:\Reports.
 
 .NOTES
     Requires Windows and an elevated session (it writes HKLM, runs auditpol.exe and
-    wevtutil, and reads the Security log). C:\DesktopSupportTools must already exist, or
-    the CSV and JSON exports fail. Only WMI calls made during the capture window set by
+    wevtutil, and reads the Security log). Only WMI calls made during the capture window set by
     -DurationSeconds are captured, because the trace log is cleared at the start. Process
     names for WMI calls without a matching Security event come from Get-Process, so a
     process that has exited shows no name.
@@ -61,10 +68,14 @@
 [CmdletBinding(SupportsShouldProcess)]
 param (
     [ValidateRange(1, 3600)]
-    [int]$DurationSeconds = 5
+    [int]$DurationSeconds = 5,
+
+    [string]$OutputPath
 )
 
 Set-StrictMode -Version 3.0
+
+Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/SupportPath/SupportPath.psd1') -ErrorAction Stop
 
 function Start-WmiTrace {
     <#
@@ -288,7 +299,10 @@ function ConvertTo-WmiUsageRow {
 function Export-WmiUsageReport {
     <#
     .SYNOPSIS
-        Writes the report rows to C:\DesktopSupportTools\WMIUsage-<COMPUTERNAME>_<LogStartTime>.csv and .json.
+        Writes the report rows to <OutputPath>\WMIUsage-<COMPUTERNAME>_<LogStartTime>.csv and .json.
+
+    .PARAMETER OutputPath
+        Folder that receives the two files. Must already exist.
 
     .PARAMETER Rows
         Report rows from ConvertTo-WmiUsageRow.
@@ -299,6 +313,9 @@ function Export-WmiUsageReport {
     [CmdletBinding()]
     param (
         [Parameter(Mandatory)]
+        [string]$OutputPath,
+
+        [Parameter(Mandatory)]
         [AllowEmptyCollection()]
         [object[]]$Rows,
 
@@ -308,8 +325,9 @@ function Export-WmiUsageReport {
 
     # The script's ShouldProcess gate has already been answered; without these a -Confirm on
     # the script would prompt again for each file.
-    $Rows | Export-Csv -Path ("C:\DesktopSupportTools\WMIUsage-$env:COMPUTERNAME $LogStartTime.csv").Replace(' ', '_') -NoTypeInformation -Force -WhatIf:$false -Confirm:$false
-    $Rows | ConvertTo-Json | Out-File -FilePath ("C:\DesktopSupportTools\WMIUsage-$env:COMPUTERNAME $LogStartTime.json").Replace(' ', '_') -WhatIf:$false -Confirm:$false
+    $baseName = "WMIUsage-$env:COMPUTERNAME $LogStartTime".Replace(' ', '_')
+    $Rows | Export-Csv -LiteralPath ([System.IO.Path]::Combine($OutputPath, "$baseName.csv")) -NoTypeInformation -Force -WhatIf:$false -Confirm:$false
+    $Rows | ConvertTo-Json | Out-File -LiteralPath ([System.IO.Path]::Combine($OutputPath, "$baseName.json")) -WhatIf:$false -Confirm:$false
 }
 
 $startTime = Get-Date
@@ -323,6 +341,13 @@ try {
 } catch {
     # A non-interactive -Confirm cannot prompt; end the run with an error and change nothing.
     throw
+}
+
+# The folder is chosen and created before the capture starts, so a bad folder fails before the
+# trace log is cleared and auditing is changed.
+$outputFolder = Resolve-SupportPath -Kind Support -Path $OutputPath
+if (-not (Test-Path -LiteralPath $outputFolder -PathType Container)) {
+    $null = New-Item -ItemType Directory -Path $outputFolder -Force -WhatIf:$false -Confirm:$false -ErrorAction Stop
 }
 
 # -Confirm was answered above, so the nested calls pass -Confirm:$false. Otherwise each would
@@ -341,4 +366,4 @@ $securityObjects = @($securityEventLog | ForEach-Object { ConvertFrom-ProcessAud
 
 $reportRows = @(ConvertTo-WmiUsageRow -WmiRecords $wmiObjects -SecurityRecords $securityObjects)
 
-Export-WmiUsageReport -Rows $reportRows -LogStartTime $logStartTime
+Export-WmiUsageReport -OutputPath $outputFolder -Rows $reportRows -LogStartTime $logStartTime
