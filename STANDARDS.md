@@ -286,14 +286,15 @@ Rule: every script starts with:
 - `SupportsShouldProcess` on anything that changes state, with `-WhatIf` and `-Confirm` honored
   through `$PSCmdlet.ShouldProcess`.
 
-Exception (issue #256): the PowerSTIG audit script `Scripts/System/Invoke-PowerStigAudit.ps1` is
-Windows PowerShell 5.1 only because PowerSTIG 4.30.0 requires 5.1. It starts with
+Exception (issues #256 and #257): the PowerSTIG scripts `Scripts/System/Invoke-PowerStigAudit.ps1`
+and `Scripts/System/Set-DisaStigSettings.ps1` are Windows PowerShell 5.1 only because PowerSTIG
+4.30.0 requires 5.1. Each starts with
 `#Requires -Version 5.1` and `#Requires -PSEdition Desktop` in place of `#Requires -Version 7.0`,
 and checks the edition and version in code with an error naming Windows PowerShell 5.1 (Desktop
 edition). The allowances are listed in `Tests/Test-PowerShellStandards.ps1`. `Tests/TestHelpers.psm1`
 is allowed `#Requires -Version 5.1` with no edition line so the Windows PowerShell 5.1 CI job can
 load the shared test helpers. The .ps1 files of the `Modules/DisaStig` module, which holds the
-PowerSTIG helpers that script uses (#257), start with `#Requires -Version 5.1` with no edition
+PowerSTIG helpers those scripts use (#257), start with `#Requires -Version 5.1` with no edition
 line: its manifest declares `PowerShellVersion = '5.1'` and
 `CompatiblePSEditions = @('Desktop')`, and an edition line would stop the PowerShell 7 tests from
 importing it. No other file has an exception.
