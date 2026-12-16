@@ -47,6 +47,7 @@ or copy its folder into a folder on `$env:PSModulePath` and run `Import-Module M
 | `SearchableLog` | A synchronous single-file logger: plain ASCII, one line per entry, plus a console status mark. | `Initialize-LogSession`, `Write-Log`, `Close-LogSession`, `Format-LogText`, `Format-StatusMark` |
 | `SecurityPosture` | BitLocker volume status with its Active Directory recovery backup, and Device Guard properties and status. | `Get-BitLockerVolumeStatus`, `Get-DeviceGuardSecurityProperty`, `Get-DeviceGuardStatus` |
 | `StorageHealth` | Disk, SMART, SSD and Volume Shadow Copy checks for the local computer. | `Get-DriveHealth`, `Get-SmartAttribute`, `Test-SSD`, `Test-ShadowCopy`, `Get-LastShadowCopyDate`, `Get-ShadowStorageMaxSize`, `Enable-SystemDriveRestore` |
+| `SupportPath` | Pick the folder a script writes to: its own parameter, else the machine `SUPPORT_PATH` or `SUPPORT_LOGS_PATH` variable that `CreateSupportPath.ps1` sets, else the user or SYSTEM temp folder. | `Resolve-SupportPath` |
 
 Some commands also answer to an older name through an alias (for example `Colorize-MsiLog`);
 `Get-Command -Module <Name>` lists them.
@@ -64,7 +65,7 @@ Some commands also answer to an older name through an alias (for example `Colori
 | `FileSystem` | `Read-XmlFile` | Defines `Read-XmlFile`, which loads a file as an `[xml]` document. |
 | `FileSystem` | `Test-JsonFile` | Tests whether a file contains valid JSON. |
 | `FileSystem` | `Test-XmlFile` | Tests whether a file contains valid XML. |
-| `General` | `CreateSupportPath` | Creates a Logs folder under the Support folder and compresses it. |
+| `General` | `CreateSupportPath` | Creates the support folder and its compressed Logs folder and sets the machine `SUPPORT_PATH` and `SUPPORT_LOGS_PATH` variables. |
 | `General` | `DSQuery Shortcut` | Creates "Manage Distribution Lists" shortcuts that open the Active Directory Find dialog. |
 | `General` | `Get-COMObject` | Defines `Get-ComObject` and lists the registered COM ProgIDs. |
 | `General` | `Get-IndexedItem` | Defines `Get-IndexedItem`, which gets files indexed by Windows Search. |
