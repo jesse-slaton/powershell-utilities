@@ -510,8 +510,10 @@ nonstandard root folder is not a safe assumption. One resolver gives every scrip
 repository that follows the same contract, the same answer. The variable is read from the machine
 scope, not `$env:`, because a long-running process such as the Tanium client keeps the environment it
 started with and does not see a variable set later until it restarts. A script that must run on
-Windows PowerShell 5.1 (a Tanium sensor) copies the body of `Resolve-SupportPath`, which uses only
-5.1 syntax, and keeps its tests.
+Windows PowerShell 5.1 (a Tanium sensor) copies the three function definitions it needs,
+`Resolve-SupportPath`, `Read-EnvironmentVariable` and `Test-SystemIdentity`, without the
+`#Requires -Version 7.0` line at the top of each module file (the functions themselves use only 5.1
+syntax), and keeps their tests.
 
 How it is checked: `Tests/Unit/SupportPath.Tests.ps1` covers the order above with the environment
 mocked (parameter, machine variable, user TEMP and SYSTEM TEMP), and
