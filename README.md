@@ -75,7 +75,7 @@ Some commands also answer to an older name through an alias (for example `Colori
 | `General` | `New-MtrWallpaper` | Sets a random custom wallpaper on a Microsoft Teams Room system. |
 | `General` | `Restart-DLO` | Restarts the DLO (Desktop and Laptop Option) backup client and clears the user's DLO settings. |
 | `General` | `Search-WindowsIndex` | Defines `Search-WindowsIndex`, which finds files through the Windows Search index. |
-| `General` | `Set-ProperCase` | Defines `Set-ProperCase`, which converts a string to proper case. |
+| `General` | `ConvertTo-TextCase` | Defines `ConvertTo-TextCase`, which converts text to a chosen case, and `Set-ProperCase`. |
 | `General` | `Test-VPNConnection` | Defines `Test-VPNConnection`, which checks for an active VPN connection. |
 | `Network` | `CheckDomainTrust` | Tests the computer's secure channel to its domain. |
 | `Network` | `DisableNetBIOS` | Disables NetBIOS over TCP/IP on every IP-enabled adapter. |

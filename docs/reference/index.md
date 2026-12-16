@@ -17,6 +17,7 @@ One page per script and per exported module function, generated from the comment
 | [Read-XmlFile](scripts/FileSystem/Read-XmlFile.md) | FileSystem | Defines the Read-XmlFile function, which loads a file as an \[xml\] document. |
 | [Test-JsonFile](scripts/FileSystem/Test-JsonFile.md) | FileSystem | Defines Test-JsonFile, a function that tests whether a file contains valid JSON content. |
 | [Test-XmlFile](scripts/FileSystem/Test-XmlFile.md) | FileSystem | Defines Test-XmlFile. |
+| [ConvertTo-TextCase](scripts/General/ConvertTo-TextCase.md) | General | Defines ConvertTo-TextCase, which converts text to a chosen case, and Set-ProperCase. |
 | [CreateSupportPath](scripts/General/CreateSupportPath.md) | General | Creates the support folder and its compressed logs folder and publishes both as machine environment variables. |
 | [DSQuery Shortcut](scripts/General/DSQuery-Shortcut.md) | General | Creates "Manage Distribution Lists" shortcuts that open the Active Directory Find dialog. |
 | [Get-COMObject](scripts/General/Get-COMObject.md) | General | Defines Get-ComObject and stores the list of registered COM ProgIDs in \$ComObjects. |
@@ -27,7 +28,6 @@ One page per script and per exported module function, generated from the comment
 | [New-MtrWallpaper](scripts/General/New-MtrWallpaper.md) | General | Sets a random custom wallpaper on a Microsoft Teams Room (MTR) system by running New-MtrWallpaper once against the default LocalState folder. |
 | [Restart-DLO](scripts/General/Restart-DLO.md) | General | Restarts the DLO (Desktop and Laptop Option) backup client and clears the current user's DLO settings. |
 | [Search-WindowsIndex](scripts/General/Search-WindowsIndex.md) | General | Defines the Search-WindowsIndex function, which finds files through the Windows Search index. |
-| [Set-ProperCase](scripts/General/Set-ProperCase.md) | General | Defines Set-ProperCase, which converts a string to proper case. |
 | [Test-VPNConnection](scripts/General/Test-VPNConnection.md) | General | Defines Test-VPNConnection. |
 | [CheckDomainTrust](scripts/Network/CheckDomainTrust.md) | Network | Tests the computer's secure channel to its domain when domain controller SRV records resolve. |
 | [DisableNetBIOS](scripts/Network/DisableNetBIOS.md) | Network | Disables NetBIOS over TCP/IP on every IP-enabled network adapter of the local computer. |
@@ -69,3 +69,4 @@ One page per script and per exported module function, generated from the comment
 | [SearchableLog](modules/SearchableLog/index.md) | Synchronous single-file logger that writes plain-ASCII, one-line-per-entry logs, with a console status-mark helper. |
 | [SecurityPosture](modules/SecurityPosture/index.md) | Security posture checks: BitLocker volume status with its Active Directory recovery backup, and Device Guard security properties and status. |
 | [StorageHealth](modules/StorageHealth/index.md) | Disk, SMART, SSD and Volume Shadow Copy checks for the local computer. |
+| [SupportPath](modules/SupportPath/index.md) | Picks the folder a script writes its output to: the script parameter, else the machine SUPPORT\_PATH or SUPPORT\_LOGS\_PATH variable that CreateSupportPath.ps1 sets, else the right temp folder. |

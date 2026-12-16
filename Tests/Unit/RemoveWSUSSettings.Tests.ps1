@@ -104,11 +104,11 @@ Describe 'Remove-WSUSSettings -Confirm without a console' {
 param($Helpers, $Script, $Marker)
 Import-Module $Helpers
 . (Get-ScriptFunctionDefinition -Path $Script)
-function Stop-Service { Add-Content -LiteralPath $Marker -Value 'Stop-Service' }
-function Remove-ItemProperty { Add-Content -LiteralPath $Marker -Value 'Remove-ItemProperty' }
-function Remove-Item { Add-Content -LiteralPath $Marker -Value 'Remove-Item' }
-function Set-Service { Add-Content -LiteralPath $Marker -Value 'Set-Service' }
-function Start-Service { Add-Content -LiteralPath $Marker -Value 'Start-Service' }
+function Stop-Service { Add-Content -LiteralPath $Marker -Value 'Stop-Service' -Confirm:$false }
+function Remove-ItemProperty { Add-Content -LiteralPath $Marker -Value 'Remove-ItemProperty' -Confirm:$false }
+function Remove-Item { Add-Content -LiteralPath $Marker -Value 'Remove-Item' -Confirm:$false }
+function Set-Service { Add-Content -LiteralPath $Marker -Value 'Set-Service' -Confirm:$false }
+function Start-Service { Add-Content -LiteralPath $Marker -Value 'Start-Service' -Confirm:$false }
 Remove-WSUSSettings -Confirm
 '@
         $shell = (Get-Process -Id $PID).Path

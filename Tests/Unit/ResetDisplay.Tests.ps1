@@ -94,8 +94,8 @@ param($Helpers, $Script, $Marker)
 Import-Module $Helpers
 . (Get-ScriptFunctionDefinition -Path $Script)
 function Get-CimInstance { [pscustomobject]@{ DeviceID = 'MONITOR\ABC'; Service = 'monitor' } }
-function Disable-PnpDevice { Add-Content -LiteralPath $Marker -Value 'Disable-PnpDevice' }
-function Enable-PnpDevice { Add-Content -LiteralPath $Marker -Value 'Enable-PnpDevice' }
+function Disable-PnpDevice { Add-Content -LiteralPath $Marker -Value 'Disable-PnpDevice' -Confirm:$false }
+function Enable-PnpDevice { Add-Content -LiteralPath $Marker -Value 'Enable-PnpDevice' -Confirm:$false }
 function Start-Sleep { }
 Reset-Display -Confirm
 '@

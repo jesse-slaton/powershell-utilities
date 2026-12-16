@@ -458,12 +458,12 @@ Describe 'Find-WMIPigs -Confirm without a console' {
 param(`$Helpers, `$Script, `$Marker)
 Import-Module `$Helpers
 . (Get-ScriptFunctionDefinition -Path `$Script)
-function wevtutil { Add-Content -LiteralPath `$Marker -Value 'wevtutil' }
-function auditpol.exe { Add-Content -LiteralPath `$Marker -Value 'auditpol' }
-function Get-Item { Add-Content -LiteralPath `$Marker -Value 'Get-Item' }
-function New-ItemProperty { Add-Content -LiteralPath `$Marker -Value 'New-ItemProperty' }
-function Start-Sleep { Add-Content -LiteralPath `$Marker -Value 'Start-Sleep' }
-function Get-WinEvent { Add-Content -LiteralPath `$Marker -Value 'Get-WinEvent' }
+function wevtutil { Add-Content -LiteralPath `$Marker -Value 'wevtutil' -Confirm:`$false }
+function auditpol.exe { Add-Content -LiteralPath `$Marker -Value 'auditpol' -Confirm:`$false }
+function Get-Item { Add-Content -LiteralPath `$Marker -Value 'Get-Item' -Confirm:`$false }
+function New-ItemProperty { Add-Content -LiteralPath `$Marker -Value 'New-ItemProperty' -Confirm:`$false }
+function Start-Sleep { Add-Content -LiteralPath `$Marker -Value 'Start-Sleep' -Confirm:`$false }
+function Get-WinEvent { Add-Content -LiteralPath `$Marker -Value 'Get-WinEvent' -Confirm:`$false }
 $Call
 "@
         $shell = (Get-Process -Id $PID).Path
