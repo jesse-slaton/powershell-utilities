@@ -993,6 +993,35 @@ Describe 'Invoke-StigMofCompile' {
             $env:TEMP = $previousTemp
         }
     }
+
+    It 'creates and cleans up its temp folder without a second confirmation when ConfirmPreference is Low' {
+        # Set-DisaStigSettings asks once for the whole run; the compile's own file operations must
+        # not prompt again (a declined prompt left no folder and WriteAllText failed).
+        $tempRoot = Join-Path -Path $TestDrive -ChildPath ('temp-root-' + [guid]::NewGuid().ToString('N'))
+        $null = New-Item -ItemType Directory -Path $tempRoot -Force
+        $previousTemp = $env:TEMP
+        $previousConfirm = $global:ConfirmPreference
+        try {
+            $env:TEMP = $tempRoot
+            $target = [pscustomobject]@{ Technology = 'WindowsClient'; OsVersion = '11'; OsRole = '' }
+            # Pester's own Mock setup also honors ConfirmPreference, so Low is set only around the calls.
+            Mock Get-StigConfigurationText -ModuleName DisaStig { "function StigAuditConfiguration { param(`$OutputPath) [System.IO.File]::WriteAllText((Join-Path -Path `$OutputPath -ChildPath 'localhost.mof'), 'mof') }" }
+            $global:ConfirmPreference = 'Low'
+            $compile = Invoke-StigMofCompile -Target $target -StigVersion '2.7'
+            $global:ConfirmPreference = $previousConfirm
+            Test-Path -LiteralPath $compile.MofPath -PathType Leaf | Should -BeTrue
+            Mock Get-StigConfigurationText -ModuleName DisaStig { "throw 'compile boom'" }
+            $global:ConfirmPreference = 'Low'
+            $failure = $null
+            try { $null = Invoke-StigMofCompile -Target $target -StigVersion '2.7' } catch { $failure = $_ }
+            $global:ConfirmPreference = $previousConfirm
+            "$failure" | Should -BeLike '*compile boom*'
+            @(Get-ChildItem -LiteralPath $tempRoot -Force).Count | Should -Be 1
+        } finally {
+            $global:ConfirmPreference = $previousConfirm
+            $env:TEMP = $previousTemp
+        }
+    }
 }
 
 Describe 'Invoke-StigAudit' {

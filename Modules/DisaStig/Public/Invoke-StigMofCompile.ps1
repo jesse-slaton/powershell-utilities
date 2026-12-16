@@ -72,7 +72,8 @@ function Invoke-StigMofCompile {
     $configFile = Join-Path -Path $tempDirectory -ChildPath 'StigAuditConfiguration.ps1'
     $utf8NoBom = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false
     try {
-        $null = New-Item -ItemType Directory -Path $tempDirectory -Force -ErrorAction Stop
+        # Internal scratch files: the caller's single confirmation covers them, so they never prompt.
+        $null = New-Item -ItemType Directory -Path $tempDirectory -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false
         [System.IO.File]::WriteAllText($configFile, (Get-StigConfigurationText -Target $Target -StigVersion $StigVersion -DomainName $DomainName -ForestName $ForestName -SkipRule $SkipRule), $utf8NoBom)
         . $configFile
         $null = StigAuditConfiguration -OutputPath $tempDirectory
@@ -80,7 +81,7 @@ function Invoke-StigMofCompile {
         if (-not (Test-Path -LiteralPath $mofPath -PathType Leaf)) { throw "PowerSTIG configuration did not produce $mofPath." }
         return [pscustomobject]@{ MofPath = $mofPath; TempDirectory = $tempDirectory }
     } catch {
-        if (Test-Path -LiteralPath $tempDirectory) { Remove-Item -LiteralPath $tempDirectory -Recurse -Force -ErrorAction SilentlyContinue }  # keep the original compile error
+        if (Test-Path -LiteralPath $tempDirectory) { Remove-Item -LiteralPath $tempDirectory -Recurse -Force -ErrorAction SilentlyContinue -WhatIf:$false -Confirm:$false }  # keep the original compile error
         throw
     }
 }
