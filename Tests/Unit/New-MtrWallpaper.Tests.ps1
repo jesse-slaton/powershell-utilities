@@ -139,10 +139,10 @@ param($Helpers, $Script, $Marker)
 Import-Module $Helpers
 . (Get-ScriptFunctionDefinition -Path $Script)
 function Get-Item { }
-function Remove-Item { Add-Content -LiteralPath $Marker -Value 'Remove-Item' }
+function Remove-Item { Add-Content -LiteralPath $Marker -Value 'Remove-Item' -Confirm:$false }
 function Get-ChildItem { [pscustomobject]@{ Name = 'beach.jpg' } }
-function Copy-Item { Add-Content -LiteralPath $Marker -Value 'Copy-Item' }
-function New-Object { Add-Content -LiteralPath $Marker -Value 'New-Object'; throw 'stub' }
+function Copy-Item { Add-Content -LiteralPath $Marker -Value 'Copy-Item' -Confirm:$false }
+function New-Object { Add-Content -LiteralPath $Marker -Value 'New-Object' -Confirm:$false; throw 'stub' }
 New-MtrWallpaper -ThisRoot 'C:\Mtr\LocalState' -Confirm
 '@
         $shell = (Get-Process -Id $PID).Path

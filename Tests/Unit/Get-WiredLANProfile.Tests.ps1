@@ -153,8 +153,8 @@ param($Helpers, $Script, $Marker)
 Import-Module $Helpers
 . (Get-ScriptFunctionDefinition -Path $Script)
 function Get-Service { [pscustomobject]@{ Status = 'Stopped' } }
-function Set-Service { Add-Content -LiteralPath $Marker -Value 'Set-Service' }
-function netsh { Add-Content -LiteralPath $Marker -Value 'netsh' }
+function Set-Service { Add-Content -LiteralPath $Marker -Value 'Set-Service' -Confirm:$false }
+function netsh { Add-Content -LiteralPath $Marker -Value 'netsh' -Confirm:$false }
 Get-WiredLANProfile -Confirm
 '@
         $shell = (Get-Process -Id $PID).Path

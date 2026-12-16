@@ -112,8 +112,8 @@ param($Helpers, $Script, $Marker)
 Import-Module $Helpers
 . (Get-ScriptFunctionDefinition -Path $Script)
 function Get-OfficeLanguagePackAction { 'Add' }
-function Out-File { Add-Content -LiteralPath $Marker -Value 'Out-File' }
-function Start-Process { Add-Content -LiteralPath $Marker -Value 'Start-Process' }
+function Out-File { Add-Content -LiteralPath $Marker -Value 'Out-File' -Confirm:$false }
+function Start-Process { Add-Content -LiteralPath $Marker -Value 'Start-Process' -Confirm:$false }
 Invoke-OfficeLanguagePackSetup -Language 'de-de' -Confirm
 '@
         $shell = (Get-Process -Id $PID).Path

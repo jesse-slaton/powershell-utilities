@@ -209,12 +209,12 @@ Import-Module $Helpers
 . (Get-ScriptFunctionDefinition -Path $Script)
 function Get-Service { }
 function Get-Item { }
-function Stop-Service { Add-Content -LiteralPath $Marker -Value 'Stop-Service' }
-function Start-Service { Add-Content -LiteralPath $Marker -Value 'Start-Service' }
-function Remove-Item { Add-Content -LiteralPath $Marker -Value 'Remove-Item' }
-function Start-Process { Add-Content -LiteralPath $Marker -Value 'Start-Process' }
+function Stop-Service { Add-Content -LiteralPath $Marker -Value 'Stop-Service' -Confirm:$false }
+function Start-Service { Add-Content -LiteralPath $Marker -Value 'Start-Service' -Confirm:$false }
+function Remove-Item { Add-Content -LiteralPath $Marker -Value 'Remove-Item' -Confirm:$false }
+function Start-Process { Add-Content -LiteralPath $Marker -Value 'Start-Process' -Confirm:$false }
 function Get-CimInstance { }
-function Invoke-CimMethod { Add-Content -LiteralPath $Marker -Value 'Invoke-CimMethod' }
+function Invoke-CimMethod { Add-Content -LiteralPath $Marker -Value 'Invoke-CimMethod' -Confirm:$false }
 Invoke-DloRestart -Confirm
 '@
         $shell = (Get-Process -Id $PID).Path

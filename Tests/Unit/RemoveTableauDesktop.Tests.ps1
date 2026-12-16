@@ -171,7 +171,7 @@ Describe 'Remove-TableauDesktop -Confirm without a console' {
 param($Helpers, $Script, $Marker)
 Import-Module $Helpers
 . (Get-ScriptFunctionDefinition -Path $Script)
-function Start-Process { Add-Content -LiteralPath $Marker -Value 'Start-Process' }
+function Start-Process { Add-Content -LiteralPath $Marker -Value 'Start-Process' -Confirm:$false }
 Remove-TableauDesktop -UninstallString 'C:\Tableau\uninstall.exe' -Confirm
 '@
         $shell = (Get-Process -Id $PID).Path
