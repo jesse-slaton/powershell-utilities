@@ -25,7 +25,7 @@ git clone https://github.com/jesse-slaton/powershell-utilities.git
 cd powershell-utilities
 ```
 
-The repository has four main folders. The diagram shows what each holds and how they relate.
+The repository has four main folders, plus `docs/` for this site. The diagram shows what each holds and how they relate.
 
 ```mermaid
 flowchart LR
