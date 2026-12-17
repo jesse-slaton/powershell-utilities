@@ -53,6 +53,35 @@ Describe 'Set-DisaStigSettings source' {
         $banned = 'Start-DscConfiguration', 'Invoke-DscResource', 'Set-DscLocalConfigurationManager', 'Remove-DscConfigurationDocument', 'Set-ItemProperty', 'New-ItemProperty', 'Set-Content', 'Out-File'
         @($commands | Where-Object { $banned -contains $_ }) | Should -BeNullOrEmpty
     }
+    It 'keeps its #Requires lines' {
+        $text = [System.IO.File]::ReadAllText($script:ScriptPath)
+        $text | Should -Match '(?m)^#Requires -Version 5\.1\r?$'
+        $text | Should -Match '(?m)^#Requires -PSEdition Desktop\r?$'
+    }
+    It 'binds only RuleId from the pipeline, by value and by the Id and RuleId names' {
+        $tokens = $null; $errors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$tokens, [ref]$errors)
+        $parameters = @($ast.ParamBlock.Parameters)
+        $parameters.Name.VariablePath.UserPath | Should -Be @('AuditPath', 'RuleId')
+        $pipelineArguments = {
+            param($Parameter)
+            @($Parameter.Attributes | Where-Object { $_.TypeName.Name -eq 'Parameter' } | ForEach-Object { $_.NamedArguments } | Where-Object { $_.ArgumentName -like 'ValueFromPipeline*' })
+        }
+        @(& $pipelineArguments $parameters[0]) | Should -BeNullOrEmpty
+        @(& $pipelineArguments $parameters[1]).ArgumentName | Should -Be @('ValueFromPipeline', 'ValueFromPipelineByPropertyName')
+        $alias = @($parameters[1].Attributes | Where-Object { $_.TypeName.Name -eq 'Alias' })
+        $alias.PositionalArguments.Value | Should -Be 'Id'
+        $parameters[0].Attributes | Where-Object { $_.TypeName.Name -eq 'Alias' } | Should -BeNullOrEmpty
+    }
+    It 'runs everything in begin, process and end blocks, with the work in end' {
+        $tokens = $null; $errors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$tokens, [ref]$errors)
+        $ast.BeginBlock | Should -Not -BeNullOrEmpty
+        $ast.ProcessBlock | Should -Not -BeNullOrEmpty
+        $ast.EndBlock | Should -Not -BeNullOrEmpty
+        @($ast.ProcessBlock.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Set-StigSetting' }, $true)) | Should -BeNullOrEmpty
+        @($ast.EndBlock.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Set-StigSetting' }, $true)).Count | Should -Be 1
+    }
 }
 
 Describe 'Read-StigAuditReport and Assert-StigReportHost' {
@@ -317,5 +346,190 @@ try { $null = Set-StigSetting -AuditPath 'x' -RuleId 'V-100' -Confirm } catch { 
         $shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
         $output = @($Answer, 'N', 'N' | & $shell -NoProfile -File $child "$PSScriptRoot/../TestHelpers.psm1" $script:ScriptPath) -join "`n"
         ([regex]::Matches($output, 'CALL:(\w+)') | ForEach-Object { $_.Groups[1].Value }) -join ',' | Should -Be $Expected
+    }
+
+    Context 'RuleId from the pipeline' {
+        BeforeAll {
+            $script:HarnessPath = Join-Path -Path $TestDrive -ChildPath 'Set-DisaStigSettings.ps1'
+            # The script cannot run on this OS because of its #Requires -PSEdition Desktop line,
+            # so the tests run a copy without #Requires lines; everything else is the real script.
+            [System.IO.File]::WriteAllText($script:HarnessPath, ([System.IO.File]::ReadAllText($script:ScriptPath) -replace '(?m)^#Requires[^\r\n]*\r?\n', ''))
+            function New-TestRow {
+                param([string]$Id, [hashtable]$Extra = @{})
+                $row = [ordered]@{ Id = $Id; Name = "Rule $Id"; CurrentValue = '0'; RecommendedValue = '1'; Result = 'Failed'; Severity = 'medium'; Tool = 'PowerSTIG'; Benchmark = 'Windows 11 STIG'; BenchmarkVersion = 'V2R7' }
+                foreach ($key in $Extra.Keys) { $row[$key] = $Extra[$key] }
+                [pscustomobject]$row
+            }
+        }
+        BeforeEach {
+            $mofPath = Join-Path -Path $script:TempDirectory -ChildPath 'localhost.mof'
+            [System.IO.File]::WriteAllText($mofPath, (New-TestMof -Instance $script:SkipScript, $script:Registry, $script:PolicyFile, $script:Refresh, $script:Document), [System.Text.Encoding]::Unicode)
+            # The script runs in its own script scope, so the mock cannot read $script:TempDirectory.
+            $compiled = "[pscustomobject]@{ MofPath = '$($mofPath -replace "'", "''")'; TempDirectory = '$($script:TempDirectory -replace "'", "''")' }"
+            Mock Invoke-StigMofCompile -MockWith ([scriptblock]::Create($compiled))
+        }
+        It 'collects two piped rule ID strings into one plan with both rules' {
+            $result = @('V-100', 'V-200' | & $script:HarnessPath -AuditPath $script:AuditPath -Confirm:$false)
+            $result.Count | Should -Be 1
+            $result[0].RuleIds | Should -Be @('V-100', 'V-200')
+            $result[0].Changes.SubRuleId | Should -Be @('V-100', 'V-200.a')
+            $result[0].Compiled | Should -BeTrue
+            $result[0].KeptResourceIds.Count | Should -Be 3
+            Should -Invoke Invoke-StigMofCompile -Times 1 -Exactly -ParameterFilter { ($SkipRule -join ',') -eq 'V-300,V-400' }
+            Should -Invoke Write-Warning -Times 1 -Exactly
+        }
+        It 'collects two piped report rows, whatever else the rows carry, into one plan with both rules' {
+            $rows = @((New-TestRow -Id 'V-100'), (New-TestRow -Id 'V-200'))
+            $result = @($rows | & $script:HarnessPath -AuditPath $script:AuditPath -Confirm:$false)
+            $result.Count | Should -Be 1
+            $result[0].RuleIds | Should -Be @('V-100', 'V-200')
+            Should -Invoke Invoke-StigMofCompile -Times 1 -Exactly -ParameterFilter { ($SkipRule -join ',') -eq 'V-300,V-400' }
+        }
+        It 'reads the Id of rows that ConvertFrom-Json made of a written report' {
+            $report = New-TestReport
+            $report.Results = @('V-100', 'V-200', 'V-300' | ForEach-Object { New-TestRow -Id $_ })
+            $path = Join-Path -Path $TestDrive -ChildPath 'rows.json'
+            [System.IO.File]::WriteAllText($path, ($report | ConvertTo-Json -Depth 5))
+            $rows = @((Get-Content -LiteralPath $path -Raw | ConvertFrom-Json).Results | Where-Object { $_.Id -ne 'V-300' })
+            $result = @($rows | & $script:HarnessPath -AuditPath $path -Confirm:$false)
+            $result[0].RuleIds | Should -Be @('V-100', 'V-200')
+        }
+        It 'accepts objects with a RuleId property' {
+            $result = @([pscustomobject]@{ RuleId = 'V-100' }, [pscustomobject]@{ RuleId = 'V-200' } | & $script:HarnessPath -AuditPath $script:AuditPath -Confirm:$false)
+            $result[0].RuleIds | Should -Be @('V-100', 'V-200')
+        }
+        It 'binds no other parameter from the properties of a piped row' {
+            $other = Join-Path -Path $TestDrive -ChildPath 'other.json'
+            $rows = @((New-TestRow -Id 'V-100' -Extra @{ AuditPath = $other; WhatIf = $true; Confirm = $true; Verbose = $true }), (New-TestRow -Id 'V-200'))
+            $result = @($rows | & $script:HarnessPath -AuditPath $script:AuditPath -Confirm:$false)
+            $result[0].Compiled | Should -BeTrue
+            Should -Invoke Invoke-StigMofCompile -Times 1 -Exactly
+            Test-Path -LiteralPath $other | Should -BeFalse
+        }
+        It 'counts a piped rule ID once, whatever its case and how often it arrives' {
+            $result = @('V-100', 'v-100', 'V-200', 'V-100' | & $script:HarnessPath -AuditPath $script:AuditPath -Confirm:$false)
+            $result.Count | Should -Be 1
+            $result[0].RuleIds | Should -Be @('V-100', 'V-200')
+            $result[0].Changes.Count | Should -Be 2
+            Should -Invoke Invoke-StigMofCompile -Times 1 -Exactly
+        }
+        It 'lists both rules and compiles nothing under -WhatIf' {
+            $result = @('V-100', 'V-200' | & $script:HarnessPath -AuditPath $script:AuditPath -WhatIf)
+            $result.Count | Should -Be 1
+            $result[0].Compiled | Should -BeFalse
+            $result[0].RuleIds | Should -Be @('V-100', 'V-200')
+            Should -Invoke Invoke-StigMofCompile -Times 0 -Exactly
+            Should -Invoke Write-Warning -Times 1 -Exactly
+        }
+        It 'selects nothing and compiles nothing when <Case>, with ErrorActionPreference <Preference>' -ForEach @(
+            foreach ($preference in 'Continue', 'Stop') {
+                @{ Preference = $preference; Case = 'the pipeline is empty'; Pipe = { @() | & $script:HarnessPath -AuditPath $script:AuditPath -Confirm:$false }; Message = '*No rule IDs arrived from the pipeline*' }
+                @{ Preference = $preference; Case = 'a filtered report leaves no rows'; Pipe = { @((New-TestRow -Id 'V-100')) | Where-Object { $_.Id -eq 'none' } | & $script:HarnessPath -AuditPath $script:AuditPath -Confirm:$false }; Message = '*No rule IDs arrived from the pipeline*' }
+                @{ Preference = $preference; Case = 'the pipeline is empty and -RuleId is given'; Pipe = { @() | & $script:HarnessPath -AuditPath $script:AuditPath -RuleId 'V-100' -Confirm:$false }; Message = '*No rule IDs arrived from the pipeline*' }
+                @{ Preference = $preference; Case = 'only an empty array arrives'; Pipe = { , @() | & $script:HarnessPath -AuditPath $script:AuditPath -Confirm:$false }; Message = '*RuleId is empty*' }
+                @{ Preference = $preference; Case = 'only a null arrives'; Pipe = { $null | & $script:HarnessPath -AuditPath $script:AuditPath -Confirm:$false }; Message = '*blank or null*' }
+                @{ Preference = $preference; Case = 'only an empty string arrives'; Pipe = { '' | & $script:HarnessPath -AuditPath $script:AuditPath -Confirm:$false }; Message = '*blank or null*' }
+                @{ Preference = $preference; Case = 'a blank string follows a good ID'; Pipe = { 'V-100', '   ', 'V-200' | & $script:HarnessPath -AuditPath $script:AuditPath -Confirm:$false }; Message = '*blank or null*' }
+                @{ Preference = $preference; Case = 'a null follows a good ID'; Pipe = { 'V-100', $null, 'V-200' | & $script:HarnessPath -AuditPath $script:AuditPath -Confirm:$false }; Message = '*blank or null*' }
+                @{ Preference = $preference; Case = 'a row has an empty Id'; Pipe = { (New-TestRow -Id 'V-100'), (New-TestRow -Id ''), (New-TestRow -Id 'V-200') | & $script:HarnessPath -AuditPath $script:AuditPath -Confirm:$false }; Message = '*blank or null*' }
+                @{ Preference = $preference; Case = 'a row has a null Id'; Pipe = { (New-TestRow -Id 'V-100'), ([pscustomobject]@{ Id = $null }), (New-TestRow -Id 'V-200') | & $script:HarnessPath -AuditPath $script:AuditPath -Confirm:$false }; Message = '*blank or null*' }
+                @{ Preference = $preference; Case = 'an object has neither an Id nor a RuleId property'; Pipe = { (New-TestRow -Id 'V-100'), ([pscustomobject]@{ Name = 'V-200' }) | & $script:HarnessPath -AuditPath $script:AuditPath -Confirm:$false }; Message = "*RuleId '@{Name=V-200}' is not a rule ID*" }
+                @{ Preference = $preference; Case = 'only objects with neither property arrive'; Pipe = { [pscustomobject]@{ Result = 'Failed' } | & $script:HarnessPath -AuditPath $script:AuditPath -Confirm:$false }; Message = '*is not a rule ID*' }
+                @{ Preference = $preference; Case = 'a rule ID is piped and -RuleId is given'; Pipe = { 'V-100' | & $script:HarnessPath -AuditPath $script:AuditPath -RuleId 'V-200' -Confirm:$false }; Message = $(if ($preference -eq 'Stop') { '*cannot be bound*' } else { '*No rule IDs arrived from the pipeline*' }) }
+            }
+        ) {
+            $previous = $ErrorActionPreference
+            try {
+                $ErrorActionPreference = $Preference
+                { $null = & $Pipe 2>$null } | Should -Throw $Message
+            } finally { $ErrorActionPreference = $previous }
+            Should -Invoke Invoke-StigMofCompile -Times 0 -Exactly
+        }
+        It 'keeps the non-pipeline result with -RuleId <Case>' -ForEach @(
+            @{ Case = 'V-100, V-200'; RuleId = @('V-100', 'V-200') }
+            @{ Case = 'v-200, v-100'; RuleId = @('v-200', 'v-100') }
+        ) {
+            $result = @(& $script:HarnessPath -AuditPath $script:AuditPath -RuleId $RuleId -Confirm:$false)
+            $result.Count | Should -Be 1
+            $result[0].RuleIds | Should -Be @($RuleId.ToUpperInvariant())
+            $result[0].Compiled | Should -BeTrue
+            Should -Invoke Invoke-StigMofCompile -Times 1 -Exactly -ParameterFilter { ($SkipRule -join ',') -eq 'V-300,V-400' }
+        }
+        It 'keeps the non-pipeline result with a single -RuleId' {
+            [System.IO.File]::WriteAllText($mofPath, (New-TestMof -Instance $script:SkipScript, $script:Registry, $script:Document), [System.Text.Encoding]::Unicode)
+            $result = @(& $script:HarnessPath -AuditPath $script:AuditPath -RuleId 'V-100' -Confirm:$false)
+            $result.Count | Should -Be 1
+            $result[0].RuleIds | Should -Be 'V-100'
+            $result[0].Compiled | Should -BeTrue
+            Should -Invoke Invoke-StigMofCompile -Times 1 -Exactly -ParameterFilter { ($SkipRule -join ',') -eq 'V-200,V-300,V-400' }
+        }
+        It 'keeps refusing -RuleId <Case> without pipeline input' -ForEach @(
+            @{ Case = 'given twice'; RuleId = @('V-100', 'v-100'); Message = '*more than once*' }
+            @{ Case = 'a blank string'; RuleId = @(''); Message = '*blank or null*' }
+            @{ Case = 'a blank string after a good ID'; RuleId = @('V-100', ''); Message = '*blank or null*' }
+            @{ Case = 'a null'; RuleId = $null; Message = '*blank or null*' }
+            @{ Case = 'an empty array'; RuleId = @(); Message = '*RuleId is empty*' }
+            @{ Case = 'a space'; RuleId = @(' '); Message = '*not a rule ID*' }
+            @{ Case = 'a sub-rule ID'; RuleId = @('V-200.a'); Message = '*not a rule ID*' }
+            @{ Case = 'an ID that is not in the report'; RuleId = @('V-999'); Message = '*not in the audit report*' }
+        ) {
+            { $null = & $script:HarnessPath -AuditPath $script:AuditPath -RuleId $RuleId -Confirm:$false } | Should -Throw $Message
+            Should -Invoke Invoke-StigMofCompile -Times 0 -Exactly
+        }
+        It 'asks once for two piped rules, and the child process <Scenario> shows <Expected>' -ForEach @(
+            @{ Scenario = 'confirm'; Mode = 'Confirm'; Answers = @('Y', 'N', 'N'); Pattern = 'UNREAD:2\b'; Expected = 1 }
+            @{ Scenario = 'confirm'; Mode = 'Confirm'; Answers = @('Y', 'N', 'N'); Pattern = 'CALL:compile'; Expected = 1 }
+            @{ Scenario = 'decline'; Mode = 'Confirm'; Answers = @('N', 'N', 'N'); Pattern = 'CALL:compile'; Expected = 0 }
+            @{ Scenario = 'whatif'; Mode = 'WhatIf'; Answers = @(); Pattern = 'What if: Performing the operation'; Expected = 1 }
+            @{ Scenario = 'whatif'; Mode = 'WhatIf'; Answers = @(); Pattern = 'CALL:compile'; Expected = 0 }
+        ) {
+            # A child process reads the answers from standard input, so the real prompt is used.
+            # Windows writes the prompt to the console, not to the redirected output, so prompts are
+            # counted by the answers left unread. The host has to read them: 5.1 buffers its input.
+            $definition = Join-Path -Path $TestDrive -ChildPath 'definition.clixml'
+            New-TestDefinition | Export-Clixml -LiteralPath $definition -Depth 6
+            $child = Join-Path -Path $TestDrive -ChildPath 'pipeline-confirm.ps1'
+            Set-Content -LiteralPath $child -Value @'
+param($Script, $Audit, $Definition, $Mode)
+foreach ($name in 'Test-StigAuditHost', 'Import-Module', 'Get-StigPowerStigModuleBase') { Set-Item -Path "function:$name" -Value { } }
+function Get-StigMissingPrerequisite { @() }
+function Resolve-StigAuditTarget { [pscustomobject]@{ Technology = 'WindowsClient'; OsVersion = '11'; OsRole = '' } }
+function Select-StigRelease { '2.7' }
+function Resolve-StigAuditDomain { [pscustomobject]@{ DomainName = ''; ForestName = '' } }
+function Get-StigAuditOperatingSystem { [pscustomobject]@{ Caption = ''; Version = '10.0.26100'; BuildNumber = 26100; ProductType = 1; DomainRole = 1; OperatingSystemSKU = 4; PartOfDomain = $false; Domain = ''; CSName = 'HOST01' } }
+function Get-StigDefinition { Import-Clixml -LiteralPath $Definition }
+function Write-Warning { }
+function Invoke-StigMofCompile { [Console]::Out.WriteLine('CALL:compile'); throw 'stop after compile' }
+try {
+    if ($Mode -eq 'WhatIf') { 'V-100', 'v-200', 'V-100' | & $Script -AuditPath $Audit -WhatIf | Out-Null } else { 'V-100', 'v-200', 'V-100' | & $Script -AuditPath $Audit -Confirm | Out-Null }
+} catch { 'stopped' }
+if ($Mode -eq 'Confirm') {
+    $unread = 0
+    while ($unread -lt 5 -and $Host.UI.ReadLine()) { $unread++ }
+    "UNREAD:$unread"
+}
+'@
+            $report = New-TestReport
+            [System.IO.File]::WriteAllText($script:AuditPath, ($report | ConvertTo-Json -Depth 5))
+            $shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+            $output = @($Answers | & $shell -NoProfile -File $child $script:HarnessPath $script:AuditPath $definition $Mode) -join "`n"
+            [regex]::Matches($output, $Pattern).Count | Should -Be $Expected
+        }
+        It 'still asks for a missing -RuleId and compiles nothing when nothing is piped and nothing can answer' {
+            $child = Join-Path -Path $TestDrive -ChildPath 'pipeline-missing.ps1'
+            Set-Content -LiteralPath $child -Value @'
+param($Script, $Audit)
+$ErrorActionPreference = 'Continue'
+foreach ($name in 'Test-StigAuditHost', 'Import-Module', 'Get-StigPowerStigModuleBase', 'Resolve-StigAuditTarget', 'Select-StigRelease', 'Resolve-StigAuditDomain', 'Get-StigDefinition') { Set-Item -Path "function:$name" -Value { } }
+function Get-StigMissingPrerequisite { @() }
+function Invoke-StigMofCompile { [Console]::Out.WriteLine('CALL:compile') }
+try { & $Script -AuditPath $Audit -Confirm:$false } catch { "CAUGHT: $($_.Exception.Message)" }
+'@
+            $ErrorActionPreference = 'Continue'
+            $shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+            $output = @(& $shell -NoProfile -NonInteractive -File $child $script:HarnessPath $script:AuditPath 2>&1) -join "`n"
+            $output | Should -Match 'RuleId'
+            $output | Should -Not -Match 'CALL:compile'
+        }
     }
 }
