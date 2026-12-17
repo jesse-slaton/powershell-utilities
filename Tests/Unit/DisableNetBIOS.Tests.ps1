@@ -80,13 +80,14 @@ Describe 'Disable-NetBiosOverTcpIp' {
 }
 
 Describe 'Invoke-NetBiosDisable' {
-    It 'sets the option to 2 (Disabled) as a UInt32, which the CIM method requires' -Skip:(-not $IsWindows) {
+    It 'sets the option to 2 (Disabled) as a UInt32, which the CIM method requires, without asking again' -Skip:(-not $IsWindows) {
         $adapter = New-CimInstance -ClassName Win32_NetworkAdapterConfiguration -ClientOnly -Property @{ Index = 1; Description = 'Adapter one' }
         Mock Invoke-CimMethod { [pscustomobject]@{ ReturnValue = 0 } }
         Invoke-NetBiosDisable -Adapter $adapter
         Should -Invoke Invoke-CimMethod -Times 1 -Exactly -ParameterFilter {
             $MethodName -eq 'SetTcpipNetbios' -and $Arguments.TcpipNetbiosOptions -eq 2 -and
-            $Arguments.TcpipNetbiosOptions -is [uint32] -and $Arguments.Count -eq 1
+            $Arguments.TcpipNetbiosOptions -is [uint32] -and $Arguments.Count -eq 1 -and
+            $PesterBoundParameters['Confirm'] -eq $false
         }
     }
 }

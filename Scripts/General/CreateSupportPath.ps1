@@ -330,7 +330,9 @@ function Enable-FolderCompression {
         Write-Verbose "'$Path' is already compressed."
         return
     }
-    $result = Invoke-CimMethod -Query $query -Namespace root/CIMV2 -MethodName Compress -ErrorAction Stop
+    # -Confirm was answered for the whole change in Initialize-SupportPath. Asking again here could
+    # leave it half done.
+    $result = Invoke-CimMethod -Query $query -Namespace root/CIMV2 -MethodName Compress -Confirm:$false -ErrorAction Stop
     if ($result.ReturnValue -ne 0) {
         throw "Compressing '$Path' failed with Win32_Directory.Compress return code $($result.ReturnValue). The volume must be NTFS."
     }

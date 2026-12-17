@@ -155,7 +155,8 @@ function Invoke-NetBiosDisable {
     [CmdletBinding()]
     param ($Adapter)
 
-    Invoke-CimMethod -InputObject $Adapter -MethodName SetTcpipNetbios -Arguments @{ TcpipNetbiosOptions = [uint32]2 }
+    # -Confirm was answered for this adapter in Disable-NetBiosOverTcpIp, so it is not asked again.
+    Invoke-CimMethod -InputObject $Adapter -MethodName SetTcpipNetbios -Arguments @{ TcpipNetbiosOptions = [uint32]2 } -Confirm:$false
 }
 
 function Request-NetBiosConfirmation {

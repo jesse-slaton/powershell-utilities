@@ -7,7 +7,7 @@ Set-StrictMode -Version 3.0
 BeforeAll {
     Import-Module "$PSScriptRoot/../TestHelpers.psm1" -Force
     Register-CommandStub -Name Get-CimInstance -Parameter Query, Namespace
-    Register-CommandStub -Name Invoke-CimMethod -Parameter Query, Namespace, MethodName
+    Register-CommandStub -Name Invoke-CimMethod -Parameter Query, Namespace, MethodName -Switch Confirm
     $script:ScriptPath = Resolve-ScriptUnderTest -Name $PSCommandPath
     . (Get-ScriptFunctionDefinition -Path $script:ScriptPath)
 }
@@ -194,6 +194,11 @@ Describe 'Enable-FolderCompression' {
         Should -Invoke Invoke-CimMethod -Times 1 -Exactly -ParameterFilter {
             $Query -eq "Select * from Win32_Directory WHERE Name = '$Expected'"
         }
+    }
+
+    It 'does not ask again under -Confirm, which was answered for the whole change' {
+        Enable-FolderCompression -Path 'C:\Support\Logs'
+        Should -Invoke Invoke-CimMethod -Times 1 -Exactly -ParameterFilter { $PesterBoundParameters['Confirm'] -eq $false }
     }
 
     It 'does nothing when the folder is already compressed' {
