@@ -60,6 +60,57 @@ Describe 'Reset-Display' {
         Should -Invoke Start-Sleep -Times 0 -Exactly
     }
 
+    Context 'when the first of two monitors fails' {
+        BeforeEach {
+            $script:Calls = [System.Collections.Generic.List[string]]::new()
+            $script:Failing = @()
+            Mock Get-CimInstance {
+                [pscustomobject]@{ DeviceID = 'A'; Service = 'monitor' }
+                [pscustomobject]@{ DeviceID = 'B'; Service = 'monitor' }
+            }
+            Mock Disable-PnpDevice { $script:Calls.Add("disable:$InstanceId"); if ("disable:$InstanceId" -in $script:Failing) { throw "cannot disable $InstanceId" } }
+            Mock Enable-PnpDevice { $script:Calls.Add("enable:$InstanceId"); if ("enable:$InstanceId" -in $script:Failing) { throw "cannot enable $InstanceId" } }
+        }
+
+        It 'reports <Expected> and still resets the second, with -ErrorAction <Action>' -ForEach @(
+            foreach ($action in 'Continue', 'Stop') {
+                @{ Action = $action; Fail = @('disable:A'); Expected = 'cannot disable A' }
+                @{ Action = $action; Fail = @('enable:A'); Expected = 'cannot enable A' }
+                @{ Action = $action; Fail = @('disable:A', 'enable:A'); Expected = 'cannot disable A,cannot enable A' }
+            }
+        ) {
+            $script:Failing = $Fail
+            $output = @(Reset-Display -ErrorAction $Action 2>&1)
+            ($output | ForEach-Object { "$_" }) -join ',' | Should -Be $Expected
+            $output | Should -BeOfType [System.Management.Automation.ErrorRecord]
+            $script:Calls -join ',' | Should -Be 'disable:A,enable:A,disable:B,enable:B'
+        }
+    }
+
+    It 'enables the monitor when the run is stopped during the wait, as Ctrl+C does' {
+        $calls = [System.Collections.Concurrent.ConcurrentQueue[string]]::new()
+        $shell = [powershell]::Create()
+        try {
+            $null = $shell.AddScript(@'
+param($Helpers, $Script, $Calls)
+Import-Module $Helpers
+. (Get-ScriptFunctionDefinition -Path $Script)
+function Get-CimInstance { [pscustomobject]@{ DeviceID = 'A'; Service = 'monitor' } }
+function Disable-PnpDevice { $Calls.Enqueue('disable') }
+function Enable-PnpDevice { $Calls.Enqueue('enable') }
+function Start-Sleep { $Calls.Enqueue('wait'); Microsoft.PowerShell.Utility\Start-Sleep -Seconds 60 }
+Reset-Display
+'@).AddArgument("$PSScriptRoot/../TestHelpers.psm1").AddArgument($script:ScriptPath).AddArgument($calls)
+            $null = $shell.BeginInvoke()
+            $clock = [System.Diagnostics.Stopwatch]::StartNew()
+            while ($calls -notcontains 'wait' -and $clock.Elapsed.TotalSeconds -lt 30) { [System.Threading.Thread]::Sleep(20) }
+            $shell.Stop()
+        } finally {
+            $shell.Dispose()
+        }
+        @($calls) -join ',' | Should -Be 'disable,wait,enable'
+    }
+
     It 'asks once under -Confirm, and the answer <Answer> gives: <Expected>' -ForEach @(
         @{ Answer = 'N'; Expected = '' }
         @{ Answer = 'Y'; Expected = 'disable,enable' }
@@ -104,5 +155,38 @@ Reset-Display -Confirm
         $LASTEXITCODE | Should -Not -Be 0
         $output | Should -Match 'NonInteractive'
         Test-Path -LiteralPath $marker | Should -BeFalse
+    }
+}
+
+Describe 'ResetDisplay.ps1 in a local run' {
+    BeforeAll {
+        # A copy with no Modules folder beside it: importing the module would fail.
+        Copy-Item -LiteralPath $script:ScriptPath -Destination $TestDrive
+        $script:LocalCopy = Join-Path -Path $TestDrive -ChildPath 'ResetDisplay.ps1'
+    }
+
+    BeforeEach {
+        Mock Get-CimInstance { [pscustomobject]@{ DeviceID = 'MONITOR\ABC'; Service = 'monitor' } }
+        Mock Disable-PnpDevice { }
+        Mock Enable-PnpDevice { }
+        Mock Start-Sleep { }
+    }
+
+    It 'makes the change with no target, without the RemoteTarget module' {
+        $null = & $script:LocalCopy
+        Should -Invoke Disable-PnpDevice -Times 1 -Exactly
+        Should -Invoke Enable-PnpDevice -Times 1 -Exactly
+    }
+
+    It 'changes nothing under -WhatIf' {
+        $null = & $script:LocalCopy -WhatIf
+        Should -Invoke Disable-PnpDevice -Times 0 -Exactly
+        Should -Invoke Enable-PnpDevice -Times 0 -Exactly
+    }
+
+    It 'lets no command ask again under -Confirm, which is answered once' {
+        $null = & $script:LocalCopy
+        Should -Invoke Disable-PnpDevice -Times 1 -Exactly -ParameterFilter { $PesterBoundParameters['Confirm'] -eq $false }
+        Should -Invoke Enable-PnpDevice -Times 1 -Exactly -ParameterFilter { $PesterBoundParameters['Confirm'] -eq $false }
     }
 }
