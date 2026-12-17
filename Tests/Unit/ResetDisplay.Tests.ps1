@@ -136,25 +136,30 @@ Reset-Display -Confirm
 }
 
 Describe 'Reset-Display -Confirm without a console' {
-    It 'exits nonzero and changes nothing when the confirmation cannot be asked' {
+    It 'changes nothing when the confirmation cannot be asked, with -ErrorAction <Action>' -ForEach @(
+        @{ Action = 'Continue'; Reported = $true }
+        @{ Action = 'Stop'; Reported = $true }
+        @{ Action = 'SilentlyContinue'; Reported = $false }
+        @{ Action = 'Ignore'; Reported = $false }
+    ) {
         # A non-interactive child cannot prompt, so ShouldProcess throws. The stand-ins record any change.
         $child = Join-Path -Path $TestDrive -ChildPath 'unpromptable.ps1'
         $marker = Join-Path -Path $TestDrive -ChildPath 'changes.txt'
         Set-Content -LiteralPath $child -Value @'
-param($Helpers, $Script, $Marker)
+param($Helpers, $Script, $Marker, $Action)
 Import-Module $Helpers
 . (Get-ScriptFunctionDefinition -Path $Script)
 function Get-CimInstance { [pscustomobject]@{ DeviceID = 'MONITOR\ABC'; Service = 'monitor' } }
 function Disable-PnpDevice { Add-Content -LiteralPath $Marker -Value 'Disable-PnpDevice' -Confirm:$false }
 function Enable-PnpDevice { Add-Content -LiteralPath $Marker -Value 'Enable-PnpDevice' -Confirm:$false }
 function Start-Sleep { }
-Reset-Display -Confirm
+Reset-Display -Confirm -ErrorAction $Action
 '@
         $shell = (Get-Process -Id $PID).Path
-        $output = (& $shell -NoProfile -NonInteractive -File $child "$PSScriptRoot/../TestHelpers.psm1" $script:ScriptPath $marker *>&1) -join "`n"
-        $LASTEXITCODE | Should -Not -Be 0
-        $output | Should -Match 'NonInteractive'
+        $output = (& $shell -NoProfile -NonInteractive -File $child "$PSScriptRoot/../TestHelpers.psm1" $script:ScriptPath $marker $Action *>&1) -join "`n"
         Test-Path -LiteralPath $marker | Should -BeFalse
+        $LASTEXITCODE -ne 0 | Should -Be $Reported
+        $output -match 'NonInteractive' | Should -Be $Reported
     }
 }
 

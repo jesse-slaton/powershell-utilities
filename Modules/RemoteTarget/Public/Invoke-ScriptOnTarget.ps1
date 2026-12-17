@@ -251,8 +251,8 @@ function Invoke-ScriptOnTarget {
             }
             $nameParameter = 'HostName'
             # New-PSSession has no -ThrottleLimit for SSH, so the limit is kept by connecting to
-            # that many hosts per call.
-            $batchSize = $names.Count
+            # that many hosts per call. 32 is the default of the other remoting commands.
+            $batchSize = [Math]::Min(32, $names.Count)
             if ($PSBoundParameters.ContainsKey('ThrottleLimit')) {
                 $batchSize = [Math]::Min($ThrottleLimit, $names.Count)
             }

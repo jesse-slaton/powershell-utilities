@@ -169,14 +169,15 @@ function Reset-Display {
     # With several remote targets, the preview and the question have to say which one they mean.
     $changeTarget = 'the monitor devices'
     if (Test-Path -LiteralPath 'Variable:PSSenderInfo') { $changeTarget = "the monitor devices on $([Environment]::MachineName)" }
+    $approved = $false
     try {
-        if (-not $PSCmdlet.ShouldProcess($changeTarget, 'disable and re-enable every monitor device')) {
-            return
-        }
+        $approved = $PSCmdlet.ShouldProcess($changeTarget, 'disable and re-enable every monitor device')
     } catch {
         # A non-interactive -Confirm cannot prompt; end the run with an error and change nothing.
         throw
     }
+    # Tested after the catch: with -ErrorAction SilentlyContinue, throw does not end the function.
+    if (-not $approved) { return }
 
     # -Confirm was answered above, so every command below passes -Confirm:$false. Otherwise each
     # would prompt again, and declining one would leave a monitor disabled.

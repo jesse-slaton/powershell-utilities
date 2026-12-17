@@ -3,15 +3,15 @@
     Creates "Manage Distribution Lists" shortcuts that open the Active Directory Find dialog.
 
 .DESCRIPTION
-    Deletes any existing "Manage Distribution Lists.lnk" and "DSQuery.lnk" from the Public
-    desktop ($env:PUBLIC\Desktop) and the all-users Start Menu
-    ($env:ProgramData\Microsoft\Windows\Start Menu\Programs), then creates
-    "Manage Distribution Lists.lnk" in both places. Each shortcut runs
+    Creates "Manage Distribution Lists.lnk" on the Public desktop ($env:PUBLIC\Desktop) and in
+    the all-users Start Menu ($env:ProgramData\Microsoft\Windows\Start Menu\Programs), over an
+    existing one, and then deletes "DSQuery.lnk" from both places. Each shortcut runs
     %SYSTEMROOT%\System32\rundll32.exe with the arguments "dsquery,OpenQueryWindow"
     (the Find Users, Contacts, and Groups dialog) and uses icon 74 of
     c:\windows\system32\imageres.dll. The name, target, arguments and icon are the defaults of
     the parameters of Install-DistributionListShortcut, the function that does the work. If
-    deleting or saving a shortcut fails, the script writes an error and goes on with the others.
+    saving or deleting a shortcut fails, the script writes an error and goes on with the others.
+    The old shortcuts in a folder stay when the new one cannot be saved there.
     With -ErrorAction Stop a local run stops there; a target finishes its work first, and then the
     error stops the run here. An old shortcut that is not there is not an error. The script
     produces no output.
@@ -159,15 +159,29 @@ param (
 
 Set-StrictMode -Version 3.0
 
+function Move-Shortcut {
+    <#
+    .SYNOPSIS
+        Moves a file over another one in a single step, so the old file is never missing.
+    #>
+    param (
+        [string]$Path,
+        [string]$Destination
+    )
+    [IO.File]::Move($Path, $Destination, $true)
+}
+
 function Install-DistributionListShortcut {
     <#
     .SYNOPSIS
         Replaces the old DSQuery shortcuts with all-users shortcuts that open the Active Directory Find dialog.
 
     .DESCRIPTION
-        Deletes the old shortcuts from the Public desktop and the all-users Start Menu, then
-        creates the shortcut in both places. A shortcut that cannot be deleted or saved
-        writes an error and the others are still handled. Nothing is output. Supports -WhatIf and -Confirm: the whole change is one confirmed operation.
+        Creates the shortcut on the Public desktop and in the all-users Start Menu, over an
+        existing one, and then deletes DSQuery.lnk from each folder that has the new shortcut.
+        A shortcut that cannot be saved or deleted writes an error and the others are still
+        handled. Nothing is output. Supports -WhatIf and -Confirm: the whole change is one
+        confirmed operation.
 
     .PARAMETER Program
         Shortcut program path. Environment variables are allowed.
@@ -193,50 +207,54 @@ function Install-DistributionListShortcut {
     # With several remote targets, the preview and the question have to say which one they mean.
     $changeTarget = 'the Public desktop and the all-users Start Menu'
     if (Test-Path -LiteralPath 'Variable:PSSenderInfo') { $changeTarget = "the Public desktop and the all-users Start Menu on $([Environment]::MachineName)" }
+    $approved = $false
     try {
-        if (-not $PSCmdlet.ShouldProcess($changeTarget, 'replace the DSQuery shortcuts with Manage Distribution Lists shortcuts')) {
-            return
-        }
+        $approved = $PSCmdlet.ShouldProcess($changeTarget, 'replace the DSQuery shortcuts with Manage Distribution Lists shortcuts')
     } catch {
         # A non-interactive -Confirm cannot prompt; end the run with an error and change nothing.
         throw
     }
+    # Tested after the catch: with -ErrorAction SilentlyContinue, throw does not end the function.
+    if (-not $approved) { return }
 
     $pubDesktop = "$env:PUBLIC" + '\Desktop'
     $startMenuPath = "$env:ProgramData" + '\Microsoft\Windows\Start Menu\Programs'
-    # One shortcut is replaced at a time and the DSQuery ones go last, so a run that stops at an
-    # error leaves a working shortcut behind.
-    $steps = @(
+
+    # Created before anything is changed, so a computer without it keeps its old shortcuts.
+    $wshShell = New-Object -ComObject WScript.Shell -ErrorAction Stop
+
+    $replacedIn = @(
         foreach ($folder in $pubDesktop, $startMenuPath) {
-            [pscustomobject]@{ Path = "$folder\$ShortcutName.lnk"; Create = $true }
-        }
-        if ($ShortcutName -ne 'DSQuery') {
-            foreach ($folder in $pubDesktop, $startMenuPath) {
-                [pscustomobject]@{ Path = "$folder\DSQuery.lnk"; Create = $false }
+            # Saved beside the old shortcut and then moved over it, so a failure leaves the old one.
+            # The same folder, because a file moved from elsewhere would keep the permissions it had there.
+            $newPath = "$folder\$([guid]::NewGuid()).lnk"
+            try {
+                $shortcut = $wshShell.CreateShortcut($newPath)
+                $shortcut.TargetPath = "$Program"
+                $shortcut.Arguments = "$Arguments"
+                $shortcut.IconLocation = "$Icon"
+                $null = $shortcut.Save()
+                Move-Shortcut -Path $newPath -Destination "$folder\$ShortcutName.lnk"
+                $folder
+            } catch {
+                # The error of a failed move does not name the file.
+                Write-Error -Message "The shortcut '$folder\$ShortcutName.lnk' could not be replaced. $($_.Exception.Message)"
+            } finally {
+                # Still there only when the move did not happen.
+                # pattern-ok: nested-confirm the whole change is gated by the ShouldProcess at the top of Install-DistributionListShortcut
+                if (Test-Path -LiteralPath $newPath) { Remove-Item -Force -LiteralPath $newPath -ErrorAction Continue -Confirm:$false }
             }
         }
     )
 
-    # Created before anything is deleted, so a computer without it keeps its old shortcuts.
-    $wshShell = New-Object -ComObject WScript.Shell -ErrorAction Stop
-
-    foreach ($step in $steps) {
+    # The DSQuery shortcuts go last, and only where the new shortcut is in place.
+    if ($ShortcutName -eq 'DSQuery') { return }
+    foreach ($folder in $replacedIn) {
         try {
             # pattern-ok: nested-confirm the whole change is gated by the ShouldProcess at the top of Install-DistributionListShortcut
-            Remove-Item -Force -LiteralPath $step.Path -ErrorAction Stop -Confirm:$false
+            Remove-Item -Force -LiteralPath "$folder\DSQuery.lnk" -ErrorAction Stop -Confirm:$false
         } catch [System.Management.Automation.ItemNotFoundException] {
-            Write-Verbose "There is no old shortcut $($step.Path)."
-        } catch {
-            Write-Error -ErrorRecord $_
-        }
-        if (-not $step.Create) { continue }
-
-        $shortcut = $wshShell.CreateShortcut($step.Path)
-        $shortcut.TargetPath = "$Program"
-        $shortcut.Arguments = "$Arguments"
-        $shortcut.IconLocation = "$Icon"
-        try {
-            $shortcut.Save()
+            Write-Verbose "There is no old shortcut $folder\DSQuery.lnk."
         } catch {
             Write-Error -ErrorRecord $_
         }
@@ -251,10 +269,11 @@ if ($PSCmdlet.ParameterSetName -eq 'Local') {
         # The switch value is checked, not the parameter set: -SSHTransport:$false still means WinRM.
         $PSBoundParameters['ConfigurationName'] = 'PowerShell.7'
     }
-    # The target receives the function as text, so it needs nothing that exists only here.
+    # The target receives the functions as text, so it needs nothing that exists only here.
     $probe = [scriptblock]::Create(@"
 param([hashtable]`$Arguments)
 Set-StrictMode -Version 3.0
+function Move-Shortcut {${function:Move-Shortcut}}
 function Install-DistributionListShortcut {${function:Install-DistributionListShortcut}}
 Install-DistributionListShortcut @Arguments
 "@)
