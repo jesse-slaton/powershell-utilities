@@ -635,7 +635,7 @@ skip paths (`Tests/Fixtures/` here) and fails on code patterns that keep reachin
 | `literal-path` | error | a variable given to `-Path`/`-FilePath`, or positionally, where `-LiteralPath` exists |
 | `web-timeout` | error | `Invoke-WebRequest` or `Invoke-RestMethod` without `-TimeoutSec` |
 | `shouldprocess-try` | error | `$PSCmdlet.ShouldProcess` outside a `try` body |
-| `shouldprocess-rethrow` | error | code after the `try` that runs when `ShouldProcess` could not ask and errors are silenced: a `return` inside the `try`, or an answer variable not set to `$false` before it (#337) |
+| `shouldprocess-rethrow` | error | code after the `try` that runs when `ShouldProcess` could not ask and errors are silenced: a `return` inside the `try`, a `catch` that only leaves the loop, or an answer variable not set to `$false` before it or not tested by a guard that leaves (#337) |
 | `silentlycontinue-comment` | error | `-ErrorAction SilentlyContinue`/`Ignore`, or a preference set to them, with no comment on the line or the line above |
 | `parse-error` | error | the script does not parse at all; always reported, whatever the syntax rules |
 | `ps51-syntax` | off here | ternary, `??`/`??=`, `&&`/`\|\|`, `?.`/`?[]`; the rule stays in the shared script for tanium-powershell, and this repository turns it off in `.pattern-gate.toml` since #145 dropped 5.1 |
