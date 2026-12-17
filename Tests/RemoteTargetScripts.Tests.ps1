@@ -4,8 +4,10 @@ Set-StrictMode -Version 3.0
 
 BeforeDiscovery {
     $scripts = @(
+        @{ Script = 'Scripts/Application/RemoveTableauDesktop.ps1'; Entry = 'Remove-TableauDesktop'; OwnArgs = @{ UninstallString = 'C:\Tableau\uninstall.exe' } }
         @{ Script = 'Scripts/General/CreateSupportPath.ps1'; Entry = 'Initialize-SupportPath' }
         @{ Script = 'Scripts/General/DSQuery Shortcut.ps1'; Entry = 'Install-DistributionListShortcut' }
+        @{ Script = 'Scripts/General/New-MtrWallpaper.ps1'; Entry = 'New-MtrWallpaper' }
         @{ Script = 'Scripts/Network/DisableNetBIOS.ps1'; Entry = 'Disable-NetBiosOverTcpIp' }
         @{ Script = 'Scripts/Network/EnableNTPClient.ps1'; Entry = 'Enable-NtpClient' }
         @{ Script = 'Scripts/Network/EnableTimeZoneUpdate.ps1'; Entry = 'Enable-TimeZoneUpdate' }
@@ -13,6 +15,10 @@ BeforeDiscovery {
         @{ Script = 'Scripts/System/RemoveWSUSSettings.ps1'; Entry = 'Remove-WSUSSettings' }
         @{ Script = 'Scripts/System/ResetDisplay.ps1'; Entry = 'Reset-Display' }
     )
+    foreach ($row in $scripts) {
+        # The OwnArgs column is optional: a script without it sends no arguments of its own.
+        if (-not $row.ContainsKey('OwnArgs')) { $row.OwnArgs = @{} }
+    }
 }
 
 BeforeAll {
@@ -54,14 +60,14 @@ Describe '<Script> on targets' -ForEach $scripts {
         @{ Case = '-SSHTransport'; Target = @{ ComputerName = 'srv01'; SSHTransport = $true }; Expected = 'HostName=srv01' }
         @{ Case = '-HostName'; Target = @{ HostName = 'admin@srv01'; KeyFilePath = '/keys/id' }; Expected = 'HostName=admin@srv01;KeyFilePath=/keys/id' }
     ) {
-        & $path @Target | Should -Be 'remote result'
+        & $path @Target @OwnArgs | Should -Be 'remote result'
         $opened | Should -Be @($Expected)
         Should -Invoke Remove-PSSession -ModuleName RemoteTarget -Times 1 -Exactly
     }
 
     It 'runs in caller sessions and leaves them open' {
         $callerSession = New-MockObject -Type System.Management.Automation.Runspaces.PSSession
-        & $path -Session $callerSession | Should -Be 'remote result'
+        & $path -Session $callerSession @OwnArgs | Should -Be 'remote result'
         [object]::ReferenceEquals($sent[0].Session[0], $callerSession) | Should -BeTrue
         $opened.Count | Should -Be 0
         Should -Invoke Remove-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
@@ -69,8 +75,8 @@ Describe '<Script> on targets' -ForEach $scripts {
 
     It 'passes its error preference on, so an unreachable target stops the run only when asked' {
         Mock New-PSSession -ModuleName RemoteTarget { Write-Error -Message 'cannot connect to PC02' -ErrorAction $PesterBoundParameters['ErrorAction']; $targetSession }
-        & $path -ComputerName 'PC01', 'PC02' -ErrorAction SilentlyContinue | Should -Be 'remote result' # the error is asserted below
-        { & $path -ComputerName 'PC01', 'PC02' -ErrorAction Stop } | Should -Throw '*cannot connect to PC02*'
+        & $path -ComputerName 'PC01', 'PC02' -ErrorAction SilentlyContinue @OwnArgs | Should -Be 'remote result' # the error is asserted below
+        { & $path -ComputerName 'PC01', 'PC02' -ErrorAction Stop @OwnArgs } | Should -Throw '*cannot connect to PC02*'
     }
 
     It 'sends WhatIf=<WhatIf> and Confirm=<Confirm> for <Case>' -ForEach @(
@@ -79,27 +85,29 @@ Describe '<Script> on targets' -ForEach $scripts {
         @{ Case = '-Confirm'; Switches = @{ Confirm = $true }; WhatIf = $false; Confirm = $true }
         @{ Case = '-Confirm:$false'; Switches = @{ Confirm = $false }; WhatIf = $false; Confirm = $false }
     ) {
-        & $path -ComputerName 'PC01' @Switches | Should -Be 'remote result'
-        $sent[0].Arguments.Count | Should -Be 2
+        & $path -ComputerName 'PC01' @Switches @OwnArgs | Should -Be 'remote result'
+        $sent[0].Arguments.Count | Should -Be (2 + $OwnArgs.Count)
         $sent[0].Arguments.WhatIf | Should -Be $WhatIf
         $sent[0].Arguments.Confirm | Should -Be $Confirm
+        foreach ($name in $OwnArgs.Keys) { $sent[0].Arguments[$name] | Should -BeExactly $OwnArgs[$name] }
     }
 
     It 'follows a $ConfirmPreference of Medium and a $WhatIfPreference, as a local run does' {
-        & { Set-Variable -Name ConfirmPreference -Value 'Medium'; $null = & $path -ComputerName 'PC01' }
+        & { Set-Variable -Name ConfirmPreference -Value 'Medium'; $null = & $path -ComputerName 'PC01' @OwnArgs }
         $sent[0].Arguments.Confirm | Should -BeTrue
-        & { Set-Variable -Name WhatIfPreference -Value $true; $null = & $path -ComputerName 'PC01' }
+        & { Set-Variable -Name WhatIfPreference -Value $true; $null = & $path -ComputerName 'PC01' @OwnArgs }
         $sent[1].Arguments.WhatIf | Should -BeTrue
     }
 
     It 'sends every function it defines, unchanged, and then calls <Entry>' {
-        $null = & $path -ComputerName 'PC01'
+        $null = & $path -ComputerName 'PC01' @OwnArgs
         $isFunction = { $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }
         $local = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$null, [ref]$null)
         $expected = @($local.FindAll($isFunction, $false) | ForEach-Object { "$($_.Name) $($_.Body)" })
         $actual = @($sent[0].Script.Ast.FindAll($isFunction, $false) | ForEach-Object { "$($_.Name) $($_.Body)" })
         $expected.Count | Should -BeGreaterThan 0
         $actual | Should -BeExactly $expected
+        "$($sent[0].Script.Ast.EndBlock.Statements[0])" | Should -BeExactly 'Set-StrictMode -Version 3.0'
         "$($sent[0].Script.Ast.EndBlock.Statements[-1])" | Should -BeExactly "$Entry @Arguments"
     }
 
@@ -108,7 +116,7 @@ Describe '<Script> on targets' -ForEach $scripts {
         # are aliases where the sent text defines a function of the same name: an alias wins.
         $child = Join-Path -Path $TestDrive -ChildPath 'preview.ps1'
         Set-Content -LiteralPath $child -Value @'
-param($Probe, [switch]$Remote)
+param($Probe, [switch]$Remote, $OwnArgsFile)
 if ($Remote) { $PSSenderInfo = 'a remote session' }
 function Get-StandInTrue { $true }
 function Get-StandInPath { 'D:\Support' }
@@ -119,14 +127,19 @@ function Get-CimInstance { [pscustomobject]@{ Description = 'Adapter one' } }
 function Get-Service { [pscustomobject]@{ StartType = 'Disabled' } }
 function Get-Module { }
 function Install-PSResource { }
-. $Probe @{ WhatIf = $true; Confirm = $false }
+$splat = @{ WhatIf = $true; Confirm = $false }
+$splat += Get-Content -LiteralPath $OwnArgsFile -Raw | ConvertFrom-Json -AsHashtable
+. $Probe -Arguments $splat
 '@
-        $null = & $path -ComputerName 'PC01'
+        $null = & $path -ComputerName 'PC01' @OwnArgs
         $probe = Join-Path -Path $TestDrive -ChildPath 'probe.ps1'
         Set-Content -LiteralPath $probe -Value $sent[0].Script.ToString()
         $shell = (Get-Process -Id $PID).Path
         $name = [regex]::Escape([Environment]::MachineName)
-        (& $shell -NoProfile -File $child $probe -Remote) -join "`n" | Should -Match "What if: .* on $name"
-        (& $shell -NoProfile -File $child $probe) -join "`n" | Should -Match "What if: (?!.* on $name)"
+        # In a file, because PowerShell before 7.3 drops the quotes of a JSON argument.
+        $ownArgsFile = Join-Path -Path $TestDrive -ChildPath 'ownargs.json'
+        ConvertTo-Json -InputObject $OwnArgs | Set-Content -LiteralPath $ownArgsFile
+        (& $shell -NoProfile -File $child -Probe $probe -Remote -OwnArgsFile $ownArgsFile) -join "`n" | Should -Match "What if: .* on $name"
+        (& $shell -NoProfile -File $child -Probe $probe -OwnArgsFile $ownArgsFile) -join "`n" | Should -Match "What if: (?!.* on $name)"
     }
 }
