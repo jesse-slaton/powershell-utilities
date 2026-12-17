@@ -170,14 +170,15 @@ function Enable-TimeZoneUpdate {
     # With several remote targets, the preview and the question have to say which one they mean.
     $changeTarget = 'tzautoupdate'
     if (Test-Path -LiteralPath 'Variable:PSSenderInfo') { $changeTarget = "tzautoupdate on $([Environment]::MachineName)" }
+    $approved = $false
     try {
-        if (-not $PSCmdlet.ShouldProcess($changeTarget, 'allow location access for the computer if it is denied, start the service automatically and start it')) {
-            return
-        }
+        $approved = $PSCmdlet.ShouldProcess($changeTarget, 'allow location access for the computer if it is denied, start the service automatically and start it')
     } catch {
         # A non-interactive -Confirm cannot prompt; end the run with an error and change nothing.
         throw
     }
+    # Tested after the catch: with -ErrorAction SilentlyContinue, throw does not end this run.
+    if (-not $approved) { return }
 
     # -Confirm was answered above, so every command below passes -Confirm:$false. Otherwise each
     # would prompt again, and declining one would leave the change half done.

@@ -164,14 +164,15 @@ function Enable-NtpClient {
     # With several remote targets, the preview and the question have to say which one they mean.
     $changeTarget = 'w32time'
     if (Test-Path -LiteralPath 'Variable:PSSenderInfo') { $changeTarget = "w32time on $([Environment]::MachineName)" }
+    $approved = $false
     try {
-        if (-not $PSCmdlet.ShouldProcess($changeTarget, 'use time.windows.com, poll every 15 minutes and start the service automatically')) {
-            return
-        }
+        $approved = $PSCmdlet.ShouldProcess($changeTarget, 'use time.windows.com, poll every 15 minutes and start the service automatically')
     } catch {
         # A non-interactive -Confirm cannot prompt; end the run with an error and change nothing.
         throw
     }
+    # Tested after the catch: with -ErrorAction SilentlyContinue, throw does not end this run.
+    if (-not $approved) { return }
 
     # -Confirm was answered above, so every command below passes -Confirm:$false. Otherwise each
     # would prompt again, and declining one would leave the change half done.
