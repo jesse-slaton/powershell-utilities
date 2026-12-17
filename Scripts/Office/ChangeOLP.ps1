@@ -92,15 +92,14 @@ function Invoke-OfficeLanguagePackSetup {
     $configPath = Join-Path -Path $directory -ChildPath 'configure.xml'
     $setupPath = Join-Path -Path $directory -ChildPath 'setup.exe'
 
-    $approved = $false
     try {
-        $approved = $PSCmdlet.ShouldProcess($configPath, "write configure.xml and run $setupPath /configure")
+        if (-not $PSCmdlet.ShouldProcess($configPath, "write configure.xml and run $setupPath /configure")) {
+            return
+        }
     } catch {
         # A non-interactive -Confirm cannot prompt; end the run with an error and change nothing.
         throw
     }
-    # Tested after the catch: with -ErrorAction SilentlyContinue, throw does not end this run.
-    if (-not $approved) { return }
 
     # pattern-ok: nested-confirm the write and setup run are gated by the ShouldProcess above
     $configurationXml | Out-File -LiteralPath $configPath -Encoding utf8 -Confirm:$false
