@@ -74,9 +74,6 @@
     'Scripts/System/PSWindowsUpdateModule-Package.ps1' = @{
         'silentlycontinue-comment' = 1
     }
-    'Scripts/System/Reset-AclInheritance.ps1' = @{
-        'shouldprocess-try' = 1
-    }
     'Scripts/System/UpdatePSModules.ps1' = @{
         'silentlycontinue-comment' = 1
     }

@@ -247,6 +247,62 @@ Describe 'Reset-AclInheritance' {
         Should -Invoke Write-SecurityDescriptor -Times 0 -Exactly
     }
 
+    It 'handles each path piped as a string' {
+        $descriptors = @{
+            'C:\first'  = New-TestDescriptor -Protected $true -Aces @()
+            'C:\second' = New-TestDescriptor -Protected $true -Aces @()
+        }
+        Mock Get-Acl { $descriptors[$LiteralPath] }
+        Mock Test-Path { $true }
+        Mock Get-ChildItem { }
+        $paths = @('C:\first', 'C:\second')
+
+        $paths | Reset-AclInheritance
+
+        Should -Invoke Write-SecurityDescriptor -Times 2 -Exactly
+        Should -Invoke Write-SecurityDescriptor -Times 1 -Exactly -ParameterFilter { $Path -eq 'C:\first' }
+        Should -Invoke Write-SecurityDescriptor -Times 1 -Exactly -ParameterFilter { $Path -eq 'C:\second' }
+    }
+
+    It 'handles each FileInfo object piped from Get-ChildItem' {
+        $directory = Join-Path -Path $TestDrive -ChildPath 'piped-files'
+        $null = New-Item -ItemType Directory -Path $directory
+        $first = Join-Path -Path $directory -ChildPath 'first.txt'
+        $second = Join-Path -Path $directory -ChildPath 'second.txt'
+        [System.IO.File]::WriteAllText($first, 'a')
+        [System.IO.File]::WriteAllText($second, 'b')
+        $descriptors = @{
+            $first  = New-TestDescriptor -Protected $true -Aces @()
+            $second = New-TestDescriptor -Protected $true -Aces @()
+        }
+        $files = @(Get-ChildItem -LiteralPath $directory -Filter '*.txt' | Sort-Object Name)
+        Mock Get-Acl { $descriptors[$LiteralPath] }
+        Mock Get-ChildItem { }
+
+        $files | Reset-AclInheritance
+
+        Should -Invoke Write-SecurityDescriptor -Times 2 -Exactly
+        Should -Invoke Write-SecurityDescriptor -Times 1 -Exactly -ParameterFilter { $Path -eq $first }
+        Should -Invoke Write-SecurityDescriptor -Times 1 -Exactly -ParameterFilter { $Path -eq $second }
+    }
+
+    It 'binds paths from FullName and PSPath properties' {
+        $descriptors = @{
+            'C:\fullname' = New-TestDescriptor -Protected $true -Aces @()
+            'C:\pspath'   = New-TestDescriptor -Protected $true -Aces @()
+        }
+        Mock Get-Acl { $descriptors[$LiteralPath] }
+        Mock Test-Path { $true }
+        Mock Get-ChildItem { }
+        $piped = @([pscustomobject]@{ FullName = 'C:\fullname' }, [pscustomobject]@{ PSPath = 'C:\pspath' })
+
+        $piped | Reset-AclInheritance
+
+        Should -Invoke Write-SecurityDescriptor -Times 2 -Exactly
+        Should -Invoke Write-SecurityDescriptor -Times 1 -Exactly -ParameterFilter { $Path -eq 'C:\fullname' }
+        Should -Invoke Write-SecurityDescriptor -Times 1 -Exactly -ParameterFilter { $Path -eq 'C:\pspath' }
+    }
+
     It 'writes nothing under -WhatIf, including for children' {
         $ace = [pscustomobject]@{
             IdentityReference = [pscustomobject]@{ Value = 'Everyone' }

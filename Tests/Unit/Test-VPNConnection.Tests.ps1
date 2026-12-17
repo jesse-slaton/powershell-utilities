@@ -117,6 +117,26 @@ Describe 'Test-VPNConnection' {
             Test-VPNConnection -NotMatchAdapterDescription '^Nothing$' | Should -BeTrue
         }
 
+        It 'filters each adapter piped into the description filter scriptblock' {
+            $tokens = $null
+            $errors = $null
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$tokens, [ref]$errors)
+            $filterAst = @($ast.FindAll({ param($node)
+                        $node -is [System.Management.Automation.Language.ScriptBlockExpressionAst] -and
+                        $node.ScriptBlock.ParamBlock -and
+                        @($node.ScriptBlock.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'sbInputObject' }).Count -gt 0
+                    }, $true)) | Select-Object -First 1
+            $filter = $filterAst.ScriptBlock.GetScriptBlock()
+            $adapters = @(
+                [pscustomobject]@{ Description = 'VMware Virtual Ethernet Adapter' }
+                [pscustomobject]@{ Description = 'Contoso VPN Adapter' }
+                [pscustomobject]@{ Description = 'VirtualBox Host-Only Adapter' }
+            )
+            $result = @($adapters | & $filter -sbNotMatchAdapterDescription @('^VMware', 'VirtualBox'))
+            $result.Count | Should -Be 1
+            $result[0].Description | Should -Be 'Contoso VPN Adapter'
+        }
+
         It 'excludes by regular expression, case-insensitively' {
             New-Adapter -Index 1 -Description 'Contoso VPN Adapter'
             Test-VPNConnection -NotMatchAdapterDescription '^contoso' | Should -BeFalse
