@@ -318,7 +318,6 @@
         'MissingStrictMode' = 1
     }
     'Scripts/FileSystem/Test-XmlFile.ps1' = @{
-        'LocalCasing' = 2
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
