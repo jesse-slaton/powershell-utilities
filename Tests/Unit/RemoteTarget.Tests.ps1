@@ -115,6 +115,18 @@ Describe 'Invoke-ScriptOnTarget' {
             }
         }
 
+        It 'removes the sessions that did open when connecting is interrupted' {
+            Mock New-PSSession -ModuleName RemoteTarget {
+                $script:OpenedSessions[0]
+                throw 'interrupted'
+            }
+            { Invoke-ScriptOnTarget -ScriptBlock { 1 } -ComputerName 'PC01', 'PC02' } | Should -Throw '*interrupted*'
+            Should -Invoke Invoke-Command -ModuleName RemoteTarget -Times 0 -Exactly
+            Should -Invoke Remove-PSSession -ModuleName RemoteTarget -Times 1 -Exactly -ParameterFilter {
+                $Session.Count -eq 1 -and [object]::ReferenceEquals($Session[0], $script:OpenedSessions[0])
+            }
+        }
+
         It 'forwards -ThrottleLimit to New-PSSession and Invoke-Command' {
             Invoke-ScriptOnTarget -ScriptBlock { 1 } -ComputerName 'PC01', 'PC02' -ThrottleLimit 4
             Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 1 -Exactly -ParameterFilter { $ThrottleLimit -eq 4 }
@@ -145,6 +157,26 @@ Describe 'Invoke-ScriptOnTarget' {
         It 'forwards -ThrottleLimit to Invoke-Command' {
             Invoke-ScriptOnTarget -ScriptBlock { 1 } -HostName 'srv01', 'srv02' -ThrottleLimit 2
             Should -Invoke Invoke-Command -ModuleName RemoteTarget -Times 1 -Exactly -ParameterFilter { $ThrottleLimit -eq 2 }
+        }
+
+        It 'connects to at most -ThrottleLimit hosts per call and reports an error from every call' {
+            $script:Batches = [System.Collections.Generic.List[string]]::new()
+            Mock New-PSSession -ModuleName RemoteTarget {
+                $script:Batches.Add($HostName -join ',')
+                Write-Error -Message "cannot connect from $($HostName[0])" -ErrorAction $PesterBoundParameters['ErrorAction']
+                $script:OpenedSessions[0]
+            }
+            Invoke-ScriptOnTarget -ScriptBlock { 1 } -HostName 'a', 'b', 'c' -ThrottleLimit 2 -ErrorVariable connectErrors -ErrorAction SilentlyContinue # the errors are asserted below
+            $script:Batches | Should -Be @('a,b', 'c')
+            "$connectErrors" | Should -Match 'from a.*from c'
+            Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly -ParameterFilter { $PesterBoundParameters.ContainsKey('ThrottleLimit') }
+            Should -Invoke Invoke-Command -ModuleName RemoteTarget -Times 1 -Exactly -ParameterFilter { $Session.Count -eq 2 }
+            Should -Invoke Remove-PSSession -ModuleName RemoteTarget -Times 1 -Exactly -ParameterFilter { $Session.Count -eq 2 }
+        }
+
+        It 'connects in one call when -ThrottleLimit is above the number of hosts' {
+            Invoke-ScriptOnTarget -ScriptBlock { 1 } -HostName 'a', 'b' -ThrottleLimit 2147483647
+            Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 1 -Exactly
         }
 
         It 'refuses <Name> on Windows PowerShell 5.1 instead of falling back to WinRM' -ForEach @(
@@ -196,6 +228,13 @@ Describe 'Invoke-ScriptOnTarget' {
             Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 1 -Exactly -ParameterFilter {
                 (@($PesterBoundParameters.Keys | Where-Object { $_ -in $script:SessionParameterNames } | Sort-Object) -join ',') -eq 'ComputerName,Port'
             }
+        }
+
+        It 'treats a plain Boolean $false for a switch as not given' {
+            Invoke-ScriptOnTarget -ScriptBlock { 'local' } -BoundParameters @{ UseSSL = $false } | Should -Be 'local'
+            Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+            Invoke-ScriptOnTarget -ScriptBlock { 1 } -BoundParameters @{ ComputerName = 'PC01'; SSHTransport = $false } | Should -Be 'remote result'
+            Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 1 -Exactly -ParameterFilter { $ComputerName -eq 'PC01' }
         }
 
         It 'accepts a real $PSBoundParameters from a calling function' {

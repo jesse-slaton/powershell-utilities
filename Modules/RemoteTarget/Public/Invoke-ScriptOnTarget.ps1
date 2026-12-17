@@ -215,7 +215,7 @@ function Invoke-ScriptOnTarget {
                 continue
             }
             $value = $BoundParameters[$name]
-            if ($value -is [switch] -and -not $value.IsPresent) {
+            if ($parameter.SwitchParameter -and -not [bool]$value) {
                 continue
             }
             $target[$name] = $value
@@ -237,37 +237,53 @@ function Invoke-ScriptOnTarget {
     }
 
     $sessions = $Session
-    $opened = @()
-    $connectErrors = @()
+    $opened = [System.Collections.Generic.List[object]]::new()
     if ($setName -ne 'Session') {
         if ($setName -eq 'ComputerName') {
             $names = $ComputerName
-            $open = @{ ComputerName = $names }
+            $nameParameter = 'ComputerName'
+            $batchSize = $names.Count
             $optional = @('Credential', 'Port', 'UseSSL', 'ConfigurationName', 'ThrottleLimit')
         } else {
             $names = $HostName
             if ($setName -eq 'SSHComputerName') {
                 $names = $ComputerName
             }
-            $open = @{ HostName = $names }
+            $nameParameter = 'HostName'
+            # New-PSSession has no -ThrottleLimit for SSH, so the limit is kept by connecting to
+            # that many hosts per call.
+            $batchSize = $names.Count
+            if ($PSBoundParameters.ContainsKey('ThrottleLimit')) {
+                $batchSize = [Math]::Min($ThrottleLimit, $names.Count)
+            }
             $optional = @('UserName', 'KeyFilePath', 'Port', 'Subsystem')
         }
+        $open = @{}
         foreach ($name in $optional) {
             if ($PSBoundParameters.ContainsKey($name)) {
                 $open[$name] = $PSBoundParameters[$name]
             }
         }
-        Write-Verbose "Opening sessions to $($names -join ', ')."
-        # A target that cannot be reached must not stop New-PSSession before it returns the
-        # sessions that did open, or they could not be removed. Its error is written again
-        # below, inside the try, so the caller's error preference still applies to it.
-        $opened = @(New-PSSession @open -ErrorAction SilentlyContinue -ErrorVariable connectErrors)
-        $sessions = $opened
     }
 
     try {
-        foreach ($connectError in @($connectErrors)) {
-            $PSCmdlet.WriteError($connectError)
+        if ($setName -ne 'Session') {
+            Write-Verbose "Opening sessions to $($names -join ', ')."
+            for ($start = 0; $start -lt $names.Count; $start += $batchSize) {
+                $end = [Math]::Min($start + $batchSize, $names.Count) - 1
+                $open[$nameParameter] = $names[$start..$end]
+                # Each session is recorded as it opens, so an interrupted connection phase still
+                # removes the ones that did. A target that cannot be reached must not stop
+                # New-PSSession before it returns the others; its error is written again here,
+                # so the caller's error preference still applies to it.
+                $connectErrors = @()
+                New-PSSession @open -ErrorAction SilentlyContinue -ErrorVariable connectErrors |
+                    ForEach-Object { $opened.Add($_) }
+                foreach ($connectError in @($connectErrors)) {
+                    $PSCmdlet.WriteError($connectError)
+                }
+            }
+            $sessions = $opened.ToArray()
         }
         if (@($sessions).Count -eq 0) {
             return
@@ -282,7 +298,7 @@ function Invoke-ScriptOnTarget {
         Invoke-Command @invoke
     } finally {
         if ($opened.Count -gt 0) {
-            Remove-PSSession -Session $opened
+            Remove-PSSession -Session $opened.ToArray()
         }
     }
 }
