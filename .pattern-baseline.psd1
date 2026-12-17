@@ -55,12 +55,6 @@
     'Scripts/ActiveDirectory/Get-GPProcessingTime.ps1' = @{
         'silentlycontinue-comment' = 10
     }
-    'Scripts/FileSystem/Read-XmlFile.ps1' = @{
-        'literal-path' = 2
-    }
-    'Scripts/FileSystem/Test-XmlFile.ps1' = @{
-        'literal-path' = 1
-    }
     'Scripts/General/Get-COMObject.ps1' = @{
         'literal-path' = 1
         'silentlycontinue-comment' = 1

@@ -12,7 +12,7 @@ Tests whether a file contains valid XML content.
 
 ### Description (Test-XmlFile)
 
-This function validates that a file contains well-formed XML by using the Read-XmlFile function to parse its contents. Returns \$true if the file is valid XML, \$false otherwise. Supports pipeline input for processing multiple files at once.
+This function validates that a file contains well-formed XML by using the Read-XmlFile function to parse its contents. Returns \$true if the file is valid XML, \$false otherwise. Supports pipeline input by value and by property name (FullName or PSPath) for processing multiple files at once.
 
 ### Syntax (Test-XmlFile)
 
@@ -24,14 +24,18 @@ Test-XmlFile [-Path] <string[]> [<CommonParameters>]
 
 #### -Path (Test-XmlFile)
 
-The path to the XML file(s) to test. Supports multiple paths and pipeline input. Accepts both FullName property from file objects and direct path strings.
+The path to the XML file(s) to test. Supports multiple paths and pipeline input by value and by property name. Accepts both direct path strings and file objects, which bind through FullName or PSPath.
 
 - Type: `string[]`
 - Mandatory: Yes
 - Position: 0
 - Default value: None
-- Pipeline input: ByPropertyName
-- Aliases: `FullName`
+- Pipeline input: ByValue, ByPropertyName
+- Aliases: `FullName`, `PSPath`
+
+### Inputs (Test-XmlFile)
+
+System.String System.IO.FileInfo Paths, or objects with FullName or PSPath properties, such as Get-ChildItem output.
 
 ### Examples (Test-XmlFile)
 
@@ -52,6 +56,14 @@ Get-ChildItem "C:\configs\*.xml" | Test-XmlFile
 Tests all XML files in the configs directory using pipeline input.
 
 #### Example 3 (Test-XmlFile)
+
+```powershell
+'C:\configs\a.xml', 'C:\configs\b.xml' | Test-XmlFile
+```
+
+Tests two XML files piped as direct path strings.
+
+#### Example 4 (Test-XmlFile)
 
 ```powershell
 Test-XmlFile -Path "C:\data\settings.xml" -Verbose

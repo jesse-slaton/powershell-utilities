@@ -54,4 +54,32 @@ Describe 'Test-XmlFile' {
         $result[0] | Should -BeTrue
         $result[1] | Should -BeFalse
     }
+    It 'takes paths from the pipeline by value as strings' {
+        $valid = New-TestXmlFile -Directory $TestDrive -Name 'first.xml' -Content '<root />'
+        $invalid = New-TestXmlFile -Directory $TestDrive -Name 'second.xml' -Content '<root><child></root>'
+        $paths = @($valid, $invalid)
+        $result = @($paths | Test-XmlFile 3>$null)
+        $result.Count | Should -Be 2
+        $result[0] | Should -BeTrue
+        $result[1] | Should -BeFalse
+    }
+    It 'takes multiple FileInfo objects piped from Get-ChildItem' {
+        $directory = Join-Path -Path $TestDrive -ChildPath 'piped-files'
+        $null = New-Item -ItemType Directory -Path $directory
+        $null = New-TestXmlFile -Directory $directory -Name 'a.xml' -Content '<root />'
+        $null = New-TestXmlFile -Directory $directory -Name 'b.xml' -Content '<root><child></root>'
+        $result = @(Get-ChildItem -LiteralPath $directory -Filter '*.xml' | Sort-Object Name | Test-XmlFile 3>$null)
+        $result.Count | Should -Be 2
+        $result[0] | Should -BeTrue
+        $result[1] | Should -BeFalse
+    }
+    It 'binds paths from FullName and PSPath properties' {
+        $valid = New-TestXmlFile -Directory $TestDrive -Name 'fullname.xml' -Content '<root />'
+        $invalid = New-TestXmlFile -Directory $TestDrive -Name 'pspath.xml' -Content '<root><child></root>'
+        $piped = @([pscustomobject]@{ FullName = $valid }, [pscustomobject]@{ PSPath = $invalid })
+        $result = @($piped | Test-XmlFile 3>$null)
+        $result.Count | Should -Be 2
+        $result[0] | Should -BeTrue
+        $result[1] | Should -BeFalse
+    }
 }
