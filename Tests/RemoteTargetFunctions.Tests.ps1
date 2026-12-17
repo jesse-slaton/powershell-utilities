@@ -7,9 +7,10 @@ Set-StrictMode -Version 3.0
 BeforeDiscovery {
     # Call is the last statement of the text sent to the target. Changes marks a function that
     # supports -WhatIf and -Confirm, so it sends them. Ran is what the sent text prints when it
-    # runs against the stand-ins of the last test.
+    # runs against the stand-ins of the last test. LocalCommands names the commands the local
+    # path calls, with the parameters their stubs need, so a local run is mocked out.
     $functions = @(
-        @{ Script = 'Scripts/General/Test-VPNConnection.ps1'; Function = 'Test-VPNConnection'; OwnArgs = @{ LikeAdapterDNSDomain = '*.contoso.com' }; Call = 'Test-VPNConnection @Arguments'; Changes = $false; Ran = '(?m)^True$' }
+        @{ Script = 'Scripts/General/Test-VPNConnection.ps1'; Function = 'Test-VPNConnection'; OwnArgs = @{ LikeAdapterDNSDomain = '*.contoso.com' }; Call = 'Test-VPNConnection @Arguments'; Changes = $false; Ran = '(?m)^True$'; LocalCommands = @{ 'Get-CimInstance' = @('ClassName') } }
     )
 }
 
@@ -26,6 +27,11 @@ Describe '<Function> on targets' -ForEach $functions {
     BeforeAll {
         $path = Join-Path -Path (Get-RepoRoot) -ChildPath $Script
         . (Get-ScriptFunctionDefinition -Path $path)
+        foreach ($name in $LocalCommands.Keys) { Register-CommandStub -Name $name -Parameter $LocalCommands[$name] }
+    }
+
+    AfterAll {
+        Remove-CommandStub -Name @($LocalCommands.Keys)
     }
 
     BeforeEach {
@@ -76,6 +82,11 @@ Describe '<Function> on targets' -ForEach $functions {
         { & $Function -ComputerName 'PC01', 'PC02' -ErrorAction Stop @OwnArgs } | Should -Throw '*cannot connect to PC02*'
     }
 
+    It 'sends InformationAction Ignore when the caller asks for it, so the target stays silent' {
+        $null = & $Function -ComputerName 'PC01' -InformationAction Ignore @OwnArgs
+        $sent[0].Arguments['InformationAction'] | Should -BeExactly 'Ignore'
+    }
+
     It 'sends its own arguments and nothing else' {
         $null = & $Function -ComputerName 'PC01' @OwnArgs
         $expected = @($OwnArgs.Keys) + @(if ($Changes) { 'WhatIf', 'Confirm' })
@@ -101,8 +112,10 @@ Describe '<Function> on targets' -ForEach $functions {
         Copy-Item -LiteralPath $path -Destination $copy
         . (Get-ScriptFunctionDefinition -Path $copy)
         Mock Import-Module { throw 'imported' }
-        # The local work fails on this test host or finds nothing; only the import matters here.
-        $null = & $Function @OwnArgs -WarningAction SilentlyContinue 2>$null # the local errors are not under test
+        # The local work is mocked out, so it reads nothing from this computer.
+        foreach ($name in $LocalCommands.Keys) { Mock $name {} }
+        $null = & $Function @OwnArgs
+        foreach ($name in $LocalCommands.Keys) { Should -Invoke $name -Times 1 }
         Should -Invoke Import-Module -Times 0 -Exactly
         $opened.Count | Should -Be 0
     }
