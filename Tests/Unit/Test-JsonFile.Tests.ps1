@@ -78,4 +78,32 @@ Describe 'Test-JsonFile' {
         $result.Count | Should -Be 1
         $result[0] | Should -BeTrue
     }
+    It 'takes paths from the pipeline by value as strings' {
+        $valid = New-TestJsonFile -Directory $TestDrive -Name 'first.json' -Content '{"a":1}'
+        $invalid = New-TestJsonFile -Directory $TestDrive -Name 'second.json' -Content '{'
+        $paths = @($valid, $invalid)
+        $result = @($paths | Test-JsonFile)
+        $result.Count | Should -Be 2
+        $result[0] | Should -BeTrue
+        $result[1] | Should -BeFalse
+    }
+    It 'takes multiple FileInfo objects piped from Get-ChildItem' {
+        $directory = Join-Path -Path $TestDrive -ChildPath 'piped-files'
+        $null = New-Item -ItemType Directory -Path $directory
+        $null = New-TestJsonFile -Directory $directory -Name 'a.json' -Content '{"a":1}'
+        $null = New-TestJsonFile -Directory $directory -Name 'b.json' -Content 'false'
+        $result = @(Get-ChildItem -LiteralPath $directory -Filter '*.json' | Sort-Object Name | Test-JsonFile)
+        $result.Count | Should -Be 2
+        $result[0] | Should -BeTrue
+        $result[1] | Should -BeTrue
+    }
+    It 'binds paths from FullName and PSPath properties' {
+        $valid = New-TestJsonFile -Directory $TestDrive -Name 'fullname.json' -Content '{"a":1}'
+        $invalid = New-TestJsonFile -Directory $TestDrive -Name 'pspath.json' -Content '{'
+        $piped = @([pscustomobject]@{ FullName = $valid }, [pscustomobject]@{ PSPath = $invalid })
+        $result = @($piped | Test-JsonFile)
+        $result.Count | Should -Be 2
+        $result[0] | Should -BeTrue
+        $result[1] | Should -BeFalse
+    }
 }

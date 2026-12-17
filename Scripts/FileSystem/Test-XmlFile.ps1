@@ -5,11 +5,18 @@
 .DESCRIPTION
     This function validates that a file contains well-formed XML by using the Read-XmlFile
     function to parse its contents. Returns $true if the file is valid XML, $false otherwise.
-    Supports pipeline input for processing multiple files at once.
+    Supports pipeline input by value and by property name (FullName or PSPath) for processing
+    multiple files at once.
 
 .PARAMETER Path
-    The path to the XML file(s) to test. Supports multiple paths and pipeline input.
-    Accepts both FullName property from file objects and direct path strings.
+    The path to the XML file(s) to test. Supports multiple paths and pipeline input by value
+    and by property name. Accepts both direct path strings and file objects, which bind through
+    FullName or PSPath.
+
+.INPUTS
+    System.String
+    System.IO.FileInfo
+    Paths, or objects with FullName or PSPath properties, such as Get-ChildItem output.
 
 .EXAMPLE
     Test-XmlFile -Path "C:\config.xml"
@@ -20,6 +27,11 @@
     Get-ChildItem "C:\configs\*.xml" | Test-XmlFile
 
     Tests all XML files in the configs directory using pipeline input.
+
+.EXAMPLE
+    'C:\configs\a.xml', 'C:\configs\b.xml' | Test-XmlFile
+
+    Tests two XML files piped as direct path strings.
 
 .EXAMPLE
     Test-XmlFile -Path "C:\data\settings.xml" -Verbose
@@ -41,25 +53,26 @@
 function Test-XmlFile {
     [cmdletbinding()]
     param (
-        [alias('FullName')]
+        [alias('FullName', 'PSPath')]
         [parameter(Mandatory = $true,
+            ValueFromPipeline = $true,
             ValueFromPipelineByPropertyName = $true)]
         [string[]]$Path
     )
     begin {}
     process {
-        foreach ($File in $Path) {
-            if (Test-Path $File) {
-                $XmlFile = Read-XmlFile $File
-                if ($XmlFile) {
-                    Write-Verbose "$File is a valid xml file"
+        foreach ($file in $Path) {
+            if (Test-Path -LiteralPath $file) {
+                $xmlFile = Read-XmlFile -Path $file
+                if ($xmlFile) {
+                    Write-Verbose "$file is a valid xml file"
                     Write-Output $true
                 } else {
-                    Write-Verbose "$File is not a valid xml file"
+                    Write-Verbose "$file is not a valid xml file"
                     Write-Output $false
                 }
             } else {
-                Write-Warning "$File does not exist"
+                Write-Warning "$file does not exist"
             }
         }
     }
