@@ -224,13 +224,39 @@ Describe 'CreateSupportPath.ps1' {
         $script:Top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
     }
 
-    It 'declares -Path and -LogsPath and supports -WhatIf' {
-        $script:Ast.ParamBlock.Parameters.Name.VariablePath.UserPath | Should -Be @('Path', 'LogsPath')
+    It 'declares -Path and -LogsPath first, so they keep their positions, and supports -WhatIf' {
+        $script:Ast.ParamBlock.Parameters[0..1].Name.VariablePath.UserPath | Should -Be @('Path', 'LogsPath')
         "$($script:Ast.ParamBlock.Attributes)" | Should -Match 'SupportsShouldProcess'
     }
 
-    It 'forwards its bound parameters, including -WhatIf, to Initialize-SupportPath' {
-        "$($script:Top[-1])" | Should -BeExactly 'Initialize-SupportPath @PSBoundParameters'
+    It 'forwards its bound parameters, including -WhatIf, to Initialize-SupportPath in a local run' {
+        "$($script:Top[-1].Clauses[0].Item1)" | Should -BeExactly '$PSCmdlet.ParameterSetName -eq ''Local'''
+        "$($script:Top[-1].Clauses[0].Item2.Statements)" | Should -BeExactly 'Initialize-SupportPath @PSBoundParameters'
+    }
+
+    It 'sends <Case> to the target' -ForEach @(
+        @{ Case = '-Path and -LogsPath'; Paths = @{ Path = 'D:\Support'; LogsPath = 'E:/Logs' } }
+        @{ Case = '-Path alone'; Paths = @{ Path = 'D:\Support' } }
+    ) {
+        Mock Import-Module { }
+        $sent = [System.Collections.Generic.List[object]]::new()
+        function Invoke-ScriptOnTarget { param($ScriptBlock, $ArgumentList, $BoundParameters) $null = $ScriptBlock, $BoundParameters; $sent.Add($ArgumentList) }
+        & $script:ScriptPath -ComputerName 'PC01' @Paths
+        $sent[0].Count | Should -Be (2 + $Paths.Count)
+        foreach ($name in $Paths.Keys) { $sent[0][$name] | Should -BeExactly $Paths[$name] }
+    }
+
+    It 'refuses <Parameter> "<Value>" for a target before it connects' -ForEach @(
+        @{ Parameter = 'Path'; Value = 'Support' }
+        @{ Parameter = 'Path'; Value = '\Support' }
+        @{ Parameter = 'Path'; Value = 'D:Support' }
+        @{ Parameter = 'Path'; Value = '' }
+        @{ Parameter = 'LogsPath'; Value = '.\Logs' }
+        @{ Parameter = 'LogsPath'; Value = '\\server\share' }
+    ) {
+        Mock Import-Module { throw 'reached the remote run' }
+        $given = @{ $Parameter = $Value }
+        { & $script:ScriptPath -ComputerName 'PC01' @given } | Should -Throw "*-$Parameter must be a full path on the target*"
     }
 
     It 'has no C:\Support default left in it' {

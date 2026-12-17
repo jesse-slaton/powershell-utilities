@@ -18,9 +18,10 @@
     arguments keeps the location it set earlier. Running it with -Path alone puts the logs folder
     back at <Path>\Logs; an old custom logs folder is neither moved nor deleted.
 
-    Relative paths are resolved against the current location. A path that is not a file system
-    path, is blank, or names an existing file is refused. A folder that already exists is kept
-    and its contents are not touched. The logs folder is compressed even when it already exists,
+    Relative paths are resolved against the current location; with a remote target, -Path and
+    -LogsPath name folders on the target and must be full paths such as D:\Support. A path that
+    is not a file system path, is blank, or names an existing file is refused. A folder that
+    already exists is kept and its contents are not touched. The logs folder is compressed even when it already exists,
     unless it is already compressed.
 
     Setting machine variables needs an elevated session. The script checks that before it
@@ -31,12 +32,58 @@
     Programs that are already running keep the environment they started with. A long-running
     service such as the Tanium client sees the new variables after it restarts.
 
+    With no target parameter it runs on this computer. With -ComputerName, -HostName or
+    -Session it runs the same functions on each target through Invoke-ScriptOnTarget
+    (Modules/RemoteTarget). A target that cannot be reached writes an error and the others
+    still run.
+    An error that would stop a local run is written as an error for that target;
+    -ErrorAction Stop makes it stop the run.
+    -WhatIf and -Confirm apply to each target: the preview or question names the target.
+
 .PARAMETER Path
     The support folder. Defaults to the existing machine SUPPORT_PATH, else %ProgramData%\Support.
 
 .PARAMETER LogsPath
     The logs folder. Defaults to the existing machine SUPPORT_LOGS_PATH when -Path is also
     omitted, else Logs under the support folder.
+
+.PARAMETER ComputerName
+    The computers to change over WinRM, or over SSH with -SSHTransport.
+
+.PARAMETER Credential
+    The account for the WinRM connection. Defaults to the current user.
+
+.PARAMETER Port
+    The port for the WinRM or SSH connection. Defaults to the transport's default port.
+
+.PARAMETER UseSSL
+    Connects over WinRM with HTTPS.
+
+.PARAMETER ConfigurationName
+    The WinRM session configuration (endpoint) on the target. Defaults to PowerShell.7,
+    the endpoint that Enable-PSRemoting creates when it runs in PowerShell 7, because
+    this script needs PowerShell 7 and the WinRM default is Windows PowerShell 5.1.
+
+.PARAMETER HostName
+    The computers to change over SSH. Each may be written user@host.
+
+.PARAMETER SSHTransport
+    With -ComputerName, connects over SSH instead of WinRM.
+
+.PARAMETER UserName
+    The account for the SSH connection. Defaults to the current user.
+
+.PARAMETER KeyFilePath
+    The private key file for the SSH connection.
+
+.PARAMETER Subsystem
+    The SSH subsystem that hosts PowerShell on the target. Defaults to powershell.
+
+.PARAMETER Session
+    Sessions you opened with New-PSSession. They are used as they are and left open.
+
+.PARAMETER ThrottleLimit
+    The most targets to connect to and run on at once. Defaults to 32.
 
 .EXAMPLE
     .\CreateSupportPath.ps1
@@ -54,21 +101,92 @@
 
     Shows what would be created, compressed and set without changing anything.
 
+.EXAMPLE
+    .\CreateSupportPath.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential)
+
+    Sets up the folders and variables on PC01 and PC02 over WinRM.
+
+.EXAMPLE
+    .\CreateSupportPath.ps1 -HostName admin@PC01 -KeyFilePath ~/.ssh/id_ed25519 -WhatIf
+
+    Shows what would change on PC01, over SSH, and changes nothing. Needs PowerShell 7
+    here and on PC01.
+
 .NOTES
     Author: Jesse Slaton
     Date: 2023-04-20
 
     Windows only, and the logs folder must be on an NTFS volume. The contract for the two
     variables and the temp folder fallback is in STANDARDS.md ("Output folders").
+
+    Remote targets need the repository's Modules folder next to Scripts on this computer,
+    and PowerShell 7 on each target. Over WinRM, run Enable-PSRemoting in PowerShell 7 on
+    the target, which registers the PowerShell.7 endpoint, and use an account that is an
+    administrator on the target. SSH needs the powershell SSH subsystem configured on the
+    target.
 .LINK
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/General/CreateSupportPath/
 #>
 
-[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Medium')]
+[CmdletBinding(DefaultParameterSetName = 'Local', SupportsShouldProcess = $true, ConfirmImpact = 'Medium')]
 param (
     [string]$Path,
 
-    [string]$LogsPath
+    [string]$LogsPath,
+
+    [Parameter(Mandatory, ParameterSetName = 'ComputerName')]
+    [Parameter(Mandatory, ParameterSetName = 'SSHComputerName')]
+    [ValidateNotNullOrEmpty()]
+    [string[]]$ComputerName,
+
+    [Parameter(ParameterSetName = 'ComputerName')]
+    [pscredential]$Credential,
+
+    [Parameter(ParameterSetName = 'ComputerName')]
+    [Parameter(ParameterSetName = 'SSHComputerName')]
+    [Parameter(ParameterSetName = 'HostName')]
+    [ValidateRange(1, 65535)]
+    [int]$Port,
+
+    [Parameter(ParameterSetName = 'ComputerName')]
+    [switch]$UseSSL,
+
+    [Parameter(ParameterSetName = 'ComputerName')]
+    [ValidateNotNullOrEmpty()]
+    [string]$ConfigurationName,
+
+    [Parameter(Mandatory, ParameterSetName = 'HostName')]
+    [ValidateNotNullOrEmpty()]
+    [string[]]$HostName,
+
+    [Parameter(Mandatory, ParameterSetName = 'SSHComputerName')]
+    [switch]$SSHTransport,
+
+    [Parameter(ParameterSetName = 'SSHComputerName')]
+    [Parameter(ParameterSetName = 'HostName')]
+    [ValidateNotNullOrEmpty()]
+    [string]$UserName,
+
+    [Parameter(ParameterSetName = 'SSHComputerName')]
+    [Parameter(ParameterSetName = 'HostName')]
+    [ValidateNotNullOrEmpty()]
+    [string]$KeyFilePath,
+
+    [Parameter(ParameterSetName = 'SSHComputerName')]
+    [Parameter(ParameterSetName = 'HostName')]
+    [ValidateNotNullOrEmpty()]
+    [string]$Subsystem,
+
+    [Parameter(Mandatory, ParameterSetName = 'Session')]
+    [ValidateNotNullOrEmpty()]
+    [System.Management.Automation.Runspaces.PSSession[]]$Session,
+
+    [Parameter(ParameterSetName = 'ComputerName')]
+    [Parameter(ParameterSetName = 'SSHComputerName')]
+    [Parameter(ParameterSetName = 'HostName')]
+    [Parameter(ParameterSetName = 'Session')]
+    [ValidateRange(1, 2147483647)]
+    [int]$ThrottleLimit
 )
 
 Set-StrictMode -Version 3.0
@@ -264,7 +382,10 @@ function Initialize-SupportPath {
 
     try {
         $action = "Create '$supportFolder' and '$logsFolder' (compressed), set SUPPORT_PATH and SUPPORT_LOGS_PATH"
-        if (-not $PSCmdlet.ShouldProcess('the machine environment', $action)) {
+        # With several remote targets, the preview and the question have to say which one they mean.
+        $changeTarget = 'the machine environment'
+        if (Test-Path -LiteralPath 'Variable:PSSenderInfo') { $changeTarget += " on $([Environment]::MachineName)" }
+        if (-not $PSCmdlet.ShouldProcess($changeTarget, $action)) {
             return
         }
         Initialize-SupportFolder -Path $supportFolder
@@ -289,4 +410,42 @@ function Initialize-SupportPath {
     }
 }
 
-Initialize-SupportPath @PSBoundParameters
+if ($PSCmdlet.ParameterSetName -eq 'Local') {
+    Initialize-SupportPath @PSBoundParameters
+} else {
+    foreach ($name in 'Path', 'LogsPath') {
+        # On a target, the current location is the connecting user's own folder.
+        if ($PSBoundParameters.ContainsKey($name) -and $PSBoundParameters[$name] -notmatch '^[A-Za-z]:[\\/]') {
+            throw "With a remote target, -$name must be a full path on the target, such as D:\Support, not '$($PSBoundParameters[$name])'."
+        }
+    }
+    if ($PSBoundParameters.ContainsKey('ComputerName') -and -not $SSHTransport -and -not $PSBoundParameters.ContainsKey('ConfigurationName')) {
+        # This script requires PowerShell 7, and the default WinRM endpoint is Windows PowerShell 5.1.
+        # The switch value is checked, not the parameter set: -SSHTransport:$false still means WinRM.
+        $PSBoundParameters['ConfigurationName'] = 'PowerShell.7'
+    }
+    # The target receives the functions as text, so it needs nothing that exists only here.
+    $probe = [scriptblock]::Create(@"
+param([hashtable]`$Arguments)
+Set-StrictMode -Version 3.0
+function Test-ElevatedSession {${function:Test-ElevatedSession}}
+function Get-MachineVariable {${function:Get-MachineVariable}}
+function Write-MachineVariable {${function:Write-MachineVariable}}
+function Get-DefaultSupportRoot {${function:Get-DefaultSupportRoot}}
+function ConvertTo-FullPath {${function:ConvertTo-FullPath}}
+function Initialize-SupportFolder {${function:Initialize-SupportFolder}}
+function Enable-FolderCompression {${function:Enable-FolderCompression}}
+function Initialize-SupportPath {${function:Initialize-SupportPath}}
+Initialize-SupportPath @Arguments
+"@)
+    # The target does not see -WhatIf, -Confirm or the preferences behind them, so the values in
+    # effect here are sent. Like a local run, it asks when $ConfirmPreference is Medium or lower.
+    $arguments = @{ WhatIf = [bool]$WhatIfPreference; Confirm = "$ConfirmPreference" -in 'Low', 'Medium' }
+    foreach ($name in 'Path', 'LogsPath') {
+        if ($PSBoundParameters.ContainsKey($name)) { $arguments[$name] = $PSBoundParameters[$name] }
+    }
+    Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/RemoteTarget/RemoteTarget.psd1') -ErrorAction Stop
+    # A module does not see this script's error preference, so it is passed on: an
+    # unreachable target then stops the run only when the caller asked for that.
+    Invoke-ScriptOnTarget -ScriptBlock $probe -ArgumentList $arguments -BoundParameters $PSBoundParameters -ErrorAction $ErrorActionPreference
+}
