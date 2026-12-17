@@ -13,20 +13,25 @@ Reads a saved baseline audit result through Read-BaselineAuditResult and returns
 ## Syntax
 
 ```powershell
-Get-BaselineAuditSummary [-Path] <string> [<CommonParameters>]
+Get-BaselineAuditSummary [-Path] <string[]> [<CommonParameters>]
 ```
 
 ## Parameters
 
 ### -Path
 
-Path of the baseline audit result JSON file.
+Path of the baseline audit result JSON file. Accepts pipeline input, by value or by the FullName or PSPath property (for example Get-ChildItem output), and returns one summary per file.
 
-- Type: `string`
+- Type: `string[]`
 - Mandatory: Yes
 - Position: 0
 - Default value: None
-- Pipeline input: No
+- Pipeline input: ByValue, ByPropertyName
+- Aliases: `FullName`, `PSPath`
+
+## Inputs
+
+System.String. File paths, or objects with a FullName or PSPath property.
 
 ## Examples
 
@@ -46,6 +51,14 @@ $summary = Get-BaselineAuditSummary -Path ./result.json
 ```
 
 Prints the two headline counts for a saved result.
+
+### Example 3
+
+```powershell
+Get-ChildItem -Path C:\Audit -Filter baseline-audit-*.json | Get-BaselineAuditSummary
+```
+
+Returns one summary for each saved result in the folder.
 
 ## Notes
 

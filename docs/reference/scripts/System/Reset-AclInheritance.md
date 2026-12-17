@@ -12,25 +12,30 @@ Resets all non-inherited ACEs and re-enables inheritance on an object's ACL.
 
 ### Description (Reset-AclInheritance)
 
-This function removes all non-inherited Access Control Entries (ACEs) from a file or folder's Access Control List (ACL) and re-enables inheritance. If the target is a container (folder), the function will recursively apply these changes to all child objects. This is equivalent to running 'icacls.exe /reset /t' but using PowerShell .NET classes for better error handling and integration.
+This function removes all non-inherited Access Control Entries (ACEs) from a file or folder's Access Control List (ACL) and re-enables inheritance. If the target is a container (folder), the function will recursively apply these changes to all child objects. This is equivalent to running 'icacls.exe /reset /t' but using PowerShell .NET classes for better error handling and integration. Accepts paths from the pipeline by value and by property name (FullName or PSPath), so Get-ChildItem output can be piped in.
 
 ### Syntax (Reset-AclInheritance)
 
 ```powershell
-Reset-AclInheritance [-Path] <String> [-WhatIf] [-Confirm] [<CommonParameters>]
+Reset-AclInheritance [-Path] <String[]> [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ### Parameters (Reset-AclInheritance)
 
 #### -Path (Reset-AclInheritance)
 
-The path to the file or folder to reset. This parameter is mandatory. Supports both file system paths and registry paths.
+One or more paths to the files or folders to reset. This parameter is mandatory. Supports both file system paths and registry paths. Accepts pipeline input by value and by property name; objects such as Get-ChildItem output bind through FullName or PSPath.
 
-- Type: `String`
+- Type: `String[]`
 - Mandatory: Yes
 - Position: 0
 - Default value: None
-- Pipeline input: No
+- Pipeline input: ByValue, ByPropertyName
+- Aliases: `FullName`, `PSPath`
+
+### Inputs (Reset-AclInheritance)
+
+System.String System.IO.FileInfo Paths, or objects with FullName or PSPath properties, such as Get-ChildItem output.
 
 ### Examples (Reset-AclInheritance)
 
@@ -57,6 +62,14 @@ Reset-AclInheritance -Path "C:\SecureFolder" -WhatIf
 ```
 
 Shows what would happen if you reset the ACL without actually making changes.
+
+#### Example 4 (Reset-AclInheritance)
+
+```powershell
+'C:\temp', 'C:\SecureFolder' | Reset-AclInheritance
+```
+
+Resets ACL inheritance for both folders.
 
 ### Notes (Reset-AclInheritance)
 

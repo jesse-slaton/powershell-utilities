@@ -34,8 +34,10 @@ function Get-BitLockerVolumeStatus {
         The script path was removed without a wrapper: no deployment tool depends on it.
 
     .PARAMETER ComputerName
-        The computer to report on. Defaults to this computer; '.' and 'localhost' also mean
-        this computer, which is queried directly. Another name is queried over WinRM.
+        The computers to report on, one at a time. Accepts pipeline input, by value or by the
+        Name or DNSHostName property (for example Get-ADComputer output); a failure on one
+        computer is a non-terminating error and the rest continue. Defaults to this computer;
+        '.' and 'localhost' also mean this computer, which is queried directly. Another name is queried over WinRM.
 
     .EXAMPLE
         Get-BitLockerVolumeStatus
@@ -46,6 +48,14 @@ function Get-BitLockerVolumeStatus {
         Get-BitLockerVolumeStatus -ComputerName PC01 | ConvertTo-Csv -Delimiter '|' -NoTypeInformation
 
         Reports PC01 as '|'-delimited CSV with the columns above.
+
+    .EXAMPLE
+        'PC01', 'PC02' | Get-BitLockerVolumeStatus
+
+        Reports every lettered volume of each piped computer.
+
+    .INPUTS
+        System.String. Computer names, or objects with a Name or DNSHostName property.
 
     .NOTES
         Administrator rights (Win32_EncryptableVolume), WinRM for a remote computer, and a
@@ -58,64 +68,70 @@ function Get-BitLockerVolumeStatus {
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(
+        [Parameter(ValueFromPipeline, ValueFromPipelineByPropertyName)]
+        [Alias('Name', 'DNSHostName')]
         [ValidateNotNullOrEmpty()]
-        [string]$ComputerName = [Environment]::MachineName
+        [string[]]$ComputerName = @([Environment]::MachineName)
     )
 
-    if ($ComputerName -in @('.', 'localhost')) { $ComputerName = [Environment]::MachineName }
-    $remote = @{}
-    if ($ComputerName -ne [Environment]::MachineName) { $remote.ComputerName = $ComputerName }
+    process {
+        foreach ($computer in $ComputerName) {
+            if ($computer -in @('.', 'localhost')) { $computer = [Environment]::MachineName }
+            $remote = @{}
+            if ($computer -ne [Environment]::MachineName) { $remote.ComputerName = $computer }
 
-    try {
-        $volumes = @(Get-BitLockerEncryptableVolume @remote)
-    } catch {
-        Write-Error -Message "Failed to read the BitLocker volumes of ${ComputerName}: $($_.Exception.Message)" -Category ReadError -TargetObject $ComputerName
-        return
-    }
+            try {
+                $volumes = @(Get-BitLockerEncryptableVolume @remote)
+            } catch {
+                Write-Error -ErrorAction Continue -Message "Failed to read the BitLocker volumes of ${computer}: $($_.Exception.Message)" -Category ReadError -TargetObject $computer
+                continue
+            }
 
-    $recovery = @()
-    $adRead = $false
-    try {
-        $recovery = @(Get-BitLockerAdRecoveryInfo -ComputerName $ComputerName)
-        $adRead = $true
-    } catch {
-        Write-Error -Message "Failed to read the BitLocker recovery information of $ComputerName from Active Directory: $($_.Exception.Message)" -Category ReadError -TargetObject $ComputerName
-    }
+            $recovery = @()
+            $adRead = $false
+            try {
+                $recovery = @(Get-BitLockerAdRecoveryInfo -ComputerName $computer)
+                $adRead = $true
+            } catch {
+                Write-Error -ErrorAction Continue -Message "Failed to read the BitLocker recovery information of $computer from Active Directory: $($_.Exception.Message)" -Category ReadError -TargetObject $computer
+            }
 
-    $protection = @{ 0 = 'Unprotected'; 1 = 'Protected'; 2 = 'Unknown' }
-    $conversion = @{
-        0 = 'Fully Decrypted'; 1 = 'Fully Encrypted'; 2 = 'Encryption in Progress'
-        3 = 'Decryption in Progress'; 4 = 'Encryption Paused'; 5 = 'Decryption Paused'
-    }
+            $protection = @{ 0 = 'Unprotected'; 1 = 'Protected'; 2 = 'Unknown' }
+            $conversion = @{
+                0 = 'Fully Decrypted'; 1 = 'Fully Encrypted'; 2 = 'Encryption in Progress'
+                3 = 'Decryption in Progress'; 4 = 'Encryption Paused'; 5 = 'Decryption Paused'
+            }
 
-    $rows = foreach ($volume in $volumes) {
-        # Cast to [int]: CIM returns UInt32, which never matches an Int32 hashtable key.
-        $conversionCode = [int]$volume.ConversionStatus
-        $percentage = $null
-        if ($conversionCode -ge 2 -and $conversionCode -le 5) {
-            try { $percentage = Get-BitLockerEncryptionPercentage -Volume $volume } catch { Write-Warning "Could not read the encryption percentage of $($volume.DriveLetter): $($_.Exception.Message)" }
+            $rows = foreach ($volume in $volumes) {
+                # Cast to [int]: CIM returns UInt32, which never matches an Int32 hashtable key.
+                $conversionCode = [int]$volume.ConversionStatus
+                $percentage = $null
+                if ($conversionCode -ge 2 -and $conversionCode -le 5) {
+                    try { $percentage = Get-BitLockerEncryptionPercentage -Volume $volume } catch { Write-Warning "Could not read the encryption percentage of $($volume.DriveLetter): $($_.Exception.Message)" }
+                }
+
+                $volumeId = $null
+                $parsedId = [guid]::Empty
+                if ([guid]::TryParse([string]$volume.PersistentVolumeID, [ref]$parsedId)) { $volumeId = $parsedId }
+                $backup = $null
+                $escrowed = $null
+                if ($null -ne $volumeId -and $adRead) {
+                    $backup = $recovery | Where-Object { $_.VolumeId -eq $volumeId } | Sort-Object -Property BackupDate -Descending | Select-Object -First 1
+                    $escrowed = $null -ne $backup
+                }
+
+                [pscustomobject]@{
+                    ComputerName         = $computer
+                    DriveLetter          = $volume.DriveLetter
+                    ProtectionStatus     = $protection[[int]$volume.ProtectionStatus]
+                    ConversionStatus     = $conversion[$conversionCode]
+                    EncryptionPercentage = $percentage
+                    VolumeId             = $volumeId
+                    BackupDate           = $(if ($backup) { $backup.BackupDate })
+                    RecoveryKeyEscrowed  = $escrowed
+                }
+            }
+            $rows | Sort-Object -Property DriveLetter
         }
-
-        $volumeId = $null
-        $parsedId = [guid]::Empty
-        if ([guid]::TryParse([string]$volume.PersistentVolumeID, [ref]$parsedId)) { $volumeId = $parsedId }
-        $backup = $null
-        $escrowed = $null
-        if ($null -ne $volumeId -and $adRead) {
-            $backup = $recovery | Where-Object { $_.VolumeId -eq $volumeId } | Sort-Object -Property BackupDate -Descending | Select-Object -First 1
-            $escrowed = $null -ne $backup
-        }
-
-        [pscustomobject]@{
-            ComputerName         = $ComputerName
-            DriveLetter          = $volume.DriveLetter
-            ProtectionStatus     = $protection[[int]$volume.ProtectionStatus]
-            ConversionStatus     = $conversion[$conversionCode]
-            EncryptionPercentage = $percentage
-            VolumeId             = $volumeId
-            BackupDate           = $(if ($backup) { $backup.BackupDate })
-            RecoveryKeyEscrowed  = $escrowed
-        }
     }
-    $rows | Sort-Object -Property DriveLetter
 }

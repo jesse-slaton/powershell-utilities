@@ -15,20 +15,25 @@ An empty RecommendedValue is valid: some user-right findings recommend that no a
 ## Syntax
 
 ```powershell
-Read-BaselineAuditResult [-Path] <string> [<CommonParameters>]
+Read-BaselineAuditResult [-Path] <string[]> [<CommonParameters>]
 ```
 
 ## Parameters
 
 ### -Path
 
-Path of the baseline audit result JSON file to read.
+Path of the baseline audit result JSON file to read. Accepts pipeline input, by value or by the FullName or PSPath property (for example Get-ChildItem output), and reads each file in turn. A file that fails validation stops the command with a terminating error.
 
-- Type: `string`
+- Type: `string[]`
 - Mandatory: Yes
 - Position: 0
 - Default value: None
-- Pipeline input: No
+- Pipeline input: ByValue, ByPropertyName
+- Aliases: `FullName`, `PSPath`
+
+## Inputs
+
+System.String. File paths, or objects with a FullName or PSPath property.
 
 ## Examples
 
@@ -48,6 +53,14 @@ $document.Results | Where-Object { $_.Result -eq 'Failed' }
 ```
 
 Returns the failed rows of a saved result without running the audit again.
+
+### Example 3
+
+```powershell
+Get-ChildItem -Path C:\Audit -Filter baseline-audit-*.json | Read-BaselineAuditResult
+```
+
+Reads and validates every saved result in the folder and returns one document per file.
 
 ## Notes
 

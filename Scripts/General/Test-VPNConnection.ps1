@@ -98,16 +98,18 @@
                 [string[]]$sbNotMatchAdapterDescription
             )
 
-            $SendToPipeline = $true
-            ForEach ($sbNotMatchDesc in $sbNotMatchAdapterDescription) {
-                If ($sbInputObject.Description -imatch $sbNotMatchDesc) {
-                    $SendToPipeline = $false
-                    Break
+            process {
+                $SendToPipeline = $true
+                ForEach ($sbNotMatchDesc in $sbNotMatchAdapterDescription) {
+                    If ($sbInputObject.Description -imatch $sbNotMatchDesc) {
+                        $SendToPipeline = $false
+                        Break
+                    }
                 }
-            }
 
-            If ($SendToPipeline) {
-                Write-Output $sbInputObject
+                If ($SendToPipeline) {
+                    Write-Output $sbInputObject
+                }
             }
         }
     }
