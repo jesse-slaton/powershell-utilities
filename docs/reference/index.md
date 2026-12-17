@@ -28,7 +28,7 @@ One page per script and per exported module function, generated from the comment
 | [New-MtrWallpaper](scripts/General/New-MtrWallpaper.md) | General | Sets a random custom wallpaper on a Microsoft Teams Room (MTR) system by running New-MtrWallpaper once against the default LocalState folder, on this computer or on remote computers. |
 | [Restart-DLO](scripts/General/Restart-DLO.md) | General | Restarts the DLO (Desktop and Laptop Option) backup client and clears the current user's DLO settings. |
 | [Search-WindowsIndex](scripts/General/Search-WindowsIndex.md) | General | Defines the Search-WindowsIndex function, which finds files through the Windows Search index. |
-| [Test-VPNConnection](scripts/General/Test-VPNConnection.md) | General | Defines Test-VPNConnection. |
+| [Test-VPNConnection](scripts/General/Test-VPNConnection.md) | General | Defines Test-VPNConnection, a function that checks for an active VPN connection on this computer or on remote targets. |
 | [CheckDomainTrust](scripts/Network/CheckDomainTrust.md) | Network | Tests the computer's secure channel to its domain when domain controller SRV records resolve. |
 | [DisableNetBIOS](scripts/Network/DisableNetBIOS.md) | Network | Disables NetBIOS over TCP/IP on every IP-enabled network adapter of this computer or of remote computers. |
 | [EnableNTPClient](scripts/Network/EnableNTPClient.md) | Network | Points the Windows Time service at time.windows.com, sets a 15-minute poll interval, and sets the service to start automatically. |

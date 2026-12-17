@@ -35,7 +35,7 @@ Describe 'Test-VPNConnection' {
         $script:Configs = @()
         Mock Get-CimInstance { $script:Adapters } -ParameterFilter { $ClassName -eq 'Win32_NetworkAdapter' }
         Mock Get-CimInstance { $script:Configs } -ParameterFilter { $ClassName -eq 'Win32_NetworkAdapterConfiguration' }
-        Mock Write-Host { }
+        Mock Write-ColoredInformation { }
     }
 
     Context 'what it reads and returns' {
@@ -60,6 +60,13 @@ Describe 'Test-VPNConnection' {
             Mock Get-CimInstance { throw 'WMI provider failure' } -ParameterFilter { $ClassName -eq 'Win32_NetworkAdapter' }
             { Test-VPNConnection -ErrorAction Stop } | Should -Not -Throw
             Test-VPNConnection | Should -BeFalse
+        }
+
+        It 'returns false and writes the empty tables when the CIM query fails with -DisplayNetworkAdapterTable' {
+            # The begin block sets the table text the end block writes; without it strict mode stops the run.
+            Mock Get-CimInstance { throw 'WMI provider failure' } -ParameterFilter { $ClassName -eq 'Win32_NetworkAdapter' }
+            Test-VPNConnection -DisplayNetworkAdapterTable -ErrorAction Stop | Should -BeFalse
+            Should -Invoke Write-ColoredInformation -Times 3 -Exactly
         }
     }
 
@@ -228,30 +235,30 @@ Describe 'Test-VPNConnection' {
         It 'writes nothing to the host by default' {
             New-Adapter -Index 1 -Description 'Contoso VPN Adapter'
             $null = Test-VPNConnection
-            Should -Invoke Write-Host -Times 0 -Exactly
+            Should -Invoke Write-ColoredInformation -Times 0 -Exactly
         }
 
-        It 'writes the three adapter tables, in colour, when there is no match' {
+        It 'writes the three adapter tables, in color, when there is no match' {
             New-Adapter -Index 1 -Description 'Ethernet Adapter'
             $null = Test-VPNConnection -DisplayNetworkAdapterTable
-            Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -like 'All network adapters:*' -and $ForegroundColor -eq 'Magenta' }
-            Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -like 'Filtered to possible VPN network adapters: *' -and $ForegroundColor -eq 'Yellow' }
-            Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -like 'Filtered to possible VPN network adapters (IP Enabled):*' -and $ForegroundColor -eq 'Cyan' }
-            Should -Invoke Write-Host -Times 3 -Exactly
+            Should -Invoke Write-ColoredInformation -Times 1 -Exactly -ParameterFilter { $Message -like 'All network adapters:*' -and $ForegroundColor -eq 'Magenta' }
+            Should -Invoke Write-ColoredInformation -Times 1 -Exactly -ParameterFilter { $Message -like 'Filtered to possible VPN network adapters: *' -and $ForegroundColor -eq 'Yellow' }
+            Should -Invoke Write-ColoredInformation -Times 1 -Exactly -ParameterFilter { $Message -like 'Filtered to possible VPN network adapters (IP Enabled):*' -and $ForegroundColor -eq 'Cyan' }
+            Should -Invoke Write-ColoredInformation -Times 3 -Exactly
         }
 
         It 'renders the adapter table with its columns' {
             New-Adapter -Index 1 -Description 'Ethernet Adapter'
             $null = Test-VPNConnection -DisplayNetworkAdapterTable
             # The first column is stable across host widths; a narrow host truncates later ones.
-            Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -like 'All network adapters:*DNSDomain*' }
+            Should -Invoke Write-ColoredInformation -Times 1 -Exactly -ParameterFilter { $Message -like 'All network adapters:*DNSDomain*' }
         }
 
         It 'adds the criterion that matched when there is a match' {
             New-Adapter -Index 1 -Description 'Contoso VPN Adapter'
             $null = Test-VPNConnection -DisplayNetworkAdapterTable
-            Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter {
-                $Object -eq 'VPN Network Adapter matched on search criteria in parameter [-LikeAdapterDescription]' -and $ForegroundColor -eq 'White'
+            Should -Invoke Write-ColoredInformation -Times 1 -Exactly -ParameterFilter {
+                $Message -eq 'VPN Network Adapter matched on search criteria in parameter [-LikeAdapterDescription]' -and $ForegroundColor -eq 'White'
             }
         }
 
@@ -262,15 +269,15 @@ Describe 'Test-VPNConnection' {
         ) {
             New-Adapter -Index 1 -Description 'Ethernet Adapter' @Adapter
             $null = Test-VPNConnection -DisplayNetworkAdapterTable @Arguments
-            Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter {
-                $Object -eq "VPN Network Adapter matched on search criteria in parameter [-$Parameter]"
+            Should -Invoke Write-ColoredInformation -Times 1 -Exactly -ParameterFilter {
+                $Message -eq "VPN Network Adapter matched on search criteria in parameter [-$Parameter]"
             }
         }
 
         It 'checks the description before the DNS domain when both would match' {
             New-Adapter -Index 1 -Description 'Contoso VPN Adapter' -DnsDomain 'corp.contoso.com'
             $null = Test-VPNConnection -DisplayNetworkAdapterTable
-            Should -Invoke Write-Host -Times 0 -Exactly -ParameterFilter { $Object -like '*[[]-LikeAdapterDNSDomain]' }
+            Should -Invoke Write-ColoredInformation -Times 0 -Exactly -ParameterFilter { $Message -like '*[[]-LikeAdapterDNSDomain]' }
         }
     }
 }
@@ -281,7 +288,118 @@ Describe 'Test-VPNConnection.ps1' {
         $script:Top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
     }
 
-    It 'only defines Test-VPNConnection and runs nothing else' {
-        $script:Top | Should -BeNullOrEmpty
+    It 'only defines its functions, and runs nothing else' {
+        $script:Top.Count | Should -Be 0
+        & $script:ScriptPath | Should -BeNullOrEmpty
+    }
+
+    It 'leaves strict mode off in the scope that dot-sources it' {
+        # A child process, because this test file itself runs under strict mode.
+        $child = Join-Path -Path $TestDrive -ChildPath 'dotsource.ps1'
+        Set-Content -LiteralPath $child -Value @'
+param($Path)
+. $Path
+if ($neverSet) { 'set' } else { 'strict mode off' }
+'@
+        $output = & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File $child -Path $script:ScriptPath 2>&1
+        "$output" | Should -BeExactly 'strict mode off'
+    }
+}
+
+Describe 'Test-VPNConnection positions' {
+    BeforeEach {
+        $script:Adapters = @()
+        $script:Configs = @()
+        Mock Get-CimInstance { $script:Adapters } -ParameterFilter { $ClassName -eq 'Win32_NetworkAdapter' }
+        Mock Get-CimInstance { $script:Configs } -ParameterFilter { $ClassName -eq 'Win32_NetworkAdapterConfiguration' }
+    }
+
+    It 'keeps the five criteria at their old positions in every parameter set, and no target parameter has one' {
+        foreach ($set in (Get-Command -Name Test-VPNConnection).ParameterSets) {
+            $positional = @($set.Parameters | Where-Object { $_.Position -ge 0 } | Sort-Object -Property Position)
+            $positional.Name | Should -Be @('NotMatchAdapterDescription', 'LikeAdapterDescription', 'LikeAdapterDNSDomain', 'LikeAdapterDHCPServer', 'LikeAdapterDefaultGateway')
+        }
+    }
+
+    It 'still binds the exclusions and descriptions by position in a local run' {
+        # Called through a variable, which is how a positional call is written in a test here.
+        $command = 'Test-VPNConnection'
+        New-Adapter -Index 1 -Description 'VMware Virtual Ethernet Adapter for Contoso'
+        & $command '^Nothing$' '*contoso*' | Should -BeTrue
+        & $command '^VMware' '*contoso*' | Should -BeFalse
+    }
+}
+
+Describe 'Write-ColoredInformation' {
+    It 'writes a colored line to the information stream' {
+        $records = @(Write-ColoredInformation -Message 'All network adapters:' -ForegroundColor Magenta 6>&1)
+        $records.Count | Should -Be 1
+        $records[0].MessageData.Message | Should -BeExactly 'All network adapters:'
+        $records[0].MessageData.ForegroundColor | Should -Be ([System.ConsoleColor]::Magenta)
+    }
+
+    It 'keeps the console background color, as Write-Host does' {
+        # Left empty, the record is drawn on black.
+        $record = Write-ColoredInformation -Message 'x' -ForegroundColor Magenta 6>&1
+        $record.MessageData.BackgroundColor | Should -Be $Host.UI.RawUI.BackgroundColor
+    }
+
+    It 'writes nothing when the information preference is Ignore' {
+        # Ignore is the preference under test.
+        $records = @(& { $InformationPreference = 'Ignore'; Write-ColoredInformation -Message 'x' -ForegroundColor Green 6>&1 })
+        $records.Count | Should -Be 0
+    }
+
+    It 'shows the line on the console under the default information preference, as Write-Host does' {
+        # A child process, because only its console output shows what a user would see.
+        $child = Join-Path -Path $TestDrive -ChildPath 'colored.ps1'
+        Set-Content -LiteralPath $child -Value @'
+param($Definition)
+. ([scriptblock]::Create((Get-Content -LiteralPath $Definition -Raw)))
+Write-ColoredInformation -Message 'shown line' -ForegroundColor Green
+'@
+        $definition = Join-Path -Path $TestDrive -ChildPath 'definition.ps1'
+        Set-Content -LiteralPath $definition -Value "function Write-ColoredInformation {${function:Write-ColoredInformation}}"
+        $shell = (Get-Process -Id $PID).Path
+        (& $shell -NoProfile -File $child -Definition $definition) -join "`n" | Should -Match 'shown line'
+    }
+}
+
+Describe 'Test-VPNConnection with a target' {
+    BeforeAll {
+        Import-Module (Join-Path -Path (Get-RepoRoot) -ChildPath 'Modules/RemoteTarget/RemoteTarget.psd1') -Force
+    }
+
+    AfterAll {
+        Remove-Module -Name RemoteTarget -Force -ErrorAction SilentlyContinue # nothing to remove when the import failed
+    }
+
+    BeforeEach {
+        Mock Get-CimInstance { throw 'read here' }
+        Mock Write-ColoredInformation { }
+        Mock Invoke-ScriptOnTarget { 'remote result' }
+    }
+
+    It 'reads no adapters and writes no tables here' {
+        Test-VPNConnection -ComputerName 'PC01' -DisplayNetworkAdapterTable | Should -Be 'remote result'
+        Should -Invoke Get-CimInstance -Times 0 -Exactly
+        Should -Invoke Write-ColoredInformation -Times 0 -Exactly
+        Should -Invoke Invoke-ScriptOnTarget -Times 1 -Exactly
+    }
+
+    It 'sends the criteria given, by name or by position, and the table switch as a plain bool' {
+        $command = 'Test-VPNConnection'
+        $null = & $command 'a' 'b' 'c' 'd' 'e' -ComputerName 'PC01' -DisplayNetworkAdapterTable
+        Should -Invoke Invoke-ScriptOnTarget -Times 1 -Exactly -ParameterFilter {
+            $sent = $ArgumentList[0]
+            $sent.Count -eq 6 -and $sent.NotMatchAdapterDescription -eq 'a' -and $sent.LikeAdapterDescription -eq 'b' -and
+            $sent.LikeAdapterDNSDomain -eq 'c' -and $sent.LikeAdapterDHCPServer -eq 'd' -and $sent.LikeAdapterDefaultGateway -eq 'e' -and
+            $sent.DisplayNetworkAdapterTable -is [bool] -and $sent.DisplayNetworkAdapterTable
+        }
+    }
+
+    It 'sends no criterion that was not given, so the target uses its defaults' {
+        $null = Test-VPNConnection -HostName 'srv01'
+        Should -Invoke Invoke-ScriptOnTarget -Times 1 -Exactly -ParameterFilter { $ArgumentList[0].Count -eq 0 }
     }
 }
