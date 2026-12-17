@@ -160,6 +160,13 @@ function Get-ServiceStub { [pscustomobject]@{ StartType = 'Manual'; Status = 'St
         Should -Invoke Remove-PSSession -ModuleName RemoteTarget -Times 1 -Exactly
     }
 
+    It 'uses the PowerShell.7 endpoint when -SSHTransport is given as false' {
+        & $script:ScriptPath -ComputerName 'PC01' -SSHTransport:$false | Should -Be 'remote result'
+        Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 1 -Exactly -ParameterFilter {
+            "$ComputerName" -eq 'PC01' -and $ConfigurationName -eq 'PowerShell.7'
+        }
+    }
+
     It 'uses the endpoint given with -ConfigurationName' {
         & $script:ScriptPath -ComputerName 'PC01' -ConfigurationName 'JEA' | Should -Be 'remote result'
         Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 1 -Exactly -ParameterFilter { $ConfigurationName -eq 'JEA' }

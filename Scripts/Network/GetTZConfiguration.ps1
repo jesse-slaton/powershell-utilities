@@ -190,8 +190,9 @@ function Get-TimeZoneConfiguration {
 if ($PSCmdlet.ParameterSetName -eq 'Local') {
     Get-TimeZoneConfiguration
 } else {
-    if ($PSCmdlet.ParameterSetName -eq 'ComputerName' -and -not $PSBoundParameters.ContainsKey('ConfigurationName')) {
+    if ($PSBoundParameters.ContainsKey('ComputerName') -and -not $SSHTransport -and -not $PSBoundParameters.ContainsKey('ConfigurationName')) {
         # This script requires PowerShell 7, and the default WinRM endpoint is Windows PowerShell 5.1.
+        # The switch value is checked, not the parameter set: -SSHTransport:$false still means WinRM.
         $PSBoundParameters['ConfigurationName'] = 'PowerShell.7'
     }
     # The target receives the functions as text, so it needs nothing that exists only here.
