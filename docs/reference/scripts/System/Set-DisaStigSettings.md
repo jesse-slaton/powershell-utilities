@@ -34,13 +34,18 @@ Path of the JSON report that Invoke-PowerStigAudit.ps1 wrote on this computer.
 
 ### -RuleId
 
-One or more STIG rule IDs to set, such as V-253291. Sub-rule IDs such as V-253260.a are refused; give the rule ID and all of its sub-rules are included.
+One or more STIG rule IDs to set, such as V-253291. Sub-rule IDs such as V-253260.a are refused; give the rule ID and all of its sub-rules are included. Accepts pipeline input by value and by property name (Id or RuleId), so rows of an Invoke-PowerStigAudit.ps1 report can be piped in. Piped IDs are collected first, a duplicate is counted once, and the check, the single confirmation, the compile and the result cover all of them together. Without pipeline input a rule ID given twice is refused. If something is piped but no rule ID arrives (an empty pipeline), or any ID is blank or null, the script stops with an error and selects nothing; it never falls back to other rules. An object with neither property is refused when its text is not a rule ID. Do not combine piped IDs with -RuleId.
 
 - Type: `string[]`
 - Mandatory: Yes
 - Position: 1
 - Default value: None
-- Pipeline input: No
+- Pipeline input: ByValue, ByPropertyName
+- Aliases: `Id`
+
+## Inputs
+
+System.String Rule IDs, or objects with an Id or RuleId property such as the Results rows of an Invoke-PowerStigAudit.ps1 report.
 
 ## Examples
 
@@ -60,6 +65,16 @@ $plan.Changes | Format-Table
 ```
 
 Compiles the reduced configuration after one confirmation and lists the settings it holds.
+
+### Example 3
+
+```powershell
+$report = Get-Content -LiteralPath C:\Temp\stig-audit.json -Raw | ConvertFrom-Json
+$report.Results | Where-Object { $_.Id -in 'V-253291', 'V-253260' } |
+    .\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -WhatIf
+```
+
+Pipes two report rows in. Both rules are checked and listed together, with one confirmation.
 
 ## Notes
 
