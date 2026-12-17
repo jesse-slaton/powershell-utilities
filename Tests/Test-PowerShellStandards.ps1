@@ -1414,7 +1414,7 @@ function Get-HeaderViolation {
     # need only 5.1, because the manifest sets the edition and PowerShell 7 tests import it.
     $desktopOnlyScripts = @('Scripts/System/Invoke-PowerStigAudit.ps1', 'Scripts/System/Set-DisaStigSettings.ps1')
     $windowsPowerShell51Helpers = @('Tests/TestHelpers.psm1')
-    $windowsPowerShell51Modules = @('Modules/DisaStig/')
+    $windowsPowerShell51Modules = @('Modules/DisaStig/', 'Modules/RemoteTarget/')
 
     foreach ($relative in Get-TrackedPowerShellFile -RepositoryRoot $RepositoryRoot) {
         $normalized = $relative -replace '\\', '/'

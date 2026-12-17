@@ -4,7 +4,7 @@ This file is the coding standard for every PowerShell file in this repository (`
 `.psd1`). It applies to new and changed code. Untouched legacy files are tracked in a baseline
 (rule 14) and are brought into line when a PR edits them.
 
-Contents: [Scope](#scope) | [Related standards](#related-standards) | [1 File names](#1-file-names) | [2 Indentation](#2-indentation) | [3 Output streams](#3-output-streams) | [4 Legacy APIs](#4-legacy-apis) | [5 Module management](#5-module-management) | [6 Aliases](#6-aliases-and-positional-parameters) | [7 Errors](#7-errors) | [8 Header](#8-header) | [9 Strict mode](#9-strict-mode) | [10 Braces and whitespace](#10-braces-and-whitespace) | [11 Casing](#11-casing) | [12 Encoding](#12-encoding-and-line-endings) | [13 switch vs if](#13-branching-switch-vs-if) | [Output folders](#output-folders) | [14 Enforcement](#14-enforcement)
+Contents: [Scope](#scope) | [Related standards](#related-standards) | [1 File names](#1-file-names) | [2 Indentation](#2-indentation) | [3 Output streams](#3-output-streams) | [4 Legacy APIs](#4-legacy-apis) | [5 Module management](#5-module-management) | [6 Aliases](#6-aliases-and-positional-parameters) | [7 Errors](#7-errors) | [8 Header](#8-header) | [9 Strict mode](#9-strict-mode) | [10 Braces and whitespace](#10-braces-and-whitespace) | [11 Casing](#11-casing) | [12 Encoding](#12-encoding-and-line-endings) | [13 switch vs if](#13-branching-switch-vs-if) | [Output folders](#output-folders) | [Remote targets](#remote-targets) | [14 Enforcement](#14-enforcement)
 
 ## Scope
 
@@ -297,7 +297,9 @@ load the shared test helpers. The .ps1 files of the `Modules/DisaStig` module, w
 PowerSTIG helpers those scripts use (#257), start with `#Requires -Version 5.1` with no edition
 line: its manifest declares `PowerShellVersion = '5.1'` and
 `CompatiblePSEditions = @('Desktop')`, and an edition line would stop the PowerShell 7 tests from
-importing it. No other file has an exception.
+importing it. The .ps1 files of `Modules/RemoteTarget` (#304) start with `#Requires -Version 5.1`
+with no edition line for the same reason: its manifest declares both editions. No other file has an
+exception.
 
 ```powershell
 #Requires -Version 7.0
@@ -521,6 +523,60 @@ mocked (parameter, machine variable, user TEMP and SYSTEM TEMP), and
 the non-elevated failure. `Find-WMIPigs.ps1`, `GPOAudit.ps1`, `Invoke-HardeningKittyAudit.ps1`,
 `Get-AllWorkstationsOUs.ps1` and `Initialize-LogSession` resolve their default folder this way, and each
 has tests for the parameter, machine variable and temp cases.
+
+## Remote targets
+
+Rule: a script that can act on another computer takes the target parameters of `Invoke-Command`,
+with the same names and parameter sets, and runs its work through `Invoke-ScriptOnTarget` from
+`Modules/RemoteTarget` (#304):
+
+| Set | Parameters | Behavior |
+| --- | --- | --- |
+| Local (default) | none | Runs in this process; the output is unchanged. |
+| WinRM | `-ComputerName <string[]>`, `-Credential`, `-Port`, `-UseSSL`, `-ConfigurationName` | Opens one session per name, runs, and removes the sessions. |
+| SSH | `-HostName <string[]>`, or `-ComputerName` with `-SSHTransport`; `-UserName`, `-KeyFilePath`, `-Port`, `-Subsystem` | The same over SSH. |
+| Existing sessions | `-Session <PSSession[]>` | Runs in the caller's sessions and never closes them. |
+
+- `-ThrottleLimit` belongs to every remote set. Remote results carry `PSComputerName`.
+- An older target parameter name such as `-Computer` or `-Server` becomes an `[Alias()]` on
+  `-ComputerName`.
+- SSH remoting needs PowerShell 7 on both ends. On Windows PowerShell 5.1, which has WinRM only,
+  the SSH set throws an error that names PowerShell 7; it never falls back to WinRM. A script that
+  runs only on 5.1 offers only the local, WinRM and session sets.
+- The script block runs on the target: it cannot call functions defined in the script or modules
+  that exist only on this computer, and it takes its inputs from `-ArgumentList`, not `$using:`
+  variables, which fail on the local path.
+
+```powershell
+[CmdletBinding(DefaultParameterSetName = 'Local')]
+param(
+    [Parameter(Mandatory, ParameterSetName = 'ComputerName')]
+    [Parameter(Mandatory, ParameterSetName = 'SSHComputerName')]
+    [Alias('Computer', 'Server')]
+    [string[]]$ComputerName,
+
+    # ... the other target parameters, in the parameter sets of Invoke-ScriptOnTarget ...
+
+    [string]$Name = 'WinRM'
+)
+
+Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/RemoteTarget/RemoteTarget.psd1') -ErrorAction Stop
+$probe = { param($ServiceName) Get-Service -Name $ServiceName }
+Invoke-ScriptOnTarget -ScriptBlock $probe -ArgumentList $Name -BoundParameters $PSBoundParameters
+```
+
+`-BoundParameters` keeps only the target parameters from the script's `$PSBoundParameters`, so the
+script does not repeat the list of names.
+
+Why: one set of names that matches the native cmdlets, so a user who knows `Invoke-Command` knows
+every script. Sessions are opened and removed in one place, so a failing target or script block
+cannot leave a session open, and a caller's own sessions are never closed for it. SSH reaches
+computers that WinRM cannot, such as Linux hosts and computers outside the domain.
+
+How it is checked: `Tests/Unit/RemoteTarget.Tests.ps1` covers each set with the session cmdlets
+mocked: the local path opens nothing, the sessions the helper opens are removed even when the
+script block throws, caller sessions are not removed, `-ThrottleLimit` is forwarded, and SSH is
+refused on Windows PowerShell 5.1.
 
 ## 14. Enforcement
 

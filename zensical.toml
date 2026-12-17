@@ -129,6 +129,10 @@ nav = [
         { "Repair-PathEntry" = "reference/modules/PathRepair/Repair-PathEntry.md" },
         { "Restore-PathFromBackup" = "reference/modules/PathRepair/Restore-PathFromBackup.md" },
       ] },
+      { "RemoteTarget" = [
+        { "Overview" = "reference/modules/RemoteTarget/index.md" },
+        { "Invoke-ScriptOnTarget" = "reference/modules/RemoteTarget/Invoke-ScriptOnTarget.md" },
+      ] },
       { "SearchableLog" = [
         { "Overview" = "reference/modules/SearchableLog/index.md" },
         { "Close-LogSession" = "reference/modules/SearchableLog/Close-LogSession.md" },

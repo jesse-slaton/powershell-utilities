@@ -72,6 +72,7 @@
                 './Tests/Unit/PSWindowsUpdateModule-Package.Tests.ps1'
                 './Tests/Unit/PathRepair.Tests.ps1'
                 './Tests/Unit/Read-XmlFile.Tests.ps1'
+                './Tests/Unit/RemoteTarget.Tests.ps1'
                 './Tests/Unit/RemoveTableauDesktop.Tests.ps1'
                 './Tests/Unit/RemoveWSUSSettings.Tests.ps1'
                 './Tests/Unit/Reset-AclInheritance.Tests.ps1'

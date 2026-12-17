@@ -44,6 +44,7 @@ or copy its folder into a folder on `$env:PSModulePath` and run `Import-Module M
 | `MsiTools` | Color an MSI log on the console and read the properties of an MSI file. | `Format-MsiLog`, `Get-MsiFileInfo` |
 | `OfficeC2R` | Query Office Click-to-Run (update channel, version, bitness) and switch its update channel. | `Get-OfficeC2RChannel`, `Get-OfficeC2RVersion`, `Get-OfficeC2RBitness`, `Get-Bitness`, `Set-OfficeC2RChannel` |
 | `PathRepair` | Find and repair malformed PATH entries, and restore the User PATH from its backup. | `Get-MalformedPathEntry`, `Repair-PathEntry`, `Restore-PathFromBackup` |
+| `RemoteTarget` | Run a script block locally, or on remote computers over WinRM (`-ComputerName`) or SSH (`-HostName`), with the target parameters of `Invoke-Command`. Loads on Windows PowerShell 5.1 and PowerShell 7. | `Invoke-ScriptOnTarget` |
 | `SearchableLog` | A synchronous single-file logger: plain ASCII, one line per entry, plus a console status mark. | `Initialize-LogSession`, `Write-Log`, `Close-LogSession`, `Format-LogText`, `Format-StatusMark` |
 | `SecurityPosture` | BitLocker volume status with its Active Directory recovery backup, and Device Guard properties and status. | `Get-BitLockerVolumeStatus`, `Get-DeviceGuardSecurityProperty`, `Get-DeviceGuardStatus` |
 | `StorageHealth` | Disk, SMART, SSD and Volume Shadow Copy checks for the local computer. | `Get-DriveHealth`, `Get-SmartAttribute`, `Test-SSD`, `Test-ShadowCopy`, `Get-LastShadowCopyDate`, `Get-ShadowStorageMaxSize`, `Enable-SystemDriveRestore` |
@@ -256,9 +257,11 @@ Manifest rules:
 | `CompatiblePSEditions` | `@('Core')` |
 | `RequiredModules` | Declared, `@()` when there are none |
 
-Exception: `DisaStig` declares `PowerShellVersion = '5.1'` and `CompatiblePSEditions = @('Desktop')`,
-because the PowerSTIG audit it serves runs only on Windows PowerShell 5.1. `Tests/Modules.Tests.ps1`
-lists it by name; every other module follows the table.
+Exceptions: `DisaStig` declares `PowerShellVersion = '5.1'` and `CompatiblePSEditions = @('Desktop')`,
+because the PowerSTIG audit it serves runs only on Windows PowerShell 5.1. `RemoteTarget` declares
+`PowerShellVersion = '5.1'` and `CompatiblePSEditions = @('Desktop', 'Core')`, because scripts on
+both editions use it for their remote target parameters (STANDARDS.md, "Remote targets").
+`Tests/Modules.Tests.ps1` lists both by name; every other module follows the table.
 
 Module behavior tests live in `Tests/Unit/` with the script tests rather than inside the module
 folder: CI runs the test files listed in `Tests/shards.psd1` on PowerShell 7, the shared harness

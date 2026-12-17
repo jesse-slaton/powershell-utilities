@@ -66,6 +66,7 @@ One page per script and per exported module function, generated from the comment
 | [MsiTools](modules/MsiTools/index.md) | Windows Installer helpers: color an MSI log on the console and read the properties of an MSI file. |
 | [OfficeC2R](modules/OfficeC2R/index.md) | Office Click-to-Run queries and channel switching: the update channel, the installed version and bitness, the bitness of the PowerShell process, and switching the update channel. |
 | [PathRepair](modules/PathRepair/index.md) | PATH environment variable helpers: report and repair malformed PATH entries, and restore the User PATH from its BADPATH backup. |
+| [RemoteTarget](modules/RemoteTarget/index.md) | Runs a script block on the local computer, or on remote computers over WinRM or SSH, with the target parameters of Invoke-Command, so every script offers the same -ComputerName, -HostName and -Session parameters. |
 | [SearchableLog](modules/SearchableLog/index.md) | Synchronous single-file logger that writes plain-ASCII, one-line-per-entry logs, with a console status-mark helper. |
 | [SecurityPosture](modules/SecurityPosture/index.md) | Security posture checks: BitLocker volume status with its Active Directory recovery backup, and Device Guard security properties and status. |
 | [StorageHealth](modules/StorageHealth/index.md) | Disk, SMART, SSD and Volume Shadow Copy checks for the local computer. |

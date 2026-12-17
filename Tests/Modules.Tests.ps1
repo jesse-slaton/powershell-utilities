@@ -50,10 +50,11 @@ Describe 'Module <Name>' -ForEach $script:moduleCases {
     }
 
     It 'follows the manifest rules' {
-        # The one exception (README.md, "Manifest rules"): DisaStig serves the PowerSTIG audit,
-        # which runs only on Windows PowerShell 5.1 Desktop.
-        $host51 = @{ DisaStig = $true }
-        $version, $edition = if ($host51.ContainsKey($Name)) { '5.1', 'Desktop' } else { '7.0', 'Core' }
+        # The exceptions (README.md, "Manifest rules"): DisaStig serves the PowerSTIG audit,
+        # which runs only on Windows PowerShell 5.1 Desktop, and RemoteTarget loads on both
+        # editions so Windows PowerShell 5.1 scripts can offer the remote target parameters.
+        $exceptions = @{ DisaStig = @('5.1', 'Desktop'); RemoteTarget = @('5.1', 'Core, Desktop') }
+        $version, $edition = if ($exceptions.ContainsKey($Name)) { $exceptions[$Name] } else { '7.0', 'Core' }
         $data.RootModule | Should -Be "$Name.psm1"
         $data.PowerShellVersion | Should -Be $version
         (@($data.CompatiblePSEditions | Sort-Object) -join ', ') | Should -Be $edition
