@@ -396,10 +396,7 @@
     }
     'Scripts/Network/CheckDomainTrust.ps1' = @{
         'FileName' = 1
-        'LocalCasing' = 7
         'MissingRequires' = 1
-        'MissingStrictMode' = 1
-        'SilentPreference' = 1
     }
     'Scripts/Network/DisableNetBIOS.ps1' = @{
         'FileName' = 1
@@ -549,11 +546,6 @@
         'LocalCasing' = 1
         'MissingStrictMode' = 1
         'PositionalArgument' = 10
-        'SilentPreference' = 2
-    }
-    'Tests/Unit/CheckDomainTrust.Tests.ps1' = @{
-        'LocalCasing' = 10
-        'MissingStrictMode' = 1
         'SilentPreference' = 2
     }
     'Tests/Unit/ChromeProfile.Tests.ps1' = @{

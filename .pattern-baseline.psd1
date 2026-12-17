@@ -59,9 +59,6 @@
         'literal-path' = 1
         'silentlycontinue-comment' = 1
     }
-    'Scripts/Network/CheckDomainTrust.ps1' = @{
-        'silentlycontinue-comment' = 1
-    }
     'Scripts/Network/GetLocation.ps1' = @{
         'web-timeout' = 2
     }
@@ -93,9 +90,6 @@
         'silentlycontinue-comment' = 3
     }
     'Tests/TestHelpers.Tests.ps1' = @{
-        'silentlycontinue-comment' = 2
-    }
-    'Tests/Unit/CheckDomainTrust.Tests.ps1' = @{
         'silentlycontinue-comment' = 2
     }
     'Tests/Unit/ChromeProfile.Tests.ps1' = @{

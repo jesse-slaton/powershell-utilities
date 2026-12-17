@@ -679,4 +679,41 @@ function Get-RejectedTextCharacter {
 # Vendored emoji ranges, loaded once per session (#193).
 $script:EmojiData = Import-PowerShellDataFile -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath 'EmojiData.psd1')
 
-Export-ModuleMember -Function New-SupportPathEnvironmentMock, Get-RepoRoot, Get-TrackedScript, Resolve-ScriptUnderTest, Get-ScriptFunctionDefinition, Register-CommandStub, Remove-CommandStub, Get-PowerShellEncodingProblem, Get-Utf16ByteOrderMark, Get-RejectedCharacterName, Get-TextFileContent, Get-EmojiExcludePattern, Test-ExcludedPath, Get-RejectedTextCharacter
+function Invoke-InCleanRunspace {
+    <#
+    .SYNOPSIS
+        Runs script text in a new runspace, as a remote target does, and returns its output.
+
+    .DESCRIPTION
+        The runspace shares no functions, variables or modules with the test, so a script block
+        that depends on something defined only on the calling computer fails. Any error the code
+        writes is thrown.
+
+    .PARAMETER Stub
+        Code that defines stand-ins for the platform commands. It runs first.
+
+    .PARAMETER Script
+        The script text to run.
+
+    .PARAMETER ArgumentList
+        The arguments for the script text.
+    #>
+    [CmdletBinding()]
+    param(
+        [string]$Stub = '',
+        [Parameter(Mandatory = $true)][string]$Script,
+        [object[]]$ArgumentList = @()
+    )
+    $shell = [powershell]::Create()
+    try {
+        $null = $shell.AddScript($Stub).AddStatement().AddScript($Script)
+        foreach ($argument in $ArgumentList) { $null = $shell.AddArgument($argument) }
+        $output = @($shell.Invoke())
+        if ($shell.Streams.Error.Count -gt 0) { throw $shell.Streams.Error[0] }
+        $output
+    } finally {
+        $shell.Dispose()
+    }
+}
+
+Export-ModuleMember -Function Invoke-InCleanRunspace, New-SupportPathEnvironmentMock, Get-RepoRoot, Get-TrackedScript, Resolve-ScriptUnderTest, Get-ScriptFunctionDefinition, Register-CommandStub, Remove-CommandStub, Get-PowerShellEncodingProblem, Get-Utf16ByteOrderMark, Get-RejectedCharacterName, Get-TextFileContent, Get-EmojiExcludePattern, Test-ExcludedPath, Get-RejectedTextCharacter

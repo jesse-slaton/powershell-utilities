@@ -19,10 +19,55 @@
 
     Never repairs the channel (no /sc_reset). Changes nothing.
 
+    With no target parameter it runs on this computer. With -ComputerName, -HostName or
+    -Session it runs the same functions on each target through Invoke-ScriptOnTarget
+    (Modules/RemoteTarget) and writes one result per
+    target, with PSComputerName set to the target. A target that cannot be
+    reached writes an error and the others still run.
+    With several targets, an error that would stop a local run is written as an error for
+    that target. With one target it stops the run.
+
 .PARAMETER DomainName
     DNS name of the domain to check, such as corp.contoso.com. Defaults to the domain the
-    computer is joined to; without -DomainName the script stops with an error when the
-    computer is not joined to a domain.
+    checked computer is joined to, so each remote target uses its own; without -DomainName
+    a computer that is not joined to a domain gives an error.
+
+.PARAMETER ComputerName
+    The computers to check over WinRM, or over SSH with -SSHTransport.
+
+.PARAMETER Credential
+    The account for the WinRM connection. Defaults to the current user.
+
+.PARAMETER Port
+    The port for the WinRM or SSH connection. Defaults to the transport's default port.
+
+.PARAMETER UseSSL
+    Connects over WinRM with HTTPS.
+
+.PARAMETER ConfigurationName
+    The WinRM session configuration (endpoint) on the target. Defaults to the WinRM
+    default, which is Windows PowerShell 5.1.
+
+.PARAMETER HostName
+    The computers to check over SSH. Each may be written user@host.
+
+.PARAMETER SSHTransport
+    With -ComputerName, connects over SSH instead of WinRM.
+
+.PARAMETER UserName
+    The account for the SSH connection. Defaults to the current user.
+
+.PARAMETER KeyFilePath
+    The private key file for the SSH connection.
+
+.PARAMETER Subsystem
+    The SSH subsystem that hosts PowerShell on the target. Defaults to powershell.
+
+.PARAMETER Session
+    Sessions you opened with New-PSSession. They are used as they are and left open.
+
+.PARAMETER ThrottleLimit
+    The most targets to connect to and run on at once. Defaults to 32.
 
 .EXAMPLE
     .\CheckDomainTrust.ps1
@@ -35,19 +80,92 @@
     Outputs True when the secure channel is healthy, False when it is broken, or the
     resolution message when no domain controller is found.
 
+.EXAMPLE
+    .\CheckDomainTrust.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential)
+
+    Checks PC01 and PC02 over WinRM.
+
+.EXAMPLE
+    .\CheckDomainTrust.ps1 -HostName admin@server01 -KeyFilePath ~/.ssh/id_ed25519
+
+    Checks server01 over SSH. Needs PowerShell 7 here and on server01.
+
 .NOTES
     Requires a domain-joined computer, DNS access to the domain and administrator rights
     (nltest /sc_verify needs them). Uses nltest.exe instead of Test-ComputerSecureChannel,
     which PowerShell 7 does not have, so it runs on Windows PowerShell 5.1 and PowerShell 7.
     Resolve-DnsName needs the DnsClient module (Windows 8 / Server 2012 or later).
+
+    Remote targets need Windows PowerShell 5.1 or PowerShell 7 here, with the repository's
+    Modules folder next to Scripts. Over WinRM, each target needs PowerShell remoting
+    enabled (Enable-PSRemoting); the default endpoint (Windows PowerShell 5.1) is enough.
+    Use an account that is an administrator on the target, because nltest /sc_verify needs
+    it. SSH needs PowerShell 7 on both ends, with the powershell SSH subsystem configured
+    on the target.
 .LINK
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Network/CheckDomainTrust/
 #>
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName = 'Local')]
 param (
     [ValidatePattern('^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$')]
-    [string]$DomainName
+    [string]$DomainName,
+
+    [Parameter(Mandatory, ParameterSetName = 'ComputerName')]
+    [Parameter(Mandatory, ParameterSetName = 'SSHComputerName')]
+    [ValidateNotNullOrEmpty()]
+    [string[]]$ComputerName,
+
+    [Parameter(ParameterSetName = 'ComputerName')]
+    [pscredential]$Credential,
+
+    [Parameter(ParameterSetName = 'ComputerName')]
+    [Parameter(ParameterSetName = 'SSHComputerName')]
+    [Parameter(ParameterSetName = 'HostName')]
+    [ValidateRange(1, 65535)]
+    [int]$Port,
+
+    [Parameter(ParameterSetName = 'ComputerName')]
+    [switch]$UseSSL,
+
+    [Parameter(ParameterSetName = 'ComputerName')]
+    [ValidateNotNullOrEmpty()]
+    [string]$ConfigurationName,
+
+    [Parameter(Mandatory, ParameterSetName = 'HostName')]
+    [ValidateNotNullOrEmpty()]
+    [string[]]$HostName,
+
+    [Parameter(Mandatory, ParameterSetName = 'SSHComputerName')]
+    [switch]$SSHTransport,
+
+    [Parameter(ParameterSetName = 'SSHComputerName')]
+    [Parameter(ParameterSetName = 'HostName')]
+    [ValidateNotNullOrEmpty()]
+    [string]$UserName,
+
+    [Parameter(ParameterSetName = 'SSHComputerName')]
+    [Parameter(ParameterSetName = 'HostName')]
+    [ValidateNotNullOrEmpty()]
+    [string]$KeyFilePath,
+
+    [Parameter(ParameterSetName = 'SSHComputerName')]
+    [Parameter(ParameterSetName = 'HostName')]
+    [ValidateNotNullOrEmpty()]
+    [string]$Subsystem,
+
+    [Parameter(Mandatory, ParameterSetName = 'Session')]
+    [ValidateNotNullOrEmpty()]
+    [System.Management.Automation.Runspaces.PSSession[]]$Session,
+
+    [Parameter(ParameterSetName = 'ComputerName')]
+    [Parameter(ParameterSetName = 'SSHComputerName')]
+    [Parameter(ParameterSetName = 'HostName')]
+    [Parameter(ParameterSetName = 'Session')]
+    [ValidateRange(1, 2147483647)]
+    [int]$ThrottleLimit
 )
+
+Set-StrictMode -Version 3.0
 
 function Get-TargetDomainName {
     <#
@@ -63,14 +181,14 @@ function Get-TargetDomainName {
         [string]$DomainName
     )
     if ($DomainName) { return $DomainName }
-    $System = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop
-    if (-not $System.PartOfDomain) {
-        throw "This computer is not joined to a domain (workgroup '$($System.Domain)'). Use -DomainName to name the domain to check."
+    $system = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop
+    if (-not $system.PartOfDomain) {
+        throw "This computer is not joined to a domain (workgroup '$($system.Domain)'). Use -DomainName to name the domain to check."
     }
-    if ("$($System.Domain)" -notmatch '^[A-Za-z0-9][A-Za-z0-9.-]*$') {
-        throw "The joined domain '$($System.Domain)' is not a DNS domain name. Use -DomainName to name the domain to check."
+    if ("$($system.Domain)" -notmatch '^[A-Za-z0-9][A-Za-z0-9.-]*$') {
+        throw "The joined domain '$($system.Domain)' is not a DNS domain name. Use -DomainName to name the domain to check."
     }
-    $System.Domain
+    $system.Domain
 }
 
 function Invoke-NltestScVerify {
@@ -86,10 +204,10 @@ function Invoke-NltestScVerify {
         [Parameter(Mandatory)]
         [string]$DomainName
     )
-    $Output = & nltest.exe "/sc_verify:$DomainName" 2>&1
+    $nltestOutput = & nltest.exe "/sc_verify:$DomainName" 2>&1
     [pscustomobject]@{
         ExitCode = $LASTEXITCODE
-        Output   = @($Output | ForEach-Object { "$_" })
+        Output   = @($nltestOutput | ForEach-Object { "$_" })
     }
 }
 
@@ -122,22 +240,22 @@ function ConvertFrom-NltestScVerify {
     )
     # ERROR_NO_LOGON_SERVERS, ERROR_NO_TRUST_LSA_SECRET, ERROR_NO_TRUST_SAM_ACCOUNT,
     # ERROR_TRUSTED_DOMAIN_FAILURE, ERROR_TRUSTED_RELATIONSHIP_FAILURE.
-    $BrokenTrust = 1311, 1786, 1787, 1788, 1789
-    $Text = $Output -join [Environment]::NewLine
-    $Statuses = @([regex]::Matches($Text, '(?<code>\d+)\s+0x[0-9A-Fa-f]+\s+[A-Za-z][A-Za-z0-9_]*') |
+    $brokenTrust = 1311, 1786, 1787, 1788, 1789
+    $text = $Output -join [Environment]::NewLine
+    $statuses = @([regex]::Matches($text, '(?<code>\d+)\s+0x[0-9A-Fa-f]+\s+[A-Za-z][A-Za-z0-9_]*') |
             ForEach-Object { [int64]$_.Groups['code'].Value })
 
-    if ($Statuses.Count -eq 0) {
-        throw "nltest /sc_verify printed no status (exit code $ExitCode): $Text"
+    if ($statuses.Count -eq 0) {
+        throw "nltest /sc_verify printed no status (exit code $ExitCode): $text"
     }
     # Exit code 0 means nltest asked the domain controller; any nonzero status is a bad channel.
     if ($ExitCode -eq 0) {
-        return -not ($Statuses | Where-Object { $_ -ne 0 })
+        return -not ($statuses | Where-Object { $_ -ne 0 })
     }
-    if ($Statuses | Where-Object { $BrokenTrust -contains $_ }) {
+    if ($statuses | Where-Object { $brokenTrust -contains $_ }) {
         return $false
     }
-    throw "nltest /sc_verify could not check the secure channel (exit code $ExitCode): $Text"
+    throw "nltest /sc_verify could not check the secure channel (exit code $ExitCode): $text"
 }
 
 function Test-DomainSecureChannel {
@@ -154,13 +272,31 @@ function Test-DomainSecureChannel {
         [Parameter(Mandatory)]
         [string]$DomainName
     )
-    $Records = @(Resolve-DnsName -Name "_ldap._tcp.dc._msdcs.$DomainName" -Type SRV -ErrorAction SilentlyContinue |
+    # -ErrorAction SilentlyContinue: a name that does not resolve is an answer, reported below.
+    $records = @(Resolve-DnsName -Name "_ldap._tcp.dc._msdcs.$DomainName" -Type SRV -ErrorAction SilentlyContinue |
             Where-Object { $_.Type -eq 'SRV' })
-    if ($Records.Count -eq 0) {
+    if ($records.Count -eq 0) {
         return 'Unable to resolve domain controller addresses.'
     }
-    $Result = Invoke-NltestScVerify -DomainName $DomainName
-    ConvertFrom-NltestScVerify -ExitCode $Result.ExitCode -Output $Result.Output
+    $result = Invoke-NltestScVerify -DomainName $DomainName
+    ConvertFrom-NltestScVerify -ExitCode $result.ExitCode -Output $result.Output
 }
 
-Test-DomainSecureChannel -DomainName (Get-TargetDomainName -DomainName $DomainName)
+if ($PSCmdlet.ParameterSetName -eq 'Local') {
+    Test-DomainSecureChannel -DomainName (Get-TargetDomainName -DomainName $DomainName)
+} else {
+    # The target receives the functions as text, so it needs nothing that exists only here.
+    $probe = [scriptblock]::Create(@"
+param([string]`$DomainName)
+Set-StrictMode -Version 3.0
+function Get-TargetDomainName {${function:Get-TargetDomainName}}
+function Invoke-NltestScVerify {${function:Invoke-NltestScVerify}}
+function ConvertFrom-NltestScVerify {${function:ConvertFrom-NltestScVerify}}
+function Test-DomainSecureChannel {${function:Test-DomainSecureChannel}}
+Test-DomainSecureChannel -DomainName (Get-TargetDomainName -DomainName `$DomainName)
+"@)
+    Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/RemoteTarget/RemoteTarget.psd1') -ErrorAction Stop
+    # A module does not see this script's error preference, so it is passed on: an
+    # unreachable target then stops the run only when the caller asked for that.
+    Invoke-ScriptOnTarget -ScriptBlock $probe -ArgumentList $DomainName -BoundParameters $PSBoundParameters -ErrorAction $ErrorActionPreference
+}

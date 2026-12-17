@@ -560,10 +560,33 @@ param(
     [string]$Name = 'WinRM'
 )
 
-Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/RemoteTarget/RemoteTarget.psd1') -ErrorAction Stop
-$probe = { param($ServiceName) Get-Service -Name $ServiceName }
-Invoke-ScriptOnTarget -ScriptBlock $probe -ArgumentList $Name -BoundParameters $PSBoundParameters
+function Get-ServiceState {
+    param([string]$Name)
+    (Get-Service -Name $Name).Status
+}
+
+if ($PSCmdlet.ParameterSetName -eq 'Local') {
+    Get-ServiceState -Name $Name
+} else {
+    $probe = [scriptblock]::Create(@"
+param(`$Name)
+function Get-ServiceState {${function:Get-ServiceState}}
+Get-ServiceState -Name `$Name
+"@)
+    Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/RemoteTarget/RemoteTarget.psd1') -ErrorAction Stop
+    Invoke-ScriptOnTarget -ScriptBlock $probe -ArgumentList $Name -BoundParameters $PSBoundParameters -ErrorAction $ErrorActionPreference
+}
 ```
+
+- The local path does not import the module, so a script copied on its own still works locally.
+- The text sent to the target is built from the script's own functions, so there is one copy of the
+  logic. Only function definitions go into that text; a user's value always goes through
+  `-ArgumentList`.
+- A module does not see the calling script's `$ErrorActionPreference`, so the script passes it as
+  `-ErrorAction`.
+- A script that needs PowerShell 7 sets `-ConfigurationName` to `PowerShell.7` for WinRM targets when
+  the user gave no endpoint, because the WinRM default is Windows PowerShell 5.1. See
+  `Scripts/Network/GetTZConfiguration.ps1`.
 
 `-BoundParameters` keeps only the target parameters from the script's `$PSBoundParameters`, so the
 script does not repeat the list of names.
