@@ -367,8 +367,8 @@ Describe 'DSQuery Shortcut.ps1 in a local run' {
         $env:ProgramData = Join-Path -Path $TestDrive -ChildPath 'data'
         $script:NewFiles = "$env:PUBLIC\Desktop\Manage Distribution Lists.lnk", "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Manage Distribution Lists.lnk"
         foreach ($file in $script:NewFiles) {
-            [IO.File]::Delete($file)
             $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($file))
+            [IO.File]::Delete($file)
         }
         Mock Remove-Item { }
         $shell = [pscustomobject]@{}
