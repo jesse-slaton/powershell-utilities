@@ -649,6 +649,35 @@ function Get-FollowingStatement {
     return $null
 }
 
+function Test-WorkFollows {
+    <#
+    .SYNOPSIS
+        True when any statement that runs after this one, in the same function or script, does work.
+    .DESCRIPTION
+        Walks outward like Get-FollowingStatement but looks at every later statement, so a harmless
+        assignment does not hide a command after it. A return or exit ends the walk.
+    #>
+    param($Statement)
+
+    $node = $Statement
+    while ($node.Parent) {
+        $parent = $node.Parent
+        if ($parent -is [System.Management.Automation.Language.StatementBlockAst] -or
+            $parent -is [System.Management.Automation.Language.NamedBlockAst]) {
+            foreach ($candidate in $parent.Statements) {
+                if ($candidate.Extent.StartOffset -lt $node.Extent.EndOffset) { continue }
+                if ($candidate -is [System.Management.Automation.Language.FunctionDefinitionAst]) { continue }
+                if (Test-DoesWork -Node $candidate) { return $true }
+                if ($candidate -is [System.Management.Automation.Language.ReturnStatementAst] -or
+                    $candidate -is [System.Management.Automation.Language.ExitStatementAst]) { return $false }
+            }
+        }
+        if ($parent -is [System.Management.Automation.Language.ScriptBlockAst]) { return $false }
+        $node = $parent
+    }
+    return $false
+}
+
 function Get-AssignedName {
     <#
     .SYNOPSIS
@@ -780,7 +809,7 @@ function Test-BlockingGuard {
         $isPlain = (Resolve-GateNode $condition) -is [System.Management.Automation.Language.VariableExpressionAst]
         if ($isPlain -ne $Negated) {
             if (Test-LeavingStatement -Block $Guard.ElseClause) { return $true }
-            return (-not (Test-DoesWork -Node (Get-FollowingStatement -Statement $Guard)))
+            return (-not (Test-WorkFollows -Statement $Guard))
         }
         return (Test-LeavingStatement -Block (Get-IfBlock -Clause $clause))
     }
