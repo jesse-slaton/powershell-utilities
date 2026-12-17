@@ -587,6 +587,8 @@ Get-ServiceState -Name `$Name
 - A script that needs PowerShell 7 sets `-ConfigurationName` to `PowerShell.7` for WinRM targets when
   the user gave no endpoint, because the WinRM default is Windows PowerShell 5.1. See
   `Scripts/Network/GetTZConfiguration.ps1`.
+- A script that changes something sends the `-WhatIf` and `-Confirm` values in effect to the target,
+  because the target sees neither. See `Scripts/FileSystem/Get-WiredLANProfile.ps1`.
 
 `-BoundParameters` keeps only the target parameters from the script's `$PSBoundParameters`, so the
 script does not repeat the list of names.

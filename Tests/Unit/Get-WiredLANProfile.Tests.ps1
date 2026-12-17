@@ -113,15 +113,6 @@ Describe 'Get-WiredLANProfile' {
     }
 }
 Describe 'Get-WiredLANProfile.ps1' {
-    BeforeAll {
-        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
-        $script:Top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
-    }
-    It 'ends by running Get-WiredLANProfile with no arguments' {
-        $calls = @($script:Top | Where-Object { "$_" -ne 'Set-StrictMode -Version 3.0' })
-        $calls.Count | Should -Be 1
-        "$($calls[0])" | Should -BeExactly 'Get-WiredLANProfile'
-    }
     It 'runs with <Arguments> and dot3svc stopped, answer <Answer>: <Expected>' -ForEach @(
         @{ Arguments = '-WhatIf'; Answer = 'Y'; Expected = 'get' }
         @{ Arguments = '-Confirm'; Answer = 'N'; Expected = 'get' }
@@ -162,5 +153,106 @@ Get-WiredLANProfile -Confirm
         $LASTEXITCODE | Should -Not -Be 0
         $output | Should -Match 'NonInteractive'
         Test-Path -LiteralPath $marker | Should -BeFalse
+    }
+}
+
+Describe 'Get-WiredLANProfile.ps1 on targets' {
+    BeforeAll {
+        Import-Module (Join-Path -Path (Get-RepoRoot) -ChildPath 'Modules/RemoteTarget/RemoteTarget.psd1') -Force
+    }
+
+    AfterAll {
+        Remove-Module -Name RemoteTarget -Force -ErrorAction SilentlyContinue # nothing to remove when the import failed
+    }
+
+    BeforeEach {
+        # Unqualified on purpose: in a mock called from the script under test, $script: is
+        # that script's scope, not this file's.
+        $targetSession = New-MockObject -Type System.Management.Automation.Runspaces.PSSession
+        $opened = [System.Collections.Generic.List[string]]::new()
+        $sent = [System.Collections.Generic.List[hashtable]]::new()
+        Mock New-PSSession -ModuleName RemoteTarget {
+            $opened.Add(@(foreach ($name in 'ComputerName', 'HostName', 'KeyFilePath', 'UseSSL', 'ConfigurationName') {
+                        if ($PesterBoundParameters.ContainsKey($name)) { "$name=$($PesterBoundParameters[$name])" }
+                    }) -join ';')
+            $targetSession
+        }
+        Mock Get-PSSession -ModuleName RemoteTarget { $targetSession }
+        Mock Remove-PSSession -ModuleName RemoteTarget {}
+        Mock Test-SshRemotingSupport -ModuleName RemoteTarget { $true }
+        Mock Invoke-Command -ModuleName RemoteTarget {
+            $sent.Add(@{ Script = $ScriptBlock.ToString(); Arguments = @($ArgumentList); Session = $Session })
+            'remote result'
+        }
+        Mock Get-Service { [pscustomobject]@{ Status = 'Running' } }
+        Mock Set-Service { }
+        $global:WiredLanTestNetshOutput = $script:NetshProfiles
+    }
+
+    It 'runs on this computer with no target, without a session or the RemoteTarget module' {
+        # A copy with no Modules folder beside it: importing the module would fail.
+        Copy-Item -LiteralPath $script:ScriptPath -Destination $TestDrive
+        $result = @(& (Join-Path -Path $TestDrive -ChildPath 'Get-WiredLANProfile.ps1'))
+        $result | Should -BeExactly @('Ethernet:|802.1X|Enabled|No|Microsoft: Protected EAP (EAP-MSCHAP v2)|User|Running')
+        $opened.Count | Should -Be 0
+        $sent.Count | Should -Be 0
+    }
+
+    It 'opens a session for <Case>' -ForEach @(
+        @{ Case = '-ComputerName'; Target = @{ ComputerName = 'PC01', 'PC02'; UseSSL = $true }; Expected = 'ComputerName=PC01 PC02;UseSSL=True;ConfigurationName=PowerShell.7' }
+        @{ Case = '-ConfigurationName'; Target = @{ ComputerName = 'PC01'; ConfigurationName = 'JEA' }; Expected = 'ComputerName=PC01;ConfigurationName=JEA' }
+        @{ Case = '-SSHTransport given as false'; Target = @{ ComputerName = 'PC01'; SSHTransport = $false }; Expected = 'ComputerName=PC01;ConfigurationName=PowerShell.7' }
+        @{ Case = '-SSHTransport'; Target = @{ ComputerName = 'srv01'; SSHTransport = $true }; Expected = 'HostName=srv01' }
+        @{ Case = '-HostName'; Target = @{ HostName = 'admin@srv01'; KeyFilePath = '/keys/id' }; Expected = 'HostName=admin@srv01;KeyFilePath=/keys/id' }
+    ) {
+        & $script:ScriptPath @Target | Should -Be 'remote result'
+        $opened | Should -Be @($Expected)
+        Should -Invoke Remove-PSSession -ModuleName RemoteTarget -Times 1 -Exactly
+    }
+
+    It 'runs in caller sessions and leaves them open' {
+        $callerSession = New-MockObject -Type System.Management.Automation.Runspaces.PSSession
+        & $script:ScriptPath -Session $callerSession | Should -Be 'remote result'
+        [object]::ReferenceEquals($sent[0].Session[0], $callerSession) | Should -BeTrue
+        $opened.Count | Should -Be 0
+        Should -Invoke Remove-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+    }
+
+    It 'passes its error preference on, so an unreachable target stops the run only when asked' {
+        Mock New-PSSession -ModuleName RemoteTarget { Write-Error -Message 'cannot connect to PC02' -ErrorAction $PesterBoundParameters['ErrorAction']; $targetSession }
+        & $script:ScriptPath -ComputerName 'PC01', 'PC02' -ErrorAction SilentlyContinue | Should -Be 'remote result' # the error is asserted below
+        { & $script:ScriptPath -ComputerName 'PC01', 'PC02' -ErrorAction Stop } | Should -Throw '*cannot connect to PC02*'
+    }
+
+    It 'sends WhatIf=<WhatIf> and Confirm=<Confirm> for <Case>' -ForEach @(
+        @{ Case = 'no switch'; Switches = @{}; WhatIf = $false; Confirm = $false }
+        @{ Case = '-WhatIf'; Switches = @{ WhatIf = $true }; WhatIf = $true; Confirm = $false }
+        @{ Case = '-Confirm'; Switches = @{ Confirm = $true }; WhatIf = $false; Confirm = $true }
+        @{ Case = '-Confirm:$false'; Switches = @{ Confirm = $false }; WhatIf = $false; Confirm = $false }
+    ) {
+        & $script:ScriptPath -ComputerName 'PC01' @Switches | Should -Be 'remote result'
+        $sent[0].Arguments[0].WhatIf | Should -Be $WhatIf
+        $sent[0].Arguments[0].Confirm | Should -Be $Confirm
+        Should -Invoke Remove-PSSession -ModuleName RemoteTarget -Times 1 -Exactly
+    }
+
+    It 'follows a $ConfirmPreference of Medium and a $WhatIfPreference, as a local run does' {
+        & { Set-Variable -Name ConfirmPreference -Value 'Medium'; $null = & $script:ScriptPath -ComputerName 'PC01' }
+        $sent[0].Arguments[0].Confirm | Should -BeTrue
+        & { Set-Variable -Name WhatIfPreference -Value $true; $null = & $script:ScriptPath -ComputerName 'PC01' }
+        $sent[1].Arguments[0].WhatIf | Should -BeTrue
+    }
+
+    It 'gives <Expected> in a clean runspace with dot3svc stopped and <Case>' -ForEach @(
+        @{ Case = 'no switch'; Switches = @{}; Expected = 'set,Ethernet:|802.1X|Enabled|No|Microsoft: Protected EAP (EAP-MSCHAP v2)|User|Stopped' }
+        @{ Case = '-WhatIf'; Switches = @{ WhatIf = $true }; Expected = '' }
+    ) {
+        $null = & $script:ScriptPath -ComputerName 'PC01' @Switches
+        $stub = @"
+function Get-Service { [pscustomobject]@{ Status = 'Stopped' } }
+function Set-Service { [CmdletBinding(SupportsShouldProcess)] param(`$Name, `$StartupType, `$Status) `$null = `$PSCmdlet.ShouldProcess(`$Name); 'set' }
+function netsh { '$($script:NetshProfiles -join "','")' }
+"@
+        @(Invoke-InCleanRunspace -Stub $stub -Script $sent[0].Script -ArgumentList $sent[0].Arguments) -join ',' | Should -BeExactly $Expected
     }
 }

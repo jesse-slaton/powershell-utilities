@@ -310,7 +310,8 @@ function Invoke-ScriptOnTarget {
             # before it returns it, so an interruption can leave one that was never returned.
             $opened = @(Get-PSSession -Name "$sessionPrefix-*")
             if ($opened.Count -gt 0) {
-                Remove-PSSession -Session $opened
+                # A WhatIf or Confirm preference is about the script's work, not this cleanup.
+                Remove-PSSession -Session $opened -WhatIf:$false -Confirm:$false
             }
         }
     }
