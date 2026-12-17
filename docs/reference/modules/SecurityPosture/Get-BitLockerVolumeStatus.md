@@ -17,20 +17,25 @@ Replaces Scripts/Security/BitlockerLocalAdStatusReport.ps1, which printed a '\|'
 ## Syntax
 
 ```powershell
-Get-BitLockerVolumeStatus [[-ComputerName] <string>] [<CommonParameters>]
+Get-BitLockerVolumeStatus [[-ComputerName] <string[]>] [<CommonParameters>]
 ```
 
 ## Parameters
 
 ### -ComputerName
 
-The computer to report on. Defaults to this computer; '.' and 'localhost' also mean this computer, which is queried directly. Another name is queried over WinRM.
+The computers to report on, one at a time. Accepts pipeline input, by value or by the Name or DNSHostName property (for example Get-ADComputer output); a failure on one computer is a non-terminating error and the rest continue. Defaults to this computer; '.' and 'localhost' also mean this computer, which is queried directly. Another name is queried over WinRM.
 
-- Type: `string`
+- Type: `string[]`
 - Mandatory: No
 - Position: 0
-- Default value: `[Environment]::MachineName`
-- Pipeline input: No
+- Default value: `@([Environment]::MachineName)`
+- Pipeline input: ByValue, ByPropertyName
+- Aliases: `Name`, `DNSHostName`
+
+## Inputs
+
+System.String. Computer names, or objects with a Name or DNSHostName property.
 
 ## Examples
 
@@ -49,6 +54,14 @@ Get-BitLockerVolumeStatus -ComputerName PC01 | ConvertTo-Csv -Delimiter '|' -NoT
 ```
 
 Reports PC01 as '\|'-delimited CSV with the columns above.
+
+### Example 3
+
+```powershell
+'PC01', 'PC02' | Get-BitLockerVolumeStatus
+```
+
+Reports every lettered volume of each piped computer.
 
 ## Notes
 

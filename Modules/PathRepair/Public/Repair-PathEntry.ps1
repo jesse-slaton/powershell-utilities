@@ -65,12 +65,15 @@ function Repair-PathEntry {
         Issue types to fix. Defaults to all five.
 
     .PARAMETER ComputerName
-        Remote computer to repair through PowerShell remoting (Invoke-Command). Omit it to
+        Remote computers to repair through PowerShell remoting (Invoke-Command). Omit it to
         repair this computer. The module does not need to be installed there. A remote
         session cannot reach network shares or mapped drives (the second hop), so their
         entries look missing: UNC (\\server\share) entries, written out or reached through
         a %VAR% that expands to one, are never removed as non-existent remotely, but
-        mapped-drive entries are. Run with -WhatIf first.
+        mapped-drive entries are. Run with -WhatIf first. Accepts pipeline input, by value
+        or by the Name or DNSHostName property (for example Get-ADComputer output), and
+        repairs each computer in turn. A failure on one computer is a non-terminating error
+        and the rest continue. A blank name is an error, never this computer.
 
     .PARAMETER Credential
         Credential for the remote connection. Used only with ComputerName.
@@ -87,6 +90,14 @@ function Repair-PathEntry {
         Repair-PathEntry -FixTypes UnbalancedQuotes -ComputerName PC01 -Credential (Get-Credential)
 
         Removes unbalanced quotes from the User PATH of the connecting user on PC01.
+
+    .EXAMPLE
+        'PC01', 'PC02' | Repair-PathEntry -FixTypes Duplicates -WhatIf
+
+        Lists the duplicate entries it would remove from the User PATH on each piped computer.
+
+    .INPUTS
+        System.String. Computer names, or objects with a Name or DNSHostName property.
 
     .NOTES
         Windows only: the User environment scope is stored in the registry. The repaired
@@ -109,7 +120,10 @@ function Repair-PathEntry {
         [ValidateSet('UnbalancedQuotes', 'IncorrectSemicolons', 'Duplicates', 'BlankEntries', 'NonExistentPaths')]
         [string[]]$FixTypes = @('UnbalancedQuotes', 'IncorrectSemicolons', 'Duplicates', 'BlankEntries', 'NonExistentPaths'),
 
-        [string]$ComputerName,
+        [Parameter(ValueFromPipeline, ValueFromPipelineByPropertyName)]
+        [Alias('Name', 'DNSHostName')]
+        [ValidateNotNullOrEmpty()]
+        [string[]]$ComputerName,
 
         [Alias('Credentials')]
         [pscredential]$Credential,
@@ -117,49 +131,56 @@ function Repair-PathEntry {
         [switch]$Prompt
     )
 
-    if ($Prompt) {
-        # ShouldProcess prompts when ConfirmImpact (Medium) is at or above $ConfirmPreference.
-        $ConfirmPreference = 'Low'
-    }
-
-    $target = 'User PATH on this computer'
-    if ($ComputerName) {
-        $target = "User PATH on $ComputerName"
-    }
-
-    $targetParams = @{ FixTypes = $FixTypes }
-    if ($ComputerName) {
-        $targetParams['ComputerName'] = $ComputerName
-        $targetParams['Credential'] = $Credential
-    }
-
-    # Writes the error itself, and outputs nothing, when the plan fails.
-    $selection = Select-ApprovedPathRepair -Cmdlet $PSCmdlet -Target $target -TargetParams $targetParams
-    if (-not $selection) {
-        return
-    }
-    $preview = $selection.Preview
-    $changes = @($selection.Changes)
-    $newPath = $selection.NewPath
-    $applied = $changes.Count -gt 0
-    if ($applied) {
-        try {
-            $null = Invoke-PathRepairTarget @targetParams -Apply -OriginalPath $preview.OriginalPath -OriginalKind $preview.OriginalKind -NewPath $newPath
-        } catch {
-            Write-Error "An error occurred while processing the $target`: $($_.Exception.Message)"
-            return
+    begin {
+        if ($Prompt) {
+            # ShouldProcess prompts when ConfirmImpact (Medium) is at or above $ConfirmPreference.
+            $ConfirmPreference = 'Low'
         }
-        Write-Verbose "Original $target backed up to BADPATH; new PATH applied."
-    } else {
-        $changes = @($selection.Proposed)
-        $newPath = $selection.Plan.NewPath
     }
 
-    [pscustomobject]@{
-        ComputerName = $preview.ComputerName
-        OriginalPath = $preview.OriginalPath
-        NewPath      = $newPath
-        Changes      = @($changes | Select-Object -Property Entry, NewEntry, Reason)
-        Applied      = $applied
+    process {
+        $computers = if ($ComputerName) { $ComputerName } else { , '' }
+        foreach ($computer in $computers) {
+            $target = 'User PATH on this computer'
+            if ($computer) {
+                $target = "User PATH on $computer"
+            }
+
+            $targetParams = @{ FixTypes = $FixTypes }
+            if ($computer) {
+                $targetParams['ComputerName'] = $computer
+                $targetParams['Credential'] = $Credential
+            }
+
+            # Writes the error itself, and outputs nothing, when the plan fails.
+            $selection = Select-ApprovedPathRepair -Cmdlet $PSCmdlet -Target $target -TargetParams $targetParams
+            if (-not $selection) {
+                continue
+            }
+            $preview = $selection.Preview
+            $changes = @($selection.Changes)
+            $newPath = $selection.NewPath
+            $applied = $changes.Count -gt 0
+            if ($applied) {
+                try {
+                    $null = Invoke-PathRepairTarget @targetParams -Apply -OriginalPath $preview.OriginalPath -OriginalKind $preview.OriginalKind -NewPath $newPath
+                } catch {
+                    Write-Error -ErrorAction Continue "An error occurred while processing the $target`: $($_.Exception.Message)"
+                    continue
+                }
+                Write-Verbose "Original $target backed up to BADPATH; new PATH applied."
+            } else {
+                $changes = @($selection.Proposed)
+                $newPath = $selection.Plan.NewPath
+            }
+
+            [pscustomobject]@{
+                ComputerName = $preview.ComputerName
+                OriginalPath = $preview.OriginalPath
+                NewPath      = $newPath
+                Changes      = @($changes | Select-Object -Property Entry, NewEntry, Reason)
+                Applied      = $applied
+            }
+        }
     }
 }
