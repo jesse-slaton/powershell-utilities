@@ -116,7 +116,7 @@ Describe '<Script> on targets' -ForEach $scripts {
         # are aliases where the sent text defines a function of the same name: an alias wins.
         $child = Join-Path -Path $TestDrive -ChildPath 'preview.ps1'
         Set-Content -LiteralPath $child -Value @'
-param($Probe, [switch]$Remote, [string]$SplatJson)
+param($Probe, [switch]$Remote, $OwnArgsFile)
 if ($Remote) { $PSSenderInfo = 'a remote session' }
 function Get-StandInTrue { $true }
 function Get-StandInPath { 'D:\Support' }
@@ -128,7 +128,7 @@ function Get-Service { [pscustomobject]@{ StartType = 'Disabled' } }
 function Get-Module { }
 function Install-PSResource { }
 $splat = @{ WhatIf = $true; Confirm = $false }
-if ($SplatJson) { $splat += ConvertFrom-Json -InputObject $SplatJson -AsHashtable }
+$splat += Get-Content -LiteralPath $OwnArgsFile -Raw | ConvertFrom-Json -AsHashtable
 . $Probe -Arguments $splat
 '@
         $null = & $path -ComputerName 'PC01' @OwnArgs
@@ -136,9 +136,10 @@ if ($SplatJson) { $splat += ConvertFrom-Json -InputObject $SplatJson -AsHashtabl
         Set-Content -LiteralPath $probe -Value $sent[0].Script.ToString()
         $shell = (Get-Process -Id $PID).Path
         $name = [regex]::Escape([Environment]::MachineName)
-        $splatJson = ''
-        if ($OwnArgs.Count -gt 0) { $splatJson = ConvertTo-Json -InputObject $OwnArgs -Compress }
-        (& $shell -NoProfile -File $child -Probe $probe -Remote -SplatJson $splatJson) -join "`n" | Should -Match "What if: .* on $name"
-        (& $shell -NoProfile -File $child -Probe $probe -SplatJson $splatJson) -join "`n" | Should -Match "What if: (?!.* on $name)"
+        # In a file, because PowerShell before 7.3 drops the quotes of a JSON argument.
+        $ownArgsFile = Join-Path -Path $TestDrive -ChildPath 'ownargs.json'
+        ConvertTo-Json -InputObject $OwnArgs | Set-Content -LiteralPath $ownArgsFile
+        (& $shell -NoProfile -File $child -Probe $probe -Remote -OwnArgsFile $ownArgsFile) -join "`n" | Should -Match "What if: .* on $name"
+        (& $shell -NoProfile -File $child -Probe $probe -OwnArgsFile $ownArgsFile) -join "`n" | Should -Match "What if: (?!.* on $name)"
     }
 }
