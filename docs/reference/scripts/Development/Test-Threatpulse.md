@@ -15,6 +15,7 @@ With no target parameter it runs on this computer. With -ComputerName, -HostName
 ## Syntax
 
 ```powershell
+Test-Threatpulse.ps1 [<CommonParameters>]
 Test-Threatpulse.ps1 -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [<CommonParameters>]
 Test-Threatpulse.ps1 [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [<CommonParameters>]
 Test-Threatpulse.ps1 -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [<CommonParameters>]

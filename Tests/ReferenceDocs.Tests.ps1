@@ -149,6 +149,125 @@ Describe 'Reference page generation' {
     }
 }
 
+Describe 'Default parameter set syntax' {
+    BeforeAll {
+        function New-SyntaxFixture {
+            param([string]$Name, [string]$Body)
+            $config = New-FixtureRepo -Name $Name
+            $path = Join-Path -Path $config.Root -ChildPath 'Scripts/Tools/Get-Syntax.ps1'
+            Set-Content -LiteralPath $path -Value ("#Requires -Version 7.0`n`n<#`n.SYNOPSIS`n    Shows parameter sets.`n#>`n" + $Body)
+            $config
+        }
+        function Get-SyntaxPage {
+            param([hashtable]$Config)
+            (Get-FixtureOutput -Config $Config).Pages['docs/reference/scripts/Tools/Get-Syntax.md']
+        }
+        function Get-SyntaxFence {
+            param([string]$Page)
+            [regex]::Match($Page, '(?s)## Syntax\n\n(```powershell\n.*?\n```)').Groups[1].Value
+        }
+    }
+
+    It 'prints a declared default set first when no parameter names it' {
+        $config = New-SyntaxFixture -Name 'default-no-params' -Body @'
+[CmdletBinding(DefaultParameterSetName = 'Local')]
+param(
+    [Parameter(Mandatory, ParameterSetName = 'Alpha')]
+    [string]$Alpha,
+
+    [Parameter(Mandatory, ParameterSetName = 'Beta')]
+    [string]$Beta
+)
+'@
+        $page = Get-SyntaxPage -Config $config
+        $expected = @(
+            '```powershell'
+            'Get-Syntax.ps1 [<CommonParameters>]'
+            'Get-Syntax.ps1 -Alpha <string> [<CommonParameters>]'
+            'Get-Syntax.ps1 -Beta <string> [<CommonParameters>]'
+            '```'
+        ) -join "`n"
+        Get-SyntaxFence -Page $page | Should -BeExactly $expected
+        $page | Should -Match ([regex]::Escape('- Parameter sets: Alpha'))
+        $page | Should -Not -Match ([regex]::Escape('- Parameter sets: Local'))
+    }
+
+    It 'prints a declared default set that has parameters before the other sets' {
+        $config = New-SyntaxFixture -Name 'default-with-params' -Body @'
+[CmdletBinding(DefaultParameterSetName = 'Primary')]
+param(
+    [Parameter(Mandatory, ParameterSetName = 'Primary')]
+    [string]$Name,
+
+    [Parameter(Mandatory, ParameterSetName = 'Alpha')]
+    [string]$Code
+)
+'@
+        $page = Get-SyntaxPage -Config $config
+        $expected = @(
+            '```powershell'
+            'Get-Syntax.ps1 -Name <string> [<CommonParameters>]'
+            'Get-Syntax.ps1 -Code <string> [<CommonParameters>]'
+            '```'
+        ) -join "`n"
+        Get-SyntaxFence -Page $page | Should -BeExactly $expected
+    }
+
+    It 'keeps one syntax line when there is no declared default' {
+        $config = New-SyntaxFixture -Name 'no-default' -Body @'
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory, ParameterSetName = 'Alpha')]
+    [string]$Name
+)
+'@
+        $page = Get-SyntaxPage -Config $config
+        $expected = @(
+            '```powershell'
+            'Get-Syntax.ps1 -Name <string> [<CommonParameters>]'
+            '```'
+        ) -join "`n"
+        Get-SyntaxFence -Page $page | Should -BeExactly $expected
+    }
+
+    It 'treats set names that differ only in case as separate sets, as PowerShell does' {
+        $config = New-SyntaxFixture -Name 'default-case' -Body @'
+[CmdletBinding(DefaultParameterSetName = 'ById')]
+param(
+    [Parameter(Mandatory, ParameterSetName = 'byid')]
+    [int]$Id,
+
+    [Parameter(Mandatory, ParameterSetName = 'BYID')]
+    [string]$Name
+)
+'@
+        $page = Get-SyntaxPage -Config $config
+        $expected = @(
+            '```powershell'
+            'Get-Syntax.ps1 [<CommonParameters>]'
+            'Get-Syntax.ps1 -Name <string> [<CommonParameters>]'
+            'Get-Syntax.ps1 -Id <int> [<CommonParameters>]'
+            '```'
+        ) -join "`n"
+        Get-SyntaxFence -Page $page | Should -BeExactly $expected
+    }
+
+    It 'prints one line when the default is the only set' {
+        $config = New-SyntaxFixture -Name 'default-only' -Body @'
+[CmdletBinding(DefaultParameterSetName = 'Local')]
+param(
+    [string]$Name
+)
+'@
+        $expected = @(
+            '```powershell'
+            'Get-Syntax.ps1 [[-Name] <string>] [<CommonParameters>]'
+            '```'
+        ) -join "`n"
+        Get-SyntaxFence -Page (Get-SyntaxPage -Config $config) | Should -BeExactly $expected
+    }
+}
+
 Describe 'Reference drift check' {
     It 'reports stale, missing and extra pages and a stale nav, and a sync clears them' {
         $config = New-FixtureRepo -Name 'drift'
@@ -215,8 +334,9 @@ Describe 'Reference drift check' {
         $null = Sync-ReferenceDoc -Config $config -Output $output
         $folder = Join-Path -Path $config.Root -ChildPath 'docs/reference/scripts/Tools'
         # Leave the page under an older lower-case name, as a case-only rename of the script would.
-        Move-Item -LiteralPath (Join-Path -Path $folder -ChildPath 'Get-Thing.md') -Destination (Join-Path -Path $folder -ChildPath 'get-thing.md.tmp')
-        Move-Item -LiteralPath (Join-Path -Path $folder -ChildPath 'get-thing.md.tmp') -Destination (Join-Path -Path $folder -ChildPath 'get-thing.md')
+        $intermediate = Join-Path -Path $folder -ChildPath ([IO.Path]::GetRandomFileName())
+        Move-Item -LiteralPath (Join-Path -Path $folder -ChildPath 'Get-Thing.md') -Destination $intermediate
+        Move-Item -LiteralPath $intermediate -Destination (Join-Path -Path $folder -ChildPath 'get-thing.md')
         $null = Sync-ReferenceDoc -Config $config -Output $output
         @(Get-ChildItem -LiteralPath $folder -Filter '*.md' | ForEach-Object Name | Where-Object { $_ -ieq 'Get-Thing.md' }) | Should -BeExactly @('Get-Thing.md')
         @(Get-ReferenceDocDrift -Config $config -Output $output) | Should -BeNullOrEmpty

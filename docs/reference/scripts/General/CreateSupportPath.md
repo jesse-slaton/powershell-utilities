@@ -25,6 +25,7 @@ With no target parameter it runs on this computer. With -ComputerName, -HostName
 ## Syntax
 
 ```powershell
+CreateSupportPath.ps1 [[-Path] <string>] [[-LogsPath] <string>] [-WhatIf] [-Confirm] [<CommonParameters>]
 CreateSupportPath.ps1 [[-Path] <string>] [[-LogsPath] <string>] -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
 CreateSupportPath.ps1 [[-Path] <string>] [[-LogsPath] <string>] [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
 CreateSupportPath.ps1 [[-Path] <string>] [[-LogsPath] <string>] -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]

@@ -25,6 +25,7 @@ The key is read through the 64-bit registry view (\[Microsoft.Win32.RegistryView
 ## Syntax
 
 ```powershell
+GetLastComputerPolicyRefresh.ps1 [<CommonParameters>]
 GetLastComputerPolicyRefresh.ps1 -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [<CommonParameters>]
 GetLastComputerPolicyRefresh.ps1 [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [<CommonParameters>]
 GetLastComputerPolicyRefresh.ps1 -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [<CommonParameters>]
