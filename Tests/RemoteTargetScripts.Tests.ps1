@@ -6,12 +6,14 @@ BeforeDiscovery {
     $scripts = @(
         @{ Script = 'Scripts/Application/RemoveTableauDesktop.ps1'; Entry = 'Remove-TableauDesktop'; OwnArgs = @{ UninstallString = 'C:\Tableau\uninstall.exe' } }
         @{ Script = 'Scripts/General/CreateSupportPath.ps1'; Entry = 'Initialize-SupportPath' }
+        @{ Script = 'Scripts/General/DSQuery Shortcut.ps1'; Entry = 'Install-DistributionListShortcut' }
         @{ Script = 'Scripts/General/New-MtrWallpaper.ps1'; Entry = 'New-MtrWallpaper' }
         @{ Script = 'Scripts/Network/DisableNetBIOS.ps1'; Entry = 'Disable-NetBiosOverTcpIp' }
         @{ Script = 'Scripts/Network/EnableNTPClient.ps1'; Entry = 'Enable-NtpClient' }
         @{ Script = 'Scripts/Network/EnableTimeZoneUpdate.ps1'; Entry = 'Enable-TimeZoneUpdate' }
         @{ Script = 'Scripts/System/PSWindowsUpdateModule-Package.ps1'; Entry = 'Install-PSWindowsUpdateModule' }
         @{ Script = 'Scripts/System/RemoveWSUSSettings.ps1'; Entry = 'Remove-WSUSSettings' }
+        @{ Script = 'Scripts/System/ResetDisplay.ps1'; Entry = 'Reset-Display' }
     )
     foreach ($row in $scripts) {
         # The OwnArgs column is optional: a script without it sends no arguments of its own.

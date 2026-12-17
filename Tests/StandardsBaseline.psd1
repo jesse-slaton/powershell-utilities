@@ -323,10 +323,6 @@
     }
     'Scripts/General/DSQuery Shortcut.ps1' = @{
         'FileName' = 1
-        'KeywordCase' = 5
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-        'ScriptShouldProcess' = 1
     }
     'Scripts/General/Get-COMObject.ps1' = @{
         'LocalCasing' = 2

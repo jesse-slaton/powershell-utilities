@@ -8,13 +8,155 @@ Script: [`Scripts/General/DSQuery Shortcut.ps1`](https://github.com/jesse-slaton
 
 ## Description
 
-Deletes any existing "Manage Distribution Lists.lnk" and "DSQuery.lnk" from the Public desktop (\$env:PUBLIC\\Desktop) and the all-users Start Menu (\$env:ProgramData\\Microsoft\\Windows\\Start Menu\\Programs), then creates "Manage Distribution Lists.lnk" in both places. Each shortcut runs %SYSTEMROOT%\\System32\\rundll32.exe with the arguments "dsquery,OpenQueryWindow" (the Find Users, Contacts, and Groups dialog) and uses icon 74 of c:\\windows\\system32\\imageres.dll. The name, target, arguments and icon are the defaults of the parameters of Install-DistributionListShortcut, the function that does the work. If saving a shortcut fails, the error record is written to the output; otherwise the script produces no output.
+Creates "Manage Distribution Lists.lnk" on the Public desktop (\$env:PUBLIC\\Desktop) and in the all-users Start Menu (\$env:ProgramData\\Microsoft\\Windows\\Start Menu\\Programs), over an existing one, and then deletes "DSQuery.lnk" from both places. Each shortcut runs %SYSTEMROOT%\\System32\\rundll32.exe with the arguments "dsquery,OpenQueryWindow" (the Find Users, Contacts, and Groups dialog) and uses icon 74 of c:\\windows\\system32\\imageres.dll. The name, target, arguments and icon are the defaults of the parameters of Install-DistributionListShortcut, the function that does the work. If saving or deleting a shortcut fails, the script writes an error and goes on with the others. The old shortcuts in a folder stay when the new one cannot be saved there. With -ErrorAction Stop a local run stops there; a target finishes its work first, and then the error stops the run here. An old shortcut that is not there is not an error. The script produces no output.
+
+Supports -WhatIf and -Confirm: the whole change is one confirmed operation, and nothing is deleted or written when the answer is no.
+
+With no target parameter it runs on this computer. With -ComputerName, -HostName or -Session it runs the same function on each target through Invoke-ScriptOnTarget (Modules/RemoteTarget). The Public desktop and Start Menu paths are read from \$env:PUBLIC and \$env:ProgramData on the target, not on this computer. A target that cannot be reached writes an error and the others still run. An error that would stop a local run is written as an error for that target; -ErrorAction Stop makes it stop the run. -WhatIf and -Confirm apply to each target: the preview or question names the target.
 
 ## Syntax
 
 ```powershell
-DSQuery Shortcut.ps1 [<CommonParameters>]
+DSQuery Shortcut.ps1 [-WhatIf] [-Confirm] [<CommonParameters>]
+DSQuery Shortcut.ps1 -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+DSQuery Shortcut.ps1 [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+DSQuery Shortcut.ps1 -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+DSQuery Shortcut.ps1 -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
+
+## Parameters
+
+### -ComputerName
+
+The computers to change over WinRM, or over SSH with -SSHTransport.
+
+- Type: `string[]`
+- Mandatory: Yes
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: ComputerName, SSHComputerName
+
+### -Credential
+
+The account for the WinRM connection. Defaults to the current user.
+
+- Type: `pscredential`
+- Mandatory: No
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: ComputerName
+
+### -Port
+
+The port for the WinRM or SSH connection. Defaults to the transport's default port.
+
+- Type: `int`
+- Mandatory: No
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: ComputerName, SSHComputerName, HostName
+
+### -UseSSL
+
+Connects over WinRM with HTTPS.
+
+- Type: `switch`
+- Mandatory: No
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: ComputerName
+
+### -ConfigurationName
+
+The WinRM session configuration (endpoint) on the target. Defaults to PowerShell.7, the endpoint that Enable-PSRemoting creates when it runs in PowerShell 7, because this script needs PowerShell 7 and the WinRM default is Windows PowerShell 5.1.
+
+- Type: `string`
+- Mandatory: No
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: ComputerName
+
+### -HostName
+
+The computers to change over SSH. Each may be written user@host.
+
+- Type: `string[]`
+- Mandatory: Yes
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: HostName
+
+### -SSHTransport
+
+With -ComputerName, connects over SSH instead of WinRM.
+
+- Type: `switch`
+- Mandatory: Yes
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: SSHComputerName
+
+### -UserName
+
+The account for the SSH connection. Defaults to the current user.
+
+- Type: `string`
+- Mandatory: No
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: SSHComputerName, HostName
+
+### -KeyFilePath
+
+The private key file for the SSH connection.
+
+- Type: `string`
+- Mandatory: No
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: SSHComputerName, HostName
+
+### -Subsystem
+
+The SSH subsystem that hosts PowerShell on the target. Defaults to powershell.
+
+- Type: `string`
+- Mandatory: No
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: SSHComputerName, HostName
+
+### -Session
+
+Sessions you opened with New-PSSession. They are used as they are and left open.
+
+- Type: `System.Management.Automation.Runspaces.PSSession[]`
+- Mandatory: Yes
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: Session
+
+### -ThrottleLimit
+
+The most targets to connect to and run on at once. Defaults to 32.
+
+- Type: `int`
+- Mandatory: No
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: ComputerName, SSHComputerName, HostName, Session
 
 ## Examples
 
@@ -26,6 +168,24 @@ DSQuery Shortcut.ps1 [<CommonParameters>]
 
 Replaces the old DSQuery shortcuts with "Manage Distribution Lists" shortcuts for all users.
 
+### Example 2
+
+```powershell
+& '.\DSQuery Shortcut.ps1' -ComputerName PC01, PC02 -Credential (Get-Credential)
+```
+
+Creates the shortcuts on PC01 and PC02 over WinRM.
+
+### Example 3
+
+```powershell
+& '.\DSQuery Shortcut.ps1' -HostName admin@PC01 -KeyFilePath ~/.ssh/id_ed25519 -WhatIf
+```
+
+Shows what would change on PC01, over SSH, and changes nothing. Needs PowerShell 7 here and on PC01.
+
 ## Notes
 
 Requires administrator rights (writes to the Public desktop and the all-users Start Menu). The dialog is only useful on a domain-joined computer. Uses the WScript.Shell COM object, so Windows only. The shortcut dependency is the Windows Script Host COM object model (WScript.Shell), not the VBScript engine; verified with the VBScript feature removed on Windows Server 2025, build 26100.33828.
+
+Remote targets need the repository's Modules folder next to Scripts on this computer, and PowerShell 7 on each target. Over WinRM, run Enable-PSRemoting in PowerShell 7 on the target, which registers the PowerShell.7 endpoint, and use an account that is an administrator on the target. SSH needs the powershell SSH subsystem configured on the target.
