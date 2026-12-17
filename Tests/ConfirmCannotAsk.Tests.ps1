@@ -1,0 +1,110 @@
+#Requires -Version 7.0
+Set-StrictMode -Version 3.0
+# When -Confirm cannot ask its question, ShouldProcess throws and the code must change nothing
+# (issue #337). With -ErrorAction SilentlyContinue or Ignore, a throw inside a catch does not end a
+# function or script: the run goes on after the try statement. Each row, script or module function,
+# runs in a non-interactive child with all four -ErrorAction values. The stand-ins record any change.
+# ResetDisplay, DSQuery Shortcut, New-MtrWallpaper and RemoveTableauDesktop test this in Tests/Unit.
+
+BeforeDiscovery {
+    $actions = @(
+        @{ Action = 'Continue'; Reported = $true }
+        @{ Action = 'Stop'; Reported = $true }
+        @{ Action = 'SilentlyContinue'; Reported = $false }
+        @{ Action = 'Ignore'; Reported = $false }
+    )
+    # Changes: commands that must not run. Setup: what the code needs to reach the question.
+    $sites = @(
+        @{ Script = 'Modules/OfficeC2R/Public/Set-OfficeC2RChannel.ps1'; Site = 'Set-OfficeC2RChannel'; Call = 'Set-OfficeC2RChannel'
+            Changes = @('Write-OfficeC2RConfigurationValue', 'Start-Process'); Setup = 'function Test-Path { $true }'
+        }
+        @{ Script = 'Modules/PathRepair/Public/Restore-PathFromBackup.ps1'; Site = 'Restore-PathFromBackup'; Call = 'Restore-PathFromBackup -WarningAction SilentlyContinue'
+            Changes = @('Write-UserEnvironmentValue', 'Send-EnvironmentChange'); Setup = "function Read-UserEnvironmentValue { [pscustomobject]@{ Value = 'C:\Tools'; Kind = 'String' } }"
+        }
+        @{ Script = 'Scripts/FileSystem/Get-WiredLANProfile.ps1'; Site = 'Get-WiredLANProfile'; Call = 'Get-WiredLANProfile'
+            Changes = @('Set-Service', 'netsh'); Setup = "function Get-Service { [pscustomobject]@{ Status = 'Stopped' } }"
+        }
+        @{ Script = 'Scripts/General/CreateSupportPath.ps1'; Site = 'Initialize-SupportPath'; Call = "Initialize-SupportPath -Path 'C:\Support' -LogsPath 'C:\Support\Logs'"
+            Changes = @('Initialize-SupportFolder', 'Enable-FolderCompression', 'Write-MachineVariable')
+            Setup = 'function Test-ElevatedSession { $true }; function Get-MachineVariable { }; function ConvertTo-FullPath { param($Value, $ParameterName) $Value }'
+        }
+        @{ Script = 'Scripts/General/Restart-DLO.ps1'; Site = 'Invoke-DloRestart'; Call = 'Invoke-DloRestart'
+            Changes = @('Stop-Service', 'Start-Service', 'Remove-Item', 'Start-Process', 'Invoke-CimMethod')
+            Setup = "function Get-Service { [pscustomobject]@{ Status = 'Running' } }; function Get-Item { }; function Get-CimInstance { }"
+        }
+        @{ Script = 'Scripts/Network/EnableNTPClient.ps1'; Site = 'Enable-NtpClient'; Call = 'Enable-NtpClient'
+            Changes = @('Set-ItemProperty', 'Set-Service'); Setup = ''
+        }
+        @{ Script = 'Scripts/Network/EnableTimeZoneUpdate.ps1'; Site = 'Enable-TimeZoneUpdate'; Call = 'Enable-TimeZoneUpdate'
+            Changes = @('Set-ItemProperty', 'Set-Service', 'Start-Service')
+            Setup = "function Get-Service { [pscustomobject]@{ StartType = 'Manual' } }; function Get-ItemProperty { [pscustomobject]@{ Value = 'Deny' } }"
+        }
+        @{ Script = 'Scripts/Network/Find-WMIPigs.ps1'; Site = 'Start-WmiTrace'; Call = "Start-WmiTrace -LogName 'Trace'"
+            Changes = @('wevtutil', 'auditpol.exe', 'Get-Item', 'New-ItemProperty'); Setup = ''
+        }
+        @{ Script = 'Scripts/Network/Find-WMIPigs.ps1'; Site = 'Stop-WmiTrace'; Call = "Stop-WmiTrace -LogName 'Trace'"
+            Changes = @('wevtutil', 'auditpol.exe'); Setup = ''
+        }
+        @{ Script = 'Scripts/Network/Find-WMIPigs.ps1'; Site = 'the script'; Call = '& $Script -OutputPath ([System.IO.Path]::GetDirectoryName($Marker))'
+            Changes = @('wevtutil', 'auditpol.exe', 'Get-Item', 'New-ItemProperty', 'New-Item', 'Start-Sleep', 'Get-WinEvent', 'Export-Csv', 'Out-File'); Setup = ''
+        }
+        @{ Script = 'Scripts/Office/ChangeOLP.ps1'; Site = 'Invoke-OfficeLanguagePackSetup'; Call = "Invoke-OfficeLanguagePackSetup -Language 'de-de'"
+            Changes = @('Out-File', 'Start-Process'); Setup = "function Get-OfficeLanguagePackAction { 'Add' }"
+        }
+        @{ Script = 'Scripts/System/Get-WMIActivityTrace.ps1'; Site = 'Invoke-WmiActivityTrace'; Call = 'Invoke-WmiActivityTrace'
+            Changes = @('Enable-WmiActivityTrace', 'Disable-WmiActivityTrace'); Setup = 'function Get-Process { }; function Start-Sleep { }; function Get-WinEvent { }'
+        }
+        @{ Script = 'Scripts/System/Invoke-HardeningKittyAudit.ps1'; Site = 'Invoke-BaselineAuditCommand'; Call = "Invoke-BaselineAuditCommand -Benchmark CIS -OutputPath 'C:\Audit\cis.json'"
+            Changes = @('Invoke-HardeningKittyAuditRun'); Setup = 'function Assert-BaselineAuditOutputPath { }'
+        }
+        @{ Script = 'Scripts/System/Invoke-PowerStigAudit.ps1'; Site = 'Update-StigChecklistStatus'; Call = 'Update-StigChecklistStatus -Path $checklist -Results @()'
+            # The save is a .NET call, so the stand-in is the first command after the question.
+            Changes = @('New-Object')
+            Setup = @'
+$checklist = "$Marker.ckl"
+[System.IO.File]::WriteAllText($checklist, '<CHECKLIST/>')
+function New-Object { param($TypeName) if ($TypeName -eq 'System.Xml.XmlDocument') { [System.Xml.XmlDocument]::new() } else { Save-Change 'New-Object' } }
+'@
+        }
+        @{ Script = 'Scripts/System/PSWindowsUpdateModule-Package.ps1'; Site = 'Install-PSWindowsUpdateModule'; Call = 'Install-PSWindowsUpdateModule'
+            Changes = @('Install-PSResource'); Setup = "function Get-Module { }; function Get-ModuleInstaller { 'Install-PSResource' }"
+        }
+        @{ Script = 'Scripts/System/RemoveWSUSSettings.ps1'; Site = 'Remove-WSUSSettings'; Call = 'Remove-WSUSSettings'
+            Changes = @('Stop-Service', 'Remove-ItemProperty', 'Remove-Item', 'Set-Service', 'Start-Service'); Setup = ''
+        }
+        @{ Script = 'Scripts/Utilities/GPOAudit.ps1'; Site = 'Export-GPOAudit'; Call = "Export-GPOAudit -OutputPath 'C:\GPOExport'"
+            Changes = @('Get-GPOReport'); Setup = "function Get-GPO { [pscustomobject]@{ DisplayName = 'Policy'; Id = [guid]::NewGuid() } }"
+        }
+    )
+    $cases = foreach ($site in $sites) { foreach ($action in $actions) { $site + $action } }
+}
+
+BeforeAll {
+    $script:SourceRoot = Split-Path -Parent $PSScriptRoot
+}
+
+Describe 'A -Confirm that cannot ask' {
+    It 'changes nothing in <Script>, <Site>, with -ErrorAction <Action>' -ForEach $cases {
+        $child = Join-Path -Path $TestDrive -ChildPath 'unpromptable.ps1'
+        # A folder of its own, so a change that one case makes cannot fail the next one.
+        $marker = Join-Path -Path (New-Item -ItemType Directory -Path $TestDrive -Name ([guid]::NewGuid())).FullName -ChildPath 'changes.txt'
+        $standIns = foreach ($name in $Changes) { "function $name { Save-Change '$name' }" }
+        # The stand-ins come after the script's functions, so they can replace those too.
+        Set-Content -LiteralPath $child -Value @"
+param(`$Helpers, `$Script, `$Marker, `$Action)
+Import-Module `$Helpers
+. (Get-ScriptFunctionDefinition -Path `$Script)
+function Save-Change { param(`$Name) [System.IO.File]::AppendAllText(`$Marker, "`$Name ") }
+$($standIns -join "`n")
+$Setup
+$Call -Confirm -ErrorAction `$Action
+"@
+        $shell = (Get-Process -Id $PID).Path
+        $path = Join-Path -Path $script:SourceRoot -ChildPath $Script
+        $output = (& $shell -NoProfile -NonInteractive -File $child "$PSScriptRoot/TestHelpers.psm1" $path $marker $Action *>&1) -join "`n"
+        $changed = if (Test-Path -LiteralPath $marker) { Get-Content -LiteralPath $marker -Raw } else { '' }
+        $changed | Should -BeExactly ''
+        $LASTEXITCODE -ne 0 | Should -Be $Reported -Because $output
+        $output -match 'NonInteractive' | Should -Be $Reported -Because $output
+    }
+}

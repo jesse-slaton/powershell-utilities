@@ -193,14 +193,15 @@ function Install-PSWindowsUpdateModule {
     # With several remote targets, the preview and the question have to say which one they mean.
     $changeTarget = 'PSWindowsUpdate'
     if (Test-Path -LiteralPath 'Variable:PSSenderInfo') { $changeTarget = "PSWindowsUpdate on $([Environment]::MachineName)" }
+    $approved = $false
     try {
-        if (-not $PSCmdlet.ShouldProcess($changeTarget, 'install the module for all users from the PowerShell Gallery')) {
-            return
-        }
+        $approved = $PSCmdlet.ShouldProcess($changeTarget, 'install the module for all users from the PowerShell Gallery')
     } catch {
         # A non-interactive -Confirm cannot prompt; end the run with an error and change nothing.
         throw
     }
+    # Tested after the catch: with -ErrorAction SilentlyContinue, throw does not end this run.
+    if (-not $approved) { return }
 
     # -Confirm was answered above, so the install does not ask again.
     Write-Output "Installing PSWindowsUpdate with $installer"

@@ -86,14 +86,15 @@ function Export-GPOAudit {
         [string]$OutputPath
     )
 
+    $approved = $false
     try {
-        if (-not $PSCmdlet.ShouldProcess($OutputPath, 'export an HTML report for every Group Policy Object')) {
-            return
-        }
+        $approved = $PSCmdlet.ShouldProcess($OutputPath, 'export an HTML report for every Group Policy Object')
     } catch {
         # A non-interactive -Confirm cannot prompt; end the run with an error and change nothing.
         throw
     }
+    # Tested after the catch: with -ErrorAction SilentlyContinue, throw does not end this run.
+    if (-not $approved) { return }
 
     # Listed explicitly because [IO.Path]::GetInvalidFileNameChars() differs on macOS.
     $invalidChars = '[<>:"/\\|?*\x00-\x1F]'

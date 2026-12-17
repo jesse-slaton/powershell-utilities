@@ -284,7 +284,10 @@ Rule: every script starts with:
   blank line, `Get-Help` and `Analyze-HelpCoverage.ps1` do not find the help block.
 - `[CmdletBinding()]` and a `param()` block, even when there are no parameters.
 - `SupportsShouldProcess` on anything that changes state, with `-WhatIf` and `-Confirm` honored
-  through `$PSCmdlet.ShouldProcess`.
+  through `$PSCmdlet.ShouldProcess`. Set `$approved = $false`, assign the answer inside a `try`
+  whose `catch` ends with `throw`, and test `$approved` after the `catch`. A non-interactive
+  `-Confirm` makes `ShouldProcess` throw, and with `-ErrorAction SilentlyContinue` a `throw` does
+  not end the function (#337).
 
 Exception (issues #256 and #257): the PowerSTIG scripts `Scripts/System/Invoke-PowerStigAudit.ps1`
 and `Scripts/System/Set-DisaStigSettings.ps1` are Windows PowerShell 5.1 only because PowerSTIG
@@ -634,7 +637,7 @@ check on PowerShell 7, and again in the CI analyzer job where it fails the step.
 
 `Tools/Test-ScriptPatterns.ps1` parses every tracked `.ps1` and `.psm1` outside the configured
 skip paths (`Tests/Fixtures/` here) and fails on code patterns that keep reaching review. It is adopted from `jesse-slaton/tanium-powershell` at commit `45470bd`
-(#176) and keeps the same rules; only this repository's `.pattern-gate.toml` differs.
+(#176) and keeps its rules, plus `shouldprocess-rethrow` (#337).
 
 | Rule | Severity | Detects |
 | --- | --- | --- |
@@ -642,6 +645,7 @@ skip paths (`Tests/Fixtures/` here) and fails on code patterns that keep reachin
 | `literal-path` | error | a variable given to `-Path`/`-FilePath`, or positionally, where `-LiteralPath` exists |
 | `web-timeout` | error | `Invoke-WebRequest` or `Invoke-RestMethod` without `-TimeoutSec` |
 | `shouldprocess-try` | error | `$PSCmdlet.ShouldProcess` outside a `try` body |
+| `shouldprocess-rethrow` | error | code after the `try` that runs when `ShouldProcess` could not ask and errors are silenced: a `return` inside the `try`, a `catch` that only leaves the loop, or an answer variable not set to `$false` before it or not tested by a guard that leaves (#337) |
 | `silentlycontinue-comment` | error | `-ErrorAction SilentlyContinue`/`Ignore`, or a preference set to them, with no comment on the line or the line above |
 | `parse-error` | error | the script does not parse at all; always reported, whatever the syntax rules |
 | `ps51-syntax` | off here | ternary, `??`/`??=`, `&&`/`\|\|`, `?.`/`?[]`; the rule stays in the shared script for tanium-powershell, and this repository turns it off in `.pattern-gate.toml` since #145 dropped 5.1 |

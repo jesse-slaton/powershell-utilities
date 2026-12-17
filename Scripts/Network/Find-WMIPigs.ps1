@@ -89,6 +89,7 @@ function Start-WmiTrace {
     )
 
     # A non-interactive -Confirm makes ShouldProcess throw; end the run with an error instead of tracing anyway.
+    $proceed = $false
     try {
         $proceed = $PSCmdlet.ShouldProcess($LogName, 'Clear and enable the trace log and enable process creation auditing')
     } catch {
@@ -118,6 +119,7 @@ function Stop-WmiTrace {
     )
 
     # A non-interactive -Confirm makes ShouldProcess throw; end the run with an error instead of leaving auditing on.
+    $proceed = $false
     try {
         $proceed = $PSCmdlet.ShouldProcess($LogName, 'Disable the trace log and process creation auditing')
     } catch {
@@ -334,14 +336,15 @@ $startTime = Get-Date
 $logStartTime = Get-Date -Date $startTime -Format 'yyyy-MM-dd_HH-mm'
 $wmiTracingLog = 'Microsoft-Windows-WMI-Activity/Trace'
 
+$approved = $false
 try {
-    if (-not $PSCmdlet.ShouldProcess($env:COMPUTERNAME, "Capture $DurationSeconds seconds of WMI activity and write the report")) {
-        return
-    }
+    $approved = $PSCmdlet.ShouldProcess($env:COMPUTERNAME, "Capture $DurationSeconds seconds of WMI activity and write the report")
 } catch {
     # A non-interactive -Confirm cannot prompt; end the run with an error and change nothing.
     throw
 }
+# Tested after the catch: with -ErrorAction SilentlyContinue, throw does not end this run.
+if (-not $approved) { return }
 
 # The folder is chosen and created before the capture starts, so a bad folder fails before the
 # trace log is cleared and auditing is changed.

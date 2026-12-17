@@ -89,9 +89,15 @@ function Set-OfficeC2RChannel {
         return
     }
 
-    if (-not $PSCmdlet.ShouldProcess('Office Click-to-Run', "Switch the update channel to $OfficeChannel and run an update that closes Office apps")) {
-        return
+    $approved = $false
+    try {
+        $approved = $PSCmdlet.ShouldProcess('Office Click-to-Run', "Switch the update channel to $OfficeChannel and run an update that closes Office apps")
+    } catch {
+        # A non-interactive -Confirm cannot prompt; end the run with an error and change nothing.
+        throw
     }
+    # Tested after the catch: with -ErrorAction SilentlyContinue, throw does not end this run.
+    if (-not $approved) { return }
 
     try {
         Write-OfficeC2RConfigurationValue -Name 'UpdateChannel' -Value $channelUrl -ErrorAction Stop
