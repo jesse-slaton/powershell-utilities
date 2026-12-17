@@ -62,9 +62,6 @@
     'Scripts/Network/GetLocation.ps1' = @{
         'web-timeout' = 2
     }
-    'Scripts/System/PSWindowsUpdateModule-Package.ps1' = @{
-        'silentlycontinue-comment' = 1
-    }
     'Scripts/System/UpdatePSModules.ps1' = @{
         'silentlycontinue-comment' = 1
     }

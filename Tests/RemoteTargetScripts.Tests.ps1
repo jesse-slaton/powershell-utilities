@@ -6,6 +6,9 @@ BeforeDiscovery {
     $scripts = @(
         @{ Script = 'Scripts/General/CreateSupportPath.ps1'; Entry = 'Initialize-SupportPath' }
         @{ Script = 'Scripts/Network/DisableNetBIOS.ps1'; Entry = 'Disable-NetBiosOverTcpIp' }
+        @{ Script = 'Scripts/Network/EnableNTPClient.ps1'; Entry = 'Enable-NtpClient' }
+        @{ Script = 'Scripts/Network/EnableTimeZoneUpdate.ps1'; Entry = 'Enable-TimeZoneUpdate' }
+        @{ Script = 'Scripts/System/PSWindowsUpdateModule-Package.ps1'; Entry = 'Install-PSWindowsUpdateModule' }
         @{ Script = 'Scripts/System/RemoveWSUSSettings.ps1'; Entry = 'Remove-WSUSSettings' }
     )
 }
@@ -111,6 +114,9 @@ Set-Alias -Name Test-ElevatedSession -Value Get-StandInTrue
 Set-Alias -Name Get-MachineVariable -Value Get-StandInPath
 Set-Alias -Name ConvertTo-FullPath -Value Get-StandInPath
 function Get-CimInstance { [pscustomobject]@{ Description = 'Adapter one' } }
+function Get-Service { [pscustomobject]@{ StartType = 'Disabled' } }
+function Get-Module { }
+function Install-PSResource { }
 . $Probe @{ WhatIf = $true; Confirm = $false }
 '@
         $null = & $path -ComputerName 'PC01'

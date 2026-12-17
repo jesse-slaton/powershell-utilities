@@ -403,15 +403,9 @@
     }
     'Scripts/Network/EnableNTPClient.ps1' = @{
         'FileName' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-        'ScriptShouldProcess' = 1
     }
     'Scripts/Network/EnableTimeZoneUpdate.ps1' = @{
         'FileName' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-        'ScriptShouldProcess' = 1
     }
     'Scripts/Network/Get-CrestronAPIData.ps1' = @{
         'LocalCasing' = 5
@@ -456,13 +450,6 @@
     }
     'Scripts/System/PSWindowsUpdateModule-Package.ps1' = @{
         'FileName' = 1
-        'LocalCasing' = 1
-        'MissingExit' = 1
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-        'ScriptShouldProcess' = 1
-        'SilentPreference' = 1
     }
     'Scripts/System/RemoveWSUSSettings.ps1' = @{
         'FileName' = 1
@@ -576,11 +563,6 @@
         'MissingStrictMode' = 1
         'PositionalArgument' = 15
         'SilentPreference' = 23
-    }
-    'Tests/Unit/PSWindowsUpdateModule-Package.Tests.ps1' = @{
-        'LocalCasing' = 3
-        'MissingStrictMode' = 1
-        'TlsAssignment' = 2
     }
     'Tests/Unit/SecurityPosture.Tests.ps1' = @{
         'LocalCasing' = 4

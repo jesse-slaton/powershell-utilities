@@ -1,7 +1,8 @@
+Set-StrictMode -Version 3.0
 BeforeAll {
     Import-Module "$PSScriptRoot/../TestHelpers.psm1" -Force
     # Install-PSResource is missing from PowerShell 7 before 7.4, so stand it in for the mocks.
-    Register-CommandStub -Name Install-PSResource -Parameter Name, Repository, Scope -Switch TrustRepository, AcceptLicense, Quiet
+    Register-CommandStub -Name Install-PSResource -Parameter Name, Repository, Scope -Switch TrustRepository, AcceptLicense, Quiet, Confirm
     $script:ScriptPath = Resolve-ScriptUnderTest -Name $PSCommandPath
     . (Get-ScriptFunctionDefinition -Path $script:ScriptPath)
 }
@@ -61,17 +62,11 @@ Describe 'Install-PSWindowsUpdateModule' {
 
         It 'writes no registry values, registers no repository and leaves session TLS alone' {
             Mock Get-ModuleInstaller { 'Install-PSResource' }
-            # Start from a value without Tls12, so adding it would show.
-            $Saved = [System.Net.ServicePointManager]::SecurityProtocol
-            try {
-                [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls
+            $before = [System.Net.ServicePointManager]::SecurityProtocol
 
-                Install-PSWindowsUpdateModule | Out-Null
+            Install-PSWindowsUpdateModule | Out-Null
 
-                [System.Net.ServicePointManager]::SecurityProtocol | Should -Be ([System.Net.SecurityProtocolType]::Tls)
-            } finally {
-                [System.Net.ServicePointManager]::SecurityProtocol = $Saved
-            }
+            [System.Net.ServicePointManager]::SecurityProtocol | Should -Be $before
             Should -Invoke Set-ItemProperty -Times 0 -Exactly
         }
 
@@ -86,8 +81,55 @@ Describe 'Install-PSWindowsUpdateModule' {
 
 Describe 'PSWindowsUpdateModule-Package.ps1' {
     It 'has no registry TLS plumbing and no ServicePointManager use' {
-        $Ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
-        $Code = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -or $n -is [System.Management.Automation.Language.ExpressionAst] }, $true) | ForEach-Object { $_.Extent.Text })
-        $Code | Where-Object { $_ -match 'SchUseStrongCrypto|WebClient|ServicePointManager' } | Should -BeNullOrEmpty
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
+        $code = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -or $n -is [System.Management.Automation.Language.ExpressionAst] }, $true) | ForEach-Object { $_.Extent.Text })
+        $code | Where-Object { $_ -match 'SchUseStrongCrypto|WebClient|ServicePointManager' } | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'PSWindowsUpdateModule-Package.ps1 in a local run' {
+    BeforeAll {
+        # A copy with no Modules folder beside it: importing the module would fail.
+        Copy-Item -LiteralPath $script:ScriptPath -Destination $TestDrive
+        $script:LocalCopy = Join-Path -Path $TestDrive -ChildPath 'PSWindowsUpdateModule-Package.ps1'
+    }
+
+    BeforeEach {
+        Mock Get-Module { } -ParameterFilter { $Name -eq 'PSWindowsUpdate' }
+        Mock Install-PSResource { }
+    }
+
+    It 'makes the change with no target, without the RemoteTarget module' {
+        $null = & $script:LocalCopy
+        Should -Invoke Install-PSResource -Times 1 -Exactly
+        $LASTEXITCODE | Should -Be 0
+    }
+
+    It 'changes nothing under -WhatIf' {
+        $null = & $script:LocalCopy -WhatIf
+        Should -Invoke Install-PSResource -Times 0 -Exactly
+    }
+
+    It 'lets no command ask again under -Confirm, which is answered once' {
+        $null = & $script:LocalCopy
+        Should -Invoke Install-PSResource -Times 1 -Exactly -ParameterFilter { $PesterBoundParameters['Confirm'] -eq $false }
+    }
+}
+
+Describe 'PSWindowsUpdateModule-Package.ps1 exit code for targets' {
+    It 'is <Expected> when <Case>' -ForEach @(
+        @{ Case = 'every target worked'; Fail = $false; Expected = 0 }
+        @{ Case = 'a target failed'; Fail = $true; Expected = 1 }
+    ) {
+        Mock Import-Module { }
+        $failTarget = $Fail
+        function Invoke-ScriptOnTarget {
+            [CmdletBinding()]
+            param($ScriptBlock, $ArgumentList, $BoundParameters)
+            $null = $ScriptBlock, $ArgumentList, $BoundParameters
+            if ($failTarget) { Write-Error -Message 'cannot connect' }
+        }
+        & $script:ScriptPath -ComputerName 'PC01' -ErrorAction SilentlyContinue # the exit code is the result here
+        $LASTEXITCODE | Should -Be $Expected
     }
 }
