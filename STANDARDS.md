@@ -601,10 +601,13 @@ function itself, so running or dot-sourcing the file still only defines function
 the function runs as before. With one, it sends its own text and its helpers' (`${function:Name}`)
 and calls itself on the target with only its own arguments, so it takes the local path there. It
 finds the module through `$PSScriptRoot`, which inside a function is the folder of the file that
-defines it. Pipeline input is collected in `process` and sent in one call from `end`, so piped
-values share one set of sessions and nothing piped opens none. See
-`Scripts/General/Test-VPNConnection.ps1`; `Tests/RemoteTargetFunctions.Tests.ps1` checks each such
-function.
+defines it. Such a file has no top-level `param ()` or `Set-StrictMode`: dot-sourcing it would turn
+strict mode on for the caller and hide its functions from the reference page, so the function sets
+`Set-StrictMode -Version 3.0` in its own `begin` block (the baseline records the file's
+`MissingParamBlock` and `MissingStrictMode`). A function that takes pipeline input collects it in
+`process` and sends it in one call from `end`, so piped values share one set of sessions and nothing
+piped opens none. See `Scripts/General/Test-VPNConnection.ps1`;
+`Tests/RemoteTargetFunctions.Tests.ps1` checks each such function.
 
 Why: one set of names that matches the native cmdlets, so a user who knows `Invoke-Command` knows
 every script. Sessions are opened and removed in one place, so a failing target or script block

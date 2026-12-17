@@ -61,6 +61,13 @@ Describe 'Test-VPNConnection' {
             { Test-VPNConnection -ErrorAction Stop } | Should -Not -Throw
             Test-VPNConnection | Should -BeFalse
         }
+
+        It 'returns false and writes the empty tables when the CIM query fails with -DisplayNetworkAdapterTable' {
+            # The begin block sets the table text the end block writes; without it strict mode stops the run.
+            Mock Get-CimInstance { throw 'WMI provider failure' } -ParameterFilter { $ClassName -eq 'Win32_NetworkAdapter' }
+            Test-VPNConnection -DisplayNetworkAdapterTable -ErrorAction Stop | Should -BeFalse
+            Should -Invoke Write-ColoredInformation -Times 3 -Exactly
+        }
     }
 
     Context 'the adapter description (LikeAdapterDescription)' {
@@ -281,9 +288,21 @@ Describe 'Test-VPNConnection.ps1' {
         $script:Top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
     }
 
-    It 'only defines its functions and turns on strict mode, and runs nothing else' {
-        @($script:Top | ForEach-Object { "$_" }) | Should -BeExactly @('Set-StrictMode -Version 3.0')
+    It 'only defines its functions, and runs nothing else' {
+        $script:Top.Count | Should -Be 0
         & $script:ScriptPath | Should -BeNullOrEmpty
+    }
+
+    It 'leaves strict mode off in the scope that dot-sources it' {
+        # A child process, because this test file itself runs under strict mode.
+        $child = Join-Path -Path $TestDrive -ChildPath 'dotsource.ps1'
+        Set-Content -LiteralPath $child -Value @'
+param($Path)
+. $Path
+if ($neverSet) { 'set' } else { 'strict mode off' }
+'@
+        $output = & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File $child -Path $script:ScriptPath 2>&1
+        "$output" | Should -BeExactly 'strict mode off'
     }
 }
 
@@ -317,6 +336,18 @@ Describe 'Write-ColoredInformation' {
         $records.Count | Should -Be 1
         $records[0].MessageData.Message | Should -BeExactly 'All network adapters:'
         $records[0].MessageData.ForegroundColor | Should -Be ([System.ConsoleColor]::Magenta)
+    }
+
+    It 'keeps the console background color, as Write-Host does' {
+        # Left empty, the record is drawn on black.
+        $record = Write-ColoredInformation -Message 'x' -ForegroundColor Magenta 6>&1
+        $record.MessageData.BackgroundColor | Should -Be $Host.UI.RawUI.BackgroundColor
+    }
+
+    It 'writes nothing when the information preference is Ignore' {
+        # Ignore is the preference under test.
+        $records = @(& { $InformationPreference = 'Ignore'; Write-ColoredInformation -Message 'x' -ForegroundColor Green 6>&1 })
+        $records.Count | Should -Be 0
     }
 
     It 'shows the line on the console under the default information preference, as Write-Host does' {

@@ -7,7 +7,8 @@
 .DESCRIPTION
     Running the script only defines the Test-VPNConnection function (and the helper it
     uses); dot-source it (. .\Test-VPNConnection.ps1) to make the function available, then
-    call it. Dot-sourcing also turns on Set-StrictMode -Version 3.0 in the calling scope.
+    call it. Dot-sourcing changes nothing else in the calling scope: strict mode is set inside
+    the function.
 
     Test-VPNConnection returns $true when an IP-enabled, non-physical network adapter
     matches its criteria, and $false otherwise, also when the CIM query fails. The criteria
@@ -42,11 +43,8 @@
 .LINK
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/General/Test-VPNConnection/
 #>
-[CmdletBinding()]
-param ()
 
-Set-StrictMode -Version 3.0
-
+# The comment-based help above describes this script, not the function below.
 function Write-ColoredInformation {
     <#
     .SYNOPSIS
@@ -56,7 +54,8 @@ function Write-ColoredInformation {
         Write-Host is banned by STANDARDS.md rule 3. This writes the kind of record Write-Host
         writes (a HostInformationMessage, shown even when $InformationPreference is
         SilentlyContinue), so the adapter tables still reach the console in color, also from
-        a remote target, and a caller can still capture them with 6>.
+        a remote target, and a caller can still capture them with 6>. Like Write-Host it keeps
+        the console's background color, and -InformationAction Ignore silences it.
 
     .PARAMETER Message
         The text to write.
@@ -84,7 +83,11 @@ function Write-ColoredInformation {
         [System.ConsoleColor]$ForegroundColor
     )
 
+    if ($InformationPreference -eq 'Ignore') { return }
     $data = [System.Management.Automation.HostInformationMessage]@{ Message = $Message; ForegroundColor = $ForegroundColor }
+    # Without a background the record is drawn on black. Copy the console's, as Write-Host does
+    # (-1, no color, on a host without a console background).
+    $data.BackgroundColor = $Host.UI.RawUI.BackgroundColor
     Write-Information -MessageData $data -InformationAction Continue
 }
 
@@ -292,6 +295,8 @@ function Test-VPNConnection {
     )
 
     begin {
+        # Here, not at the top of the file: dot-sourcing must not turn strict mode on for the caller.
+        Set-StrictMode -Version 3.0
         # Read in the end block, so they must exist even when the CIM query fails first.
         [string]$vpnMatchUsing = ''
         [string]$allNetworkAdapterConfigTable = ''
