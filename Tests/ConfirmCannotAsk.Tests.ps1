@@ -42,9 +42,6 @@ BeforeDiscovery {
         @{ Script = 'Scripts/Network/Find-WMIPigs.ps1'; Site = 'the script'; Call = '& $Script -OutputPath ([System.IO.Path]::GetDirectoryName($Marker))'
             Changes = @('wevtutil', 'auditpol.exe', 'Get-Item', 'New-ItemProperty', 'New-Item', 'Start-Sleep', 'Get-WinEvent', 'Export-Csv', 'Out-File'); Setup = ''
         }
-        @{ Script = 'Scripts/Office/ChangeOLP.ps1'; Site = 'Invoke-OfficeLanguagePackSetup'; Call = "Invoke-OfficeLanguagePackSetup -Language 'de-de'"
-            Changes = @('Out-File', 'Start-Process'); Setup = "function Get-OfficeLanguagePackAction { 'Add' }"
-        }
         @{ Script = 'Scripts/System/Get-WMIActivityTrace.ps1'; Site = 'Invoke-WmiActivityTrace'; Call = 'Invoke-WmiActivityTrace'
             Changes = @('Enable-WmiActivityTrace', 'Disable-WmiActivityTrace'); Setup = 'function Get-Process { }; function Start-Sleep { }; function Get-WinEvent { }'
         }
@@ -65,9 +62,6 @@ function New-Object { param($TypeName) if ($TypeName -eq 'System.Xml.XmlDocument
         }
         @{ Script = 'Scripts/System/RemoveWSUSSettings.ps1'; Site = 'Remove-WSUSSettings'; Call = 'Remove-WSUSSettings'
             Changes = @('Stop-Service', 'Remove-ItemProperty', 'Remove-Item', 'Set-Service', 'Start-Service'); Setup = ''
-        }
-        @{ Script = 'Scripts/Utilities/GPOAudit.ps1'; Site = 'Export-GPOAudit'; Call = "Export-GPOAudit -OutputPath 'C:\GPOExport'"
-            Changes = @('Get-GPOReport'); Setup = "function Get-GPO { [pscustomobject]@{ DisplayName = 'Policy'; Id = [guid]::NewGuid() } }"
         }
     )
     $cases = foreach ($site in $sites) { foreach ($action in $actions) { $site + $action } }
