@@ -282,6 +282,13 @@ Describe 'CheckDomainTrust.ps1 on targets' {
         $sent[0].Script | Should -Not -Match 'other\.contoso'
     }
 
+    It 'takes -DomainName by position, in a local run too' {
+        $null = & $script:ScriptPath 'other.contoso.com' -ComputerName 'PC01'
+        $sent[0].Arguments | Should -Be @('other.contoso.com')
+        $local = (Get-Command -Name $script:ScriptPath).ParameterSets | Where-Object Name -EQ 'Local'
+        @($local.Parameters | Where-Object Position -GE 0).Name | Should -Be 'DomainName'
+    }
+
     It 'refuses a -DomainName that is not a domain name before it opens a session' {
         { & $script:ScriptPath -ComputerName 'PC01' -DomainName "x'; exit #" } | Should -Throw '*DomainName*'
         $opened.Count | Should -Be 0

@@ -25,10 +25,10 @@ With no target parameter it runs on this computer. With -ComputerName, -HostName
 ## Syntax
 
 ```powershell
-CreateSupportPath.ps1 [-Path <string>] [-LogsPath <string>] -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-CreateSupportPath.ps1 [-Path <string>] [-LogsPath <string>] [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-CreateSupportPath.ps1 [-Path <string>] [-LogsPath <string>] -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-CreateSupportPath.ps1 [-Path <string>] [-LogsPath <string>] -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+CreateSupportPath.ps1 [[-Path] <string>] [[-LogsPath] <string>] -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+CreateSupportPath.ps1 [[-Path] <string>] [[-LogsPath] <string>] [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+CreateSupportPath.ps1 [[-Path] <string>] [[-LogsPath] <string>] -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+CreateSupportPath.ps1 [[-Path] <string>] [[-LogsPath] <string>] -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ## Parameters
@@ -39,7 +39,7 @@ The support folder. Defaults to the existing machine SUPPORT\_PATH, else %Progra
 
 - Type: `string`
 - Mandatory: No
-- Position: Named
+- Position: 0
 - Default value: None
 - Pipeline input: No
 
@@ -49,7 +49,7 @@ The logs folder. Defaults to the existing machine SUPPORT\_LOGS\_PATH when -Path
 
 - Type: `string`
 - Mandatory: No
-- Position: Named
+- Position: 1
 - Default value: None
 - Pipeline input: No
 

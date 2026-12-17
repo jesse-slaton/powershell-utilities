@@ -107,6 +107,7 @@
 #>
 [CmdletBinding(DefaultParameterSetName = 'Local')]
 param (
+    [Parameter(Position = 0)]
     [ValidatePattern('^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$')]
     [string]$DomainName,
 

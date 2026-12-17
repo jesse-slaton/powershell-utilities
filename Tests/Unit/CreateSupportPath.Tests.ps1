@@ -229,8 +229,10 @@ Describe 'CreateSupportPath.ps1' {
         $script:Top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
     }
 
-    It 'declares -Path and -LogsPath first, so they keep their positions, and supports -WhatIf' {
-        $script:Ast.ParamBlock.Parameters[0..1].Name.VariablePath.UserPath | Should -Be @('Path', 'LogsPath')
+    It 'takes -Path and -LogsPath by position in a local run, and supports -WhatIf' {
+        $local = (Get-Command -Name $script:ScriptPath).ParameterSets | Where-Object Name -EQ 'Local'
+        $positional = @($local.Parameters | Where-Object Position -GE 0 | Sort-Object -Property Position)
+        $positional.Name | Should -Be @('Path', 'LogsPath')
         "$($script:Ast.ParamBlock.Attributes)" | Should -Match 'SupportsShouldProcess'
     }
 
@@ -249,6 +251,15 @@ Describe 'CreateSupportPath.ps1' {
         & $script:ScriptPath -ComputerName 'PC01' @Paths
         $sent[0].Count | Should -Be (2 + $Paths.Count)
         foreach ($name in $Paths.Keys) { $sent[0][$name] | Should -BeExactly $Paths[$name] }
+    }
+
+    It 'binds both paths by position' {
+        Mock Import-Module { }
+        $sent = [System.Collections.Generic.List[object]]::new()
+        function Invoke-ScriptOnTarget { param($ScriptBlock, $ArgumentList, $BoundParameters) $null = $ScriptBlock, $BoundParameters; $sent.Add($ArgumentList) }
+        & $script:ScriptPath 'D:\Support' 'E:\Logs' -ComputerName 'PC01'
+        $sent[0].Path | Should -BeExactly 'D:\Support'
+        $sent[0].LogsPath | Should -BeExactly 'E:\Logs'
     }
 
     It 'refuses <Parameter> "<Value>" for a target before it connects' -ForEach @(

@@ -130,8 +130,10 @@
 
 [CmdletBinding(DefaultParameterSetName = 'Local', SupportsShouldProcess = $true, ConfirmImpact = 'Medium')]
 param (
+    [Parameter(Position = 0)]
     [string]$Path,
 
+    [Parameter(Position = 1)]
     [string]$LogsPath,
 
     [Parameter(Mandatory, ParameterSetName = 'ComputerName')]

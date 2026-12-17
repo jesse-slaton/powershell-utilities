@@ -147,6 +147,12 @@ It 'reads only network adapters' {
 
 When two tracked scripts share a name, pass the folder: `Resolve-ScriptUnderTest -Name $PSCommandPath -Category ActiveDirectory`.
 
+The exception: a script that takes remote targets may be called (`& $script:ScriptPath -ComputerName ...`)
+to test how it opens sessions and what it sends. Mock `New-PSSession`, `Get-PSSession`, `Remove-PSSession`,
+`Test-SshRemotingSupport` and `Invoke-Command` with `-ModuleName RemoteTarget` first, or replace
+`Invoke-ScriptOnTarget`, so nothing connects and nothing runs on a target. Call a script without a target
+only when every system call it makes is mocked and it writes nothing outside `$TestDrive`.
+
 If a script keeps its logic in top-level code, the minimal refactor is to move that logic into a
 function and call it from the bottom of the script. The test then loads the function as above.
 
