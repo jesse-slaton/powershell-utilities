@@ -1,6 +1,6 @@
 #Requires -Version 7.0
 # Behavior tests for Modules/RemoteTarget. The module is imported (it only defines functions);
-# New-PSSession, Invoke-Command and Remove-PSSession are mocked, so these run on any OS and never
+# New-PSSession, Get-PSSession, Invoke-Command and Remove-PSSession are mocked, so these run on any OS and never
 # open a connection. The sessions are uninitialized PSSession objects from New-MockObject, which
 # only have to bind to the -Session parameters.
 
@@ -24,7 +24,10 @@ Describe 'Invoke-ScriptOnTarget' {
             New-MockObject -Type System.Management.Automation.Runspaces.PSSession
             New-MockObject -Type System.Management.Automation.Runspaces.PSSession
         )
+        # What Get-PSSession finds: the sessions PowerShell registered, returned or not.
+        $script:RegisteredSessions = $script:OpenedSessions
         Mock New-PSSession -ModuleName RemoteTarget { $script:OpenedSessions }
+        Mock Get-PSSession -ModuleName RemoteTarget { $script:RegisteredSessions }
         Mock Invoke-Command -ModuleName RemoteTarget { 'remote result' }
         Mock Remove-PSSession -ModuleName RemoteTarget {}
         Mock Test-SshRemotingSupport -ModuleName RemoteTarget { $true }
@@ -82,6 +85,7 @@ Describe 'Invoke-ScriptOnTarget' {
         }
 
         It 'does not run or remove anything when no session opened' {
+            $script:RegisteredSessions = @()
             # The mocks write the connect error under the -ErrorAction they were given, as the
             # real New-PSSession does.
             Mock New-PSSession -ModuleName RemoteTarget { Write-Error -Message 'cannot connect' -ErrorAction $PesterBoundParameters['ErrorAction'] }
@@ -99,6 +103,7 @@ Describe 'Invoke-ScriptOnTarget' {
             }
             $result = Invoke-ScriptOnTarget -ScriptBlock { 1 } -ComputerName 'PC01', 'PC02' -ErrorVariable connectErrors -ErrorAction SilentlyContinue # the error is asserted below
             $result | Should -Be 'remote result'
+            @($connectErrors).Count | Should -Be 1
             "$connectErrors" | Should -Match 'cannot connect to PC02'
             Should -Invoke Remove-PSSession -ModuleName RemoteTarget -Times 1 -Exactly
         }
@@ -115,16 +120,25 @@ Describe 'Invoke-ScriptOnTarget' {
             }
         }
 
-        It 'removes the sessions that did open when connecting is interrupted' {
-            Mock New-PSSession -ModuleName RemoteTarget {
-                $script:OpenedSessions[0]
-                throw 'interrupted'
-            }
+        It 'removes a session that opened but was never returned when connecting is interrupted' {
+            $script:RegisteredSessions = @($script:OpenedSessions[0])
+            Mock New-PSSession -ModuleName RemoteTarget { throw 'interrupted' }
             { Invoke-ScriptOnTarget -ScriptBlock { 1 } -ComputerName 'PC01', 'PC02' } | Should -Throw '*interrupted*'
             Should -Invoke Invoke-Command -ModuleName RemoteTarget -Times 0 -Exactly
             Should -Invoke Remove-PSSession -ModuleName RemoteTarget -Times 1 -Exactly -ParameterFilter {
                 $Session.Count -eq 1 -and [object]::ReferenceEquals($Session[0], $script:OpenedSessions[0])
             }
+        }
+
+        It 'looks for its sessions by names that are unique to the call' {
+            $script:Names = [System.Collections.Generic.List[string]]::new()
+            $script:Lookups = [System.Collections.Generic.List[string]]::new()
+            Mock New-PSSession -ModuleName RemoteTarget { $Name | ForEach-Object { $script:Names.Add($_) }; $script:OpenedSessions }
+            Mock Get-PSSession -ModuleName RemoteTarget { $script:Lookups.Add($Name[0]) }
+            1..2 | ForEach-Object { Invoke-ScriptOnTarget -ScriptBlock { 1 } -ComputerName 'PC01', 'PC02' }
+            @($script:Names | Select-Object -Unique).Count | Should -Be 4
+            @($script:Names | Where-Object { $_ -like $script:Lookups[0] }) | Should -Be $script:Names[0..1]
+            @($script:Names | Where-Object { $_ -like $script:Lookups[1] }) | Should -Be $script:Names[2..3]
         }
 
         It 'forwards -ThrottleLimit to New-PSSession and Invoke-Command' {

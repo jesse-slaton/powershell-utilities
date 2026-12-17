@@ -237,7 +237,7 @@ function Invoke-ScriptOnTarget {
     }
 
     $sessions = $Session
-    $opened = [System.Collections.Generic.List[object]]::new()
+    $sessionPrefix = "Invoke-ScriptOnTarget-$([guid]::NewGuid())"
     if ($setName -ne 'Session') {
         if ($setName -eq 'ComputerName') {
             $names = $ComputerName
@@ -269,21 +269,23 @@ function Invoke-ScriptOnTarget {
     try {
         if ($setName -ne 'Session') {
             Write-Verbose "Opening sessions to $($names -join ', ')."
+            $returned = [System.Collections.Generic.List[object]]::new()
             for ($start = 0; $start -lt $names.Count; $start += $batchSize) {
                 $end = [Math]::Min($start + $batchSize, $names.Count) - 1
                 $open[$nameParameter] = $names[$start..$end]
+                $open['Name'] = @($start..$end | ForEach-Object { "$sessionPrefix-$_" })
                 $connectErrors = @()
-                # Each session is recorded as it opens, so an interrupted connection phase still
-                # removes the ones that did. A target that cannot be reached must not stop
-                # New-PSSession before it returns the others; its error is written again here,
-                # so the caller's error preference still applies to it.
+                # A target that cannot be reached must not stop New-PSSession before it returns
+                # the others; its error is written again here, so the caller's error preference
+                # still applies to it. Assigning the output directly would put each error in the
+                # caller's -ErrorVariable twice.
                 New-PSSession @open -ErrorAction SilentlyContinue -ErrorVariable connectErrors |
-                    ForEach-Object { $opened.Add($_) }
+                    ForEach-Object { $returned.Add($_) }
                 foreach ($connectError in @($connectErrors)) {
                     $PSCmdlet.WriteError($connectError)
                 }
             }
-            $sessions = $opened.ToArray()
+            $sessions = $returned.ToArray()
         }
         if (@($sessions).Count -eq 0) {
             return
@@ -297,8 +299,13 @@ function Invoke-ScriptOnTarget {
         }
         Invoke-Command @invoke
     } finally {
-        if ($opened.Count -gt 0) {
-            Remove-PSSession -Session $opened.ToArray()
+        if ($setName -ne 'Session') {
+            # Found by name, not from the New-PSSession output: PowerShell registers a session
+            # before it returns it, so an interruption can leave one that was never returned.
+            $opened = @(Get-PSSession -Name "$sessionPrefix-*")
+            if ($opened.Count -gt 0) {
+                Remove-PSSession -Session $opened
+            }
         }
     }
 }
