@@ -272,11 +272,11 @@ function Invoke-ScriptOnTarget {
             for ($start = 0; $start -lt $names.Count; $start += $batchSize) {
                 $end = [Math]::Min($start + $batchSize, $names.Count) - 1
                 $open[$nameParameter] = $names[$start..$end]
+                $connectErrors = @()
                 # Each session is recorded as it opens, so an interrupted connection phase still
                 # removes the ones that did. A target that cannot be reached must not stop
                 # New-PSSession before it returns the others; its error is written again here,
                 # so the caller's error preference still applies to it.
-                $connectErrors = @()
                 New-PSSession @open -ErrorAction SilentlyContinue -ErrorVariable connectErrors |
                     ForEach-Object { $opened.Add($_) }
                 foreach ($connectError in @($connectErrors)) {
