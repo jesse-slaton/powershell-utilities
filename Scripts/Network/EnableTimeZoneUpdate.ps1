@@ -10,7 +10,7 @@
       if it is "Deny", outputs "Location is disabled" and sets it to "Allow",
       otherwise outputs "Location is enabled";
     - sets tzautoupdate to start automatically;
-    - starts the tzautoupdate service.
+    - starts the tzautoupdate service, which may finish and stop again by itself.
 
     Note that "Location is disabled" describes the state before the script changed it.
 
@@ -193,7 +193,15 @@ function Enable-TimeZoneUpdate {
         Write-Output 'Location is enabled'
     }
     Set-Service -Name tzautoupdate -StartupType Automatic -Confirm:$false -ErrorAction Stop
-    Start-Service -Name tzautoupdate -Confirm:$false -ErrorAction Stop
+    try {
+        Start-Service -Name tzautoupdate -Confirm:$false -ErrorAction Stop
+    } catch {
+        # The service can finish and stop by itself before Start-Service sees it running, which
+        # Start-Service reports as a failure. Windows then records exit code 0.
+        if ((Get-CimInstance -ClassName Win32_Service -Filter "Name='tzautoupdate'" -ErrorAction Stop).ExitCode -ne 0) {
+            throw
+        }
+    }
 }
 
 if ($PSCmdlet.ParameterSetName -eq 'Local') {

@@ -16,7 +16,7 @@ already Automatic. Otherwise it:
   if it is "Deny", outputs "Location is disabled" and sets it to "Allow",
   otherwise outputs "Location is enabled";
 - sets tzautoupdate to start automatically;
-- starts the tzautoupdate service.
+- starts the tzautoupdate service, which may finish and stop again by itself.
 ```
 
 Note that "Location is disabled" describes the state before the script changed it.

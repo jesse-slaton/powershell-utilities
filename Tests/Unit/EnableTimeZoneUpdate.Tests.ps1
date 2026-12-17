@@ -2,6 +2,7 @@ Set-StrictMode -Version 3.0
 BeforeAll {
     Import-Module "$PSScriptRoot/../TestHelpers.psm1" -Force
     Register-CommandStub -Name Get-Service, Set-Service, Start-Service -Parameter Name, StartupType -Switch Confirm
+    Register-CommandStub -Name Get-CimInstance -Parameter ClassName, Filter
     # A function of the same name wins command lookup, so no registry is touched on any OS.
     # It is removed in AfterAll.
     function global:Set-ItemProperty {
@@ -16,7 +17,7 @@ BeforeAll {
 
 AfterAll {
     Remove-Item -LiteralPath 'Function:\Set-ItemProperty' -ErrorAction Stop
-    Remove-CommandStub -Name Get-Service, Set-Service, Start-Service
+    Remove-CommandStub -Name Get-Service, Set-Service, Start-Service, Get-CimInstance
 }
 
 Describe 'Enable-TimeZoneUpdate' {
@@ -83,6 +84,18 @@ Describe 'Enable-TimeZoneUpdate' {
             Mock Start-Service { $order.Add('Start-Service') }
             $null = Enable-TimeZoneUpdate
             $order | Should -Be @('Get-ItemProperty', 'Set-Service', 'Start-Service')
+        }
+
+        It 'accepts a start that Windows records with exit code 0, because the service stops by itself' {
+            Mock Start-Service { Write-Error -Message 'Failed to start service' -ErrorAction $PesterBoundParameters['ErrorAction'] }
+            Mock Get-CimInstance { [pscustomobject]@{ ExitCode = 0 } } -ParameterFilter { $Filter -eq "Name='tzautoupdate'" }
+            Enable-TimeZoneUpdate | Should -BeExactly 'Location is enabled'
+        }
+
+        It 'reports a start that failed with another exit code' {
+            Mock Start-Service { Write-Error -Message 'Failed to start service' -ErrorAction $PesterBoundParameters['ErrorAction'] }
+            Mock Get-CimInstance { [pscustomobject]@{ ExitCode = 1053 } }
+            { Enable-TimeZoneUpdate } | Should -Throw '*Failed to start service*'
         }
 
         It 'leaves the service alone when location cannot be <Case>, so a later run tries again' -ForEach @(
