@@ -184,6 +184,13 @@ Describe 'Invoke-ScriptOnTarget' {
             Should -Invoke Invoke-Command -ModuleName RemoteTarget -Times 1 -Exactly -ParameterFilter { $ThrottleLimit -eq 2 }
         }
 
+        It 'connects to at most 32 hosts per call when no -ThrottleLimit is given' {
+            $script:BatchSizes = [System.Collections.Generic.List[int]]::new()
+            Mock New-PSSession -ModuleName RemoteTarget { $script:BatchSizes.Add(@($HostName).Count); $script:OpenedSessions[0] }
+            Invoke-ScriptOnTarget -ScriptBlock { 1 } -HostName (1..70 | ForEach-Object { "srv$_" })
+            $script:BatchSizes | Should -Be @(32, 32, 6)
+        }
+
         It 'connects to at most -ThrottleLimit hosts per call and reports an error from every call' {
             $script:Batches = [System.Collections.Generic.List[string]]::new()
             Mock New-PSSession -ModuleName RemoteTarget {
