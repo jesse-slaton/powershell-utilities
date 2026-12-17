@@ -198,6 +198,20 @@ Describe 'Invoke-ScriptOnTarget' {
             }
         }
 
+        It 'accepts a real $PSBoundParameters from a calling function' {
+            function Invoke-Caller {
+                [CmdletBinding()]
+                param ([string]$OutputPath, [string[]]$ComputerName, [switch]$UseSSL)
+                Invoke-ScriptOnTarget -ScriptBlock { 1 } -BoundParameters $PSBoundParameters -ErrorAction Stop
+            }
+            Invoke-Caller -OutputPath 'D:\x' | Should -Be 1
+            Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+            Invoke-Caller -OutputPath 'D:\x' -ComputerName 'PC01' | Should -Be 'remote result'
+            Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 1 -Exactly -ParameterFilter {
+                (@($PesterBoundParameters.Keys | Where-Object { $_ -in $script:SessionParameterNames } | Sort-Object) -join ',') -eq 'ComputerName'
+            }
+        }
+
         It 'selects SSH from -ComputerName with -SSHTransport' {
             Invoke-ScriptOnTarget -ScriptBlock { 1 } -BoundParameters @{ ComputerName = 'srv01'; SSHTransport = [switch]$true }
             Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 1 -Exactly -ParameterFilter { $HostName -eq 'srv01' }

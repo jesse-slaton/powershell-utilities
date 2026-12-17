@@ -206,11 +206,12 @@ function Invoke-ScriptOnTarget {
     if ($setName -eq 'BoundParameters') {
         # The target parameters are the ones that belong to a target parameter set; -ScriptBlock,
         # -ArgumentList and the common parameters belong to every set. Reading them from this
-        # command keeps the list from drifting when a parameter is added.
+        # command keeps the list from drifting when a parameter is added. Membership is read from
+        # .Keys: a script's $PSBoundParameters has no callable one-argument Contains overload.
         $target = @{}
         foreach ($parameter in $MyInvocation.MyCommand.Parameters.Values) {
             $name = $parameter.Name
-            if ($parameter.ParameterSets.ContainsKey('__AllParameterSets') -or $name -eq 'BoundParameters' -or -not $BoundParameters.Contains($name)) {
+            if ($parameter.ParameterSets.ContainsKey('__AllParameterSets') -or $name -eq 'BoundParameters' -or $BoundParameters.Keys -notcontains $name) {
                 continue
             }
             $value = $BoundParameters[$name]
