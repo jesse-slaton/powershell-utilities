@@ -19,10 +19,10 @@ With no target parameter it runs on this computer. With -ComputerName, -HostName
 ## Syntax
 
 ```powershell
-CheckDomainTrust.ps1 [-DomainName <string>] -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [<CommonParameters>]
-CheckDomainTrust.ps1 [-DomainName <string>] [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [<CommonParameters>]
-CheckDomainTrust.ps1 [-DomainName <string>] -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [<CommonParameters>]
-CheckDomainTrust.ps1 [-DomainName <string>] -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [<CommonParameters>]
+CheckDomainTrust.ps1 [[-DomainName] <string>] -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [<CommonParameters>]
+CheckDomainTrust.ps1 [[-DomainName] <string>] [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [<CommonParameters>]
+CheckDomainTrust.ps1 [[-DomainName] <string>] -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [<CommonParameters>]
+CheckDomainTrust.ps1 [[-DomainName] <string>] -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [<CommonParameters>]
 ```
 
 ## Parameters
@@ -33,7 +33,7 @@ DNS name of the domain to check, such as corp.contoso.com. Defaults to the domai
 
 - Type: `string`
 - Mandatory: No
-- Position: Named
+- Position: 0
 - Default value: None
 - Pipeline input: No
 

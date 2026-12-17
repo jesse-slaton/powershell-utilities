@@ -68,6 +68,7 @@ top of the settings file shows the local command.
 | File | Purpose |
 | --- | --- |
 | `Smoke.Tests.ps1` | For every tracked `.ps1`/`.psm1` under `Scripts/` and `Modules/`: parses with no syntax errors, and has no PSScriptAnalyzer `Error`-severity findings. The file list comes from `git ls-files`, so new scripts are covered automatically. |
+| `RemoteTargetScripts.Tests.ps1` | Fails when a script in its table that changes remote targets opens or closes sessions wrongly, does not send `-WhatIf` or `-Confirm` to the target, does not name the target in the preview, or leaves out a function it needs there. |
 | `Repository.Tests.ps1` | Fails when a `Tests/Unit/<Name>.Tests.ps1` has no matching script or module, or when a file in `Tests/` is missing from this table. |
 | `Modules.Tests.ps1` | For every `Modules/<Name>/`: follows the module layout standard in the root README, passes `Test-ModuleManifest`, imports, and exports exactly what its manifest declares. |
 | `Encoding.Tests.ps1` | Every tracked `.ps1`, `.psm1` and `.psd1` is valid UTF-8 (never UTF-16), with no stray control characters. Reads bytes only. |
@@ -145,6 +146,12 @@ It 'reads only network adapters' {
   removes stubs), so a later file cannot pass only because this one stubbed a command it forgot to stub.
 
 When two tracked scripts share a name, pass the folder: `Resolve-ScriptUnderTest -Name $PSCommandPath -Category ActiveDirectory`.
+
+The exception: a script that takes remote targets may be called (`& $script:ScriptPath -ComputerName ...`)
+to test how it opens sessions and what it sends. Mock `New-PSSession`, `Get-PSSession`, `Remove-PSSession`,
+`Test-SshRemotingSupport` and `Invoke-Command` with `-ModuleName RemoteTarget` first, or replace
+`Invoke-ScriptOnTarget`, so nothing connects and nothing runs on a target. Call a script without a target
+only when every system call it makes is mocked and it writes nothing outside `$TestDrive`.
 
 If a script keeps its logic in top-level code, the minimal refactor is to move that logic into a
 function and call it from the bottom of the script. The test then loads the function as above.

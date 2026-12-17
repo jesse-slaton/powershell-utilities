@@ -85,13 +85,13 @@ Describe 'Remove-WSUSSettings' {
 }
 
 Describe 'RemoveWSUSSettings.ps1' {
-    BeforeAll {
-        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
-        $script:Top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
-    }
-
-    It 'ends by running Remove-WSUSSettings with no arguments' {
-        "$($script:Top[-1])" | Should -BeExactly 'Remove-WSUSSettings'
+    It 'runs on this computer with no target, without the RemoteTarget module' {
+        # A copy with no Modules folder beside it: importing the module would fail.
+        Copy-Item -LiteralPath $script:ScriptPath -Destination $TestDrive
+        foreach ($command in 'Stop-Service', 'Remove-ItemProperty', 'Remove-Item', 'Set-Service', 'Start-Service') { Mock $command { } }
+        & (Join-Path -Path $TestDrive -ChildPath 'RemoveWSUSSettings.ps1')
+        Should -Invoke Stop-Service -Times 1 -Exactly
+        Should -Invoke Start-Service -Times 1 -Exactly
     }
 }
 

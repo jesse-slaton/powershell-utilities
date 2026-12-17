@@ -80,22 +80,25 @@ Describe 'Disable-NetBiosOverTcpIp' {
 }
 
 Describe 'Invoke-NetBiosDisable' {
-    It 'sets the option to 2 (Disabled) as a UInt32, which the CIM method requires' -Skip:(-not $IsWindows) {
+    It 'sets the option to 2 (Disabled) as a UInt32, which the CIM method requires, without asking again' -Skip:(-not $IsWindows) {
         $adapter = New-CimInstance -ClassName Win32_NetworkAdapterConfiguration -ClientOnly -Property @{ Index = 1; Description = 'Adapter one' }
         Mock Invoke-CimMethod { [pscustomobject]@{ ReturnValue = 0 } }
         Invoke-NetBiosDisable -Adapter $adapter
         Should -Invoke Invoke-CimMethod -Times 1 -Exactly -ParameterFilter {
             $MethodName -eq 'SetTcpipNetbios' -and $Arguments.TcpipNetbiosOptions -eq 2 -and
-            $Arguments.TcpipNetbiosOptions -is [uint32] -and $Arguments.Count -eq 1
+            $Arguments.TcpipNetbiosOptions -is [uint32] -and $Arguments.Count -eq 1 -and
+            $PesterBoundParameters['Confirm'] -eq $false
         }
     }
 }
 
 Describe 'DisableNetBIOS.ps1' {
-    It 'runs the function when the script runs, so dot-sourcing or running it still disables NetBIOS' {
-        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
-        $top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
-        @($top | Where-Object { "$_" -ne 'Set-StrictMode -Version 3.0' }).Count | Should -Be 1
-        "$($top[-1])" | Should -BeExactly 'Disable-NetBiosOverTcpIp'
+    It 'runs on this computer with no target, without the RemoteTarget module' {
+        # A copy with no Modules folder beside it: importing the module would fail. -WhatIf, because
+        # the script defines its own Invoke-NetBiosDisable, which no mock here replaces.
+        Copy-Item -LiteralPath $script:ScriptPath -Destination $TestDrive
+        Mock Get-CimInstance { }
+        & (Join-Path -Path $TestDrive -ChildPath 'DisableNetBIOS.ps1') -WhatIf
+        Should -Invoke Get-CimInstance -Times 1 -Exactly
     }
 }

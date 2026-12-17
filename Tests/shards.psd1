@@ -32,6 +32,7 @@
                 './Tests/Modules.Tests.ps1'
                 './Tests/PatternPolicy.Tests.ps1'
                 './Tests/ReferenceDocs.Tests.ps1'
+                './Tests/RemoteTargetScripts.Tests.ps1'
                 './Tests/Repository.Tests.ps1'
                 './Tests/Smoke.Tests.ps1'
                 './Tests/TestHelpers.Tests.ps1'
