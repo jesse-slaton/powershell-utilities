@@ -19,6 +19,7 @@ With no target parameter it runs on this computer. With -ComputerName, -HostName
 ## Syntax
 
 ```powershell
+PSWindowsUpdateModule-Package.ps1 [-WhatIf] [-Confirm] [<CommonParameters>]
 PSWindowsUpdateModule-Package.ps1 -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
 PSWindowsUpdateModule-Package.ps1 [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
 PSWindowsUpdateModule-Package.ps1 -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]

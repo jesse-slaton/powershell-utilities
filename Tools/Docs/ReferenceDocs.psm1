@@ -354,11 +354,15 @@ function Get-RelativeLink {
 function Get-SyntaxLine {
     param([pscustomobject]$Command)
     $sets = @(Get-OrdinalSorted -InputObject @($Command.Parameters | ForEach-Object { $_.Sets | ForEach-Object { $_.Set } } | Where-Object { $_ } | Select-Object -Unique))
-    if ($Command.DefaultSet -and $sets -contains $Command.DefaultSet) { $sets = @($Command.DefaultSet) + @($sets | Where-Object { $_ -ne $Command.DefaultSet }) }
+    # DefaultParameterSetName names a set even when no parameter does, as the Local path of a
+    # remote-target script. PowerShell compares set names with case, so 'ById' and 'byid' are two sets.
+    if ($Command.DefaultSet) {
+        $sets = @($Command.DefaultSet) + @($sets | Where-Object { $_ -cne $Command.DefaultSet })
+    }
     if ($sets.Count -eq 0) { $sets = @('') }
     foreach ($set in $sets) {
         $rows = @(foreach ($parameter in $Command.Parameters) {
-                $entry = @($parameter.Sets | Where-Object { $_.Set -eq $set -or -not $_.Set }) | Select-Object -First 1
+                $entry = @($parameter.Sets | Where-Object { $_.Set -ceq $set -or -not $_.Set }) | Select-Object -First 1
                 if ($entry) { [pscustomobject]@{ Parameter = $parameter; Entry = $entry } }
             })
         $ordered = @($rows | Where-Object { $null -ne $_.Entry.Position } | Sort-Object -Property { [int]$_.Entry.Position }) +

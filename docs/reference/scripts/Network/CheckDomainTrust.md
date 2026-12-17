@@ -19,6 +19,7 @@ With no target parameter it runs on this computer. With -ComputerName, -HostName
 ## Syntax
 
 ```powershell
+CheckDomainTrust.ps1 [[-DomainName] <string>] [<CommonParameters>]
 CheckDomainTrust.ps1 [[-DomainName] <string>] -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [<CommonParameters>]
 CheckDomainTrust.ps1 [[-DomainName] <string>] [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [<CommonParameters>]
 CheckDomainTrust.ps1 [[-DomainName] <string>] -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [<CommonParameters>]

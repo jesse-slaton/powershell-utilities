@@ -29,6 +29,7 @@ Remote output carries PSComputerName, as Invoke-Command output does. A target th
 ## Syntax
 
 ```powershell
+Invoke-ScriptOnTarget [-ScriptBlock] <scriptblock> [-ArgumentList <object[]>] [<CommonParameters>]
 Invoke-ScriptOnTarget [-ScriptBlock] <scriptblock> [-ArgumentList <object[]>] -BoundParameters <System.Collections.IDictionary> [<CommonParameters>]
 Invoke-ScriptOnTarget [-ScriptBlock] <scriptblock> [-ArgumentList <object[]>] -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [<CommonParameters>]
 Invoke-ScriptOnTarget [-ScriptBlock] <scriptblock> [-ArgumentList <object[]>] [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [<CommonParameters>]
