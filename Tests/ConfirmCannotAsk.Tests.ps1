@@ -60,6 +60,9 @@ $checklist = "$Marker.ckl"
 function New-Object { param($TypeName) if ($TypeName -eq 'System.Xml.XmlDocument') { [System.Xml.XmlDocument]::new() } else { Save-Change 'New-Object' } }
 '@
         }
+        @{ Script = 'Scripts/System/PSWindowsUpdateModule-Package.ps1'; Site = 'Install-PSWindowsUpdateModule'; Call = 'Install-PSWindowsUpdateModule'
+            Changes = @('Install-PSResource'); Setup = "function Get-Module { }; function Get-ModuleInstaller { 'Install-PSResource' }"
+        }
         @{ Script = 'Scripts/System/RemoveWSUSSettings.ps1'; Site = 'Remove-WSUSSettings'; Call = 'Remove-WSUSSettings'
             Changes = @('Stop-Service', 'Remove-ItemProperty', 'Remove-Item', 'Set-Service', 'Start-Service'); Setup = ''
         }

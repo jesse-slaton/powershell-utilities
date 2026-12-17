@@ -14,6 +14,9 @@
                                where -LiteralPath exists
       web-timeout              Invoke-WebRequest / Invoke-RestMethod without -TimeoutSec
       shouldprocess-try        $PSCmdlet.ShouldProcess outside a try block
+      shouldprocess-rethrow    a ShouldProcess answer that is lost when the question cannot be asked:
+                               a throw in a catch does not end the run with -ErrorAction
+                               SilentlyContinue, so a return inside the try protects nothing after it
       silentlycontinue-comment -ErrorAction SilentlyContinue or Ignore, or a preference set to
                                them, with no comment on the line or the line above
       ps51-syntax              syntax Windows PowerShell 5.1 cannot parse: ternary, ?? and ??=,
@@ -84,11 +87,11 @@
     Runs the same rules against another repository, using its own .pattern-gate.toml.
 
 .NOTES
-    Version: 1.0.0
+    Version: 1.1.0
     Provenance: copied from jesse-slaton/tanium-powershell at commit 45470bd (2026-12-11), where it
     is Tools/Test-ScriptPatterns.ps1. It was hardened here for #230, and the review fixes from
-    tanium-powershell#179 are applied here too. The rules are identical; only this note and the
-    per-repo .pattern-gate.toml differ.
+    tanium-powershell#179 are applied here too. Version 1.1.0 adds shouldprocess-rethrow (#337),
+    which the sibling repository does not have yet; the other rules are identical.
 #>
 [CmdletBinding()]
 param(
@@ -102,13 +105,14 @@ param(
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 
-$script:Version = '1.0.0'
+$script:Version = '1.1.0'
 
 $script:DefaultSeverity = @{
     'move-force-replace'       = 'error'
     'literal-path'             = 'error'
     'web-timeout'              = 'error'
     'shouldprocess-try'        = 'error'
+    'shouldprocess-rethrow'    = 'error'
     'silentlycontinue-comment' = 'error'
     'ps51-syntax'              = 'error'
     'parse-error'              = 'error'
@@ -123,6 +127,7 @@ $script:Hint = @{
     'literal-path'             = 'use -LiteralPath, or pass a literal string, so a wildcard character in the value cannot match another file'
     'web-timeout'              = 'add -TimeoutSec so a hung endpoint cannot stall the run'
     'shouldprocess-try'        = 'wrap the ShouldProcess call in try/catch: a non-interactive -Confirm throws and the run would carry on'
+    'shouldprocess-rethrow'    = 'set $approved = $false before the try, assign the ShouldProcess answer to it inside, and return after the catch unless it is true'
     'silentlycontinue-comment' = 'add a comment saying why the error is ignored, or let the error surface'
     'ps51-syntax'              = 'rewrite with Windows PowerShell 5.1 syntax (if/else, -or/-and, no ?., ?? or pipeline chains)'
     'parse-error'              = 'fix the syntax error: the file cannot be parsed'
@@ -552,6 +557,132 @@ function Get-SuppressionFinding {
     }
 }
 
+function Test-LeavingStatement {
+    <#
+    .SYNOPSIS
+        True when a statement block always leaves the run after it, even with errors silenced.
+    .DESCRIPTION
+        A throw does not count, nor does anything after it in the block: with -ErrorAction
+        SilentlyContinue it is skipped and the run goes on after the enclosing try statement.
+        $PSCmdlet.ThrowTerminatingError() does end the function.
+    #>
+    param($Block)
+
+    if ($null -eq $Block) { return $false }
+    foreach ($statement in $Block.Statements) {
+        if ($statement -is [System.Management.Automation.Language.ThrowStatementAst]) { return $false }
+        if ($statement -is [System.Management.Automation.Language.ReturnStatementAst] -or
+            $statement -is [System.Management.Automation.Language.ExitStatementAst] -or
+            $statement -is [System.Management.Automation.Language.ContinueStatementAst] -or
+            $statement -is [System.Management.Automation.Language.BreakStatementAst]) { return $true }
+        if ($statement.Extent.Text -match '(?i)^\$PSCmdlet\.ThrowTerminatingError\(') { return $true }
+    }
+    return $false
+}
+
+function Get-FollowingStatement {
+    <#
+    .SYNOPSIS
+        Returns the first statement that runs after a try statement in the same function or script.
+    .DESCRIPTION
+        Walks outward through the enclosing blocks. A bare return or exit, or the end of the
+        function, means nothing follows. A function definition does nothing by itself.
+    #>
+    param($Statement)
+
+    $node = $Statement
+    while ($node.Parent) {
+        $parent = $node.Parent
+        if ($parent -is [System.Management.Automation.Language.StatementBlockAst] -or
+            $parent -is [System.Management.Automation.Language.NamedBlockAst]) {
+            foreach ($candidate in $parent.Statements) {
+                if ($candidate.Extent.StartOffset -lt $node.Extent.EndOffset) { continue }
+                if ($candidate -is [System.Management.Automation.Language.FunctionDefinitionAst]) { continue }
+                $leaves = $candidate -is [System.Management.Automation.Language.ReturnStatementAst] -or
+                $candidate -is [System.Management.Automation.Language.ExitStatementAst]
+                if ($leaves -and $null -eq $candidate.Pipeline) { return $null }
+                return $candidate
+            }
+        }
+        if ($parent -is [System.Management.Automation.Language.ScriptBlockAst]) { return $null }
+        $node = $parent
+    }
+    return $null
+}
+
+function Test-LostAnswer {
+    <#
+    .SYNOPSIS
+        True when code after a try statement runs although the ShouldProcess call in it threw.
+    .DESCRIPTION
+        Two shapes lose the answer. A guard inside the try ('if (-not ...) { return }') is skipped
+        with the rest of the try body. A variable that is not set to $false right before the try
+        keeps an older value, for example the one from the previous loop item.
+    #>
+    param($Call, $TryStatement)
+
+    # An enclosing try catches what the inner catch throws, so its own catch blocks decide.
+    $try = $TryStatement
+    while ($true) {
+        $rethrows = $false
+        $falls = ($try.CatchClauses.Count -eq 0)
+        foreach ($clause in $try.CatchClauses) {
+            if (Test-LeavingStatement -Block $clause.Body) { continue }
+            $last = $clause.Body.Statements | Select-Object -Last 1
+            if ($last -is [System.Management.Automation.Language.ThrowStatementAst]) { $rethrows = $true } else { $falls = $true }
+        }
+        if (-not $rethrows -and -not $falls) { return $false }
+        if ($falls) { break }
+
+        $outer = $null
+        $node = $try
+        while ($node.Parent -and $node.Parent -isnot [System.Management.Automation.Language.ScriptBlockAst]) {
+            if ($node.Parent -is [System.Management.Automation.Language.TryStatementAst] -and $node -eq $node.Parent.Body) {
+                $outer = $node.Parent
+                break
+            }
+            $node = $node.Parent
+        }
+        if ($null -eq $outer) { break }
+        $try = $outer
+    }
+    if ($null -eq (Get-FollowingStatement -Statement $try)) { return $false }
+
+    $node = $Call
+    while ($node -ne $TryStatement.Body) {
+        if ($node -is [System.Management.Automation.Language.IfStatementAst]) {
+            $blocks = @()
+            foreach ($clause in $node.Clauses) {
+                $condition = Get-IfCondition -Clause $clause
+                if ($Call.Extent.StartOffset -lt $condition.Extent.StartOffset -or
+                    $Call.Extent.EndOffset -gt $condition.Extent.EndOffset) { continue }
+                # The block that runs when the answer is no: the else of a positive test.
+                $blocks += if (Test-PositiveShouldProcess -Condition $condition) { $node.ElseClause } else { Get-IfBlock -Clause $clause }
+            }
+            foreach ($block in $blocks) {
+                if ($null -eq $block) { continue }
+                $last = $block.Statements | Select-Object -Last 1
+                if ($last -is [System.Management.Automation.Language.ThrowStatementAst] -or (Test-LeavingStatement -Block $block)) { return $true }
+            }
+            return $false
+        }
+        if ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) {
+            if ($node.Left -isnot [System.Management.Automation.Language.VariableExpressionAst]) { return $false }
+            $name = $node.Left.VariablePath.UserPath
+            $value = $null
+            foreach ($statement in $TryStatement.Parent.Statements) {
+                if ($statement.Extent.StartOffset -ge $TryStatement.Extent.StartOffset) { break }
+                if ($statement -is [System.Management.Automation.Language.AssignmentStatementAst] -and
+                    $statement.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and
+                    $statement.Left.VariablePath.UserPath -eq $name) { $value = $statement.Right.Extent.Text }
+            }
+            return ($value -notmatch '(?i)^\$false$')
+        }
+        $node = $node.Parent
+    }
+    return $false
+}
+
 function Get-PatternFinding {
     <#
     .SYNOPSIS
@@ -734,6 +865,7 @@ function Get-PatternFinding {
                 $inner.Expression.VariablePath.UserPath -eq 'PSCmdlet'
             }, $true)) {
         $inTry = $false
+        $tryStatement = $null
         $parent = $node.Parent
         while ($parent) {
             if ($parent -is [System.Management.Automation.Language.FunctionDefinitionAst]) {
@@ -765,6 +897,7 @@ function Get-PatternFinding {
                 if ($node.Extent.StartOffset -ge $parent.Body.Extent.StartOffset -and
                     $node.Extent.EndOffset -le $parent.Body.Extent.EndOffset) {
                     $inTry = $true
+                    $tryStatement = $parent
                     break
                 }
             }
@@ -772,6 +905,8 @@ function Get-PatternFinding {
         }
         if (-not $inTry) {
             & $add $node.Extent.StartLineNumber 'shouldprocess-try' 'ShouldProcess outside a try block'
+        } elseif (Test-LostAnswer -Call $node -TryStatement $tryStatement) {
+            & $add $node.Extent.StartLineNumber 'shouldprocess-rethrow' 'the code after this try runs when the question cannot be asked and errors are silenced'
         }
     }
 
