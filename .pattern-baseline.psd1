@@ -101,9 +101,6 @@
     'Tests/Unit/ChromeProfile.Tests.ps1' = @{
         'silentlycontinue-comment' = 25
     }
-    'Tests/Unit/Get-OSArchitecture.Tests.ps1' = @{
-        'silentlycontinue-comment' = 1
-    }
     'Tests/Unit/MsiTools.Tests.ps1' = @{
         'literal-path' = 8
         'silentlycontinue-comment' = 4

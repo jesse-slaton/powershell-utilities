@@ -114,12 +114,112 @@ Describe 'Get-TimeZoneConfiguration' {
 }
 
 Describe 'GetTZConfiguration.ps1' {
-    It 'calls Get-TimeZoneConfiguration when it runs' {
-        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
-        $top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
-        $calls = @($top | Where-Object { "$_" -ne 'Set-StrictMode -Version 3.0' })
-        $calls.Count | Should -Be 1
-        "$($calls[0])" | Should -BeExactly 'Get-TimeZoneConfiguration'
+    BeforeAll {
+        Import-Module (Join-Path -Path (Get-RepoRoot) -ChildPath 'Modules/RemoteTarget/RemoteTarget.psd1') -Force
+        # The platform stubs as text, so the Pester mocks and the clean runspace use the same ones.
+        $script:Stub = @"
+function New-FakeRegistry {${function:New-FakeRegistry}}
+function Open-RegistryStub { New-FakeRegistry -Keys @{ '$script:LocationKey' = @{ Value = 'Allow' }; '$script:ParametersKey' = @{ Type = 'NT5DS'; NtpServer = 'time.windows.com,0x9' } } }
+function Get-ServiceStub { [pscustomobject]@{ StartType = 'Manual'; Status = 'Stopped' } }
+"@
+        . ([scriptblock]::Create($script:Stub))
+    }
+
+    AfterAll {
+        Remove-Module -Name RemoteTarget -Force -ErrorAction SilentlyContinue # nothing to remove when the import failed
+    }
+
+    BeforeEach {
+        # Unqualified on purpose: in a mock called from the script under test, $script: is
+        # that script's scope, not this file's.
+        $targetSession = New-MockObject -Type System.Management.Automation.Runspaces.PSSession
+        $sentScripts = [System.Collections.Generic.List[scriptblock]]::new()
+        Mock Open-LocalMachineRegistry64 { Open-RegistryStub }
+        Mock Get-Service { Get-ServiceStub }
+        Mock New-PSSession -ModuleName RemoteTarget { $targetSession }
+        Mock Get-PSSession -ModuleName RemoteTarget { $targetSession }
+        Mock Remove-PSSession -ModuleName RemoteTarget {}
+        Mock Test-SshRemotingSupport -ModuleName RemoteTarget { $true }
+        Mock Invoke-Command -ModuleName RemoteTarget { $sentScripts.Add($ScriptBlock); 'remote result' }
+    }
+
+    It 'runs on this computer with no target, without a session or the RemoteTarget module' {
+        # A copy with no Modules folder beside it: importing the module would fail.
+        Copy-Item -LiteralPath $script:ScriptPath -Destination $TestDrive
+        $result = @(& (Join-Path -Path $TestDrive -ChildPath 'GetTZConfiguration.ps1'))
+        $result | Should -BeExactly @('Manual|Stopped|True|False|True')
+        Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+        Should -Invoke Invoke-Command -ModuleName RemoteTarget -Times 0 -Exactly
+    }
+
+    It 'runs on -ComputerName over WinRM on the PowerShell.7 endpoint by default' {
+        & $script:ScriptPath -ComputerName 'PC01', 'PC02' -UseSSL | Should -Be 'remote result'
+        Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 1 -Exactly -ParameterFilter {
+            ($ComputerName -join ',') -eq 'PC01,PC02' -and $UseSSL -and $ConfigurationName -eq 'PowerShell.7'
+        }
+        Should -Invoke Remove-PSSession -ModuleName RemoteTarget -Times 1 -Exactly
+    }
+
+    It 'uses the PowerShell.7 endpoint when -SSHTransport is given as false' {
+        & $script:ScriptPath -ComputerName 'PC01' -SSHTransport:$false | Should -Be 'remote result'
+        Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 1 -Exactly -ParameterFilter {
+            "$ComputerName" -eq 'PC01' -and $ConfigurationName -eq 'PowerShell.7'
+        }
+    }
+
+    It 'uses the endpoint given with -ConfigurationName' {
+        & $script:ScriptPath -ComputerName 'PC01' -ConfigurationName 'JEA' | Should -Be 'remote result'
+        Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 1 -Exactly -ParameterFilter { $ConfigurationName -eq 'JEA' }
+    }
+
+    It 'runs in caller sessions with no endpoint of its own and leaves them open' {
+        $callerSession = New-MockObject -Type System.Management.Automation.Runspaces.PSSession
+        & $script:ScriptPath -Session $callerSession -ThrottleLimit 3 | Should -Be 'remote result'
+        Should -Invoke Invoke-Command -ModuleName RemoteTarget -Times 1 -Exactly -ParameterFilter {
+            [object]::ReferenceEquals($Session[0], $callerSession) -and $ThrottleLimit -eq 3
+        }
+        Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+        Should -Invoke Remove-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+    }
+
+    It 'runs on -HostName over SSH with the SSH parameters and no endpoint' {
+        & $script:ScriptPath -HostName 'admin@srv01' -KeyFilePath '/keys/id' | Should -Be 'remote result'
+        Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 1 -Exactly -ParameterFilter {
+            $HostName -eq 'admin@srv01' -and $KeyFilePath -eq '/keys/id' -and
+            -not $PesterBoundParameters.ContainsKey('ComputerName') -and -not $PesterBoundParameters.ContainsKey('ConfigurationName')
+        }
+    }
+
+    It 'runs on -ComputerName -SSHTransport over SSH with no endpoint' {
+        & $script:ScriptPath -ComputerName 'srv01' -SSHTransport | Should -Be 'remote result'
+        Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 1 -Exactly -ParameterFilter {
+            $HostName -eq 'srv01' -and -not $PesterBoundParameters.ContainsKey('ConfigurationName')
+        }
+    }
+
+    It 'passes its error preference on, so an unreachable target stops the run only when asked' {
+        Mock New-PSSession -ModuleName RemoteTarget { Write-Error -Message 'cannot connect to PC02' -ErrorAction $PesterBoundParameters['ErrorAction']; $targetSession }
+        & $script:ScriptPath -ComputerName 'PC01', 'PC02' -ErrorAction SilentlyContinue | Should -Be 'remote result' # the error is asserted below
+        { & $script:ScriptPath -ComputerName 'PC01', 'PC02' -ErrorAction Stop } | Should -Throw '*cannot connect to PC02*'
+    }
+
+    It 'sends a self-contained script block that gives the local output in a clean runspace' {
+        $null = & $script:ScriptPath -ComputerName 'PC01'
+        # The stub below replaces the registry wrapper, so check that the block defines it.
+        $defined = @($sentScripts[0].Ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true).Name)
+        $defined | Should -Be @('Open-LocalMachineRegistry64', 'Get-TimeZoneConfiguration')
+        $shell = [powershell]::Create()
+        try {
+            # The alias stands in for the registry wrapper: an alias wins over the function the
+            # script block defines, as it does for a Pester mock.
+            $null = $shell.AddScript("$script:Stub; Set-Alias -Name Open-LocalMachineRegistry64 -Value Open-RegistryStub; Set-Alias -Name Get-Service -Value Get-ServiceStub").AddStatement().AddScript($sentScripts[0].ToString())
+            $remote = @($shell.Invoke())
+            @($shell.Streams.Error) | Should -BeNullOrEmpty
+        } finally {
+            $shell.Dispose()
+        }
+        $remote | Should -BeExactly @(& $script:ScriptPath)
+        $remote | Should -BeExactly @('Manual|Stopped|True|False|True')
     }
 }
 
