@@ -477,13 +477,15 @@ try { $null = Set-StigSetting -AuditPath 'x' -RuleId 'V-100' -Confirm } catch { 
             Should -Invoke Invoke-StigMofCompile -Times 0 -Exactly
         }
         It 'asks once for two piped rules, and the child process <Scenario> shows <Expected>' -ForEach @(
-            @{ Scenario = 'confirm'; Mode = 'Confirm'; Answers = @('Y', 'N', 'N'); Pattern = 'Are you sure you want to perform this action'; Expected = 1 }
+            @{ Scenario = 'confirm'; Mode = 'Confirm'; Answers = @('Y', 'N', 'N'); Pattern = 'UNREAD:2\b'; Expected = 1 }
             @{ Scenario = 'confirm'; Mode = 'Confirm'; Answers = @('Y', 'N', 'N'); Pattern = 'CALL:compile'; Expected = 1 }
             @{ Scenario = 'decline'; Mode = 'Confirm'; Answers = @('N', 'N', 'N'); Pattern = 'CALL:compile'; Expected = 0 }
             @{ Scenario = 'whatif'; Mode = 'WhatIf'; Answers = @(); Pattern = 'What if: Performing the operation'; Expected = 1 }
             @{ Scenario = 'whatif'; Mode = 'WhatIf'; Answers = @(); Pattern = 'CALL:compile'; Expected = 0 }
         ) {
             # A child process reads the answers from standard input, so the real prompt is used.
+            # Windows writes the prompt to the console, not to the redirected output, so prompts are
+            # counted by the answers left unread. The host has to read them: 5.1 buffers its input.
             $definition = Join-Path -Path $TestDrive -ChildPath 'definition.clixml'
             New-TestDefinition | Export-Clixml -LiteralPath $definition -Depth 6
             $child = Join-Path -Path $TestDrive -ChildPath 'pipeline-confirm.ps1'
@@ -501,6 +503,11 @@ function Invoke-StigMofCompile { [Console]::Out.WriteLine('CALL:compile'); throw
 try {
     if ($Mode -eq 'WhatIf') { 'V-100', 'v-200', 'V-100' | & $Script -AuditPath $Audit -WhatIf | Out-Null } else { 'V-100', 'v-200', 'V-100' | & $Script -AuditPath $Audit -Confirm | Out-Null }
 } catch { 'stopped' }
+if ($Mode -eq 'Confirm') {
+    $unread = 0
+    while ($unread -lt 5 -and $Host.UI.ReadLine()) { $unread++ }
+    "UNREAD:$unread"
+}
 '@
             $report = New-TestReport
             [System.IO.File]::WriteAllText($script:AuditPath, ($report | ConvertTo-Json -Depth 5))
