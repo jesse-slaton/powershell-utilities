@@ -387,8 +387,6 @@
         'LocalCasing' = 1
     }
     'Scripts/General/Search-WindowsIndex.ps1' = @{
-        'KeywordCase' = 2
-        'LocalCasing' = 1
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1

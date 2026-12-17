@@ -10,11 +10,18 @@ Function Reset-AclInheritance {
     Access Control List (ACL) and re-enables inheritance. If the target is a container (folder),
     the function will recursively apply these changes to all child objects. This is equivalent to
     running 'icacls.exe /reset /t' but using PowerShell .NET classes for better error handling
-    and integration.
+    and integration. Accepts paths from the pipeline by value and by property name (FullName or
+    PSPath), so Get-ChildItem output can be piped in.
 
     .PARAMETER Path
-    The path to the file or folder to reset. This parameter is mandatory.
-    Supports both file system paths and registry paths.
+    One or more paths to the files or folders to reset. This parameter is mandatory.
+    Supports both file system paths and registry paths. Accepts pipeline input by value and
+    by property name; objects such as Get-ChildItem output bind through FullName or PSPath.
+
+    .INPUTS
+    System.String
+    System.IO.FileInfo
+    Paths, or objects with FullName or PSPath properties, such as Get-ChildItem output.
 
     .EXAMPLE
     Reset-AclInheritance -Path "C:\temp"
@@ -31,6 +38,11 @@ Function Reset-AclInheritance {
 
     Shows what would happen if you reset the ACL without actually making changes.
 
+    .EXAMPLE
+    'C:\temp', 'C:\SecureFolder' | Reset-AclInheritance
+
+    Resets ACL inheritance for both folders.
+
     .NOTES
     Author: System Administrator
     Purpose: ACL management and security remediation
@@ -45,69 +57,80 @@ Function Reset-AclInheritance {
     #>
     [CmdletBinding(SupportsShouldProcess = $true)]
     param(
-        [Parameter(Mandatory = $true)] [String]$Path
+        [Parameter(Mandatory = $true, ValueFromPipeline = $true, ValueFromPipelineByPropertyName = $true)]
+        [Alias('FullName', 'PSPath')]
+        [String[]]$Path
     )
 
-    if (-not (Test-Path -LiteralPath $Path)) {
-        Write-Error -Message "The object at '$Path' does not exist"
-        return
-    }
+    process {
+        foreach ($targetPath in $Path) {
+            if (-not (Test-Path -LiteralPath $targetPath)) {
+                Write-Error -ErrorAction Continue -Message "The object at '$targetPath' does not exist"
+                continue
+            }
 
-    Write-Verbose -Message "Getting security descriptor for item at '$Path'"
-    $security_descriptor = Get-Acl -LiteralPath $Path
-    $changed = $false
+            Write-Verbose -Message "Getting security descriptor for item at '$targetPath'"
+            $security_descriptor = Get-Acl -LiteralPath $targetPath
+            $changed = $false
 
-    if ($security_descriptor.AreAccessRulesProtected) {
-        Write-Verbose -Message "Object at '$Path' has disabled inheritance, re-enabling it"
-        $security_descriptor.SetAccessRuleProtection($false, $false)
-        $changed = $true
-    }
+            if ($security_descriptor.AreAccessRulesProtected) {
+                Write-Verbose -Message "Object at '$targetPath' has disabled inheritance, re-enabling it"
+                $security_descriptor.SetAccessRuleProtection($false, $false)
+                $changed = $true
+            }
 
-    $acls = @($security_descriptor.GetAccessRules($true, $false, [System.Security.Principal.NTAccount]))
-    foreach ($ace in $acls) {
-        $rights = if ($null -ne $ace.PSObject.Properties['FileSystemRights']) {
-            $ace.FileSystemRights
-        } elseif ($null -ne $ace.PSObject.Properties['RegistryRights']) {
-            $ace.RegistryRights
-        } else {
-            $ace.AccessMask
-        }
-        $ace_string = "$($ace.IdentityReference.Value): $($ace.AccessControlType.ToString()) ($($rights.ToString()))"
-        Write-Verbose -Message "Removing non-inherited ACE at '$Path' - $ace_string"
-        $security_descriptor.RemoveAccessRuleSpecific($ace)
-    }
+            $acls = @($security_descriptor.GetAccessRules($true, $false, [System.Security.Principal.NTAccount]))
+            foreach ($ace in $acls) {
+                $rights = if ($null -ne $ace.PSObject.Properties['FileSystemRights']) {
+                    $ace.FileSystemRights
+                } elseif ($null -ne $ace.PSObject.Properties['RegistryRights']) {
+                    $ace.RegistryRights
+                } else {
+                    $ace.AccessMask
+                }
+                $ace_string = "$($ace.IdentityReference.Value): $($ace.AccessControlType.ToString()) ($($rights.ToString()))"
+                Write-Verbose -Message "Removing non-inherited ACE at '$targetPath' - $ace_string"
+                $security_descriptor.RemoveAccessRuleSpecific($ace)
+            }
 
-    $remainingAcls = @($security_descriptor.GetAccessRules($true, $false, [System.Security.Principal.NTAccount]))
-    foreach ($ace in $remainingAcls) {
-        $rights = if ($null -ne $ace.PSObject.Properties['FileSystemRights']) {
-            $ace.FileSystemRights
-        } elseif ($null -ne $ace.PSObject.Properties['RegistryRights']) {
-            $ace.RegistryRights
-        } else {
-            $ace.AccessMask
-        }
-        $aceString = "$($ace.IdentityReference.Value): $($ace.AccessControlType.ToString()) ($($rights.ToString()))"
-        Write-Error -ErrorAction Continue -Message "Failed to remove non-inherited ACE at '$Path' - $aceString"
-    }
-    if ($acls.Count -gt $remainingAcls.Count) {
-        $changed = $true
-    }
+            $remainingAcls = @($security_descriptor.GetAccessRules($true, $false, [System.Security.Principal.NTAccount]))
+            foreach ($ace in $remainingAcls) {
+                $rights = if ($null -ne $ace.PSObject.Properties['FileSystemRights']) {
+                    $ace.FileSystemRights
+                } elseif ($null -ne $ace.PSObject.Properties['RegistryRights']) {
+                    $ace.RegistryRights
+                } else {
+                    $ace.AccessMask
+                }
+                $aceString = "$($ace.IdentityReference.Value): $($ace.AccessControlType.ToString()) ($($rights.ToString()))"
+                Write-Error -ErrorAction Continue -Message "Failed to remove non-inherited ACE at '$targetPath' - $aceString"
+            }
+            if ($acls.Count -gt $remainingAcls.Count) {
+                $changed = $true
+            }
 
-    if ($changed) {
-        if ($PSCmdlet.ShouldProcess($Path, "Persisting new security descriptor that has been reset")) {
-            Write-Verbose -Message "Setting new security descriptor for item at '$Path'"
-            Write-SecurityDescriptor -Path $Path -AclObject $security_descriptor
-        } else {
-            Write-Verbose -Message "What if: Setting new security descriptor for item at '$Path'"
-        }
-    } else {
-        Write-Verbose -Message "No changes required to the security descriptor for item at '$Path'"
-    }
+            if ($changed) {
+                try {
+                    if ($PSCmdlet.ShouldProcess($targetPath, "Persisting new security descriptor that has been reset")) {
+                        Write-Verbose -Message "Setting new security descriptor for item at '$targetPath'"
+                        Write-SecurityDescriptor -Path $targetPath -AclObject $security_descriptor
+                    } else {
+                        Write-Verbose -Message "What if: Setting new security descriptor for item at '$targetPath'"
+                    }
+                } catch {
+                    # A non-interactive -Confirm cannot prompt; end the run with an error and change nothing.
+                    throw
+                }
+            } else {
+                Write-Verbose -Message "No changes required to the security descriptor for item at '$targetPath'"
+            }
 
-    if (Test-Path -LiteralPath $Path -PathType Container) {
-        Get-ChildItem -LiteralPath $Path | ForEach-Object {
-            $childPath = if ($null -ne $_.PSObject.Properties['FullName']) { $_.FullName } else { $_.PSPath }
-            Reset-AclInheritance -Path $childPath
+            if (Test-Path -LiteralPath $targetPath -PathType Container) {
+                Get-ChildItem -LiteralPath $targetPath | ForEach-Object {
+                    $childPath = if ($null -ne $_.PSObject.Properties['FullName']) { $_.FullName } else { $_.PSPath }
+                    Reset-AclInheritance -Path $childPath
+                }
+            }
         }
     }
 }

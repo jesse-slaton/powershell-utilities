@@ -15,6 +15,11 @@ BeforeAll {
     }
     $script:ScriptPath = Resolve-ScriptUnderTest -Name $PSCommandPath
     . (Get-ScriptFunctionDefinition -Path $script:ScriptPath)
+
+    # The folder part of a query, between the quotes of its LIKE literal.
+    function Get-QueriedPath ([string]$Sql) { $Sql -replace "^.* System\.ItemPathDisplay LIKE '(.*)'$", '$1' }
+    # What the folder part should be for a real temporary folder, whose path may hold a _.
+    function Get-ExpectedPath ([string]$Folder) { $Folder.Replace('_', '[_]') + '\%' }
 }
 
 AfterAll {
@@ -25,7 +30,10 @@ Describe 'Search-WindowsIndex' {
     BeforeEach {
         $script:Paths = @('C:\Docs\a.pdf', 'C:\Docs\sub\b.pdf')
         $script:Opened = [System.Collections.Generic.List[object]]::new()
+        $script:Queries = [System.Collections.Generic.List[string]]::new()
         $script:Query = $null
+        $script:ConnectionClosed = 0
+        $script:RecordsetClosed = 0
 
         # Stand-ins for the two ADODB objects. The recordset hands back the rows in $script:Paths
         # one at a time through EOF, Fields.Item(...).Value and MoveNext, as the real one does.
@@ -34,10 +42,17 @@ Describe 'Search-WindowsIndex' {
             param ($ConnectionString)
             $script:Opened.Add($ConnectionString)
         }
+        $connection | Add-Member -MemberType ScriptMethod -Name Close -Value {
+            $script:ConnectionClosed++
+        }
         $recordset = [pscustomobject]@{ Index = 0 }
         $recordset | Add-Member -MemberType ScriptMethod -Name Open -Value {
             param ($Sql, $Connection)
             $script:Query = $Sql
+            $script:Queries.Add($Sql)
+        }
+        $recordset | Add-Member -MemberType ScriptMethod -Name Close -Value {
+            $script:RecordsetClosed++
         }
         $recordset | Add-Member -MemberType ScriptProperty -Name EOF -Value { $this.Index -ge @($script:Paths).Count }
         $recordset | Add-Member -MemberType ScriptMethod -Name MoveNext -Value { $this.Index++ }
@@ -74,7 +89,7 @@ Describe 'Search-WindowsIndex' {
         Push-Location -LiteralPath $TestDrive
         try {
             $null = Search-WindowsIndex -Path '' -Pattern '*.pdf'
-            $script:Query | Should -BeLike "*System.ItemPathDisplay LIKE '$($TestDrive.ToString())\%'"
+            Get-QueriedPath $script:Query | Should -Be (Get-ExpectedPath $TestDrive)
         } finally {
             Pop-Location
         }
@@ -84,7 +99,7 @@ Describe 'Search-WindowsIndex' {
         Push-Location -LiteralPath $TestDrive
         try {
             $null = Search-WindowsIndex -Pattern '*.pdf'
-            $script:Query | Should -BeLike "*System.ItemPathDisplay LIKE '$($TestDrive.ToString())\%'"
+            Get-QueriedPath $script:Query | Should -Be (Get-ExpectedPath $TestDrive)
         } finally {
             Pop-Location
         }
@@ -101,9 +116,45 @@ Describe 'Search-WindowsIndex' {
         Search-WindowsIndex -Path 'C:\Docs' -Pattern '*.xyz' | Should -BeNullOrEmpty
     }
 
-    It 'takes the path from the pipeline, and uses only the last piped value' {
-        $null = 'C:\First', 'C:\Second' | Search-WindowsIndex -Pattern '*.pdf'
-        $script:Query | Should -BeLike "*System.ItemPathDisplay LIKE 'C:\Second\%'"
+    It 'searches each path piped as a string' {
+        $paths = @('C:\First', 'C:\Second')
+        $null = $paths | Search-WindowsIndex -Pattern '*.pdf'
+        $script:Queries.Count | Should -Be 2
+        $script:Queries[0] | Should -BeLike "*System.ItemPathDisplay LIKE 'C:\First\%'"
+        $script:Queries[1] | Should -BeLike "*System.ItemPathDisplay LIKE 'C:\Second\%'"
+        $script:Opened.Count | Should -Be 1
+        $script:ConnectionClosed | Should -Be 1
+        $script:RecordsetClosed | Should -Be 2
+    }
+
+    It 'searches each folder piped from Get-ChildItem' {
+        $first = Join-Path -Path $TestDrive -ChildPath 'First'
+        $second = Join-Path -Path $TestDrive -ChildPath 'Second'
+        $null = New-Item -ItemType Directory -Path $first, $second
+        $null = Get-ChildItem -LiteralPath $TestDrive -Directory | Sort-Object Name | Search-WindowsIndex -Pattern '*.pdf'
+        $script:Queries.Count | Should -Be 2
+        Get-QueriedPath $script:Queries[0] | Should -Be (Get-ExpectedPath $first)
+        Get-QueriedPath $script:Queries[1] | Should -Be (Get-ExpectedPath $second)
+    }
+
+    It 'binds paths from FullName and PSPath properties' {
+        $piped = @([pscustomobject]@{ FullName = 'C:\First' }, [pscustomobject]@{ PSPath = 'Microsoft.PowerShell.Core\FileSystem::C:\Second' })
+        $null = $piped | Search-WindowsIndex -Pattern '*.pdf'
+        $script:Queries.Count | Should -Be 2
+        $script:Queries[0] | Should -BeLike "*System.ItemPathDisplay LIKE 'C:\First\%'"
+        $script:Queries[1] | Should -BeLike "*System.ItemPathDisplay LIKE 'C:\Second\%'"
+    }
+
+    It 'searches <Folder> as <Expected>' -ForEach @(
+        @{ Folder = 'FileSystem::C:\Docs'; Expected = 'C:\Docs\%' }
+        @{ Folder = 'Microsoft.PowerShell.Core\FileSystem::\\srv\share'; Expected = '\\srv\share\%' }
+        @{ Folder = 'C:\[Archive]'; Expected = 'C:\[[]Archive]\%' }
+        @{ Folder = 'C:\my_docs'; Expected = 'C:\my[_]docs\%' }
+        @{ Folder = 'C:\100%'; Expected = 'C:\100[%]\%' }
+        @{ Folder = 'C:\'; Expected = 'C:\%' }
+    ) {
+        $null = Search-WindowsIndex -Path $Folder -Pattern '*.pdf'
+        Get-QueriedPath $script:Query | Should -Be $Expected
     }
 
     It 'requires a pattern' {
