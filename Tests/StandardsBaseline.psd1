@@ -376,14 +376,6 @@
         'MissingRequires' = 1
         'MissingStrictMode' = 1
     }
-    'Scripts/General/Test-VPNConnection.ps1' = @{
-        'KeywordCase' = 35
-        'LocalCasing' = 13
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-        'PSAvoidUsingWriteHost' = 4
-    }
     'Scripts/Network/CheckDomainTrust.ps1' = @{
         'FileName' = 1
         'MissingRequires' = 1

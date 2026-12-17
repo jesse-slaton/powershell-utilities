@@ -593,6 +593,16 @@ Get-ServiceState -Name `$Name
 `-BoundParameters` keeps only the target parameters from the script's `$PSBoundParameters`, so the
 script does not repeat the list of names.
 
+A file that only defines functions, which a user dot-sources, puts the target parameters on the
+function itself, so running or dot-sourcing the file still only defines functions. Without a target
+the function runs as before. With one, it sends its own text and its helpers' (`${function:Name}`)
+and calls itself on the target with only its own arguments, so it takes the local path there. It
+finds the module through `$PSScriptRoot`, which inside a function is the folder of the file that
+defines it. Pipeline input is collected in `process` and sent in one call from `end`, so piped
+values share one set of sessions and nothing piped opens none. See
+`Scripts/General/Test-VPNConnection.ps1`; `Tests/RemoteTargetFunctions.Tests.ps1` checks each such
+function.
+
 Why: one set of names that matches the native cmdlets, so a user who knows `Invoke-Command` knows
 every script. Sessions are opened and removed in one place, so a failing target or script block
 cannot leave a session open, and a caller's own sessions are never closed for it. SSH reaches
