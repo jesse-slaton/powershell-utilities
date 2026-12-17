@@ -87,13 +87,19 @@ Describe 'Enable-TimeZoneUpdate' {
         }
 
         It 'accepts a start that Windows records with exit code 0, because the service stops by itself' {
-            Mock Start-Service { Write-Error -Message 'Failed to start service' -ErrorAction $PesterBoundParameters['ErrorAction'] }
+            Mock Start-Service { Write-Error -Message 'Failed to start service' -ErrorId 'StartServiceFailed,Microsoft.PowerShell.Commands.StartServiceCommand' -ErrorAction $PesterBoundParameters['ErrorAction'] }
             Mock Get-CimInstance { [pscustomobject]@{ ExitCode = 0 } } -ParameterFilter { $Filter -eq "Name='tzautoupdate'" }
             Enable-TimeZoneUpdate | Should -BeExactly 'Location is enabled'
         }
 
+        It 'reports a start that Windows refused, whatever the exit code of the last run' {
+            Mock Start-Service { Write-Error -Message 'cannot be started' -ErrorId 'CouldNotStartService,Microsoft.PowerShell.Commands.StartServiceCommand' -ErrorAction $PesterBoundParameters['ErrorAction'] }
+            Mock Get-CimInstance { [pscustomobject]@{ ExitCode = 0 } }
+            { Enable-TimeZoneUpdate } | Should -Throw '*cannot be started*'
+        }
+
         It 'reports a start that failed with another exit code' {
-            Mock Start-Service { Write-Error -Message 'Failed to start service' -ErrorAction $PesterBoundParameters['ErrorAction'] }
+            Mock Start-Service { Write-Error -Message 'Failed to start service' -ErrorId 'StartServiceFailed,Microsoft.PowerShell.Commands.StartServiceCommand' -ErrorAction $PesterBoundParameters['ErrorAction'] }
             Mock Get-CimInstance { [pscustomobject]@{ ExitCode = 1053 } }
             { Enable-TimeZoneUpdate } | Should -Throw '*Failed to start service*'
         }

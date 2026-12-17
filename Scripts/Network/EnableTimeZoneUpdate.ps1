@@ -196,9 +196,11 @@ function Enable-TimeZoneUpdate {
     try {
         Start-Service -Name tzautoupdate -Confirm:$false -ErrorAction Stop
     } catch {
-        # The service can finish and stop by itself before Start-Service sees it running, which
-        # Start-Service reports as a failure. Windows then records exit code 0.
-        if ((Get-CimInstance -ClassName Win32_Service -Filter "Name='tzautoupdate'" -ErrorAction Stop).ExitCode -ne 0) {
+        # The service can finish and stop by itself before Start-Service sees it running. Start-Service
+        # reports that as StartServiceFailed, and Windows records exit code 0. A start that Windows
+        # refused has another error ID, and the exit code is then left over from an earlier run.
+        if ($_.FullyQualifiedErrorId -notlike 'StartServiceFailed,*' -or
+            (Get-CimInstance -ClassName Win32_Service -Filter "Name='tzautoupdate'" -ErrorAction Stop).ExitCode -ne 0) {
             throw
         }
     }

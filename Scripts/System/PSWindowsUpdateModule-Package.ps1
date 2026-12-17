@@ -208,29 +208,37 @@ function Install-PSWindowsUpdateModule {
 }
 
 $exitCode = 0
-if ($PSCmdlet.ParameterSetName -eq 'Local') {
-    Install-PSWindowsUpdateModule
-} else {
-    if ($PSBoundParameters.ContainsKey('ComputerName') -and -not $SSHTransport -and -not $PSBoundParameters.ContainsKey('ConfigurationName')) {
-        # This script requires PowerShell 7, and the default WinRM endpoint is Windows PowerShell 5.1.
-        # The switch value is checked, not the parameter set: -SSHTransport:$false still means WinRM.
-        $PSBoundParameters['ConfigurationName'] = 'PowerShell.7'
-    }
-    # The target receives the functions as text, so it needs nothing that exists only here.
-    $probe = [scriptblock]::Create(@"
+try {
+    if ($PSCmdlet.ParameterSetName -eq 'Local') {
+        Install-PSWindowsUpdateModule
+    } else {
+        if ($PSBoundParameters.ContainsKey('ComputerName') -and -not $SSHTransport -and -not $PSBoundParameters.ContainsKey('ConfigurationName')) {
+            # This script requires PowerShell 7, and the default WinRM endpoint is Windows PowerShell 5.1.
+            # The switch value is checked, not the parameter set: -SSHTransport:$false still means WinRM.
+            $PSBoundParameters['ConfigurationName'] = 'PowerShell.7'
+        }
+        # The target receives the functions as text, so it needs nothing that exists only here.
+        $probe = [scriptblock]::Create(@"
 param([hashtable]`$Arguments)
 Set-StrictMode -Version 3.0
 function Get-ModuleInstaller {${function:Get-ModuleInstaller}}
 function Install-PSWindowsUpdateModule {${function:Install-PSWindowsUpdateModule}}
 Install-PSWindowsUpdateModule @Arguments
 "@)
-    # The target does not see -WhatIf, -Confirm or the preferences behind them, so the values in
-    # effect here are sent. Like a local run, it asks when $ConfirmPreference is Medium or lower.
-    $arguments = @{ WhatIf = [bool]$WhatIfPreference; Confirm = "$ConfirmPreference" -in 'Low', 'Medium' }
-    Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/RemoteTarget/RemoteTarget.psd1') -ErrorAction Stop
-    # A module does not see this script's error preference, so it is passed on: an
-    # unreachable target then stops the run only when the caller asked for that.
-    Invoke-ScriptOnTarget -ScriptBlock $probe -ArgumentList $arguments -BoundParameters $PSBoundParameters -ErrorAction $ErrorActionPreference -ErrorVariable targetErrors
-    if ($targetErrors.Count -gt 0) { $exitCode = 1 }
+        # The target does not see -WhatIf, -Confirm or the preferences behind them, so the values in
+        # effect here are sent. Like a local run, it asks when $ConfirmPreference is Medium or lower.
+        $arguments = @{ WhatIf = [bool]$WhatIfPreference; Confirm = "$ConfirmPreference" -in 'Low', 'Medium' }
+        Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/RemoteTarget/RemoteTarget.psd1') -ErrorAction Stop
+        # A module does not see this script's error preference, so it is passed on: an
+        # unreachable target then stops the run only when the caller asked for that.
+        Invoke-ScriptOnTarget -ScriptBlock $probe -ArgumentList $arguments -BoundParameters $PSBoundParameters -ErrorAction $ErrorActionPreference -ErrorVariable targetErrors
+        if ($targetErrors.Count -gt 0) { $exitCode = 1 }
+    }
+} catch {
+    # An error that ends the script skips the exit below. A caller that used & would then read the
+    # $LASTEXITCODE of an earlier command, and with -ErrorAction SilentlyContinue the script goes on.
+    $exitCode = 1
+    $global:LASTEXITCODE = $exitCode
+    throw
 }
 exit $exitCode

@@ -116,6 +116,37 @@ Describe 'PSWindowsUpdateModule-Package.ps1 in a local run' {
     }
 }
 
+Describe 'PSWindowsUpdateModule-Package.ps1 exit code after an error that ends it' {
+    BeforeEach {
+        Mock Get-Module { } -ParameterFilter { $Name -eq 'PSWindowsUpdate' }
+        Mock Install-PSResource { throw 'gallery unreachable' }
+        Mock Import-Module { throw 'module missing' } -ParameterFilter { $Name -like '*RemoteTarget.psd1' }
+        $global:LASTEXITCODE = 0 # left over from an earlier command
+    }
+
+    It 'is 1, and the error still reaches the caller, in <Case>' -ForEach @(
+        @{ Case = 'a local run'; Target = @{}; Message = '*gallery unreachable*' }
+        @{ Case = 'a run on a target'; Target = @{ ComputerName = 'PC01' }; Message = '*module missing*' }
+    ) {
+        { & $script:ScriptPath @Target } | Should -Throw $Message
+        $LASTEXITCODE | Should -Be 1
+    }
+
+    It 'is 1 when the caller silences errors' {
+        # A child process: inside a test, Pester's own try makes a silenced throw end the script anyway.
+        $child = Join-Path -Path $TestDrive -ChildPath 'silenced.ps1'
+        Set-Content -LiteralPath $child -Value @'
+param($Package)
+function Get-Module { }
+function Install-PSResource { throw 'gallery unreachable' }
+$global:LASTEXITCODE = 0
+$null = & $Package -ErrorAction SilentlyContinue
+"code $LASTEXITCODE"
+'@
+        & (Get-Process -Id $PID).Path -NoProfile -File $child $script:ScriptPath | Should -Be 'code 1'
+    }
+}
+
 Describe 'PSWindowsUpdateModule-Package.ps1 exit code for targets' {
     It 'is <Expected> when <Case>' -ForEach @(
         @{ Case = 'every target worked'; Fail = $false; Expected = 0 }
