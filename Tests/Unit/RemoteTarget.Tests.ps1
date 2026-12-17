@@ -120,6 +120,15 @@ Describe 'Invoke-ScriptOnTarget' {
             }
         }
 
+        It 'writes a throw on the only target as an error, and stops only with -ErrorAction Stop' {
+            Mock Invoke-Command -ModuleName RemoteTarget { throw [System.Management.Automation.RemoteException]::new('bad target') }
+            $failures = @()
+            Invoke-ScriptOnTarget -ScriptBlock { 1 } -ComputerName 'PC01' -ErrorAction SilentlyContinue -ErrorVariable failures # asserted below
+            "$($failures[-1])" | Should -Be 'bad target'
+            { Invoke-ScriptOnTarget -ScriptBlock { 1 } -ComputerName 'PC01' -ErrorAction Stop } | Should -Throw '*bad target*'
+            Should -Invoke Remove-PSSession -ModuleName RemoteTarget -Times 2 -Exactly
+        }
+
         It 'removes a session that opened but was never returned when connecting is interrupted' {
             $script:RegisteredSessions = @($script:OpenedSessions[0])
             Mock New-PSSession -ModuleName RemoteTarget { throw 'interrupted' }

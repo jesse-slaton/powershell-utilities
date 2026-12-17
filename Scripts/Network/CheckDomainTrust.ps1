@@ -24,8 +24,8 @@
     (Modules/RemoteTarget) and writes one result per
     target, with PSComputerName set to the target. A target that cannot be
     reached writes an error and the others still run.
-    With several targets, an error that would stop a local run is written as an error for
-    that target. With one target it stops the run.
+    An error that would stop a local run is written as an error for that target;
+    -ErrorAction Stop makes it stop the run.
 
 .PARAMETER DomainName
     DNS name of the domain to check, such as corp.contoso.com. Defaults to the domain the

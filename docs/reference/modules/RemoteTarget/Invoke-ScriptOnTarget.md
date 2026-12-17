@@ -24,7 +24,7 @@ Takes the target parameters of Invoke-Command, so a script that forwards them of
   parameters above (ignoring the rest and any switch set to $false) and runs with them.
 ```
 
-Remote output carries PSComputerName, as Invoke-Command output does. A target that cannot be reached writes an error and the other targets still run, unless -ErrorAction makes that error stop the command; the sessions that did open are removed either way. A module does not see a calling script's \$ErrorActionPreference, so a script passes it as -ErrorAction. The script block runs on the target, so it must not call functions or modules that exist only on this computer, and it gets its inputs from -ArgumentList, not from \$using: variables, which do not work on the local path.
+Remote output carries PSComputerName, as Invoke-Command output does. A target that cannot be reached, or on which the script block throws, writes an error and the other targets still run, however many there are, unless -ErrorAction makes that error stop the command; the sessions that did open are removed either way. A module does not see a calling script's \$ErrorActionPreference, so a script passes it as -ErrorAction. The script block runs on the target, so it must not call functions or modules that exist only on this computer, and it gets its inputs from -ArgumentList, not from \$using: variables, which do not work on the local path.
 
 ## Syntax
 

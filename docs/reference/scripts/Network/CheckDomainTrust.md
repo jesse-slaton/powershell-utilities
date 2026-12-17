@@ -14,7 +14,7 @@ Any other nltest result (for example access denied when not run as administrator
 
 Never repairs the channel (no /sc\_reset). Changes nothing.
 
-With no target parameter it runs on this computer. With -ComputerName, -HostName or -Session it runs the same functions on each target through Invoke-ScriptOnTarget (Modules/RemoteTarget) and writes one result per target, with PSComputerName set to the target. A target that cannot be reached writes an error and the others still run. With several targets, an error that would stop a local run is written as an error for that target. With one target it stops the run.
+With no target parameter it runs on this computer. With -ComputerName, -HostName or -Session it runs the same functions on each target through Invoke-ScriptOnTarget (Modules/RemoteTarget) and writes one result per target, with PSComputerName set to the target. A target that cannot be reached writes an error and the others still run. An error that would stop a local run is written as an error for that target; -ErrorAction Stop makes it stop the run.
 
 ## Syntax
 
