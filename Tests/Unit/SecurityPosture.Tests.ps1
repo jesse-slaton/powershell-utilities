@@ -337,6 +337,13 @@ Describe 'Get-BitLockerVolumeStatus pipeline input' {
         @($rows.ComputerName) | Should -Be @('PC01', 'PC02')
         "$($errs[-1])" | Should -Match 'BAD01.*Access denied'
     }
+
+    It 'names only the failing computer, and continues, for an array under a Stop preference' {
+        $output = @(Get-BitLockerVolumeStatus -ComputerName 'BAD01', 'PC02' -ErrorAction Stop 2>&1)
+        $errors = @($output | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] })
+        "$($errors[0])" | Should -Be 'Failed to read the BitLocker volumes of BAD01: Access denied'
+        @(($output | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] }).ComputerName) | Should -Be @('PC02')
+    }
 }
 
 Describe 'Get-BitLockerAdRecoveryInfo' {

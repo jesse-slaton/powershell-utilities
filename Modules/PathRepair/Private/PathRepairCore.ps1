@@ -521,7 +521,7 @@ function Select-ApprovedPathRepair {
     try {
         $output = @(Invoke-PathRepairTarget @TargetParams 3>&1)
     } catch {
-        Write-Error "An error occurred while processing the $Target`: $($_.Exception.Message)"
+        Write-Error -ErrorAction Continue "An error occurred while processing the $Target`: $($_.Exception.Message)"
         return
     }
     $warnings = @($output | Where-Object { $_ -is [System.Management.Automation.WarningRecord] })
@@ -556,7 +556,7 @@ function Select-ApprovedPathRepair {
         try {
             $output = @(Invoke-PathRepairTarget @TargetParams -Value ($joined.ToArray() -join ';') -Kind $preview.OriginalKind 3>&1)
         } catch {
-            Write-Error "An error occurred while processing the $Target`: $($_.Exception.Message)"
+            Write-Error -ErrorAction Continue "An error occurred while processing the $Target`: $($_.Exception.Message)"
             return
         }
         $warnings = @($output | Where-Object { $_ -is [System.Management.Automation.WarningRecord] })

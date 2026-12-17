@@ -73,7 +73,7 @@ function Repair-PathEntry {
         mapped-drive entries are. Run with -WhatIf first. Accepts pipeline input, by value
         or by the Name or DNSHostName property (for example Get-ADComputer output), and
         repairs each computer in turn. A failure on one computer is a non-terminating error
-        and the rest continue.
+        and the rest continue. A blank name is an error, never this computer.
 
     .PARAMETER Credential
         Credential for the remote connection. Used only with ComputerName.
@@ -122,6 +122,7 @@ function Repair-PathEntry {
 
         [Parameter(ValueFromPipeline, ValueFromPipelineByPropertyName)]
         [Alias('Name', 'DNSHostName')]
+        [ValidateNotNullOrEmpty()]
         [string[]]$ComputerName,
 
         [Alias('Credentials')]
@@ -164,7 +165,7 @@ function Repair-PathEntry {
                 try {
                     $null = Invoke-PathRepairTarget @targetParams -Apply -OriginalPath $preview.OriginalPath -OriginalKind $preview.OriginalKind -NewPath $newPath
                 } catch {
-                    Write-Error "An error occurred while processing the $target`: $($_.Exception.Message)"
+                    Write-Error -ErrorAction Continue "An error occurred while processing the $target`: $($_.Exception.Message)"
                     continue
                 }
                 Write-Verbose "Original $target backed up to BADPATH; new PATH applied."

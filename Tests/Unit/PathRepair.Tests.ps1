@@ -1755,4 +1755,22 @@ Describe 'Repair-PathEntry pipeline input' {
         @($results.ComputerName) | Should -Be @('PC01', 'PC02')
         "$err" | Should -Match 'User PATH on BAD01'
     }
+
+    It 'continues past a failing computer when the caller prefers Stop' {
+        $results = @(& {
+                $ErrorActionPreference = 'Stop'
+                'BAD01', 'PC02' | Repair-PathEntry -FixTypes NonExistentPaths -Confirm:$false -ErrorAction Stop 2>$null
+            })
+        @($results.ComputerName) | Should -Be @('PC02')
+    }
+
+    It 'rejects a blank piped name instead of repairing this computer' {
+        $output = @('PC01', '', 'PC02' | Repair-PathEntry -FixTypes NonExistentPaths -Confirm:$false 2>&1)
+        $errors = @($output | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] })
+        $errors.Count | Should -Be 1
+        $errors[0].FullyQualifiedErrorId | Should -Match 'ParameterArgumentValidationError'
+        @(($output | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] }).ComputerName) | Should -Be @('PC01', 'PC02')
+        Should -Invoke Invoke-PathRepairCore -ModuleName PathRepair -Times 0 -Exactly
+        Should -Invoke Write-RepairedPath -ModuleName PathRepair -Times 0 -Exactly
+    }
 }

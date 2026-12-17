@@ -36,8 +36,8 @@ function Get-BitLockerVolumeStatus {
     .PARAMETER ComputerName
         The computers to report on, one at a time. Accepts pipeline input, by value or by the
         Name or DNSHostName property (for example Get-ADComputer output); a failure on one
-        computer is a non-terminating error and the rest continue. Defaults to this computer; '.' and 'localhost' also mean
-        this computer, which is queried directly. Another name is queried over WinRM.
+        computer is a non-terminating error and the rest continue. Defaults to this computer;
+        '.' and 'localhost' also mean this computer, which is queried directly. Another name is queried over WinRM.
 
     .EXAMPLE
         Get-BitLockerVolumeStatus
@@ -83,7 +83,7 @@ function Get-BitLockerVolumeStatus {
             try {
                 $volumes = @(Get-BitLockerEncryptableVolume @remote)
             } catch {
-                Write-Error -Message "Failed to read the BitLocker volumes of ${ComputerName}: $($_.Exception.Message)" -Category ReadError -TargetObject $computer
+                Write-Error -ErrorAction Continue -Message "Failed to read the BitLocker volumes of ${computer}: $($_.Exception.Message)" -Category ReadError -TargetObject $computer
                 continue
             }
 
@@ -93,7 +93,7 @@ function Get-BitLockerVolumeStatus {
                 $recovery = @(Get-BitLockerAdRecoveryInfo -ComputerName $computer)
                 $adRead = $true
             } catch {
-                Write-Error -Message "Failed to read the BitLocker recovery information of $computer from Active Directory: $($_.Exception.Message)" -Category ReadError -TargetObject $computer
+                Write-Error -ErrorAction Continue -Message "Failed to read the BitLocker recovery information of $computer from Active Directory: $($_.Exception.Message)" -Category ReadError -TargetObject $computer
             }
 
             $protection = @{ 0 = 'Unprotected'; 1 = 'Protected'; 2 = 'Unknown' }

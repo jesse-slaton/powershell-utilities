@@ -61,7 +61,7 @@ Issue types to fix. Defaults to all five.
 
 ### -ComputerName
 
-Remote computers to repair through PowerShell remoting (Invoke-Command). Omit it to repair this computer. The module does not need to be installed there. A remote session cannot reach network shares or mapped drives (the second hop), so their entries look missing: UNC (\\\\server\\share) entries, written out or reached through a %VAR% that expands to one, are never removed as non-existent remotely, but mapped-drive entries are. Run with -WhatIf first. Accepts pipeline input, by value or by the Name or DNSHostName property (for example Get-ADComputer output), and repairs each computer in turn. A failure on one computer is a non-terminating error and the rest continue.
+Remote computers to repair through PowerShell remoting (Invoke-Command). Omit it to repair this computer. The module does not need to be installed there. A remote session cannot reach network shares or mapped drives (the second hop), so their entries look missing: UNC (\\\\server\\share) entries, written out or reached through a %VAR% that expands to one, are never removed as non-existent remotely, but mapped-drive entries are. Run with -WhatIf first. Accepts pipeline input, by value or by the Name or DNSHostName property (for example Get-ADComputer output), and repairs each computer in turn. A failure on one computer is a non-terminating error and the rest continue. A blank name is an error, never this computer.
 
 - Type: `string[]`
 - Mandatory: No
