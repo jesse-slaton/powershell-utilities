@@ -41,9 +41,9 @@ function Invoke-ScriptOnTarget {
           parameters above (ignoring the rest and any switch set to $false) and runs with them.
 
         Remote output carries PSComputerName, as Invoke-Command output does. A target that cannot
-        be reached writes an error and the other targets still run, unless the caller's error
-        preference makes that error stop the command; the sessions that did open are removed
-        either way. The script block runs on the target, so it must not call functions or
+        be reached, or on which the script block throws, writes an error and the other targets
+        still run, however many there are, unless -ErrorAction makes that error stop the command; the sessions that did open are removed either way. A module does
+        not see a calling script's $ErrorActionPreference, so a script passes it as -ErrorAction. The script block runs on the target, so it must not call functions or
         modules that exist only on this computer, and it gets its inputs from -ArgumentList, not
         from $using: variables, which do not work on the local path.
 
@@ -297,7 +297,13 @@ function Invoke-ScriptOnTarget {
         if ($PSBoundParameters.ContainsKey('ThrottleLimit')) {
             $invoke['ThrottleLimit'] = $ThrottleLimit
         }
-        Invoke-Command @invoke
+        try {
+            Invoke-Command @invoke
+        } catch [System.Management.Automation.RemoteException] {
+            # With one open session, Invoke-Command lets a throw on the target stop the caller; with
+            # several it writes an error. Writing it here gives the same result for any number.
+            $PSCmdlet.WriteError($_)
+        }
     } finally {
         if ($setName -ne 'Session') {
             # Found by name, not from the New-PSSession output: PowerShell registers a session

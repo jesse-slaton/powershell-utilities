@@ -79,7 +79,8 @@ because only the address width is checked.
 If the CIM query fails, the function throws a terminating error. It ends the
 script, not the PowerShell session; run with powershell.exe -File, the process
 exit code is 1. On a remote target the failure is written as an error for that
-target.
+target and the script goes on, so its exit code can be 0; -ErrorAction Stop makes
+the failure end the script.
 
 Remote targets need Windows PowerShell 5.1 or PowerShell 7 here, with the repository's
 Modules folder next to Scripts. Over WinRM, each target needs PowerShell remoting
