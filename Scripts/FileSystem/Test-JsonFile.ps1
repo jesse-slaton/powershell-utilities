@@ -6,11 +6,16 @@
     Running the script only defines the Test-JsonFile function; dot-source it
     (. .\Test-JsonFile.ps1) to make the function available, then call it.
 
-    Test-JsonFile takes -Path, one or more file paths, also from the pipeline by
-    property name (FullName), so Get-ChildItem output can be piped in. It returns $true
-    for each file that holds well-formed JSON and $false otherwise, including for an
-    empty or unreadable file, and warns about a path that does not exist. Its full help
-    is shown by Get-Help Test-JsonFile after dot-sourcing.
+    Test-JsonFile takes -Path, one or more file paths, also from the pipeline by value
+    and by property name (FullName or PSPath), so Get-ChildItem output can be piped in.
+    It returns $true for each file that holds well-formed JSON and $false otherwise,
+    including for an empty or unreadable file, and warns about a path that does not
+    exist. Its full help is shown by Get-Help Test-JsonFile after dot-sourcing.
+
+.INPUTS
+    System.String
+    System.IO.FileInfo
+    Paths, or objects with FullName or PSPath properties such as Get-ChildItem output.
 
 .EXAMPLE
     . .\Test-JsonFile.ps1
@@ -23,6 +28,12 @@
     Get-ChildItem "C:\configs\*.json" | Test-JsonFile
 
     Defines the function, then tests every JSON file in the configs folder.
+
+.EXAMPLE
+    . .\Test-JsonFile.ps1
+    'C:\configs\a.json', 'C:\configs\b.json' | Test-JsonFile
+
+    Defines the function, then tests two JSON files piped as paths.
 
 .NOTES
     Dot-sourcing the script sets strict mode -Version 3.0 in the caller's session.
@@ -49,11 +60,18 @@ function Test-JsonFile {
         This function validates that a file contains well-formed JSON by attempting to parse
         its contents using ConvertFrom-Json. Returns $true if the file is valid JSON, $false
         otherwise. An empty or whitespace-only file, or a file that cannot be read, returns
-        $false. Supports pipeline input for processing multiple files at once.
+        $false. Supports pipeline input by value and by property name (FullName or PSPath)
+        for processing multiple files at once.
 
     .PARAMETER Path
-        The path to the JSON file(s) to test. Supports multiple paths and pipeline input.
-        Accepts both FullName property from file objects and direct path strings.
+        The path to the JSON file(s) to test. Supports multiple paths and pipeline input by
+        value and by property name. Accepts both direct path strings and file objects, which
+        bind through FullName or PSPath.
+
+    .INPUTS
+        System.String
+        System.IO.FileInfo
+        Paths, or objects with FullName or PSPath properties, such as Get-ChildItem output.
 
     .EXAMPLE
         Test-JsonFile -Path "C:\config.json"
@@ -64,6 +82,11 @@ function Test-JsonFile {
         Get-ChildItem "C:\configs\*.json" | Test-JsonFile
 
         Tests all JSON files in the configs directory using pipeline input.
+
+    .EXAMPLE
+        'C:\configs\a.json', 'C:\configs\b.json' | Test-JsonFile
+
+        Tests two JSON files piped as direct path strings.
 
     .EXAMPLE
         Test-JsonFile -Path "C:\data\settings.json" -Verbose
@@ -81,8 +104,9 @@ function Test-JsonFile {
     #>
     [cmdletbinding()]
     param (
-        [alias('FullName')]
+        [alias('FullName', 'PSPath')]
         [parameter(Mandatory = $true,
+            ValueFromPipeline = $true,
             ValueFromPipelineByPropertyName = $true)]
         [string[]]$Path
     )
