@@ -303,11 +303,7 @@
     }
     'Scripts/ActiveDirectory/GetLastComputerPolicyRefresh.ps1' = @{
         'FileName' = 1
-        'LocalCasing' = 8
-        'MissingParamBlock' = 1
         'MissingRequires' = 1
-        'MissingStrictMode' = 1
-        'SwitchCaseFallthrough' = 2
     }
     'Scripts/Application/RemoveTableauDesktop.ps1' = @{
         'FileName' = 1
@@ -459,11 +455,7 @@
         'MissingStrictMode' = 1
     }
     'Scripts/System/Get-OSArchitecture.ps1' = @{
-        'KeywordCase' = 4
-        'LocalCasing' = 2
-        'MissingParamBlock' = 1
         'MissingRequires' = 1
-        'MissingStrictMode' = 1
     }
     'Scripts/System/PSWindowsUpdateModule-Package.ps1' = @{
         'FileName' = 1
@@ -569,14 +561,6 @@
         'MissingStrictMode' = 1
         'PositionalArgument' = 145
         'SilentPreference' = 27
-    }
-    'Tests/Unit/Get-OSArchitecture.Tests.ps1' = @{
-        'MissingStrictMode' = 1
-        'SilentPreference' = 1
-    }
-    'Tests/Unit/GetLastComputerPolicyRefresh.Tests.ps1' = @{
-        'LocalCasing' = 7
-        'MissingStrictMode' = 1
     }
     'Tests/Unit/GetLocation.Tests.ps1' = @{
         'LocalCasing' = 19

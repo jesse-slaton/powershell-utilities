@@ -10,7 +10,7 @@ One page per script and per exported module function, generated from the comment
 | --- | --- | --- |
 | [Get-AllWorkstationsOUs](scripts/ActiveDirectory/Get-AllWorkstationsOUs.md) | ActiveDirectory | Exports stale enabled Windows workstation computer accounts and their OUs to a CSV file. |
 | [Get-GPProcessingTime](scripts/ActiveDirectory/Get-GPProcessingTime.md) | ActiveDirectory | Defines Get-GPProcessingTime. |
-| [GetLastComputerPolicyRefresh](scripts/ActiveDirectory/GetLastComputerPolicyRefresh.md) | ActiveDirectory | Reports how long ago Group Policy last finished processing for the computer. |
+| [GetLastComputerPolicyRefresh](scripts/ActiveDirectory/GetLastComputerPolicyRefresh.md) | ActiveDirectory | Reports how long ago Group Policy last finished processing for this computer or remote computers. |
 | [RemoveTableauDesktop](scripts/Application/RemoveTableauDesktop.md) | Application | Runs the Tableau Desktop uninstaller passed as the first argument, silently. |
 | [Test-Threatpulse](scripts/Development/Test-Threatpulse.md) | Development | Tests whether web traffic is going through the Symantec (Broadcom) WSS/ThreatPulse proxy. |
 | [Get-WiredLANProfile](scripts/FileSystem/Get-WiredLANProfile.md) | FileSystem | Outputs the 802.1X settings of the first wired LAN profile and the dot3svc status. |
@@ -36,7 +36,7 @@ One page per script and per exported module function, generated from the comment
 | [Find-WMIPigs](scripts/Network/Find-WMIPigs.md) | Network | Records WMI activity for a configurable number of seconds, matches it to the processes that made each call, and writes the result to a CSV file and a JSON file. |
 | [Get-CrestronAPIData](scripts/Network/Get-CrestronAPIData.md) | Network | Reads account, device, group and device status data from the Crestron XiO Cloud API into variables. |
 | [GetLocation](scripts/Network/GetLocation.md) | Network | Reports the computer's approximate street address, coordinates and public IP address as one pipe-delimited line. |
-| [GetTZConfiguration](scripts/Network/GetTZConfiguration.md) | Network | Reports the automatic time zone and NTP settings as one pipe-delimited line. |
+| [GetTZConfiguration](scripts/Network/GetTZConfiguration.md) | Network | Reports the automatic time zone and NTP settings of this or remote computers as one pipe-delimited line. |
 | [multipleips](scripts/Network/multipleips.md) | Network | Lists Active Directory computers whose DNS name resolves to the same IPv4 address as another computer. |
 | [ChangeOLP](scripts/Office/ChangeOLP.md) | Office | Shows a Windows Forms dialog that adds or removes an Office 365 language pack. |
 | [Get-OutlookInbox](scripts/Office/Get-OutlookInbox.md) | Office | Defines Search-Office2016, which searches indexed Outlook items through Windows Search. |
@@ -44,7 +44,7 @@ One page per script and per exported module function, generated from the comment
 | [Test-Command](scripts/Office/Test-Command.md) | Office | Defines Test-Command, which reports whether a command is available in the session. |
 | [Test-SoapData](scripts/Office/Test-SoapData.md) | Office | Defines Test-SoapData, which checks that a web response contains a SOAP envelope body. |
 | [Get-LoadAvg](scripts/System/Get-LoadAvg.md) | System | Samples CPU load on a set of Active Directory computers and outputs an average per computer. |
-| [Get-OSArchitecture](scripts/System/Get-OSArchitecture.md) | System | Reports whether the local operating system is 64-bit or 32-bit. |
+| [Get-OSArchitecture](scripts/System/Get-OSArchitecture.md) | System | Reports whether the operating system of this computer, or of remote computers, is 64-bit or 32-bit. |
 | [Get-WMIActivityTrace](scripts/System/Get-WMIActivityTrace.md) | System | Captures WMI activity for 3 minutes and reports which processes ran which WMI operations. |
 | [Invoke-HardeningKittyAudit](scripts/System/Invoke-HardeningKittyAudit.md) | System | Audits this Windows computer against a CIS or Microsoft security baseline with HardeningKitty and writes the shared result JSON plus an HTML report. |
 | [Invoke-PowerStigAudit](scripts/System/Invoke-PowerStigAudit.md) | System | Audits the local computer against a DISA STIG with PowerSTIG and writes the shared audit JSON report. |
