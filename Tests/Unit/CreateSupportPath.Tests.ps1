@@ -230,8 +230,8 @@ Describe 'CreateSupportPath.ps1' {
     }
 
     It 'takes -Path and -LogsPath by position in a local run, and supports -WhatIf' {
-        $local = (Get-Command -Name $script:ScriptPath).ParameterSets | Where-Object Name -EQ 'Local'
-        $positional = @($local.Parameters | Where-Object Position -GE 0 | Sort-Object -Property Position)
+        $local = (Get-Command -Name $script:ScriptPath).ParameterSets | Where-Object { $_.Name -eq 'Local' }
+        $positional = @($local.Parameters | Where-Object { $_.Position -ge 0 } | Sort-Object -Property Position)
         $positional.Name | Should -Be @('Path', 'LogsPath')
         "$($script:Ast.ParamBlock.Attributes)" | Should -Match 'SupportsShouldProcess'
     }

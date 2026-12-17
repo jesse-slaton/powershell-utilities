@@ -285,8 +285,8 @@ Describe 'CheckDomainTrust.ps1 on targets' {
     It 'takes -DomainName by position, in a local run too' {
         $null = & $script:ScriptPath 'other.contoso.com' -ComputerName 'PC01'
         $sent[0].Arguments | Should -Be @('other.contoso.com')
-        $local = (Get-Command -Name $script:ScriptPath).ParameterSets | Where-Object Name -EQ 'Local'
-        @($local.Parameters | Where-Object Position -GE 0).Name | Should -Be 'DomainName'
+        $local = (Get-Command -Name $script:ScriptPath).ParameterSets | Where-Object { $_.Name -eq 'Local' }
+        @($local.Parameters | Where-Object { $_.Position -ge 0 }).Name | Should -Be 'DomainName'
     }
 
     It 'refuses a -DomainName that is not a domain name before it opens a session' {
