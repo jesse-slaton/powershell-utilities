@@ -68,6 +68,7 @@ top of the settings file shows the local command.
 | File | Purpose |
 | --- | --- |
 | `Smoke.Tests.ps1` | For every tracked `.ps1`/`.psm1` under `Scripts/` and `Modules/`: parses with no syntax errors, and has no PSScriptAnalyzer `Error`-severity findings. The file list comes from `git ls-files`, so new scripts are covered automatically. |
+| `RemoteTargetScripts.Tests.ps1` | Fails when a script in its table that changes remote targets opens or closes sessions wrongly, does not send `-WhatIf` or `-Confirm` to the target, does not name the target in the preview, or leaves out a function it needs there. |
 | `Repository.Tests.ps1` | Fails when a `Tests/Unit/<Name>.Tests.ps1` has no matching script or module, or when a file in `Tests/` is missing from this table. |
 | `Modules.Tests.ps1` | For every `Modules/<Name>/`: follows the module layout standard in the root README, passes `Test-ModuleManifest`, imports, and exports exactly what its manifest declares. |
 | `Encoding.Tests.ps1` | Every tracked `.ps1`, `.psm1` and `.psd1` is valid UTF-8 (never UTF-16), with no stray control characters. Reads bytes only. |

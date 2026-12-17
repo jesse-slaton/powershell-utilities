@@ -11,7 +11,7 @@ BeforeDiscovery {
 }
 
 BeforeAll {
-    Import-Module "$PSScriptRoot/../TestHelpers.psm1" -Force
+    Import-Module "$PSScriptRoot/TestHelpers.psm1" -Force
     Import-Module (Join-Path -Path (Get-RepoRoot) -ChildPath 'Modules/RemoteTarget/RemoteTarget.psd1') -Force
 }
 
