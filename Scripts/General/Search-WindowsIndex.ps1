@@ -109,7 +109,12 @@ function Search-WindowsIndex {
         $likePattern = $likePattern.Replace("'", "''")
 
         foreach ($targetPath in $targetPaths) {
-            $likePath = $targetPath + "\%"
+            # A PSPath, or $PWD on a network share, starts with the provider name, which the index
+            # does not store. A drive root already ends in the separator added below.
+            $likePath = ($targetPath -replace '^(Microsoft\.PowerShell\.Core\\)?FileSystem::', '').TrimEnd('\')
+            # In a LIKE pattern [, % and _ are wildcards, and a folder name can contain all three.
+            # Brackets around one of them make it literal.
+            $likePath = ($likePath -replace '[\[%_]', '[$0]') + '\%'
             $likePath = $likePath.Replace("'", "''")
 
             $rs = New-Object -ComObject ADODB.Recordset
