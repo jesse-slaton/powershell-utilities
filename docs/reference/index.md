@@ -11,7 +11,7 @@ One page per script and per exported module function, generated from the comment
 | [Get-AllWorkstationsOUs](scripts/ActiveDirectory/Get-AllWorkstationsOUs.md) | ActiveDirectory | Exports stale enabled Windows workstation computer accounts and their OUs to a CSV file. |
 | [Get-GPProcessingTime](scripts/ActiveDirectory/Get-GPProcessingTime.md) | ActiveDirectory | Defines Get-GPProcessingTime. |
 | [GetLastComputerPolicyRefresh](scripts/ActiveDirectory/GetLastComputerPolicyRefresh.md) | ActiveDirectory | Reports how long ago Group Policy last finished processing for this computer or remote computers. |
-| [RemoveTableauDesktop](scripts/Application/RemoveTableauDesktop.md) | Application | Runs the Tableau Desktop uninstaller passed as the first argument, silently. |
+| [RemoveTableauDesktop](scripts/Application/RemoveTableauDesktop.md) | Application | Runs the Tableau Desktop uninstaller passed as the first argument, silently, on this computer or on remote computers. |
 | [Test-Threatpulse](scripts/Development/Test-Threatpulse.md) | Development | Tests whether web traffic is going through the Symantec (Broadcom) WSS/ThreatPulse proxy. |
 | [Get-WiredLANProfile](scripts/FileSystem/Get-WiredLANProfile.md) | FileSystem | Outputs the 802.1X settings of the first wired LAN profile and the dot3svc status. |
 | [Read-XmlFile](scripts/FileSystem/Read-XmlFile.md) | FileSystem | Defines the Read-XmlFile function, which loads a file as an \[xml\] document. |
@@ -25,7 +25,7 @@ One page per script and per exported module function, generated from the comment
 | [Get-ServiceNowUserList](scripts/General/Get-ServiceNowUserList.md) | General | Prompts for domain credentials, checks them against Active Directory, and reads every ServiceNow user record into \$Users. |
 | [Get-Weather](scripts/General/Get-Weather.md) | General | Defines Get-Weather, which returns the current weather for a postal code from OpenWeatherMap. |
 | [Get-WindowsErrorCodeInfo](scripts/General/Get-WindowsErrorCodeInfo.md) | General | Defines Get-WindowsErrorCodeInfo, which looks up Windows error codes in a downloaded JSON list. |
-| [New-MtrWallpaper](scripts/General/New-MtrWallpaper.md) | General | Sets a random custom wallpaper on a Microsoft Teams Room (MTR) system by running New-MtrWallpaper once against the default LocalState folder. |
+| [New-MtrWallpaper](scripts/General/New-MtrWallpaper.md) | General | Sets a random custom wallpaper on a Microsoft Teams Room (MTR) system by running New-MtrWallpaper once against the default LocalState folder, on this computer or on remote computers. |
 | [Restart-DLO](scripts/General/Restart-DLO.md) | General | Restarts the DLO (Desktop and Laptop Option) backup client and clears the current user's DLO settings. |
 | [Search-WindowsIndex](scripts/General/Search-WindowsIndex.md) | General | Defines the Search-WindowsIndex function, which finds files through the Windows Search index. |
 | [Test-VPNConnection](scripts/General/Test-VPNConnection.md) | General | Defines Test-VPNConnection. |

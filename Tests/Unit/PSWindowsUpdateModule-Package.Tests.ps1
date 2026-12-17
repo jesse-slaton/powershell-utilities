@@ -149,8 +149,9 @@ $null = & $Package -ErrorAction SilentlyContinue
 
 Describe 'PSWindowsUpdateModule-Package.ps1 exit code for targets' {
     It 'is <Expected> when <Case>' -ForEach @(
-        @{ Case = 'every target worked'; Fail = $false; Expected = 0 }
-        @{ Case = 'a target failed'; Fail = $true; Expected = 1 }
+        @{ Case = 'every target worked'; Fail = $false; Action = 'SilentlyContinue'; Expected = 0 }
+        @{ Case = 'a target failed'; Fail = $true; Action = 'SilentlyContinue'; Expected = 1 }
+        @{ Case = 'a target failed and -ErrorAction is Ignore'; Fail = $true; Action = 'Ignore'; Expected = 1 }
     ) {
         Mock Import-Module { }
         $failTarget = $Fail
@@ -160,7 +161,7 @@ Describe 'PSWindowsUpdateModule-Package.ps1 exit code for targets' {
             $null = $ScriptBlock, $ArgumentList, $BoundParameters
             if ($failTarget) { Write-Error -Message 'cannot connect' }
         }
-        & $script:ScriptPath -ComputerName 'PC01' -ErrorAction SilentlyContinue # the exit code is the result here
+        & $script:ScriptPath -ComputerName 'PC01' -ErrorAction $Action # the exit code is the result here
         $LASTEXITCODE | Should -Be $Expected
     }
 }

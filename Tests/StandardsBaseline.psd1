@@ -365,12 +365,6 @@
         'MissingStrictMode' = 1
         'PSAvoidUsingCmdletAliases' = 1
     }
-    'Scripts/General/New-MtrWallpaper.ps1' = @{
-        'KeywordCase' = 1
-        'LocalCasing' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-    }
     'Scripts/General/ConvertTo-TextCase.ps1' = @{
         'MissingParamBlock' = 1
         'MissingRequires' = 1

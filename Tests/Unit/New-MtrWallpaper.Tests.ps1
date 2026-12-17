@@ -1,4 +1,20 @@
 Set-StrictMode -Version 3.0
+
+# Stand-in for the XML writer whose Flush fails, to prove the writer is closed anyway.
+class FaultyXmlWriter {
+    [bool]$Closed = $false
+    [object]$Formatting = 'Indented'
+    [int]$Indentation = 0
+    [char]$IndentChar = "`t"
+    [void] WriteStartDocument() { }
+    [void] WriteStartElement([string]$Name) { }
+    [void] WriteElementString([string]$Name, [string]$Value) { }
+    [void] WriteEndElement() { }
+    [void] WriteEndDocument() { }
+    [void] Flush() { throw 'simulated write failure' }
+    [void] Close() { $this.Closed = $true }
+}
+
 BeforeAll {
     Import-Module "$PSScriptRoot/../TestHelpers.psm1" -Force
     $script:ScriptPath = Resolve-ScriptUnderTest -Name $PSCommandPath
@@ -25,7 +41,7 @@ Describe 'New-MtrWallpaper' {
         Mock New-Object {
             $writer = [System.Xml.XmlTextWriter]::new($script:XmlText)
             $writer
-        } -ParameterFilter { $TypeName -eq 'System.XMl.XmlTextWriter' }
+        } -ParameterFilter { $TypeName -eq 'System.Xml.XmlTextWriter' }
     }
 
     It 'lists the .jpg files of the Wallpapers folder under the given root' {
@@ -66,6 +82,29 @@ Describe 'New-MtrWallpaper' {
     It 'indents the settings file with tabs' {
         New-MtrWallpaper -ThisRoot $script:Root
         $script:XmlText.ToString() | Should -Match "(?m)^\t<Theming>"
+    }
+
+    It 'closes the settings writer and lets the error reach the caller when a write fails' {
+        $script:LastWriter = $null
+        Mock New-Object {
+            $script:LastWriter = [FaultyXmlWriter]::new()
+            $script:LastWriter
+        } -ParameterFilter { $TypeName -eq 'System.Xml.XmlTextWriter' }
+
+        { New-MtrWallpaper -ThisRoot $script:Root } | Should -Throw '*simulated write failure*'
+
+        $script:LastWriter.Closed | Should -BeTrue
+    }
+
+    It 'reports one error when the settings file cannot be created' {
+        Mock New-Object { Write-Error -Message 'path not found' -ErrorAction $PesterBoundParameters['ErrorAction'] } -ParameterFilter { $TypeName -eq 'System.Xml.XmlTextWriter' }
+        { New-MtrWallpaper -ThisRoot $script:Root } | Should -Throw '*path not found*'
+    }
+
+    It 'writes no settings file when the image cannot be copied, and reports the error' {
+        Mock Copy-Item { Write-Error -Message 'disk full' -ErrorAction $PesterBoundParameters['ErrorAction'] }
+        { New-MtrWallpaper -ThisRoot $script:Root } | Should -Throw '*disk full*'
+        Should -Invoke New-Object -Times 0 -Exactly
     }
 
     It 'deletes a wallpaper.jpg and a SkypeSettings.xml left from the last run' {
@@ -117,25 +156,73 @@ Describe 'New-MtrWallpaper' {
     }
 }
 
+Describe 'New-MtrWallpaper.ps1 in a local run' {
+    BeforeAll {
+        # A copy with no Modules folder beside it: importing the module would fail.
+        Copy-Item -LiteralPath $script:ScriptPath -Destination $TestDrive
+        $script:LocalCopy = Join-Path -Path $TestDrive -ChildPath 'New-MtrWallpaper.ps1'
+    }
+
+    BeforeEach {
+        $xmlText = [System.IO.StringWriter]::new()
+        Mock Get-Item { [pscustomobject]@{ FullName = $LiteralPath } }
+        Mock Remove-Item { }
+        Mock Get-ChildItem { [pscustomobject]@{ Name = 'beach.jpg' } }
+        Mock Copy-Item { }
+        Mock New-Object { [System.Xml.XmlTextWriter]::new($xmlText) }.GetNewClosure() -ParameterFilter { $TypeName -eq 'System.Xml.XmlTextWriter' }
+    }
+
+    It 'makes the change with no target, without the RemoteTarget module' {
+        & $script:LocalCopy | Should -BeNullOrEmpty
+        Should -Invoke Remove-Item -Times 2 -Exactly
+        Should -Invoke Copy-Item -Times 1 -Exactly
+        $xmlText.ToString() | Should -Match '<ThemeName>Custom</ThemeName>'
+    }
+
+    It 'changes nothing under -WhatIf' {
+        & $script:LocalCopy -WhatIf
+        Should -Invoke Remove-Item -Times 0 -Exactly
+        Should -Invoke Copy-Item -Times 0 -Exactly
+        Should -Invoke New-Object -Times 0 -Exactly
+    }
+
+    It 'lets no command ask again under -Confirm, which is answered once' {
+        & $script:LocalCopy
+        Should -Invoke Remove-Item -Times 2 -Exactly -ParameterFilter { $PesterBoundParameters['Confirm'] -eq $false }
+        Should -Invoke Copy-Item -Times 1 -Exactly -ParameterFilter { $PesterBoundParameters['Confirm'] -eq $false }
+    }
+}
+
 Describe 'New-MtrWallpaper.ps1' {
     BeforeAll {
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
         $script:Top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
     }
 
-    It 'ends by running New-MtrWallpaper once with no arguments' {
-        $script:Top.Count | Should -Be 1
-        "$($script:Top[0])" | Should -BeExactly 'New-MtrWallpaper'
+    It 'runs New-MtrWallpaper once with no arguments in a local run, and on targets otherwise' {
+        $if = @($script:Top | Where-Object { $_ -is [System.Management.Automation.Language.IfStatementAst] })
+        $if.Count | Should -Be 1
+        "$($if[0].Clauses[0].Item1)" | Should -BeExactly '$PSCmdlet.ParameterSetName -eq ''Local'''
+        "$($if[0].Clauses[0].Item2.Statements)" | Should -BeExactly 'New-MtrWallpaper'
+    }
+
+    It 'has no script-level -ThisRoot: a target uses the default folder on the target' {
+        @($ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'ThisRoot' }) | Should -BeNullOrEmpty
     }
 }
 
 Describe 'New-MtrWallpaper -Confirm without a console' {
-    It 'exits nonzero and changes nothing when the confirmation cannot be asked' {
+    It 'changes nothing when the confirmation cannot be asked, with -ErrorAction <Action>' -ForEach @(
+        @{ Action = 'Continue'; Reported = $true }
+        @{ Action = 'Stop'; Reported = $true }
+        @{ Action = 'SilentlyContinue'; Reported = $false }
+        @{ Action = 'Ignore'; Reported = $false }
+    ) {
         # A non-interactive child cannot prompt, so ShouldProcess throws. The stand-ins record any change.
         $child = Join-Path -Path $TestDrive -ChildPath 'unpromptable.ps1'
         $marker = Join-Path -Path $TestDrive -ChildPath 'changes.txt'
         Set-Content -LiteralPath $child -Value @'
-param($Helpers, $Script, $Marker)
+param($Helpers, $Script, $Marker, $Action)
 Import-Module $Helpers
 . (Get-ScriptFunctionDefinition -Path $Script)
 function Get-Item { }
@@ -143,12 +230,12 @@ function Remove-Item { Add-Content -LiteralPath $Marker -Value 'Remove-Item' -Co
 function Get-ChildItem { [pscustomobject]@{ Name = 'beach.jpg' } }
 function Copy-Item { Add-Content -LiteralPath $Marker -Value 'Copy-Item' -Confirm:$false }
 function New-Object { Add-Content -LiteralPath $Marker -Value 'New-Object' -Confirm:$false; throw 'stub' }
-New-MtrWallpaper -ThisRoot 'C:\Mtr\LocalState' -Confirm
+New-MtrWallpaper -ThisRoot 'C:\Mtr\LocalState' -Confirm -ErrorAction $Action
 '@
         $shell = (Get-Process -Id $PID).Path
-        $output = (& $shell -NoProfile -NonInteractive -File $child "$PSScriptRoot/../TestHelpers.psm1" $script:ScriptPath $marker *>&1) -join "`n"
-        $LASTEXITCODE | Should -Not -Be 0
-        $output | Should -Match 'NonInteractive'
+        $output = (& $shell -NoProfile -NonInteractive -File $child "$PSScriptRoot/../TestHelpers.psm1" $script:ScriptPath $marker $Action *>&1) -join "`n"
         Test-Path -LiteralPath $marker | Should -BeFalse
+        $LASTEXITCODE -ne 0 | Should -Be $Reported
+        $output -match 'NonInteractive' | Should -Be $Reported
     }
 }

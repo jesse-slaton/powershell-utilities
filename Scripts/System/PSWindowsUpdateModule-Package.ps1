@@ -230,8 +230,11 @@ Install-PSWindowsUpdateModule @Arguments
         $arguments = @{ WhatIf = [bool]$WhatIfPreference; Confirm = "$ConfirmPreference" -in 'Low', 'Medium' }
         Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/RemoteTarget/RemoteTarget.psd1') -ErrorAction Stop
         # A module does not see this script's error preference, so it is passed on: an
-        # unreachable target then stops the run only when the caller asked for that.
-        Invoke-ScriptOnTarget -ScriptBlock $probe -ArgumentList $arguments -BoundParameters $PSBoundParameters -ErrorAction $ErrorActionPreference -ErrorVariable targetErrors
+        # unreachable target then stops the run only when the caller asked for that. Ignore would
+        # leave the error variable empty and the exit code 0, so SilentlyContinue replaces it.
+        $errorPreference = "$ErrorActionPreference"
+        if ($errorPreference -eq 'Ignore') { $errorPreference = 'SilentlyContinue' }
+        Invoke-ScriptOnTarget -ScriptBlock $probe -ArgumentList $arguments -BoundParameters $PSBoundParameters -ErrorAction $errorPreference -ErrorVariable targetErrors
         if ($targetErrors.Count -gt 0) { $exitCode = 1 }
     }
 } catch {
