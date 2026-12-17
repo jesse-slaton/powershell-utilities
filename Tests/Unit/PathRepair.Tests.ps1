@@ -1765,7 +1765,9 @@ Describe 'Repair-PathEntry pipeline input' {
     }
 
     It 'rejects a blank piped name instead of repairing this computer' {
-        $output = @('PC01', '', 'PC02' | Repair-PathEntry -FixTypes NonExistentPaths -Confirm:$false 2>&1)
+        # -ErrorAction because the CI shell runs with $ErrorActionPreference = 'Stop', which would
+        # end the pipeline at the rejected name.
+        $output = @('PC01', '', 'PC02' | Repair-PathEntry -FixTypes NonExistentPaths -Confirm:$false -ErrorAction Continue 2>&1)
         $errors = @($output | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] })
         $errors.Count | Should -Be 1
         $errors[0].FullyQualifiedErrorId | Should -Match 'ParameterArgumentValidationError'
