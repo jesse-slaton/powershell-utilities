@@ -62,9 +62,15 @@ function Restore-PathFromBackup {
         Write-Warning 'BADPATH has no BADPATH_SCOPE=User marker for the current PATH_FIX_DATE, so the old Repair-PathEntries.ps1 may have written it with the merged Machine and User PATH, or this backup was already restored. Check BADPATH before restoring it.'
     }
 
-    if (-not $PSCmdlet.ShouldProcess('User PATH', "Restore from BADPATH ($badPath)")) {
-        return
+    $approved = $false
+    try {
+        $approved = $PSCmdlet.ShouldProcess('User PATH', "Restore from BADPATH ($badPath)")
+    } catch {
+        # A non-interactive -Confirm cannot prompt; end the run with an error and change nothing.
+        throw
     }
+    # Tested after the catch: with -ErrorAction SilentlyContinue, throw does not end this run.
+    if (-not $approved) { return }
 
     Write-UserEnvironmentValue -Name 'PATH' -Value $badPath -Kind $backup.Kind
     Write-Verbose 'PATH has been successfully restored from BADPATH.'

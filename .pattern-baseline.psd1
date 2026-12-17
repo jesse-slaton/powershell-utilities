@@ -25,14 +25,8 @@
     'Modules/OfficeC2R/OfficeC2R.psm1' = @{
         'silentlycontinue-comment' = 2
     }
-    'Modules/OfficeC2R/Public/Set-OfficeC2RChannel.ps1' = @{
-        'shouldprocess-try' = 1
-    }
     'Modules/PathRepair/PathRepair.psm1' = @{
         'silentlycontinue-comment' = 2
-    }
-    'Modules/PathRepair/Public/Restore-PathFromBackup.ps1' = @{
-        'shouldprocess-try' = 1
     }
     'Modules/SecurityPosture/SecurityPosture.psm1' = @{
         'silentlycontinue-comment' = 2

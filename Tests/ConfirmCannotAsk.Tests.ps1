@@ -1,9 +1,9 @@
 #Requires -Version 7.0
 Set-StrictMode -Version 3.0
-# When -Confirm cannot ask its question, ShouldProcess throws and the script must change nothing
+# When -Confirm cannot ask its question, ShouldProcess throws and the code must change nothing
 # (issue #337). With -ErrorAction SilentlyContinue or Ignore, a throw inside a catch does not end a
-# function or script: the run goes on after the try statement. Each row therefore runs the code in
-# a non-interactive child with all four -ErrorAction values. The stand-ins record any change.
+# function or script: the run goes on after the try statement. Each row, script or module function,
+# runs in a non-interactive child with all four -ErrorAction values. The stand-ins record any change.
 # ResetDisplay, DSQuery Shortcut, New-MtrWallpaper and RemoveTableauDesktop test this in Tests/Unit.
 
 BeforeDiscovery {
@@ -15,6 +15,12 @@ BeforeDiscovery {
     )
     # Changes: commands that must not run. Setup: what the code needs to reach the question.
     $sites = @(
+        @{ Script = 'Modules/OfficeC2R/Public/Set-OfficeC2RChannel.ps1'; Site = 'Set-OfficeC2RChannel'; Call = 'Set-OfficeC2RChannel'
+            Changes = @('Write-OfficeC2RConfigurationValue', 'Start-Process'); Setup = 'function Test-Path { $true }'
+        }
+        @{ Script = 'Modules/PathRepair/Public/Restore-PathFromBackup.ps1'; Site = 'Restore-PathFromBackup'; Call = 'Restore-PathFromBackup -WarningAction SilentlyContinue'
+            Changes = @('Write-UserEnvironmentValue', 'Send-EnvironmentChange'); Setup = "function Read-UserEnvironmentValue { [pscustomobject]@{ Value = 'C:\Tools'; Kind = 'String' } }"
+        }
         @{ Script = 'Scripts/FileSystem/Get-WiredLANProfile.ps1'; Site = 'Get-WiredLANProfile'; Call = 'Get-WiredLANProfile'
             Changes = @('Set-Service', 'netsh'); Setup = "function Get-Service { [pscustomobject]@{ Status = 'Stopped' } }"
         }
