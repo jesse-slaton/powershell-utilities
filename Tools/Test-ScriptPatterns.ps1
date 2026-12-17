@@ -767,8 +767,9 @@ function Test-BlockingGuard {
     .SYNOPSIS
         True when an if statement keeps the work from running when the answer kept in a variable is no.
     .DESCRIPTION
-        'if ($ok) { ... }' holds the work in the yes branch. 'if (-not $ok) { ... }' has to leave
-        the run: a warning there lets the code after it go on.
+        'if ($ok) { ... }' holds the work in the yes branch, unless code that does work follows
+        the if and its else does not leave. 'if (-not $ok) { ... }' has to leave the run: a
+        warning there lets the code after it go on.
     #>
     param($Guard, [string]$Name, [bool]$Negated)
 
@@ -777,7 +778,10 @@ function Test-BlockingGuard {
         $condition = Get-IfCondition -Clause $clause
         if (-not (Test-VariableUse -Node $condition -Name $Name)) { continue }
         $isPlain = (Resolve-GateNode $condition) -is [System.Management.Automation.Language.VariableExpressionAst]
-        if ($isPlain -ne $Negated) { return $true }
+        if ($isPlain -ne $Negated) {
+            if (Test-LeavingStatement -Block $Guard.ElseClause) { return $true }
+            return (-not (Test-DoesWork -Node (Get-FollowingStatement -Statement $Guard)))
+        }
         return (Test-LeavingStatement -Block (Get-IfBlock -Clause $clause))
     }
     return $false
@@ -836,12 +840,17 @@ function Test-LostAnswer {
     # An enclosing try catches what the inner catch throws, so its own catch blocks decide.
     $try = $TryStatement
     $exitsLoop = $false
+    $continues = $false
     while ($true) {
         $rethrows = $false
         $falls = ($try.CatchClauses.Count -eq 0)
         foreach ($clause in $try.CatchClauses) {
             if (Test-LeavingStatement -Block $clause.Body -StopsRun) { continue }
-            if (Test-LeavingStatement -Block $clause.Body) { $exitsLoop = $true; continue }
+            if (Test-LeavingStatement -Block $clause.Body) {
+                $exitsLoop = $true
+                if ($clause.Body.Find({ param($inner) $inner -is [System.Management.Automation.Language.ContinueStatementAst] }, $true)) { $continues = $true }
+                continue
+            }
             $last = $clause.Body.Statements | Select-Object -Last 1
             if ($last -is [System.Management.Automation.Language.ThrowStatementAst]) { $rethrows = $true } else { $falls = $true }
         }
@@ -866,6 +875,13 @@ function Test-LostAnswer {
         $loop = Get-EnclosingLoop -Statement $try
         if ($null -eq $loop) { return $false }
         $following = Get-FollowingStatement -Statement $loop
+        # continue starts the next item; when the try is nested in the loop body (inside an if),
+        # that item can reach the code after the try without asking again.
+        $direct = $loop.PSObject.Properties['Body'] -and $try.Parent -eq $loop.Body
+        if ($continues -and -not $direct) {
+            $inner = Get-FollowingStatement -Statement $try
+            if ($null -ne $inner) { $following = $inner }
+        }
     } else {
         $following = Get-FollowingStatement -Statement $try
     }
