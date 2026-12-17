@@ -294,6 +294,51 @@ Describe 'Get-BitLockerVolumeStatus' {
     }
 }
 
+Describe 'Get-BitLockerVolumeStatus pipeline input' {
+    BeforeEach {
+        Mock Get-BitLockerEncryptableVolume -ModuleName SecurityPosture {
+            if ($ComputerName -eq 'BAD01') { throw 'Access denied' }
+            [pscustomobject]@{ DriveLetter = 'C:'; ProtectionStatus = [uint32]1; ConversionStatus = [uint32]1; PersistentVolumeID = '' }
+        }
+        Mock Get-BitLockerAdRecoveryInfo -ModuleName SecurityPosture { @() }
+    }
+
+    It 'declares -ComputerName as a pipeline string array with the Name and DNSHostName aliases' {
+        $parameter = (Get-Command Get-BitLockerVolumeStatus).Parameters['ComputerName']
+        $parameter.ParameterType | Should -Be ([string[]])
+        $parameter.Aliases | Should -Contain 'Name'
+        $parameter.Aliases | Should -Contain 'DNSHostName'
+        $attribute = $parameter.Attributes | Where-Object { $_ -is [System.Management.Automation.ParameterAttribute] }
+        $attribute.ValueFromPipeline | Should -BeTrue
+        $attribute.ValueFromPipelineByPropertyName | Should -BeTrue
+    }
+
+    It 'reports each piped computer name' {
+        $rows = @('PC01', 'PC02' | Get-BitLockerVolumeStatus)
+        @($rows.ComputerName) | Should -Be @('PC01', 'PC02')
+        foreach ($name in 'PC01', 'PC02') {
+            Should -Invoke Get-BitLockerEncryptableVolume -ModuleName SecurityPosture -Times 1 -Exactly -ParameterFilter { $ComputerName -eq $name }
+            Should -Invoke Get-BitLockerAdRecoveryInfo -ModuleName SecurityPosture -Times 1 -Exactly -ParameterFilter { $ComputerName -eq $name }
+        }
+    }
+
+    It 'binds Name and DNSHostName properties of piped objects' {
+        $objects = @(
+            [pscustomobject]@{ Name = 'PC01' }
+            [pscustomobject]@{ DNSHostName = 'pc02.example.test' }
+        )
+        $rows = @($objects | Get-BitLockerVolumeStatus)
+        @($rows.ComputerName) | Should -Be @('PC01', 'pc02.example.test')
+    }
+
+    It 'writes a non-terminating error for a failing computer and continues with the rest' {
+        # SilentlyContinue keeps the expected error off the console; -ErrorVariable still captures it.
+        $rows = @('PC01', 'BAD01', 'PC02' | Get-BitLockerVolumeStatus -ErrorVariable errs -ErrorAction SilentlyContinue)
+        @($rows.ComputerName) | Should -Be @('PC01', 'PC02')
+        "$($errs[-1])" | Should -Match 'BAD01.*Access denied'
+    }
+}
+
 Describe 'Get-BitLockerAdRecoveryInfo' {
     BeforeAll {
         # The only attributes the lookup may load. AD returns every readable attribute when

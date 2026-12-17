@@ -611,3 +611,55 @@ Describe 'Export-BaselineAuditHtml' {
         ($encoded -ge 15) | Should -BeTrue
     }
 }
+
+Describe 'BaselineAudit pipeline input' {
+    BeforeAll {
+        $script:PipeDirectory = Join-Path -Path $TestDrive -ChildPath 'pipeline'
+        $null = New-Item -Path $script:PipeDirectory -ItemType Directory
+        foreach ($name in 'one', 'two') {
+            $document = New-AuditDocument -Results @((New-AuditRow -Id "$name-1" -Result 'Failed' -Severity 'High'), (New-AuditRow -Id "$name-2" -Result 'Passed' -Severity 'Low'))
+            $document.ComputerName = $name
+            $null = Write-AuditJson -Name "pipeline/$name.json" -Document $document
+        }
+        $script:PipePaths = @('one', 'two') | ForEach-Object { Join-Path -Path $script:PipeDirectory -ChildPath "$_.json" }
+    }
+
+    It '<Command> declares -Path as a pipeline string array with the FullName and PSPath aliases' -ForEach @(
+        @{ Command = 'Read-BaselineAuditResult' }
+        @{ Command = 'Get-BaselineAuditSummary' }
+    ) {
+        $parameter = (Get-Command $Command).Parameters['Path']
+        $parameter.ParameterType | Should -Be ([string[]])
+        $parameter.Aliases | Should -Contain 'FullName'
+        $parameter.Aliases | Should -Contain 'PSPath'
+        $attribute = $parameter.Attributes | Where-Object { $_ -is [System.Management.Automation.ParameterAttribute] }
+        $attribute.ValueFromPipeline | Should -BeTrue
+        $attribute.ValueFromPipelineByPropertyName | Should -BeTrue
+    }
+
+    It 'Read-BaselineAuditResult reads each piped path string' {
+        $documents = @($script:PipePaths | Read-BaselineAuditResult)
+        @($documents.ComputerName) | Should -Be @('one', 'two')
+    }
+
+    It 'Read-BaselineAuditResult reads each piped FileInfo object' {
+        $documents = @(Get-ChildItem -Path $script:PipeDirectory -Filter '*.json' | Sort-Object -Property Name | Read-BaselineAuditResult)
+        @($documents.ComputerName) | Should -Be @('one', 'two')
+    }
+
+    It 'Get-BaselineAuditSummary summarizes each piped path string' {
+        $summaries = @($script:PipePaths | Get-BaselineAuditSummary)
+        @($summaries.ComputerName) | Should -Be @('one', 'two')
+        @($summaries.Total) | Should -Be @(2, 2)
+    }
+
+    It 'Get-BaselineAuditSummary summarizes each piped FileInfo object' {
+        $summaries = @(Get-ChildItem -Path $script:PipeDirectory -Filter '*.json' | Sort-Object -Property Name | Get-BaselineAuditSummary)
+        @($summaries.ComputerName) | Should -Be @('one', 'two')
+        @($summaries.ByResult.Failed) | Should -Be @(1, 1)
+    }
+
+    It 'still reads a single non-piped path' {
+        (Read-BaselineAuditResult -Path $script:PipePaths[0]).ComputerName | Should -Be 'one'
+    }
+}

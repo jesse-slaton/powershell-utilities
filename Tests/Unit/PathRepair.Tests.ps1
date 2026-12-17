@@ -1703,3 +1703,56 @@ Describe 'Private helpers' {
         }
     }
 }
+
+Describe 'Repair-PathEntry pipeline input' {
+    BeforeEach {
+        Mock Invoke-PathRepairCore -ModuleName PathRepair { throw 'must not run locally' }
+        Mock Write-RepairedPath -ModuleName PathRepair { throw 'must not run locally' }
+        Mock Invoke-Command -ModuleName PathRepair {
+            if ($ComputerName -eq 'BAD01') { throw 'WinRM cannot complete the operation' }
+            if (-not $ArgumentList[0]) {
+                [pscustomobject]@{
+                    ComputerName = $ComputerName; OriginalPath = 'C:\Missing;C:\Good'; OriginalKind = 'ExpandString'; Entries = @('C:\Missing', 'C:\Good'); NewPath = 'C:\Good'
+                    Changes = @([pscustomobject]@{ Index = 0; Entry = 'C:\Missing'; NewEntry = $null; Reason = 'Non-existent directory' })
+                    Applied = $false
+                }
+            }
+        }
+    }
+
+    It 'declares -ComputerName as a pipeline string array with the Name and DNSHostName aliases' {
+        $parameter = (Get-Command Repair-PathEntry).Parameters['ComputerName']
+        $parameter.ParameterType | Should -Be ([string[]])
+        $parameter.Aliases | Should -Contain 'Name'
+        $parameter.Aliases | Should -Contain 'DNSHostName'
+        $attribute = $parameter.Attributes | Where-Object { $_ -is [System.Management.Automation.ParameterAttribute] }
+        $attribute.ValueFromPipeline | Should -BeTrue
+        $attribute.ValueFromPipelineByPropertyName | Should -BeTrue
+    }
+
+    It 'repairs each piped computer name' {
+        $results = @('PC01', 'PC02' | Repair-PathEntry -FixTypes NonExistentPaths -Confirm:$false)
+        @($results.ComputerName) | Should -Be @('PC01', 'PC02')
+        @($results.Applied) | Should -Be @($true, $true)
+        foreach ($name in 'PC01', 'PC02') {
+            Should -Invoke Invoke-Command -ModuleName PathRepair -Times 2 -Exactly -ParameterFilter { $ComputerName -eq $name }
+        }
+    }
+
+    It 'binds Name and DNSHostName properties of piped objects' {
+        $objects = @(
+            [pscustomobject]@{ Name = 'PC01' }
+            [pscustomobject]@{ DNSHostName = 'pc02.example.test' }
+        )
+        $results = @($objects | Repair-PathEntry -FixTypes NonExistentPaths -WhatIf)
+        @($results.ComputerName) | Should -Be @('PC01', 'pc02.example.test')
+        Should -Invoke Invoke-Command -ModuleName PathRepair -Times 1 -Exactly -ParameterFilter { $ComputerName -eq 'pc02.example.test' }
+    }
+
+    It 'writes a non-terminating error for a failing computer and continues with the rest' {
+        # SilentlyContinue keeps the expected error off the console; -ErrorVariable still captures it.
+        $results = @('PC01', 'BAD01', 'PC02' | Repair-PathEntry -FixTypes NonExistentPaths -Confirm:$false -ErrorVariable err -ErrorAction SilentlyContinue)
+        @($results.ComputerName) | Should -Be @('PC01', 'PC02')
+        "$err" | Should -Match 'User PATH on BAD01'
+    }
+}

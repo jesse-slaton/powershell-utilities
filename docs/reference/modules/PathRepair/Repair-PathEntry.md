@@ -43,7 +43,7 @@ Formerly Repair-PathEntries in Scripts/System/Repair-PathEntries.ps1; that name 
 ## Syntax
 
 ```powershell
-Repair-PathEntry [[-FixTypes] <string[]>] [[-ComputerName] <string>] [[-Credential] <pscredential>] [-Prompt] [-WhatIf] [-Confirm] [<CommonParameters>]
+Repair-PathEntry [[-FixTypes] <string[]>] [[-ComputerName] <string[]>] [[-Credential] <pscredential>] [-Prompt] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ## Parameters
@@ -61,13 +61,14 @@ Issue types to fix. Defaults to all five.
 
 ### -ComputerName
 
-Remote computer to repair through PowerShell remoting (Invoke-Command). Omit it to repair this computer. The module does not need to be installed there. A remote session cannot reach network shares or mapped drives (the second hop), so their entries look missing: UNC (\\\\server\\share) entries, written out or reached through a %VAR% that expands to one, are never removed as non-existent remotely, but mapped-drive entries are. Run with -WhatIf first.
+Remote computers to repair through PowerShell remoting (Invoke-Command). Omit it to repair this computer. The module does not need to be installed there. A remote session cannot reach network shares or mapped drives (the second hop), so their entries look missing: UNC (\\\\server\\share) entries, written out or reached through a %VAR% that expands to one, are never removed as non-existent remotely, but mapped-drive entries are. Run with -WhatIf first. Accepts pipeline input, by value or by the Name or DNSHostName property (for example Get-ADComputer output), and repairs each computer in turn. A failure on one computer is a non-terminating error and the rest continue.
 
-- Type: `string`
+- Type: `string[]`
 - Mandatory: No
 - Position: 1
 - Default value: None
-- Pipeline input: No
+- Pipeline input: ByValue, ByPropertyName
+- Aliases: `Name`, `DNSHostName`
 
 ### -Credential
 
@@ -90,6 +91,10 @@ Asks for confirmation before each change, the same as -Confirm.
 - Default value: None
 - Pipeline input: No
 
+## Inputs
+
+System.String. Computer names, or objects with a Name or DNSHostName property.
+
 ## Examples
 
 ### Example 1
@@ -107,6 +112,14 @@ Repair-PathEntry -FixTypes UnbalancedQuotes -ComputerName PC01 -Credential (Get-
 ```
 
 Removes unbalanced quotes from the User PATH of the connecting user on PC01.
+
+### Example 3
+
+```powershell
+'PC01', 'PC02' | Repair-PathEntry -FixTypes Duplicates -WhatIf
+```
+
+Lists the duplicate entries it would remove from the User PATH on each piped computer.
 
 ## Notes
 
