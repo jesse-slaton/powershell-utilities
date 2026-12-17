@@ -210,14 +210,15 @@ function Get-WiredLANProfile {
         # With several remote targets, the preview and the question have to say which one they mean.
         $changeTarget = $serviceName
         if (Test-Path -LiteralPath 'Variable:PSSenderInfo') { $changeTarget = "$serviceName on $([Environment]::MachineName)" }
+        $approved = $false
         try {
-            if (-not $PSCmdlet.ShouldProcess($changeTarget, 'set the service to start automatically and start it')) {
-                return
-            }
+            $approved = $PSCmdlet.ShouldProcess($changeTarget, 'set the service to start automatically and start it')
         } catch {
             # A non-interactive -Confirm cannot prompt; end the run with an error and change nothing.
             throw
         }
+        # Tested after the catch: with -ErrorAction SilentlyContinue, throw does not end this run.
+        if (-not $approved) { return }
         try {
             Set-Service -Name $serviceName -StartupType Automatic -Status Running -ErrorAction Stop -Confirm:$false
         } catch {

@@ -83,14 +83,15 @@ function Invoke-DloRestart {
     [CmdletBinding(SupportsShouldProcess)]
     param ()
 
+    $approved = $false
     try {
-        if (-not $PSCmdlet.ShouldProcess('DLO', 'stop the service, end its processes, delete this user''s DLO settings and start it again')) {
-            return
-        }
+        $approved = $PSCmdlet.ShouldProcess('DLO', 'stop the service, end its processes, delete this user''s DLO settings and start it again')
     } catch {
         # A non-interactive -Confirm cannot prompt; end the run with an error and change nothing.
         throw
     }
+    # Tested after the catch: with -ErrorAction SilentlyContinue, throw does not end this run.
+    if (-not $approved) { return }
 
     $dloClientExe = 'DLOClientu.exe'
     $dloService = Get-Service -Name DLOChangeJournalSvc

@@ -166,14 +166,15 @@ function Remove-WSUSSettings {
     # With several remote targets, the preview and the question have to say which one they mean.
     $changeTarget = 'wuauserv'
     if (Test-Path -LiteralPath 'Variable:PSSenderInfo') { $changeTarget = "wuauserv on $([Environment]::MachineName)" }
+    $approved = $false
     try {
-        if (-not $PSCmdlet.ShouldProcess($changeTarget, 'stop the Windows Update service, remove the WSUS policy settings and start it again')) {
-            return
-        }
+        $approved = $PSCmdlet.ShouldProcess($changeTarget, 'stop the Windows Update service, remove the WSUS policy settings and start it again')
     } catch {
         # A non-interactive -Confirm cannot prompt; end the run with an error and change nothing.
         throw
     }
+    # Tested after the catch: with -ErrorAction SilentlyContinue, throw does not end this run.
+    if (-not $approved) { return }
 
     # -Confirm was answered above, so every command below passes -Confirm:$false. Otherwise each
     # would prompt again, and declining one would leave the change half done.

@@ -14,6 +14,9 @@
                                where -LiteralPath exists
       web-timeout              Invoke-WebRequest / Invoke-RestMethod without -TimeoutSec
       shouldprocess-try        $PSCmdlet.ShouldProcess outside a try block
+      shouldprocess-rethrow    a ShouldProcess answer that is lost when the question cannot be asked:
+                               a throw in a catch does not end the run with -ErrorAction
+                               SilentlyContinue, so a return inside the try protects nothing after it
       silentlycontinue-comment -ErrorAction SilentlyContinue or Ignore, or a preference set to
                                them, with no comment on the line or the line above
       ps51-syntax              syntax Windows PowerShell 5.1 cannot parse: ternary, ?? and ??=,
@@ -84,11 +87,11 @@
     Runs the same rules against another repository, using its own .pattern-gate.toml.
 
 .NOTES
-    Version: 1.0.0
+    Version: 1.1.0
     Provenance: copied from jesse-slaton/tanium-powershell at commit 45470bd (2026-12-11), where it
     is Tools/Test-ScriptPatterns.ps1. It was hardened here for #230, and the review fixes from
-    tanium-powershell#179 are applied here too. The rules are identical; only this note and the
-    per-repo .pattern-gate.toml differ.
+    tanium-powershell#179 are applied here too. Version 1.1.0 adds shouldprocess-rethrow (#337),
+    which the sibling repository does not have yet; the other rules are identical.
 #>
 [CmdletBinding()]
 param(
@@ -102,13 +105,14 @@ param(
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 
-$script:Version = '1.0.0'
+$script:Version = '1.1.0'
 
 $script:DefaultSeverity = @{
     'move-force-replace'       = 'error'
     'literal-path'             = 'error'
     'web-timeout'              = 'error'
     'shouldprocess-try'        = 'error'
+    'shouldprocess-rethrow'    = 'error'
     'silentlycontinue-comment' = 'error'
     'ps51-syntax'              = 'error'
     'parse-error'              = 'error'
@@ -123,6 +127,7 @@ $script:Hint = @{
     'literal-path'             = 'use -LiteralPath, or pass a literal string, so a wildcard character in the value cannot match another file'
     'web-timeout'              = 'add -TimeoutSec so a hung endpoint cannot stall the run'
     'shouldprocess-try'        = 'wrap the ShouldProcess call in try/catch: a non-interactive -Confirm throws and the run would carry on'
+    'shouldprocess-rethrow'    = 'set $approved = $false before the try, assign the ShouldProcess answer to it inside, and return after the catch unless it is true'
     'silentlycontinue-comment' = 'add a comment saying why the error is ignored, or let the error surface'
     'ps51-syntax'              = 'rewrite with Windows PowerShell 5.1 syntax (if/else, -or/-and, no ?., ?? or pipeline chains)'
     'parse-error'              = 'fix the syntax error: the file cannot be parsed'
@@ -552,6 +557,406 @@ function Get-SuppressionFinding {
     }
 }
 
+function Test-LeavingStatement {
+    <#
+    .SYNOPSIS
+        True when a statement block always leaves the run after it, even with errors silenced.
+    .DESCRIPTION
+        A throw does not count, nor does anything after it in the block: with -ErrorAction
+        SilentlyContinue it is skipped and the run goes on after the enclosing try statement.
+        $PSCmdlet.ThrowTerminatingError() does end the function. With -StopsRun, break and
+        continue do not count: they leave only the loop, and the code after it still runs.
+    #>
+    param($Block, [switch]$StopsRun)
+
+    if ($null -eq $Block) { return $false }
+    foreach ($statement in $Block.Statements) {
+        if ($statement -is [System.Management.Automation.Language.ThrowStatementAst]) { return $false }
+        if ($statement -is [System.Management.Automation.Language.ReturnStatementAst] -or
+            $statement -is [System.Management.Automation.Language.ExitStatementAst]) { return $true }
+        if ($statement -is [System.Management.Automation.Language.ContinueStatementAst] -or
+            $statement -is [System.Management.Automation.Language.BreakStatementAst]) { return (-not $StopsRun) }
+        if ($statement.Extent.Text -match '(?i)^\$PSCmdlet\.ThrowTerminatingError\(') { return $true }
+        if ($statement -is [System.Management.Automation.Language.IfStatementAst] -and $statement.ElseClause) {
+            $blocks = @($statement.Clauses | ForEach-Object { Get-IfBlock -Clause $_ }) + $statement.ElseClause
+            if (@($blocks | Where-Object { -not (Test-LeavingStatement -Block $_ -StopsRun:$StopsRun) }).Count -eq 0) { return $true }
+        }
+    }
+    return $false
+}
+
+function Get-EnclosingLoop {
+    <#
+    .SYNOPSIS
+        Returns the nearest loop or switch around a statement in the same function, or $null.
+    #>
+    param($Statement)
+
+    $node = $Statement.Parent
+    while ($node -and $node -isnot [System.Management.Automation.Language.ScriptBlockAst]) {
+        if ($node -is [System.Management.Automation.Language.LoopStatementAst] -or
+            $node -is [System.Management.Automation.Language.SwitchStatementAst]) { return $node }
+        $node = $node.Parent
+    }
+    return $null
+}
+
+function Test-DoesWork {
+    <#
+    .SYNOPSIS
+        True when an expression runs a command or calls a method.
+    #>
+    param($Node)
+
+    if ($null -eq $Node) { return $false }
+    return $null -ne $Node.Find({
+            param($inner)
+            $inner -is [System.Management.Automation.Language.CommandAst] -or
+            $inner -is [System.Management.Automation.Language.InvokeMemberExpressionAst]
+        }, $true)
+}
+
+function Get-FollowingStatement {
+    <#
+    .SYNOPSIS
+        Returns the first statement that runs after a try statement in the same function or script.
+    .DESCRIPTION
+        Walks outward through the enclosing blocks. A return or exit, or the end of the
+        function, means nothing follows. A function definition does nothing by itself.
+    #>
+    param($Statement)
+
+    $node = $Statement
+    while ($node.Parent) {
+        $parent = $node.Parent
+        if ($parent -is [System.Management.Automation.Language.StatementBlockAst] -or
+            $parent -is [System.Management.Automation.Language.NamedBlockAst]) {
+            foreach ($candidate in $parent.Statements) {
+                if ($candidate.Extent.StartOffset -lt $node.Extent.EndOffset) { continue }
+                if ($candidate -is [System.Management.Automation.Language.FunctionDefinitionAst]) { continue }
+                # A return or exit ends the run, but a command in its value still runs first.
+                if ($candidate -is [System.Management.Automation.Language.ReturnStatementAst] -or
+                    $candidate -is [System.Management.Automation.Language.ExitStatementAst]) {
+                    if (Test-DoesWork -Node $candidate.Pipeline) { return $candidate }
+                    return $null
+                }
+                return $candidate
+            }
+        }
+        if ($parent -is [System.Management.Automation.Language.ScriptBlockAst]) { return $null }
+        $node = $parent
+    }
+    return $null
+}
+
+function Test-WorkFollows {
+    <#
+    .SYNOPSIS
+        True when any statement that runs after this one, in the same function or script, does work.
+    .DESCRIPTION
+        Walks outward like Get-FollowingStatement but looks at every later statement, so a harmless
+        assignment does not hide a command after it. A return or exit ends the walk.
+    #>
+    param($Statement)
+
+    $node = $Statement
+    while ($node.Parent) {
+        $parent = $node.Parent
+        if ($parent -is [System.Management.Automation.Language.StatementBlockAst] -or
+            $parent -is [System.Management.Automation.Language.NamedBlockAst]) {
+            foreach ($candidate in $parent.Statements) {
+                if ($candidate.Extent.StartOffset -lt $node.Extent.EndOffset) { continue }
+                if ($candidate -is [System.Management.Automation.Language.FunctionDefinitionAst]) { continue }
+                if (Test-DoesWork -Node $candidate) { return $true }
+                if ($candidate -is [System.Management.Automation.Language.ReturnStatementAst] -or
+                    $candidate -is [System.Management.Automation.Language.ExitStatementAst]) { return $false }
+            }
+        }
+        if ($parent -is [System.Management.Automation.Language.ScriptBlockAst]) { return $false }
+        $node = $parent
+    }
+    return $false
+}
+
+function Get-AssignedName {
+    <#
+    .SYNOPSIS
+        Returns the variable an assignment writes, typed ('[bool]$ok = ...') or not.
+    #>
+    param($Statement)
+
+    if ($Statement -isnot [System.Management.Automation.Language.AssignmentStatementAst]) { return $null }
+    $left = $Statement.Left
+    while ($left -is [System.Management.Automation.Language.ConvertExpressionAst]) { $left = $left.Child }
+    if ($left -is [System.Management.Automation.Language.VariableExpressionAst]) { return $left.VariablePath.UserPath }
+    return $null
+}
+
+function Test-VariableUse {
+    <#
+    .SYNOPSIS
+        True when a syntax tree node reads or names a variable.
+    #>
+    param($Node, [string]$Name)
+
+    return $null -ne $Node.Find({
+            param($inner)
+            $inner -is [System.Management.Automation.Language.VariableExpressionAst] -and $inner.VariablePath.UserPath -eq $Name
+        }, $true)
+}
+
+function Get-StartValue {
+    <#
+    .SYNOPSIS
+        Returns the text of the value a variable has before a statement, or $null when it has none.
+    .DESCRIPTION
+        Looks at the statements before it in each enclosing block, nearest first. It stops at a
+        loop: a value set before the loop is gone after the first item.
+    #>
+    param($Statement, [string]$Name)
+
+    $node = $Statement
+    while ($node.Parent) {
+        $parent = $node.Parent
+        if ($parent -is [System.Management.Automation.Language.StatementBlockAst] -or
+            $parent -is [System.Management.Automation.Language.NamedBlockAst]) {
+            $value = $null
+            foreach ($candidate in $parent.Statements) {
+                if ($candidate.Extent.StartOffset -ge $node.Extent.StartOffset) { break }
+                if ((Get-AssignedName -Statement $candidate) -ne $Name) { continue }
+                # '$ok += $false' adds to the old value, so its result is not the text on the right.
+                $value = if ($candidate.Operator.ToString() -eq 'Equals') { $candidate.Right.Extent.Text } else { '?' }
+            }
+            if ($null -ne $value) { return $value }
+        }
+        if ($parent -is [System.Management.Automation.Language.LoopStatementAst] -or
+            $parent -is [System.Management.Automation.Language.ScriptBlockAst]) { return $null }
+        $node = $parent
+    }
+    return $null
+}
+
+function Test-NegatedCall {
+    <#
+    .SYNOPSIS
+        True when a call sits under an odd number of -not operators inside an expression.
+    #>
+    param($Call, $Root)
+
+    $negated = $false
+    $node = $Call.Parent
+    while ($node -and $node.Extent.StartOffset -ge $Root.Extent.StartOffset -and $node.Extent.EndOffset -le $Root.Extent.EndOffset) {
+        if ($node -is [System.Management.Automation.Language.UnaryExpressionAst] -and
+            $node.TokenKind.ToString() -in 'Not', 'Exclaim') { $negated = -not $negated }
+        $node = $node.Parent
+    }
+    return $negated
+}
+
+function Test-LostVariable {
+    <#
+    .SYNOPSIS
+        True when an answer kept in a variable does not stop the code after the try statement.
+    .DESCRIPTION
+        The variable must start out meaning no, and the code after the try has to test it: a
+        return inside the try is skipped together with the rest of the try body. With -StopsRun
+        (the catch leaves only the loop), only a guard that ends the run differs from the catch.
+    #>
+    param([string]$Name, [bool]$Negated, $Call, $TryStatement, $Following, [switch]$StopsRun)
+
+    $usedAfter = $false
+    $node = $TryStatement
+    while ($node.Parent -and $node -isnot [System.Management.Automation.Language.ScriptBlockAst]) { $node = $node.Parent }
+    foreach ($use in $node.FindAll({ param($inner) $inner -is [System.Management.Automation.Language.VariableExpressionAst] }, $true)) {
+        if ($use.VariablePath.UserPath -eq $Name -and $use.Extent.StartOffset -ge $TryStatement.Extent.EndOffset) { $usedAfter = $true; break }
+    }
+    if ($usedAfter) {
+        $safe = if ($Negated) { '(?i)^\$true$' } else { '(?i)^\$(false|null)$' }
+        if ((Get-StartValue -Statement $TryStatement -Name $Name) -notmatch $safe) { return $true }
+        # The code after the try tests the answer itself, so a guard inside the try does no harm.
+        if (Test-BlockingGuard -Guard $Following -Name $Name -Negated $Negated) { return $false }
+    }
+
+    foreach ($guard in $TryStatement.Body.FindAll({ param($inner) $inner -is [System.Management.Automation.Language.IfStatementAst] }, $true)) {
+        if ($guard.Extent.StartOffset -lt $Call.Extent.EndOffset) { continue }
+        foreach ($clause in $guard.Clauses) {
+            if (-not (Test-VariableUse -Node (Get-IfCondition -Clause $clause) -Name $Name)) { continue }
+            # The answer is yes in the block of 'if ($ok)'; the block for no is its else.
+            $condition = Resolve-GateNode (Get-IfCondition -Clause $clause)
+            $isPlain = $condition -is [System.Management.Automation.Language.VariableExpressionAst]
+            $block = if ($isPlain -ne $Negated) { $guard.ElseClause } else { Get-IfBlock -Clause $clause }
+            if (Test-AbandoningBlock -Block $block -StopsRun:$StopsRun) { return $true }
+        }
+    }
+    return $false
+}
+
+function Test-BlockingGuard {
+    <#
+    .SYNOPSIS
+        True when an if statement keeps the work from running when the answer kept in a variable is no.
+    .DESCRIPTION
+        'if ($ok) { ... }' holds the work in the yes branch, unless code that does work follows
+        the if and its else does not leave. 'if (-not $ok) { ... }' has to leave the run: a
+        warning there lets the code after it go on.
+    #>
+    param($Guard, [string]$Name, [bool]$Negated)
+
+    if ($Guard -isnot [System.Management.Automation.Language.IfStatementAst]) { return $false }
+    foreach ($clause in $Guard.Clauses) {
+        $condition = Get-IfCondition -Clause $clause
+        if (-not (Test-VariableUse -Node $condition -Name $Name)) { continue }
+        $isPlain = (Resolve-GateNode $condition) -is [System.Management.Automation.Language.VariableExpressionAst]
+        if ($isPlain -ne $Negated) {
+            if (Test-LeavingStatement -Block $Guard.ElseClause) { return $true }
+            return (-not (Test-WorkFollows -Statement $Guard))
+        }
+        return (Test-LeavingStatement -Block (Get-IfBlock -Clause $clause))
+    }
+    return $false
+}
+
+function Get-ResultName {
+    <#
+    .SYNOPSIS
+        Returns the variable a try statement's output is assigned to ('$r = try { ... }'), or $null.
+    #>
+    param($TryStatement)
+
+    $node = $TryStatement.Parent
+    while ($node -and
+        $node -isnot [System.Management.Automation.Language.StatementBlockAst] -and
+        $node -isnot [System.Management.Automation.Language.NamedBlockAst] -and
+        $node -isnot [System.Management.Automation.Language.ScriptBlockAst]) {
+        if ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) { return (Get-AssignedName -Statement $node) }
+        $node = $node.Parent
+    }
+    return $null
+}
+
+function Test-AbandoningBlock {
+    <#
+    .SYNOPSIS
+        True when a block is a guard's "no" branch: it leaves, or ends with a throw.
+    .DESCRIPTION
+        With -StopsRun only a branch that ends the run counts. The catch turns a throw into the
+        same loop exit, and a break or continue leaves the loop the way the catch does.
+    #>
+    param($Block, [switch]$StopsRun)
+
+    if ($null -eq $Block) { return $false }
+    if ($StopsRun) { return (Test-LeavingStatement -Block $Block -StopsRun) }
+    $last = $Block.Statements | Select-Object -Last 1
+    return ($last -is [System.Management.Automation.Language.ThrowStatementAst] -or (Test-LeavingStatement -Block $Block))
+}
+
+function Test-LostAnswer {
+    <#
+    .SYNOPSIS
+        True when code after a try statement runs although the ShouldProcess call in it threw.
+    .DESCRIPTION
+        Two shapes lose the answer. A guard inside the try ('if (-not ...) { return }') is skipped
+        with the rest of the try body. A variable that does not start out as $false keeps an older
+        value, for example the one from the previous loop item.
+        A catch that leaves with break or continue ends up after the loop, so the code after the
+        loop is what runs there; it is lost only when the guard's own no branch ends the run.
+        Not covered: a change in a finally block, a guard whose return sits in a nested if, a
+        value changed inside a nested block between the start value and the try, and a labeled
+        break or continue (the nearest loop is taken).
+    #>
+    param($Call, $TryStatement)
+
+    # An enclosing try catches what the inner catch throws, so its own catch blocks decide.
+    $try = $TryStatement
+    $exitsLoop = $false
+    $continues = $false
+    while ($true) {
+        $rethrows = $false
+        $falls = ($try.CatchClauses.Count -eq 0)
+        foreach ($clause in $try.CatchClauses) {
+            if (Test-LeavingStatement -Block $clause.Body -StopsRun) { continue }
+            if (Test-LeavingStatement -Block $clause.Body) {
+                $exitsLoop = $true
+                if ($clause.Body.Find({ param($inner) $inner -is [System.Management.Automation.Language.ContinueStatementAst] }, $true)) { $continues = $true }
+                continue
+            }
+            $last = $clause.Body.Statements | Select-Object -Last 1
+            if ($last -is [System.Management.Automation.Language.ThrowStatementAst]) { $rethrows = $true } else { $falls = $true }
+        }
+        if ($falls) { $exitsLoop = $false; break }
+        if (-not $rethrows) { break }
+
+        $outer = $null
+        $node = $try
+        while ($node.Parent -and $node.Parent -isnot [System.Management.Automation.Language.ScriptBlockAst]) {
+            if ($node.Parent -is [System.Management.Automation.Language.TryStatementAst] -and $node -eq $node.Parent.Body) {
+                $outer = $node.Parent
+                break
+            }
+            $node = $node.Parent
+        }
+        if ($null -eq $outer) { break }
+        $try = $outer
+    }
+    if (-not $falls -and -not $rethrows -and -not $exitsLoop) { return $false }
+    if ($exitsLoop) {
+        # break and continue go on after the loop; with no loop in the function they end the run.
+        $loop = Get-EnclosingLoop -Statement $try
+        if ($null -eq $loop) { return $false }
+        $following = Get-FollowingStatement -Statement $loop
+        # continue starts the next item; when the try is nested in the loop body (inside an if),
+        # that item can reach the code after the try without asking again.
+        $direct = $loop.PSObject.Properties['Body'] -and $try.Parent -eq $loop.Body
+        if ($continues -and -not $direct) {
+            $inner = Get-FollowingStatement -Statement $try
+            if ($null -ne $inner) { $following = $inner }
+        }
+    } else {
+        $following = Get-FollowingStatement -Statement $try
+    }
+    if ($null -eq $following) { return $false }
+    $result = Get-ResultName -TryStatement $TryStatement
+
+    $node = $Call
+    while ($node -ne $TryStatement.Body) {
+        if ($node -is [System.Management.Automation.Language.IfStatementAst]) {
+            foreach ($clause in $node.Clauses) {
+                $condition = Get-IfCondition -Clause $clause
+                if ($Call.Extent.StartOffset -lt $condition.Extent.StartOffset -or
+                    $Call.Extent.EndOffset -gt $condition.Extent.EndOffset) { continue }
+                # The block that runs when the answer is no: the else of a positive test.
+                $polarity = Test-GatePolarity $condition
+                $positive = $polarity.P -or (-not $polarity.N -and -not (Test-NegatedCall -Call $Call -Root $condition))
+                $block = if ($positive) { $node.ElseClause } else { Get-IfBlock -Clause $clause }
+                if (Test-AbandoningBlock -Block $block -StopsRun:$exitsLoop) { return $true }
+                if (-not $positive) { continue }
+                # 'if (ShouldProcess) { $ok = $true }' keeps the answer in a variable.
+                foreach ($statement in (Get-IfBlock -Clause $clause).Statements) {
+                    $name = Get-AssignedName -Statement $statement
+                    if ($null -eq $name -or $statement.Operator.ToString() -ne 'Equals' -or $statement.Right.Extent.Text -notmatch '(?i)^\$true$') { continue }
+                    if (Test-LostVariable -Name $name -Negated $false -Call $Call -TryStatement $TryStatement -Following $following -StopsRun:$exitsLoop) { return $true }
+                    if ($result -and (Test-LostVariable -Name $result -Negated $false -Call $Call -TryStatement $TryStatement -Following $following -StopsRun:$exitsLoop)) { return $true }
+                }
+            }
+            return $false
+        }
+        if ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) {
+            $name = Get-AssignedName -Statement $node
+            if ($null -eq $name) { return $false }
+            $polarity = Test-GatePolarity $node.Right
+            $negated = $polarity.N -or (-not $polarity.P -and (Test-NegatedCall -Call $Call -Root $node.Right))
+            if (Test-LostVariable -Name $name -Negated $negated -Call $Call -TryStatement $TryStatement -Following $following -StopsRun:$exitsLoop) { return $true }
+            # '$r = try { $ok = ShouldProcess; $ok }' keeps the old value of $r when the call throws.
+            if ($result -and $result -ne $name) {
+                return (Test-LostVariable -Name $result -Negated $negated -Call $Call -TryStatement $TryStatement -Following $following -StopsRun:$exitsLoop)
+            }
+            return $false
+        }
+        $node = $node.Parent
+    }
+    return $false
+}
+
 function Get-PatternFinding {
     <#
     .SYNOPSIS
@@ -734,6 +1139,7 @@ function Get-PatternFinding {
                 $inner.Expression.VariablePath.UserPath -eq 'PSCmdlet'
             }, $true)) {
         $inTry = $false
+        $tryStatement = $null
         $parent = $node.Parent
         while ($parent) {
             if ($parent -is [System.Management.Automation.Language.FunctionDefinitionAst]) {
@@ -765,6 +1171,7 @@ function Get-PatternFinding {
                 if ($node.Extent.StartOffset -ge $parent.Body.Extent.StartOffset -and
                     $node.Extent.EndOffset -le $parent.Body.Extent.EndOffset) {
                     $inTry = $true
+                    $tryStatement = $parent
                     break
                 }
             }
@@ -772,6 +1179,8 @@ function Get-PatternFinding {
         }
         if (-not $inTry) {
             & $add $node.Extent.StartLineNumber 'shouldprocess-try' 'ShouldProcess outside a try block'
+        } elseif (Test-LostAnswer -Call $node -TryStatement $tryStatement) {
+            & $add $node.Extent.StartLineNumber 'shouldprocess-rethrow' 'the code after this try runs when the question cannot be asked and errors are silenced'
         }
     }
 

@@ -341,14 +341,15 @@ function Invoke-WmiActivityTrace {
     [CmdletBinding(SupportsShouldProcess)]
     param()
 
+    $approved = $false
     try {
-        if (-not $PSCmdlet.ShouldProcess('this computer', 'clear and enable the WMI trace log, enable process auditing, wait three minutes, disable them, then report the WMI operations')) {
-            return
-        }
+        $approved = $PSCmdlet.ShouldProcess('this computer', 'clear and enable the WMI trace log, enable process auditing, wait three minutes, disable them, then report the WMI operations')
     } catch {
         # A non-interactive -Confirm cannot prompt; end the run with an error and change nothing.
         throw
     }
+    # Tested after the catch: with -ErrorAction SilentlyContinue, throw does not end this run.
+    if (-not $approved) { return }
 
     $computerName = $env:COMPUTERNAME
     $startTime = Get-Date
