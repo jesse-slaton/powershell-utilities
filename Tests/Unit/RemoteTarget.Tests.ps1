@@ -64,7 +64,9 @@ Describe 'Invoke-ScriptOnTarget' {
                 ($ArgumentList -join ',') -eq 'arg' -and "$ScriptBlock".Trim() -eq "'probe'"
             }
             Should -Invoke Remove-PSSession -ModuleName RemoteTarget -Times 1 -Exactly -ParameterFilter {
-                $Session.Count -eq 2 -and [object]::ReferenceEquals($Session[1], $script:OpenedSessions[1])
+                # Explicitly off, so a global WhatIf or Confirm preference cannot leave a session open.
+                $Session.Count -eq 2 -and [object]::ReferenceEquals($Session[1], $script:OpenedSessions[1]) -and
+                $PesterBoundParameters['WhatIf'] -eq $false -and $PesterBoundParameters['Confirm'] -eq $false
             }
         }
 
