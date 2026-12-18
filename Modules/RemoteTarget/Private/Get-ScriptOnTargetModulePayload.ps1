@@ -30,9 +30,10 @@ function Get-ScriptOnTargetModulePayload {
         <Name>.psm1 exists, with a Public folder that holds at least one .ps1 command file. It
         then reads the manifest (Import-PowerShellDataFile) and the text of Private/*.ps1 then
         Public/*.ps1 in file-name order, and returns one object per module with the module name,
-        the file text and the manifest's FunctionsToExport and AliasesToExport. It reads files
-        and changes nothing; a module path that does not fit throws an error that names the path
-        and what is wrong.
+        the manifest's PowerShellVersion, CompatiblePSEditions and RequiredModules, the file text
+        and the manifest's FunctionsToExport and AliasesToExport. It reads files and changes
+        nothing; a module path that does not fit throws an error that names the path and what is
+        wrong.
 
     .PARAMETER Path
         The manifest path of each repo module to send, for example
@@ -63,11 +64,14 @@ function Get-ScriptOnTargetModulePayload {
         if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
             throw "The -Module path '$manifestPath' does not exist or is not a file. -Module takes the path of a repo module manifest (.psd1)."
         }
-        if ([System.IO.Path]::GetExtension($manifestPath) -ne '.psd1') {
+        # Resolve a bare name or relative path against the current location, so the folder and name
+        # below come from a full path even when the caller passes 'SupportPath.psd1'.
+        $fullManifestPath = (Resolve-Path -LiteralPath $manifestPath -ErrorAction Stop).ProviderPath
+        if ([System.IO.Path]::GetExtension($fullManifestPath) -ne '.psd1') {
             throw "The -Module path '$manifestPath' is not a module manifest (.psd1)."
         }
-        $moduleFolder = [System.IO.Path]::GetDirectoryName($manifestPath)
-        $name = [System.IO.Path]::GetFileNameWithoutExtension($manifestPath)
+        $moduleFolder = [System.IO.Path]::GetDirectoryName($fullManifestPath)
+        $name = [System.IO.Path]::GetFileNameWithoutExtension($fullManifestPath)
         $rootModule = Join-Path -Path $moduleFolder -ChildPath "$name.psm1"
         if (-not (Test-Path -LiteralPath $rootModule -PathType Leaf)) {
             throw "The -Module path '$manifestPath' has no sibling loader '$name.psm1'. A repo module in the standard layout has a <Name>.psd1 manifest and a <Name>.psm1 loader beside it."
@@ -77,18 +81,22 @@ function Get-ScriptOnTargetModulePayload {
         if ($publicFiles.Count -eq 0) {
             throw "The -Module path '$manifestPath' is not in the standard layout: its Public folder has no .ps1 command files."
         }
+        # A module without helpers is allowed, so a missing Private folder reads as no files.
         $privateFiles = @(Get-ChildItem -LiteralPath (Join-Path -Path $moduleFolder -ChildPath 'Private') -Filter '*.ps1' -File -ErrorAction SilentlyContinue | Sort-Object -Property Name)
-        $manifest = Import-PowerShellDataFile -LiteralPath $manifestPath -ErrorAction Stop
+        $manifest = Import-PowerShellDataFile -LiteralPath $fullManifestPath -ErrorAction Stop
         $functions = @($manifest['FunctionsToExport'] | Where-Object { $_ })
         if ($functions.Count -eq 0) {
             throw "The -Module path '$manifestPath' exports no functions: its manifest FunctionsToExport is empty."
         }
         $payload.Add([pscustomobject]@{
-                Name              = $name
-                PrivateFiles      = @($privateFiles | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) })
-                PublicFiles       = @($publicFiles | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) })
-                FunctionsToExport = $functions
-                AliasesToExport   = @($manifest['AliasesToExport'] | Where-Object { $_ })
+                Name                 = $name
+                PowerShellVersion    = [string]$manifest['PowerShellVersion']
+                CompatiblePSEditions = @($manifest['CompatiblePSEditions'] | Where-Object { $_ })
+                RequiredModules      = @($manifest['RequiredModules'])
+                PrivateFiles         = @($privateFiles | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) })
+                PublicFiles          = @($publicFiles | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) })
+                FunctionsToExport    = $functions
+                AliasesToExport      = @($manifest['AliasesToExport'] | Where-Object { $_ })
             })
     }
     , $payload.ToArray()

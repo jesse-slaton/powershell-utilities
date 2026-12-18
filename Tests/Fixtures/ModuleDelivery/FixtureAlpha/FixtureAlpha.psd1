@@ -10,5 +10,5 @@
     FunctionsToExport    = @('Get-FixtureAlphaValue', 'Test-FixtureStrictMode')
     CmdletsToExport      = @()
     VariablesToExport    = @()
-    AliasesToExport      = @()
+    AliasesToExport      = @('Get-FixtureAlphaAlias')
 }

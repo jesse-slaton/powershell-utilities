@@ -550,8 +550,12 @@ with the same names and parameter sets, and runs its work through `Invoke-Script
   that exist only on this computer, and it takes its inputs from `-ArgumentList`, not `$using:`
   variables, which fail on the local path. A repo module the script block needs travels with
   `-Module`, which sends the module source into the session and builds it in memory there, so
-  nothing is installed on the target. `-Module` needs a FullLanguage endpoint, not a JEA or
-  ConstrainedLanguage endpoint.
+  nothing is installed on the target; the wrapper checks each manifest's PowerShellVersion,
+  CompatiblePSEditions and RequiredModules against the endpoint before building anything, and
+  refuses a module the endpoint cannot run. `-Module` needs a FullLanguage endpoint: a JEA
+  endpoint refuses the wrapper itself, and a ConstrainedLanguage endpoint gets an error saying so.
+  A PowerShell 7 module on the default WinRM endpoint is refused with a message to pass
+  `-ConfigurationName PowerShell.7` or use SSH.
 
 ```powershell
 [CmdletBinding(DefaultParameterSetName = 'Local')]

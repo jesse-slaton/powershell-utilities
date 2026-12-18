@@ -62,9 +62,15 @@ function Invoke-ScriptOnTarget {
         Modules/SupportPath/SupportPath.psd1. Each module must be in the standard layout
         (README.md, "Module layout standard"). The helper sends the module source into the
         session and builds it in memory there, so nothing is installed on the target, and
-        removes it afterward. Ignored on the local path, where the calling script imports its
-        modules itself. Needs a FullLanguage endpoint; a JEA or ConstrainedLanguage endpoint
-        refuses it.
+        removes it afterward. On the target it checks the manifest's PowerShellVersion,
+        CompatiblePSEditions and RequiredModules against the endpoint and refuses a mismatch
+        with a message naming the module, what it needs and the remedy. The paths are also
+        validated on the local path, where the calling script imports its modules itself and the
+        helper does not. Needs a FullLanguage endpoint: a JEA endpoint refuses the wrapper before
+        it can report anything, while a ConstrainedLanguage endpoint gets an error saying -Module
+        needs FullLanguage. Inside a delivered module file $PSScriptRoot is empty, so a module
+        that needs a path must take it from -ArgumentList. Aliases listed in AliasesToExport are
+        exported.
 
     .PARAMETER ComputerName
         The computers to run on over WinRM, or over SSH with -SSHTransport. Scripts that used
@@ -245,8 +251,12 @@ function Invoke-ScriptOnTarget {
             $target[$name] = $value
         }
         # -Module belongs to every set, like -ScriptBlock and -ArgumentList, so the loop above
-        # skips it; it is forwarded on its own so a script's -Module reaches the target.
-        if ($BoundParameters.Keys -contains 'Module') {
+        # skips it; it is forwarded on its own so a script's -Module reaches the target. A
+        # directly passed -Module wins over a Module key inside -BoundParameters, but the
+        # dictionary's key still works when no -Module was bound.
+        if ($PSBoundParameters.ContainsKey('Module')) {
+            $target['Module'] = $Module
+        } elseif ($BoundParameters.Keys -contains 'Module') {
             $target['Module'] = $BoundParameters['Module']
         }
         Invoke-ScriptOnTarget -ScriptBlock $ScriptBlock -ArgumentList $arguments @target
@@ -254,6 +264,11 @@ function Invoke-ScriptOnTarget {
     }
 
     if ($setName -eq 'Local') {
+        if ($Module) {
+            # Build and discard the payload so a bad -Module path fails locally too; the local
+            # path still does not import the modules, the calling script imports its own.
+            $null = Get-ScriptOnTargetModulePayload -Path $Module
+        }
         # relative-import-ok: $ScriptBlock is a [scriptblock] parameter, not a path
         & $ScriptBlock @arguments
         return
@@ -267,6 +282,12 @@ function Invoke-ScriptOnTarget {
 
     $modulePayload = $null
     if ($Module) {
+        # $using: cannot survive the text round trip, so refuse it here with a clear message
+        # instead of letting it fail on the target.
+        $usingCount = @($ScriptBlock.Ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.UsingExpressionAst] }, $true)).Count
+        if ($usingCount -gt 0) {
+            throw "-Module sends the script block to the target as text, so a `$using: variable cannot reach it. Pass the value with -ArgumentList instead."
+        }
         # Read and validate the module sources before any session opens, so a bad -Module path
         # fails without leaving a session behind.
         $modulePayload = Get-ScriptOnTargetModulePayload -Path $Module

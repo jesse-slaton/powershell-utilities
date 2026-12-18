@@ -27,14 +27,19 @@ function Get-ScriptOnTargetModuleWrapper {
     .DESCRIPTION
         Returns a script block that takes a module payload, the caller's script block text and the
         caller's arguments, and runs them so the payload is never written to a file and nothing is
-        installed. It builds each module with New-Module, dot-sourcing every Private/*.ps1 and
+        installed. Before building anything it checks that the session is FullLanguage, that no
+        module with one of the payload's names is already loaded, and that each manifest's
+        PowerShellVersion, CompatiblePSEditions and RequiredModules are met by the session, throwing
+        one error per refusal that names the module, what it needs, what the session is, and the
+        remedy. It then builds each module with New-Module, dot-sourcing every Private/*.ps1 and
         Public/*.ps1 file's text as its own script block (each file has its own param() and
         #Requires, so the files are never concatenated), sets strict mode inside it, exports
         exactly the manifest's FunctionsToExport and AliasesToExport, and imports the modules in
         order so a later one may call an earlier one. It then runs the caller's script block with
-        the caller's arguments and returns its output unchanged, and in a finally removes the
-        modules it loaded, so a caller-owned session is left as it was found. The script block
-        itself defines no functions and changes nothing.
+        the caller's arguments, having cleared its own variables so the block cannot resolve them,
+        and returns the block's output unchanged; in a finally it removes the modules it loaded, so
+        a session is left as it was found. The script block itself defines no functions and changes
+        nothing.
 
     .EXAMPLE
         & (Get-ScriptOnTargetModuleWrapper) $payload $scriptBlockText $arguments
@@ -42,9 +47,12 @@ function Get-ScriptOnTargetModuleWrapper {
         Builds and imports the modules, runs the caller's script block, and removes the modules.
 
     .NOTES
-        Needs a FullLanguage endpoint: a JEA or ConstrainedLanguage endpoint refuses New-Module and
-        [scriptblock]::Create, and the script block throws an error that says so. Uses only syntax
-        and APIs that Windows PowerShell 5.1 also has. Private to RemoteTarget.
+        Needs a FullLanguage endpoint. A JEA endpoint (NoLanguage) refuses the wrapper script block
+        itself before any check runs; only a ConstrainedLanguage endpoint reaches the friendly
+        message that -Module needs FullLanguage. Aliases listed in a manifest's AliasesToExport are
+        exported, matching the real loader. $PSScriptRoot and $MyInvocation are empty inside a
+        delivered module file, because the file text is dot-sourced in memory. Uses only syntax and
+        APIs that Windows PowerShell 5.1 also has. Private to RemoteTarget.
     #>
     [CmdletBinding()]
     [OutputType([scriptblock])]
@@ -52,20 +60,50 @@ function Get-ScriptOnTargetModuleWrapper {
 
     {
         param(
-            $ModulePayload,
-            $CallerScript,
-            $CallerArgs
+            $__iso_ModulePayload,
+            $__iso_CallerScript,
+            $__iso_CallerArgs
         )
 
         if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
             throw "-Module needs a FullLanguage endpoint. This session runs in $($ExecutionContext.SessionState.LanguageMode) language mode (a JEA or ConstrainedLanguage endpoint), which refuses New-Module and [scriptblock]::Create."
         }
 
-        $loaded = [System.Collections.Generic.List[object]]::new()
+        # Verify every module can run here, and that none shadows a module the session already has,
+        # before building anything, so a refusal leaves the session untouched.
+        foreach ($moduleEntry in $__iso_ModulePayload) {
+            if (@(Get-Module -Name $moduleEntry.Name).Count -gt 0) {
+                throw "-Module refuses to build '$($moduleEntry.Name)': this session already has a module with that name. Remove it first, or open a fresh session."
+            }
+            if ($moduleEntry.PowerShellVersion) {
+                $requiredVersion = [version]$moduleEntry.PowerShellVersion
+                if ($PSVersionTable.PSVersion -lt $requiredVersion) {
+                    throw "-Module needs PowerShell $requiredVersion or later for '$($moduleEntry.Name)', but this endpoint runs PowerShell $($PSVersionTable.PSVersion) ($($PSVersionTable.PSEdition)). Pass -ConfigurationName PowerShell.7, or use SSH, for this module."
+                }
+            }
+            $requiredEditions = @($moduleEntry.CompatiblePSEditions)
+            if ($requiredEditions.Count -gt 0 -and $requiredEditions -notcontains $PSVersionTable.PSEdition) {
+                throw "-Module needs the $($requiredEditions -join ', ') edition(s) for '$($moduleEntry.Name)', but this endpoint is the $($PSVersionTable.PSEdition) edition. Pass -ConfigurationName PowerShell.7, or use SSH, for this module."
+            }
+            foreach ($requiredModule in @($moduleEntry.RequiredModules)) {
+                $requiredName = $requiredModule
+                if ($requiredModule -is [System.Collections.IDictionary]) {
+                    $requiredName = $requiredModule['ModuleName']
+                }
+                if ([string]::IsNullOrWhiteSpace([string]$requiredName)) {
+                    continue
+                }
+                if (@(Get-Module -ListAvailable -Name $requiredName).Count -eq 0 -and @(Get-Module -Name $requiredName).Count -eq 0) {
+                    throw "-Module needs the module '$requiredName' for '$($moduleEntry.Name)', but it is not available in this session ($($PSVersionTable.PSVersion) $($PSVersionTable.PSEdition)). Install it on the target first."
+                }
+            }
+        }
+
+        $loadedModules = [System.Collections.Generic.List[object]]::new()
         try {
-            foreach ($entry in $ModulePayload) {
-                $moduleArguments = @($entry.PrivateFiles), @($entry.PublicFiles), @($entry.FunctionsToExport), @($entry.AliasesToExport)
-                $module = New-Module -Name $entry.Name -ScriptBlock {
+            foreach ($moduleEntry in $__iso_ModulePayload) {
+                $buildArguments = @($moduleEntry.PrivateFiles), @($moduleEntry.PublicFiles), @($moduleEntry.FunctionsToExport), @($moduleEntry.AliasesToExport)
+                $builtModule = New-Module -Name $moduleEntry.Name -ScriptBlock {
                     param($PrivateFiles, $PublicFiles, $FunctionsToExport, $AliasesToExport)
                     Set-StrictMode -Version 3.0
                     foreach ($file in $PrivateFiles) {
@@ -81,17 +119,21 @@ function Get-ScriptOnTargetModuleWrapper {
                     } else {
                         Export-ModuleMember -Function $FunctionsToExport
                     }
-                } -ArgumentList $moduleArguments
-                Import-Module -ModuleInfo $module -ErrorAction Stop
-                $loaded.Add($module)
+                } -ArgumentList $buildArguments
+                Import-Module -ModuleInfo $builtModule -ErrorAction Stop
+                $loadedModules.Add($builtModule)
             }
-            $caller = [scriptblock]::Create($CallerScript)
+            $callerBlock = [scriptblock]::Create($__iso_CallerScript)
+            $callerArguments = $__iso_CallerArgs
+            # The caller block would otherwise resolve the wrapper's variables through dynamic
+            # scoping; clear them so it reads them as $null, as on the path without -Module.
+            Remove-Variable -Name __iso_ModulePayload, __iso_CallerScript, __iso_CallerArgs, moduleEntry, builtModule, buildArguments -ErrorAction Ignore
             # relative-import-ok: the caller script block and its arguments, not a path
-            & $caller @CallerArgs
+            & $callerBlock @callerArguments
         } finally {
-            foreach ($module in $loaded) {
+            foreach ($builtModule in $loadedModules) {
                 # A failure to remove a module the wrapper loaded must not hide the script block's result.
-                Remove-Module -ModuleInfo $module -Force -ErrorAction SilentlyContinue
+                Remove-Module -ModuleInfo $builtModule -Force -ErrorAction SilentlyContinue
             }
         }
     }
