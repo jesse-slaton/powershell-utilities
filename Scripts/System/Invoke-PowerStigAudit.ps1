@@ -3,7 +3,7 @@
 
 <#
 .SYNOPSIS
-    Audits the local computer against a DISA STIG with PowerSTIG and writes the shared audit JSON report.
+    Audits the local computer, or remote computers over WinRM, against a DISA STIG with PowerSTIG and writes the shared audit JSON report.
 .DESCRIPTION
     Resolves the running Windows version and role to the matching PowerSTIG 4.30.0 STIG, compiles a
     DSC configuration to a unique temp folder, and tests the computer with
@@ -22,11 +22,45 @@
     domain-joined computer the domain and forest names are passed to PowerSTIG so user-rights rules
     include the domain groups. Supports Windows 10, Windows 11, and Server 2016 through 2025;
     refuses others.
+
+    With no target parameter it runs on this computer and returns the report object, as before.
+    -WhatIf runs every check and then stops before compiling or writing anything; -Confirm asks
+    once, at that point.
+    With -ComputerName or -Session it runs the same functions on each target over WinRM through
+    Invoke-ScriptOnTarget (Modules/RemoteTarget), which sends this repository's DisaStig module
+    into the session, so DisaStig is not installed there. Each target checks its own edition,
+    architecture and prerequisites (PowerSTIG 4.30.0 and its modules) before it compiles or writes
+    anything, then audits itself and writes the JSON report, and the checklist when asked, on the
+    target; the files are not copied back. Each rule row of the report comes back on the pipeline
+    with PSComputerName set to the target. Read a report later with
+    Invoke-Command -ComputerName PC01 { Get-Content -LiteralPath D:\Audit\stig.json -Raw }, or
+    copy it with Copy-Item -FromSession. A target that cannot be reached, or whose audit stops with
+    an error, writes an error and the others still run; -ErrorAction Stop makes it stop the run.
+    -WhatIf and -Confirm apply to each target, and the preview or question names the target.
 .PARAMETER OutputPath
-    Path of the shared contract JSON report file.
+    Path of the shared contract JSON report file. With a remote target it must be a local full
+    path on the target, such as D:\Audit\stig.json; a UNC path cannot be reached from a remote
+    session.
 .PARAMETER ChecklistPath
     Optional path of a STIG Viewer .ckl checklist to create with New-StigCheckList. Must differ from
-    OutputPath.
+    OutputPath. With a remote target it must be a local full path on the target, such as
+    D:\Audit\stig.ckl; omit it, or pass an empty string, for no checklist.
+.PARAMETER ComputerName
+    The computers to audit over WinRM. SSH is not offered: PowerSTIG needs Windows PowerShell 5.1.
+.PARAMETER Credential
+    The account for the WinRM connection. Defaults to the current user.
+.PARAMETER Port
+    The port for the WinRM connection. Defaults to the WinRM default port.
+.PARAMETER UseSSL
+    Connects over WinRM with HTTPS.
+.PARAMETER ConfigurationName
+    The WinRM session configuration (endpoint) on the target. Defaults to Microsoft.PowerShell,
+    the 64-bit Windows PowerShell 5.1 endpoint that PowerSTIG needs.
+.PARAMETER Session
+    WinRM sessions you opened with New-PSSession. They are used as they are and left open; a
+    session that is not WinRM is refused before anything runs.
+.PARAMETER ThrottleLimit
+    The most targets to connect to and run on at once. Defaults to 32.
 .EXAMPLE
     .\Invoke-PowerStigAudit.ps1 -OutputPath C:\Temp\stig-audit.json
 
@@ -35,6 +69,18 @@
     .\Invoke-PowerStigAudit.ps1 -OutputPath C:\Temp\stig-audit.json -ChecklistPath C:\Temp\stig-audit.ckl -Verbose
 
     Also writes a STIG Viewer checklist and prints the STIG version and release.
+.EXAMPLE
+    .\Invoke-PowerStigAudit.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential) -OutputPath D:\Audit\stig.json
+
+    Audits PC01 and PC02 over WinRM on their Microsoft.PowerShell endpoint. Each target writes
+    D:\Audit\stig.json on itself, and every rule row comes back with PSComputerName set to it.
+.EXAMPLE
+    $session = New-PSSession -ComputerName SRV01
+    .\Invoke-PowerStigAudit.ps1 -Session $session -OutputPath D:\Audit\stig.json -ChecklistPath D:\Audit\stig.ckl
+    Copy-Item -FromSession $session -Path D:\Audit\stig.json, D:\Audit\stig.ckl -Destination C:\Reports
+
+    Audits SRV01 in a session you opened, then copies the report and checklist back; the session
+    stays open.
 .NOTES
     Windows PowerShell 5.1 (Desktop edition, 64-bit) only; PowerShell 7 and a 32-bit process on
     64-bit Windows are refused. Requires administrator elevation, a running WinRM service, and
@@ -60,18 +106,52 @@
     report names the STIG version used.
 
     Not standalone: the script imports this repository's DisaStig module from
-    ../../Modules/DisaStig relative to the script, so copy that folder with it.
+    ../../Modules/DisaStig relative to the script, so copy that folder with it. Remote targets
+    also need ../../Modules/RemoteTarget on this computer.
+
+    Remote targets: WinRM only, on the default Microsoft.PowerShell endpoint (64-bit Windows
+    PowerShell 5.1) unless -ConfigurationName names another; a PowerShell 7 or 32-bit endpoint is
+    refused on the target before any change. Every requirement above applies on each target:
+    PowerSTIG 4.30.0 and its required modules installed there (this script does not install them,
+    and a target without them reports what is missing), a running WinRM service and the machine
+    execution policy. The connecting account must be an administrator on the target; over WinRM,
+    UAC remote restrictions filter a local administrator's token unless it is the built-in
+    Administrator or a domain account.
 .LINK
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/Invoke-PowerStigAudit/
 #>
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName = 'Local', SupportsShouldProcess = $true, ConfirmImpact = 'Low')]
 param(
-    [Parameter(Mandatory = $true)]
+    # Positions 0 and 1 are explicit: before the target parameter sets these two were positional
+    # by declaration order, and an existing call such as .\Invoke-PowerStigAudit.ps1 C:\a.json
+    # must keep binding.
+    [Parameter(Mandatory = $true, Position = 0)]
     [string]$OutputPath,
-    [string]$ChecklistPath
+    [Parameter(Position = 1)]
+    [string]$ChecklistPath,
+    # WinRM only: PowerSTIG needs Windows PowerShell 5.1, and SSH remoting needs PowerShell 7.
+    [Parameter(Mandatory = $true, ParameterSetName = 'ComputerName')]
+    [ValidateNotNullOrEmpty()]
+    [string[]]$ComputerName,
+    [Parameter(ParameterSetName = 'ComputerName')]
+    [pscredential]$Credential,
+    [Parameter(ParameterSetName = 'ComputerName')]
+    [ValidateRange(1, 65535)]
+    [int]$Port,
+    [Parameter(ParameterSetName = 'ComputerName')]
+    [switch]$UseSSL,
+    [Parameter(ParameterSetName = 'ComputerName')]
+    [ValidateNotNullOrEmpty()]
+    [string]$ConfigurationName,
+    [Parameter(Mandatory = $true, ParameterSetName = 'Session')]
+    [ValidateNotNullOrEmpty()]
+    [System.Management.Automation.Runspaces.PSSession[]]$Session,
+    [Parameter(ParameterSetName = 'ComputerName')]
+    [Parameter(ParameterSetName = 'Session')]
+    [ValidateRange(1, 2147483647)]
+    [int]$ThrottleLimit
 )
 Set-StrictMode -Version 3.0
-Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/DisaStig/DisaStig.psd1') -ErrorAction Stop
 function Get-StigResultRuleId {
     param($Resource)
     $property = $Resource.PSObject.Properties | Where-Object { $_.Name -ieq 'ResourceId' } | Select-Object -First 1
@@ -309,6 +389,7 @@ function Update-StigChecklistStatus {
     }
 }
 function Invoke-StigAudit {
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Low')]
     param([string]$OutputPath, [string]$ChecklistPath)
     Test-StigAuditHost
     $resolvedOutput = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath)
@@ -323,10 +404,31 @@ function Invoke-StigAudit {
         if ([string]::Equals($resolvedOutput, $resolvedChecklist, [System.StringComparison]::OrdinalIgnoreCase)) { throw "ChecklistPath must differ from OutputPath: $resolvedChecklist" }
     }
     $missing = @(Get-StigMissingPrerequisite)
+    $remote = Test-Path -LiteralPath 'Variable:PSSenderInfo'
+    if ($remote) {
+        # Starting PowerShell as administrator is no remedy for a remote session.
+        $missing = @($missing | ForEach-Object { if ("$_" -like 'Administrator elevation*') { "Administrator elevation on $([Environment]::MachineName) (connect with an account that is an administrator on the target: over WinRM, UAC remote restrictions filter a local administrator's token unless it is the built-in Administrator or a domain account)" } else { $_ } })
+    }
     if ($missing.Count -gt 0) { throw ('Cannot run the PowerSTIG audit. Missing: ' + ($missing -join '; ')) }
-    Import-Module -Name PowerSTIG -RequiredVersion 4.30.0 -ErrorAction Stop
-    $moduleBase = Get-StigPowerStigModuleBase; $hostInfo = Get-StigAuditOperatingSystem
+    # Asked after every check, so -WhatIf never describes a run that would be refused; with several
+    # remote targets, the preview and the question name the one they mean.
+    # The operating system check is read-only, so it runs before the approval point: -WhatIf then
+    # refuses an unsupported build as a real run does.
+    $hostInfo = Get-StigAuditOperatingSystem
     $target = Resolve-StigAuditTarget -Caption $hostInfo.Caption -Version $hostInfo.Version -BuildNumber $hostInfo.BuildNumber -ProductType $hostInfo.ProductType -DomainRole $hostInfo.DomainRole -OperatingSystemSKU $hostInfo.OperatingSystemSKU
+    $auditTarget = $resolvedOutput
+    if ($remote) { $auditTarget += " on $([Environment]::MachineName)" }
+    $action = 'Run the read-only PowerSTIG audit and write the JSON report'
+    if ($resolvedChecklist) { $action += " and the checklist $resolvedChecklist" }
+    $proceed = $false
+    try {
+        $proceed = $PSCmdlet.ShouldProcess($auditTarget, $action)
+    } catch {
+        throw "The audit did not start because the confirmation prompt failed: $($_.Exception.Message)"
+    }
+    if (-not $proceed) { return }
+    Import-Module -Name PowerSTIG -RequiredVersion 4.30.0 -ErrorAction Stop
+    $moduleBase = Get-StigPowerStigModuleBase
     $stigVersion = Select-StigRelease -Technology $target.Technology -OsVersion $target.OsVersion -OsRole $target.OsRole
     $definition = Get-StigDefinition -ModuleBase $moduleBase -Target $target -StigVersion $stigVersion
     $startedUtc = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
@@ -347,11 +449,89 @@ function Invoke-StigAudit {
         if ($resolvedChecklist) {
             Clear-StigChecklistCache
             New-StigCheckList -DscResults $dscResult -XccdfPath $definition.XccdfPath -OutputPath $resolvedChecklist -ErrorAction Stop
-            Update-StigChecklistStatus -Path $resolvedChecklist -Results $results
+            # The run was approved once above; the checklist write must not ask again.
+            Update-StigChecklistStatus -Path $resolvedChecklist -Results $results -Confirm:$false
         }
         return $report
     } finally {
-        if (Test-Path -LiteralPath $compile.TempDirectory) { Remove-Item -LiteralPath $compile.TempDirectory -Recurse -Force -ErrorAction Continue }
+        if (Test-Path -LiteralPath $compile.TempDirectory) { Remove-Item -LiteralPath $compile.TempDirectory -Recurse -Force -ErrorAction Continue -WhatIf:$false -Confirm:$false }  # the run was approved once; its cleanup must not ask again
     }
 }
-Invoke-StigAudit -OutputPath $OutputPath -ChecklistPath $ChecklistPath
+if ($PSCmdlet.ParameterSetName -eq 'Local') {
+    # The remote path sends DisaStig with -Module instead, so a target does not need it installed.
+    Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/DisaStig/DisaStig.psd1') -ErrorAction Stop
+    # Forward -Confirm only when the caller gave it, and with the value given, so -Confirm:$false
+    # suppresses the prompt instead of turning it on.
+    $confirmParameter = @{}
+    if ($PSBoundParameters.ContainsKey('Confirm')) { $confirmParameter['Confirm'] = [bool]$PSBoundParameters['Confirm'] }
+    # The try matters, as in the remote probe: under -ErrorAction SilentlyContinue a throw from a
+    # failed check would otherwise carry on into the PowerSTIG import and the compile.
+    try { Invoke-StigAudit -OutputPath $OutputPath -ChecklistPath $ChecklistPath -WhatIf:$WhatIfPreference @confirmParameter } catch { throw }
+} else {
+    # Checked before any session opens, and raised with ThrowTerminatingError: a plain throw outside
+    # a try does not stop a script run with -ErrorAction SilentlyContinue, which would then open the
+    # sessions anyway.
+    $refusal = $null
+    foreach ($candidate in @($Session)) {
+        # SSH and other transports are refused: the audit needs the WinRM Windows PowerShell 5.1 host.
+        $connection = $null
+        if ($null -ne $candidate -and $null -ne $candidate.Runspace) { $connection = $candidate.Runspace.ConnectionInfo }
+        if ($null -eq $refusal -and $null -ne $candidate -and $connection -isnot [System.Management.Automation.Runspaces.WSManConnectionInfo]) {
+            $kind = 'no connection'
+            if ($null -ne $connection) { $kind = $connection.GetType().Name }
+            $refusal = "With -Session, every session must be a WinRM session: the PowerSTIG audit runs on Windows PowerShell 5.1 over WinRM only. Session '$($candidate.Name)' uses $kind. Open it with New-PSSession -ComputerName."
+        }
+    }
+    # On a target, the current location is the connecting user's own folder, so a path must be a
+    # local full path there. A blank -ChecklistPath means "not given"; -OutputPath is mandatory,
+    # so a blank one is refused like a relative one.
+    $pathExamples = [ordered]@{ OutputPath = 'D:\Audit\stig.json'; ChecklistPath = 'D:\Audit\stig.ckl' }
+    foreach ($name in $pathExamples.Keys) {
+        if ($null -eq $refusal -and $PSBoundParameters.ContainsKey($name) -and ($name -eq 'OutputPath' -or -not [string]::IsNullOrWhiteSpace($PSBoundParameters[$name])) -and $PSBoundParameters[$name] -notmatch '^[A-Za-z]:[\\/]') {
+            $refusal = "With a remote target, -$name must be a local full path on the target, such as $($pathExamples[$name]) (a UNC path cannot be reached from a remote session), not '$($PSBoundParameters[$name])'."
+        }
+    }
+    # The extension needs nothing from the target, so a wrong one fails here, not once per target.
+    if ($null -eq $refusal -and -not [string]::IsNullOrWhiteSpace($ChecklistPath) -and $ChecklistPath -notmatch '\.ckl$') {
+        $refusal = "ChecklistPath must end in .ckl: $ChecklistPath"
+    }
+    if ($null -ne $refusal) {
+        $PSCmdlet.ThrowTerminatingError((New-Object -TypeName System.Management.Automation.ErrorRecord -ArgumentList (New-Object -TypeName System.ArgumentException -ArgumentList $refusal), 'RemoteTargetArgumentRefused', ([System.Management.Automation.ErrorCategory]::InvalidArgument), $null))
+    }
+    if ($PSBoundParameters.ContainsKey('ComputerName') -and -not $PSBoundParameters.ContainsKey('ConfigurationName')) {
+        # Named, not left to New-PSSession: a $PSSessionConfigurationName preference could pick another.
+        $PSBoundParameters['ConfigurationName'] = 'Microsoft.PowerShell'
+    }
+    # The target receives the functions as text, so it needs nothing that exists only here. DisaStig
+    # travels with -Module (its manifest is Desktop 5.1 only, which the wrapper checks on the
+    # target); PowerSTIG and its modules must already be there. The try matters: a throw inside the
+    # audit, sent -ErrorAction SilentlyContinue, would otherwise carry on past a failed check.
+    $probe = [scriptblock]::Create(@"
+param([hashtable]`$Arguments)
+Set-StrictMode -Version 3.0
+function Get-StigResultRuleId {${function:Get-StigResultRuleId}}
+function ConvertTo-StigCurrentValueText {${function:ConvertTo-StigCurrentValueText}}
+function Get-StigResourceCurrentValue {${function:Get-StigResourceCurrentValue}}
+function ConvertFrom-StigDscResult {${function:ConvertFrom-StigDscResult}}
+function Save-StigAuditReport {${function:Save-StigAuditReport}}
+function Clear-StigChecklistCache {${function:Clear-StigChecklistCache}}
+function Update-StigChecklistStatus {${function:Update-StigChecklistStatus}}
+function Invoke-StigAudit {${function:Invoke-StigAudit}}
+try { `$report = Invoke-StigAudit @Arguments } catch { throw }
+# The rows come back flat: a nested Results list would not survive the remoting serialization depth.
+if (`$null -ne `$report) { `$report.Results }
+"@)
+    # The target does not see -WhatIf, -Confirm, -ErrorAction, -WarningAction or the preferences
+    # behind them, so the values in effect here are sent. Like a local run of this Low-impact audit, it asks only
+    # when $ConfirmPreference is Low, which -Confirm sets.
+    # A blank -ChecklistPath means no checklist, so it is sent as empty rather than refused there.
+    $checklistArgument = $ChecklistPath
+    if ([string]::IsNullOrWhiteSpace($ChecklistPath)) { $checklistArgument = '' }
+    $arguments = @{ OutputPath = $OutputPath; ChecklistPath = $checklistArgument; WhatIf = [bool]$WhatIfPreference; Confirm = "$ConfirmPreference" -eq 'Low'; ErrorAction = "$ErrorActionPreference"; WarningAction = "$WarningPreference" }
+    if ("$VerbosePreference" -eq 'Continue') { $arguments['Verbose'] = $true }
+    $modules = @(Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/DisaStig/DisaStig.psd1')
+    Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/RemoteTarget/RemoteTarget.psd1') -ErrorAction Stop
+    # A module does not see this script's error preference, so it is passed on: an unreachable
+    # target then stops the run only when the caller asked for that.
+    Invoke-ScriptOnTarget -ScriptBlock $probe -ArgumentList $arguments -Module $modules -BoundParameters $PSBoundParameters -ErrorAction $ErrorActionPreference
+}
