@@ -42,16 +42,35 @@ function Invoke-ScriptOnTarget {
 
         Remote output carries PSComputerName, as Invoke-Command output does. A target that cannot
         be reached, or on which the script block throws, writes an error and the other targets
-        still run, however many there are, unless -ErrorAction makes that error stop the command; the sessions that did open are removed either way. A module does
-        not see a calling script's $ErrorActionPreference, so a script passes it as -ErrorAction. The script block runs on the target, so it must not call functions or
-        modules that exist only on this computer, and it gets its inputs from -ArgumentList, not
-        from $using: variables, which do not work on the local path.
+        still run, however many there are, unless -ErrorAction makes that error stop the command;
+        the sessions that did open are removed either way. A module does not see a calling
+        script's $ErrorActionPreference, so a script passes it as -ErrorAction. The script block
+        runs on the target, so it must not call functions or modules that exist only on this
+        computer; pass a repo module with -Module and the helper builds it in memory there. It
+        gets its inputs from -ArgumentList, not from $using: variables, which do not work on the
+        local path.
 
     .PARAMETER ScriptBlock
         The code to run. It receives -ArgumentList as its arguments.
 
     .PARAMETER ArgumentList
         The arguments passed to the script block, in order.
+
+    .PARAMETER Module
+        The path, on this computer, of each repo module manifest (.psd1) whose functions the
+        script block needs on a remote target, for example
+        Modules/SupportPath/SupportPath.psd1. Each module must be in the standard layout
+        (README.md, "Module layout standard"). The helper sends the module source into the
+        session and builds it in memory there, so nothing is installed on the target, and
+        removes it afterward. On the target it checks the manifest's PowerShellVersion,
+        CompatiblePSEditions and RequiredModules (by name) against the endpoint and refuses a mismatch
+        with a message naming the module, what it needs and the remedy. The paths are also
+        validated on the local path, where the calling script imports its modules itself and the
+        helper does not. Needs a FullLanguage endpoint: a JEA endpoint refuses the wrapper before
+        it can report anything, while a ConstrainedLanguage endpoint gets an error saying -Module
+        needs FullLanguage. Inside a delivered module file $PSScriptRoot is empty, so a module
+        that needs a path must take it from -ArgumentList. Aliases listed in AliasesToExport are
+        exported.
 
     .PARAMETER ComputerName
         The computers to run on over WinRM, or over SSH with -SSHTransport. Scripts that used
@@ -120,6 +139,15 @@ function Invoke-ScriptOnTarget {
         Inside a script with the standard target parameters: runs locally when the user gave
         none, and on the targets the user named otherwise.
 
+    .EXAMPLE
+        Invoke-ScriptOnTarget -ComputerName PC01 -Module ./Modules/SupportPath/SupportPath.psd1 -ScriptBlock {
+            param($Folder)
+            Resolve-SupportPath -Kind Support -Path $Folder
+        } -ArgumentList 'D:\Reports'
+
+        Sends the SupportPath module source to PC01, builds it in memory there, and runs the
+        script block against it. Nothing is installed on PC01.
+
     .NOTES
         Windows PowerShell 5.1 or PowerShell 7. WinRM needs PowerShell remoting enabled on each
         target and an account allowed to use it. SSH needs PowerShell 7 on both ends, with the
@@ -137,6 +165,8 @@ function Invoke-ScriptOnTarget {
         [scriptblock]$ScriptBlock,
 
         [object[]]$ArgumentList = @(),
+
+        [string[]]$Module,
 
         [Parameter(Mandatory = $true, ParameterSetName = 'ComputerName')]
         [Parameter(Mandatory = $true, ParameterSetName = 'SSHComputerName')]
@@ -220,11 +250,25 @@ function Invoke-ScriptOnTarget {
             }
             $target[$name] = $value
         }
+        # -Module belongs to every set, like -ScriptBlock and -ArgumentList, so the loop above
+        # skips it; it is forwarded on its own so a script's -Module reaches the target. A
+        # directly passed -Module wins over a Module key inside -BoundParameters, but the
+        # dictionary's key still works when no -Module was bound.
+        if ($PSBoundParameters.ContainsKey('Module')) {
+            $target['Module'] = $Module
+        } elseif ($BoundParameters.Keys -contains 'Module') {
+            $target['Module'] = $BoundParameters['Module']
+        }
         Invoke-ScriptOnTarget -ScriptBlock $ScriptBlock -ArgumentList $arguments @target
         return
     }
 
     if ($setName -eq 'Local') {
+        if ($Module) {
+            # Build and discard the payload so a bad -Module path fails locally too; the local
+            # path still does not import the modules, the calling script imports its own.
+            $null = Get-ScriptOnTargetModulePayload -Path $Module
+        }
         # relative-import-ok: $ScriptBlock is a [scriptblock] parameter, not a path
         & $ScriptBlock @arguments
         return
@@ -234,6 +278,30 @@ function Invoke-ScriptOnTarget {
         if (-not (Test-SshRemotingSupport)) {
             throw "SSH remoting (-HostName, or -ComputerName with -SSHTransport) needs PowerShell 7 on this computer and on the target, and this is Windows PowerShell $($PSVersionTable.PSVersion). Run the script from PowerShell 7, or use -ComputerName without -SSHTransport to connect over WinRM."
         }
+    }
+
+    $modulePayload = $null
+    if ($Module) {
+        # $using: cannot survive the text round trip, so refuse it here with a clear message
+        # instead of letting it fail on the target.
+        # Only a $using: of this script block itself; one inside a nested block, such as
+        # ForEach-Object -Parallel on the target, is resolved there and still works.
+        # The script block of a function (${function:Name}) has a FunctionDefinitionAst; its body is the block.
+        $outerAst = $ScriptBlock.Ast
+        if ($outerAst -is [System.Management.Automation.Language.FunctionDefinitionAst]) { $outerAst = $outerAst.Body }
+        $usingCount = @($outerAst.FindAll({
+                    param($node)
+                    if ($node -isnot [System.Management.Automation.Language.UsingExpressionAst]) { return $false }
+                    $parent = $node.Parent
+                    while ($parent -isnot [System.Management.Automation.Language.ScriptBlockAst]) { $parent = $parent.Parent }
+                    $parent -eq $outerAst
+                }, $true)).Count
+        if ($usingCount -gt 0) {
+            throw "-Module sends the script block to the target as text, so a `$using: variable cannot reach it. Pass the value with -ArgumentList instead."
+        }
+        # Read and validate the module sources before any session opens, so a bad -Module path
+        # fails without leaving a session behind.
+        $modulePayload = Get-ScriptOnTargetModulePayload -Path $Module
     }
 
     $sessions = $Session
@@ -291,7 +359,12 @@ function Invoke-ScriptOnTarget {
             return
         }
         $invoke = @{ Session = $sessions; ScriptBlock = $ScriptBlock }
-        if ($arguments.Count -gt 0) {
+        if ($null -ne $modulePayload) {
+            # The wrapper builds the modules in memory and runs the caller's script block as
+            # text, so the caller's arguments travel as data beside the payload.
+            $invoke['ScriptBlock'] = Get-ScriptOnTargetModuleWrapper
+            $invoke['ArgumentList'] = @($modulePayload, $ScriptBlock.ToString(), $arguments)
+        } elseif ($arguments.Count -gt 0) {
             $invoke['ArgumentList'] = $arguments
         }
         if ($PSBoundParameters.ContainsKey('ThrottleLimit')) {

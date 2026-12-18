@@ -7,11 +7,53 @@
 Set-StrictMode -Version 3.0
 
 BeforeAll {
+    # Runs the -Module wrapper script block in a fresh runspace, as a remote target does, and
+    # returns its output and errors instead of throwing, so a test can assert either.
+    function script:Invoke-ModuleWrapperInCleanRunspace {
+        param(
+            [string]$Stub = '',
+            [Parameter(Mandatory = $true)]
+            [string]$Script,
+            [object[]]$ArgumentList = @()
+        )
+
+        $shell = [powershell]::Create()
+        try {
+            if ($Stub) {
+                $null = $shell.AddScript($Stub).AddStatement()
+            }
+            $null = $shell.AddScript($Script)
+            foreach ($argument in $ArgumentList) {
+                $null = $shell.AddArgument($argument)
+            }
+            $output = @()
+            $errors = @()
+            try {
+                $output = @($shell.Invoke())
+                $errors = @($shell.Streams.Error)
+            } catch {
+                # An explicit throw in the wrapper surfaces as an Invoke() exception instead of a
+                # stream error; keep the errors written before it as well, so a test sees them all.
+                $errors = @($shell.Streams.Error) + @($_.Exception.InnerException)
+            }
+            [pscustomobject]@{
+                Output = $output
+                Error  = $errors
+            }
+        } finally {
+            $shell.Dispose()
+        }
+    }
+
     $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
     Import-Module (Join-Path -Path $repoRoot -ChildPath 'Modules/RemoteTarget/RemoteTarget.psd1') -Force
     # The New-PSSession parameters a test may expect; Pester also lists each bound parameter's
     # aliases (Cn for ComputerName), and the command adds its own error handling parameters.
     $script:SessionParameterNames = @('ComputerName', 'Credential', 'Port', 'UseSSL', 'ConfigurationName', 'ThrottleLimit', 'HostName', 'UserName', 'KeyFilePath', 'Subsystem')
+    # Repo modules and fixtures the -Module delivery tests read on this computer.
+    $script:SupportPathManifest = Join-Path -Path $repoRoot -ChildPath 'Modules/SupportPath/SupportPath.psd1'
+    $script:FixtureAlphaManifest = Join-Path -Path $repoRoot -ChildPath 'Tests/Fixtures/ModuleDelivery/FixtureAlpha/FixtureAlpha.psd1'
+    $script:FixtureBetaManifest = Join-Path -Path $repoRoot -ChildPath 'Tests/Fixtures/ModuleDelivery/FixtureBeta/FixtureBeta.psd1'
 }
 
 AfterAll {
@@ -293,6 +335,358 @@ Describe 'Invoke-ScriptOnTarget' {
             Invoke-ScriptOnTarget -ScriptBlock { 1 } -BoundParameters @{ Session = $callerSessions; ThrottleLimit = 3 }
             Should -Invoke Invoke-Command -ModuleName RemoteTarget -Times 1 -Exactly -ParameterFilter { $ThrottleLimit -eq 3 }
             Should -Invoke Remove-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+        }
+    }
+
+    Context 'with -Module' {
+        BeforeEach {
+            $script:SentScriptBlock = $null
+            $script:SentArgumentList = $null
+            Mock Invoke-Command -ModuleName RemoteTarget {
+                $script:SentScriptBlock = $ScriptBlock
+                $script:SentArgumentList = $ArgumentList
+                'remote result'
+            }
+        }
+
+        It 'refuses a missing path before opening any session, under <Preference>' -ForEach @(
+            foreach ($preference in 'Continue', 'Stop') { @{ Preference = $preference } }
+        ) {
+            $previous = $ErrorActionPreference
+            try {
+                $ErrorActionPreference = $Preference
+                { Invoke-ScriptOnTarget -ScriptBlock { 1 } -ComputerName 'PC01' -Module (Join-Path -Path $TestDrive -ChildPath 'missing.psd1') } | Should -Throw '*does not exist or is not a file*'
+            } finally { $ErrorActionPreference = $previous }
+            Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+            Should -Invoke Invoke-Command -ModuleName RemoteTarget -Times 0 -Exactly
+        }
+
+        It 'refuses a path that is not a .psd1, under <Preference>' -ForEach @(
+            foreach ($preference in 'Continue', 'Stop') { @{ Preference = $preference } }
+        ) {
+            $notManifest = Join-Path -Path $TestDrive -ChildPath 'NotAManifest.psm1'
+            Set-Content -LiteralPath $notManifest -Value 'Set-StrictMode -Version 3.0'
+            $previous = $ErrorActionPreference
+            try {
+                $ErrorActionPreference = $Preference
+                { Invoke-ScriptOnTarget -ScriptBlock { 1 } -ComputerName 'PC01' -Module $notManifest } | Should -Throw '*is not a module manifest*'
+            } finally { $ErrorActionPreference = $previous }
+            Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+        }
+
+        It 'refuses a manifest with no sibling .psm1, under <Preference>' -ForEach @(
+            foreach ($preference in 'Continue', 'Stop') { @{ Preference = $preference } }
+        ) {
+            $manifest = Join-Path -Path $TestDrive -ChildPath 'NoLoader.psd1'
+            Set-Content -LiteralPath $manifest -Value "@{ RootModule = 'NoLoader.psm1' }"
+            $previous = $ErrorActionPreference
+            try {
+                $ErrorActionPreference = $Preference
+                { Invoke-ScriptOnTarget -ScriptBlock { 1 } -ComputerName 'PC01' -Module $manifest } | Should -Throw '*no sibling loader*'
+            } finally { $ErrorActionPreference = $previous }
+            Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+        }
+
+        It 'sends the wrapper and the payload, script text and caller arguments to Invoke-Command, under <Preference>' -ForEach @(
+            foreach ($preference in 'Continue', 'Stop') { @{ Preference = $preference } }
+        ) {
+            $previous = $ErrorActionPreference
+            try {
+                $ErrorActionPreference = $Preference
+                Invoke-ScriptOnTarget -ScriptBlock { param($Folder) Resolve-SupportPath -Kind Support -Path $Folder } -ArgumentList 'D:\Reports' -ComputerName 'PC01' -Module $script:SupportPathManifest | Should -Be 'remote result'
+            } finally { $ErrorActionPreference = $previous }
+            "$($script:SentScriptBlock)" | Should -Match 'New-Module'
+            "$($script:SentScriptBlock)" | Should -Match 'Remove-Module'
+            $script:SentArgumentList.Count | Should -Be 3
+            $script:SentArgumentList[0][0].Name | Should -Be 'SupportPath'
+            "$($script:SentArgumentList[1])" | Should -Match 'Resolve-SupportPath'
+            $script:SentArgumentList[2] | Should -Be @('D:\Reports')
+        }
+
+        It 'sends the caller script block as today when -Module is not given' {
+            Invoke-ScriptOnTarget -ScriptBlock { 'probe' } -ArgumentList 'arg' -ComputerName 'PC01' | Should -Be 'remote result'
+            "$($script:SentScriptBlock)".Trim() | Should -Be "'probe'"
+            $script:SentArgumentList.Count | Should -Be 1
+        }
+
+        It 'forwards a Module key inside -BoundParameters' {
+            $bound = @{ ComputerName = @('PC01'); Module = @($script:SupportPathManifest) }
+            Invoke-ScriptOnTarget -ScriptBlock { 1 } -BoundParameters $bound | Should -Be 'remote result'
+            Should -Invoke Invoke-Command -ModuleName RemoteTarget -Times 1 -Exactly -ParameterFilter {
+                $ArgumentList.Count -eq 3 -and $ArgumentList[0][0].Name -eq 'SupportPath'
+            }
+        }
+
+        It 'forwards a directly passed -Module beside -BoundParameters' {
+            $bound = @{ ComputerName = @('PC01') }
+            Invoke-ScriptOnTarget -ScriptBlock { 1 } -Module $script:SupportPathManifest -BoundParameters $bound | Should -Be 'remote result'
+            "$($script:SentScriptBlock)" | Should -Match 'New-Module'
+            $script:SentArgumentList.Count | Should -Be 3
+            $script:SentArgumentList[0][0].Name | Should -Be 'SupportPath'
+        }
+
+        It 'uses a directly passed -Module over a Module key inside -BoundParameters' {
+            $bound = @{ ComputerName = @('PC01'); Module = @($script:SupportPathManifest) }
+            Invoke-ScriptOnTarget -ScriptBlock { 1 } -Module $script:FixtureAlphaManifest -BoundParameters $bound | Should -Be 'remote result'
+            @($script:SentArgumentList[0]).Name | Should -Be @('FixtureAlpha')
+        }
+
+        It 'allows $using: inside a nested script block, which the target resolves itself' {
+            Invoke-ScriptOnTarget -ScriptBlock { 1, 2 | ForEach-Object -Parallel { $_ * $using:Factor } } -ComputerName 'PC01' -Module $script:SupportPathManifest | Should -Be 'remote result'
+        }
+
+        It 'refuses a $using: in the body of a function script block' {
+            function Get-UsingProbe { 'before'; $using:LocalValue }
+            { Invoke-ScriptOnTarget -ScriptBlock ${function:Get-UsingProbe} -ComputerName 'PC01' -Module $script:SupportPathManifest } | Should -Throw '*cannot reach it*'
+            Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+        }
+
+        It 'refuses a script block that uses $using: before opening any session' {
+            { Invoke-ScriptOnTarget -ScriptBlock { $using:LocalValue } -ComputerName 'PC01' -Module $script:SupportPathManifest } | Should -Throw '*cannot reach it*'
+            Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+            Should -Invoke Invoke-Command -ModuleName RemoteTarget -Times 0 -Exactly
+        }
+
+        It 'refuses a manifest with no Public folder, before opening any session' {
+            $folder = Join-Path -Path $TestDrive -ChildPath 'NoPublic'
+            $null = New-Item -ItemType Directory -Path $folder
+            Set-Content -LiteralPath (Join-Path -Path $folder -ChildPath 'NoPublic.psd1') -Value "@{ RootModule = 'NoPublic.psm1'; FunctionsToExport = @('Get-Thing') }"
+            Set-Content -LiteralPath (Join-Path -Path $folder -ChildPath 'NoPublic.psm1') -Value 'Set-StrictMode -Version 3.0'
+            { Invoke-ScriptOnTarget -ScriptBlock { 1 } -ComputerName 'PC01' -Module (Join-Path -Path $folder -ChildPath 'NoPublic.psd1') } | Should -Throw '*Public folder has no .ps1*'
+            Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+        }
+
+        It 'refuses a manifest with an empty FunctionsToExport, before opening any session' {
+            $folder = Join-Path -Path $TestDrive -ChildPath 'EmptyExports'
+            $null = New-Item -ItemType Directory -Path (Join-Path -Path $folder -ChildPath 'Public')
+            Set-Content -LiteralPath (Join-Path -Path $folder -ChildPath 'EmptyExports.psd1') -Value "@{ RootModule = 'EmptyExports.psm1'; FunctionsToExport = @() }"
+            Set-Content -LiteralPath (Join-Path -Path $folder -ChildPath 'EmptyExports.psm1') -Value 'Set-StrictMode -Version 3.0'
+            Set-Content -LiteralPath (Join-Path -Path $folder -ChildPath 'Public/Get-Thing.ps1') -Value 'function Get-Thing { 1 }'
+            { Invoke-ScriptOnTarget -ScriptBlock { 1 } -ComputerName 'PC01' -Module (Join-Path -Path $folder -ChildPath 'EmptyExports.psd1') } | Should -Throw '*exports no functions*'
+            Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+        }
+
+        It 'resolves a bare manifest name against the current location' {
+            Push-Location -Path (Split-Path -Parent $script:SupportPathManifest)
+            try {
+                Invoke-ScriptOnTarget -ScriptBlock { 1 } -ComputerName 'PC01' -Module 'SupportPath.psd1' | Should -Be 'remote result'
+            } finally {
+                Pop-Location
+            }
+            "$($script:SentScriptBlock)" | Should -Match 'New-Module'
+            $script:SentArgumentList[0][0].Name | Should -Be 'SupportPath'
+        }
+
+        It 'validates -Module on the local path' {
+            { Invoke-ScriptOnTarget -ScriptBlock { 1 } -Module (Join-Path -Path $TestDrive -ChildPath 'missing.psd1') } | Should -Throw '*does not exist or is not a file*'
+            Invoke-ScriptOnTarget -ScriptBlock { 'local' } -Module $script:SupportPathManifest | Should -Be 'local'
+            Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+        }
+    }
+
+    Context 'with -Module in a clean runspace' {
+        # These run in a fresh [powershell]::Create() runspace whose language mode is FullLanguage and
+        # whose error preference is its own default, so the caller's $ErrorActionPreference cannot reach
+        # them; the wrapper's error handling is what the tests assert.
+        It 'builds SupportPath in memory and runs its exported function' {
+            $payload = InModuleScope RemoteTarget { Get-ScriptOnTargetModulePayload -Path $args } -ArgumentList $script:SupportPathManifest
+            $wrapper = InModuleScope RemoteTarget { Get-ScriptOnTargetModuleWrapper }
+            $result = Invoke-ModuleWrapperInCleanRunspace -Script $wrapper.ToString() -ArgumentList @($payload, 'param($Given) Resolve-SupportPath -Kind Support -Path $Given', @('D:\Given'))
+            @($result.Output) | Should -Be @('D:\Given')
+            $result.Error.Count | Should -Be 0
+        }
+
+        It 'does not export the private helpers' {
+            $payload = InModuleScope RemoteTarget { Get-ScriptOnTargetModulePayload -Path $args } -ArgumentList $script:SupportPathManifest
+            $wrapper = InModuleScope RemoteTarget { Get-ScriptOnTargetModuleWrapper }
+            $result = Invoke-ModuleWrapperInCleanRunspace -Script $wrapper.ToString() -ArgumentList @($payload, 'Get-Command Read-EnvironmentVariable -ErrorAction SilentlyContinue', @())
+            @($result.Output).Count | Should -Be 0
+        }
+
+        It 'applies strict mode inside the modules' {
+            $payload = InModuleScope RemoteTarget { Get-ScriptOnTargetModulePayload -Path $args } -ArgumentList $script:FixtureAlphaManifest
+            $wrapper = InModuleScope RemoteTarget { Get-ScriptOnTargetModuleWrapper }
+            $result = Invoke-ModuleWrapperInCleanRunspace -Script $wrapper.ToString() -ArgumentList @($payload, 'Test-FixtureStrictMode', @())
+            $result.Error.Count | Should -Be 1
+            "$($result.Error[0])" | Should -Match 'cannot be retrieved because it has not been set'
+        }
+
+        It 'loads two modules in order so the second may call the first' {
+            $payload = InModuleScope RemoteTarget { Get-ScriptOnTargetModulePayload -Path $args } -ArgumentList @($script:FixtureAlphaManifest, $script:FixtureBetaManifest)
+            $wrapper = InModuleScope RemoteTarget { Get-ScriptOnTargetModuleWrapper }
+            $result = Invoke-ModuleWrapperInCleanRunspace -Script $wrapper.ToString() -ArgumentList @($payload, 'Get-FixtureBetaValue', @())
+            @($result.Output) | Should -Be @('beta-alpha-secret')
+            $result.Error.Count | Should -Be 0
+        }
+
+        It 'removes the modules it loaded' {
+            $payload = InModuleScope RemoteTarget { Get-ScriptOnTargetModulePayload -Path $args } -ArgumentList $script:FixtureAlphaManifest
+            $wrapper = InModuleScope RemoteTarget { Get-ScriptOnTargetModuleWrapper }
+            $shell = [powershell]::Create()
+            try {
+                $null = $shell.AddScript($wrapper.ToString())
+                $null = $shell.AddArgument($payload)
+                $null = $shell.AddArgument('Get-FixtureAlphaValue')
+                $null = $shell.AddArgument(@())
+                $null = $shell.AddStatement().AddScript('@(Get-Module -Name FixtureAlpha -ErrorAction SilentlyContinue).Count')
+                $out = @($shell.Invoke())
+                $out[0] | Should -Be 'alpha-secret'
+                $out[1] | Should -Be 0
+            } finally {
+                $shell.Dispose()
+            }
+        }
+
+        It 'writes no file on the target' {
+            $payload = InModuleScope RemoteTarget { Get-ScriptOnTargetModulePayload -Path $args } -ArgumentList $script:SupportPathManifest
+            $wrapper = InModuleScope RemoteTarget { Get-ScriptOnTargetModuleWrapper }
+            $tmp = Join-Path -Path $TestDrive -ChildPath ('module-delivery-' + [guid]::NewGuid().ToString('N'))
+            $null = New-Item -ItemType Directory -Path $tmp
+            $stub = "Set-Location -LiteralPath '$($tmp.Replace("'", "''"))'"
+            $result = Invoke-ModuleWrapperInCleanRunspace -Stub $stub -Script $wrapper.ToString() -ArgumentList @($payload, 'param($Given) Resolve-SupportPath -Kind Support -Path $Given', @('D:\Given'))
+            @($result.Output) | Should -Be @('D:\Given')
+            @(Get-ChildItem -LiteralPath $tmp -Force).Count | Should -Be 0
+        }
+
+        It 'carries file text, never the source paths, and builds from that text after the source is deleted' {
+            $copy = Join-Path -Path $TestDrive -ChildPath 'copied-fixture'
+            $null = New-Item -ItemType Directory -Path (Join-Path -Path $copy -ChildPath 'FixtureAlpha')
+            Copy-Item -Path (Join-Path -Path (Split-Path -Parent $script:FixtureAlphaManifest) -ChildPath '*') -Destination (Join-Path -Path $copy -ChildPath 'FixtureAlpha') -Recurse
+            $copyManifest = Join-Path -Path $copy -ChildPath 'FixtureAlpha/FixtureAlpha.psd1'
+            $payload = InModuleScope RemoteTarget { Get-ScriptOnTargetModulePayload -Path $args } -ArgumentList $copyManifest
+            # The payload holds only the file text and manifest metadata, no path properties.
+            @($payload[0].PSObject.Properties.Name) | Should -Not -Contain 'Manifest'
+            @($payload[0].PSObject.Properties.Name) | Should -Not -Contain 'Path'
+            ($payload[0].PublicFiles -join "`n") | Should -Match 'function Get-FixtureAlphaValue'
+            ($payload[0].PrivateFiles -join "`n") | Should -Match 'function Get-FixtureAlphaSecret'
+            # Delete the source, then run the wrapper: the module must still load from the text.
+            Remove-Item -LiteralPath $copy -Recurse -Force
+            $wrapper = InModuleScope RemoteTarget { Get-ScriptOnTargetModuleWrapper }
+            $result = Invoke-ModuleWrapperInCleanRunspace -Script $wrapper.ToString() -ArgumentList @($payload, 'Get-FixtureAlphaValue', @())
+            @($result.Output) | Should -Be @('alpha-secret')
+            $result.Error.Count | Should -Be 0
+        }
+
+        It 'refuses a module whose PowerShellVersion the endpoint cannot meet' {
+            $payload = InModuleScope RemoteTarget { Get-ScriptOnTargetModulePayload -Path $args } -ArgumentList $script:SupportPathManifest
+            $payload[0].PowerShellVersion = '99.0'
+            $wrapper = InModuleScope RemoteTarget { Get-ScriptOnTargetModuleWrapper }
+            $result = Invoke-ModuleWrapperInCleanRunspace -Script $wrapper.ToString() -ArgumentList @($payload, '1', @())
+            $result.Error.Count | Should -Be 1
+            "$($result.Error[0])" | Should -Match 'needs PowerShell 99.0'
+            "$($result.Error[0])" | Should -Match 'PowerShell.7'
+        }
+
+        It 'refuses a module whose edition the endpoint does not match' {
+            $payload = InModuleScope RemoteTarget { Get-ScriptOnTargetModulePayload -Path $args } -ArgumentList $script:SupportPathManifest
+            $payload[0].CompatiblePSEditions = @('Desktop')
+            $wrapper = InModuleScope RemoteTarget { Get-ScriptOnTargetModuleWrapper }
+            $result = Invoke-ModuleWrapperInCleanRunspace -Script $wrapper.ToString() -ArgumentList @($payload, '1', @())
+            $result.Error.Count | Should -Be 1
+            "$($result.Error[0])" | Should -Match 'needs the Desktop edition'
+            "$($result.Error[0])" | Should -Match 'default Microsoft.PowerShell endpoint'
+            "$($result.Error[0])" | Should -Not -Match 'PowerShell.7'
+        }
+
+        It 'accepts a required module given <Case>' -ForEach @(
+            @{ Case = 'as a hashtable naming a loaded module'; Required = @(@{ ModuleName = 'Microsoft.PowerShell.Utility'; ModuleVersion = '1.0' }) }
+            @{ Case = 'by the name of an installed module that is not loaded'; Required = @('PSReadLine') }
+            @{ Case = 'by the name of a module earlier in the payload'; Required = @('FixtureAlpha') }
+        ) {
+            $payload = InModuleScope RemoteTarget { Get-ScriptOnTargetModulePayload -Path $args } -ArgumentList $script:FixtureAlphaManifest, $script:FixtureBetaManifest
+            $payload[1].RequiredModules = $Required
+            $wrapper = InModuleScope RemoteTarget { Get-ScriptOnTargetModuleWrapper }
+            $result = Invoke-ModuleWrapperInCleanRunspace -Script $wrapper.ToString() -ArgumentList @($payload, 'Get-FixtureBetaValue', @())
+            $result.Error.Count | Should -Be 0
+            @($result.Output) | Should -Be @('beta-alpha-secret')
+        }
+
+        It 'refuses a module with a required module that is not available' {
+            $payload = InModuleScope RemoteTarget { Get-ScriptOnTargetModulePayload -Path $args } -ArgumentList $script:SupportPathManifest
+            $payload[0].RequiredModules = @('NoSuchModuleXYZ123')
+            $wrapper = InModuleScope RemoteTarget { Get-ScriptOnTargetModuleWrapper }
+            $result = Invoke-ModuleWrapperInCleanRunspace -Script $wrapper.ToString() -ArgumentList @($payload, '1', @())
+            $result.Error.Count | Should -Be 1
+            "$($result.Error[0])" | Should -Match "needs the module 'NoSuchModuleXYZ123'"
+        }
+
+        It 'refuses a ConstrainedLanguage endpoint' {
+            $payload = InModuleScope RemoteTarget { Get-ScriptOnTargetModulePayload -Path $args } -ArgumentList $script:SupportPathManifest
+            $wrapper = InModuleScope RemoteTarget { Get-ScriptOnTargetModuleWrapper }
+            $stub = '$ExecutionContext.SessionState.LanguageMode = [System.Management.Automation.PSLanguageMode]::ConstrainedLanguage'
+            $result = Invoke-ModuleWrapperInCleanRunspace -Stub $stub -Script $wrapper.ToString() -ArgumentList @($payload, '1', @())
+            $result.Error.Count | Should -Be 1
+            "$($result.Error[0])" | Should -Match 'needs a FullLanguage endpoint'
+        }
+
+        It 'exports the manifest aliases' {
+            $payload = InModuleScope RemoteTarget { Get-ScriptOnTargetModulePayload -Path $args } -ArgumentList $script:FixtureAlphaManifest
+            $wrapper = InModuleScope RemoteTarget { Get-ScriptOnTargetModuleWrapper }
+            $result = Invoke-ModuleWrapperInCleanRunspace -Script $wrapper.ToString() -ArgumentList @($payload, 'Get-FixtureAlphaAlias', @())
+            @($result.Output) | Should -Be @('alpha-secret')
+            $result.Error.Count | Should -Be 0
+        }
+
+        It 'refuses when the session already has a command an export would replace' {
+            $payload = InModuleScope RemoteTarget { Get-ScriptOnTargetModulePayload -Path $args } -ArgumentList $script:FixtureAlphaManifest
+            $wrapper = InModuleScope RemoteTarget { Get-ScriptOnTargetModuleWrapper }
+            $result = Invoke-ModuleWrapperInCleanRunspace -Stub 'function global:Get-FixtureAlphaValue { ''original'' }' -Script $wrapper.ToString() -ArgumentList @($payload, '1', @())
+            $result.Error.Count | Should -Be 1
+            "$($result.Error[0])" | Should -Match "already has a command named 'Get-FixtureAlphaValue'"
+        }
+
+        It 'refuses a module whose source does not parse, and removes the modules built before it' {
+            $payload = InModuleScope RemoteTarget { Get-ScriptOnTargetModulePayload -Path $args } -ArgumentList $script:FixtureAlphaManifest, $script:FixtureBetaManifest
+            $payload[1].PublicFiles = @('function Get-FixtureBetaValue { if ( }')
+            $wrapper = InModuleScope RemoteTarget { Get-ScriptOnTargetModuleWrapper }
+            $result = Invoke-ModuleWrapperInCleanRunspace -Script $wrapper.ToString() -ArgumentList @($payload, '''caller ran''', @())
+            @($result.Output) | Should -Not -Contain 'caller ran'
+            @($result.Error | Where-Object { "$_" -match "could not build 'FixtureBeta'" }).Count | Should -Be 1
+        }
+
+        It 'removes the modules even when the caller block turns on WhatIf' {
+            $payload = InModuleScope RemoteTarget { Get-ScriptOnTargetModulePayload -Path $args } -ArgumentList $script:FixtureAlphaManifest
+            $wrapper = InModuleScope RemoteTarget { Get-ScriptOnTargetModuleWrapper }
+            $result = Invoke-ModuleWrapperInCleanRunspace -Script ('$w = ' + "{$wrapper}" + '; & $w @args; $global:WhatIfPreference = $false; [bool](Get-Module FixtureAlpha)') -ArgumentList @($payload, '$global:WhatIfPreference = $true', @())
+            $result.Error.Count | Should -Be 0
+            @($result.Output)[-1] | Should -BeFalse
+        }
+
+        It 'refuses when the session already has a module of the same name' {
+            $payload = InModuleScope RemoteTarget { Get-ScriptOnTargetModulePayload -Path $args } -ArgumentList $script:FixtureAlphaManifest
+            $wrapper = InModuleScope RemoteTarget { Get-ScriptOnTargetModuleWrapper }
+            $stub = "Import-Module -Name '$($script:FixtureAlphaManifest.Replace("'", "''"))' -ErrorAction Stop"
+            $result = Invoke-ModuleWrapperInCleanRunspace -Stub $stub -Script $wrapper.ToString() -ArgumentList @($payload, 'Get-FixtureAlphaValue', @())
+            $result.Error.Count | Should -Be 1
+            "$($result.Error[0])" | Should -Match 'already has a module with that name'
+        }
+
+        It 'leaves the caller block no variable beyond a plain runspace except reserved isot names' {
+            $payload = InModuleScope RemoteTarget { Get-ScriptOnTargetModulePayload -Path $args } -ArgumentList $script:FixtureAlphaManifest
+            $payload[0].RequiredModules = @('Microsoft.PowerShell.Utility')
+            $wrapper = InModuleScope RemoteTarget { Get-ScriptOnTargetModuleWrapper }
+            $caller = '(Get-Variable).Name'
+            $plain = Invoke-ModuleWrapperInCleanRunspace -Script $caller
+            $result = Invoke-ModuleWrapperInCleanRunspace -Script $wrapper.ToString() -ArgumentList @($payload, $caller, @())
+            $result.Error.Count | Should -Be 0
+            $extra = @($result.Output | Where-Object { $plain.Output -notcontains $_ -and $_ -notmatch '^(args|input|MyInvocation|PSBoundParameters|PSCmdlet|PSScriptRoot|PSCommandPath|_|this|foreach)$' })
+            @($extra | Where-Object { $_ -notlike 'isot*' }) | Should -BeNullOrEmpty
+            @($extra | Sort-Object) | Should -Be @('isotCallerArguments', 'isotCallerBlock', 'isotLoaded')
+        }
+
+        It 'does not expose the wrapper variables to the caller block' {
+            $payload = InModuleScope RemoteTarget { Get-ScriptOnTargetModulePayload -Path $args } -ArgumentList $script:FixtureAlphaManifest
+            $wrapper = InModuleScope RemoteTarget { Get-ScriptOnTargetModuleWrapper }
+            $caller = 'param() [pscustomobject]@{ module = $module; entry = $entry; loaded = $loaded; payload = $ModulePayload; script = $CallerScript; args = $CallerArgs }'
+            $result = Invoke-ModuleWrapperInCleanRunspace -Script $wrapper.ToString() -ArgumentList @($payload, $caller, @())
+            $row = $result.Output[0]
+            $row.module | Should -BeNullOrEmpty
+            $row.entry | Should -BeNullOrEmpty
+            $row.loaded | Should -BeNullOrEmpty
+            $row.payload | Should -BeNullOrEmpty
+            $row.script | Should -BeNullOrEmpty
+            $row.args | Should -BeNullOrEmpty
+            $result.Error.Count | Should -Be 0
         }
     }
 
