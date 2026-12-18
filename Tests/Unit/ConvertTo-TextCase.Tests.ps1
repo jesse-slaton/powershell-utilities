@@ -73,6 +73,10 @@ Describe 'ConvertTo-TextCase' {
     }
 
     It 'uses the casing rules of -Culture' {
+        if (-not (Test-CultureData -Name 'tr-TR')) {
+            Set-ItResult -Skipped -Because 'this host has no tr-TR culture data (globalization-invariant mode)'
+            return
+        }
         ConvertTo-TextCase -InputObject 'i' -Case Upper -Culture 'tr-TR' | Should -BeExactly ([string][char]0x0130)
         ConvertTo-TextCase -InputObject 'i' -Case Upper -Culture 'en-US' | Should -BeExactly 'I'
     }

@@ -170,6 +170,10 @@ Describe 'Get-DeviceLocationReport' {
     }
 
     It 'writes periods, not commas, in the URL and the line under a comma-decimal culture' {
+        if (-not (Test-CultureData -Name 'de-DE')) {
+            Set-ItResult -Skipped -Because 'this host has no de-DE culture data (globalization-invariant mode)'
+            return
+        }
         $Thread = [System.Threading.Thread]::CurrentThread
         $Saved = $Thread.CurrentCulture
         try {

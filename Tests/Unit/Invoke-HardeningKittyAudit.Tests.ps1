@@ -671,6 +671,10 @@ Describe 'Invoke-HardeningKittyAuditRun' {
     }
 
     It 'writes invariant timestamps that the reader accepts under fi-FI' {
+        if (-not (Test-CultureData -Name 'fi-FI')) {
+            Set-ItResult -Skipped -Because 'this host has no fi-FI culture data (globalization-invariant mode)'
+            return
+        }
         Mock Invoke-HardeningKitty {
             Set-Content -LiteralPath $ReportFile -Value $script:ReportCsv -ErrorAction Stop
         }

@@ -800,7 +800,7 @@ Describe 'PowerShell standards: output, aliases, errors and headers' {
 
     It 'flags <Fixture> with <Rule>' -ForEach @(
         @{ Fixture = 'Keyword.Exit.Bad.ps1'; Rule = 'KeywordCase' }
-        @{ Fixture = 'Get-Foo-sensor.ps1'; Rule = 'FileName' }
+        @{ Fixture = 'Get-foo-Sensor.ps1'; Rule = 'FileName' }
         @{ Fixture = 'BlockParamScope.Bad.ps1'; Rule = 'LocalCasing' }
         @{ Fixture = 'ScriptScopeFull.Bad.ps1'; Rule = 'LocalCasing' }
         @{ Fixture = 'LocalFull.Bad.ps1'; Rule = 'LocalCasing' }
