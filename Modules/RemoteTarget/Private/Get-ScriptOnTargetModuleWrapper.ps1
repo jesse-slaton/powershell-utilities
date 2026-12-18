@@ -79,6 +79,14 @@ function Get-ScriptOnTargetModuleWrapper {
             if (@(Get-Module -Name $isotEntry.Name).Count -gt 0) {
                 throw "-Module refuses to build '$($isotEntry.Name)': this session already has a module with that name. Remove it first, or open a fresh session."
             }
+            # An export would hide a function or alias the session already has, and removing the
+            # module afterward would not bring it back.
+            foreach ($isotExport in @($isotEntry.FunctionsToExport) + @($isotEntry.AliasesToExport)) {
+                # A name that is not defined is the expected case, so the lookup's not-found error is ignored.
+                if (@(Get-Command -Name $isotExport -CommandType Function, Alias -ErrorAction Ignore).Count -gt 0) {
+                    throw "-Module refuses to build '$($isotEntry.Name)': this session already has a command named '$isotExport', which the module would replace. Open a fresh session."
+                }
+            }
             $isotRemedy = 'Pass -ConfigurationName PowerShell.7, or use SSH, for this module.'
             if (@($isotEntry.CompatiblePSEditions) -contains 'Desktop' -and @($isotEntry.CompatiblePSEditions) -notcontains 'Core') {
                 $isotRemedy = 'Connect over WinRM to the default Microsoft.PowerShell endpoint (Windows PowerShell 5.1) for this module; SSH cannot reach it.'
@@ -125,6 +133,10 @@ function Get-ScriptOnTargetModuleWrapper {
                         Export-ModuleMember -Function $FunctionsToExport
                     }
                 } -ArgumentList $isotBuildArguments
+                if ($null -eq $isotBuilt) {
+                    # A parse error in a source file is written as an error and New-Module returns nothing.
+                    throw "-Module could not build '$($isotEntry.Name)'. Check its source files for parse errors."
+                }
                 Import-Module -ModuleInfo $isotBuilt -ErrorAction Stop
                 $isotLoaded.Add($isotBuilt)
             }
@@ -132,13 +144,14 @@ function Get-ScriptOnTargetModuleWrapper {
             $isotCallerArguments = $__iso_CallerArgs
             # The caller block would otherwise resolve the wrapper's variables through dynamic
             # scoping; clear all but the three still needed, which keep their isot names.
-            Remove-Variable -Name __iso_ModulePayload, __iso_CallerScript, __iso_CallerArgs, isotEntry, isotBuilt, isotBuildArguments, isotEarlier, isotRemedy, isotRequired -ErrorAction Ignore
+            Remove-Variable -Name __iso_ModulePayload, __iso_CallerScript, __iso_CallerArgs, isotEntry, isotBuilt, isotBuildArguments, isotEarlier, isotRemedy, isotRequired, isotExport -ErrorAction Ignore
             # relative-import-ok: the caller script block and its arguments, not a path
             & $isotCallerBlock @isotCallerArguments
         } finally {
             foreach ($isotBuilt in $isotLoaded) {
                 # A failure to remove a module the wrapper loaded must not hide the script block's result.
-                Remove-Module -ModuleInfo $isotBuilt -Force -ErrorAction SilentlyContinue
+                # A WhatIf or Confirm preference set by the caller block is about its own work, not this cleanup.
+                Remove-Module -ModuleInfo $isotBuilt -Force -WhatIf:$false -Confirm:$false -ErrorAction SilentlyContinue
             }
         }
     }

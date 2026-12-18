@@ -286,12 +286,15 @@ function Invoke-ScriptOnTarget {
         # instead of letting it fail on the target.
         # Only a $using: of this script block itself; one inside a nested block, such as
         # ForEach-Object -Parallel on the target, is resolved there and still works.
-        $usingCount = @($ScriptBlock.Ast.FindAll({
+        # The script block of a function (${function:Name}) has a FunctionDefinitionAst; its body is the block.
+        $outerAst = $ScriptBlock.Ast
+        if ($outerAst -is [System.Management.Automation.Language.FunctionDefinitionAst]) { $outerAst = $outerAst.Body }
+        $usingCount = @($outerAst.FindAll({
                     param($node)
                     if ($node -isnot [System.Management.Automation.Language.UsingExpressionAst]) { return $false }
                     $parent = $node.Parent
                     while ($parent -isnot [System.Management.Automation.Language.ScriptBlockAst]) { $parent = $parent.Parent }
-                    $parent -eq $ScriptBlock.Ast
+                    $parent -eq $outerAst
                 }, $true)).Count
         if ($usingCount -gt 0) {
             throw "-Module sends the script block to the target as text, so a `$using: variable cannot reach it. Pass the value with -ArgumentList instead."

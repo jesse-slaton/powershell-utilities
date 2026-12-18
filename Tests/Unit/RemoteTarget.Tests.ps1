@@ -435,6 +435,12 @@ Describe 'Invoke-ScriptOnTarget' {
             Invoke-ScriptOnTarget -ScriptBlock { 1, 2 | ForEach-Object -Parallel { $_ * $using:Factor } } -ComputerName 'PC01' -Module $script:SupportPathManifest | Should -Be 'remote result'
         }
 
+        It 'refuses a $using: in the body of a function script block' {
+            function Get-UsingProbe { 'before'; $using:LocalValue }
+            { Invoke-ScriptOnTarget -ScriptBlock ${function:Get-UsingProbe} -ComputerName 'PC01' -Module $script:SupportPathManifest } | Should -Throw '*cannot reach it*'
+            Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+        }
+
         It 'refuses a script block that uses $using: before opening any session' {
             { Invoke-ScriptOnTarget -ScriptBlock { $using:LocalValue } -ComputerName 'PC01' -Module $script:SupportPathManifest } | Should -Throw '*cannot reach it*'
             Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
@@ -619,6 +625,31 @@ Describe 'Invoke-ScriptOnTarget' {
             $result = Invoke-ModuleWrapperInCleanRunspace -Script $wrapper.ToString() -ArgumentList @($payload, 'Get-FixtureAlphaAlias', @())
             @($result.Output) | Should -Be @('alpha-secret')
             $result.Error.Count | Should -Be 0
+        }
+
+        It 'refuses when the session already has a command an export would replace' {
+            $payload = InModuleScope RemoteTarget { Get-ScriptOnTargetModulePayload -Path $args } -ArgumentList $script:FixtureAlphaManifest
+            $wrapper = InModuleScope RemoteTarget { Get-ScriptOnTargetModuleWrapper }
+            $result = Invoke-ModuleWrapperInCleanRunspace -Stub 'function global:Get-FixtureAlphaValue { ''original'' }' -Script $wrapper.ToString() -ArgumentList @($payload, '1', @())
+            $result.Error.Count | Should -Be 1
+            "$($result.Error[0])" | Should -Match "already has a command named 'Get-FixtureAlphaValue'"
+        }
+
+        It 'refuses a module whose source does not parse, and removes the modules built before it' {
+            $payload = InModuleScope RemoteTarget { Get-ScriptOnTargetModulePayload -Path $args } -ArgumentList $script:FixtureAlphaManifest, $script:FixtureBetaManifest
+            $payload[1].PublicFiles = @('function Get-FixtureBetaValue { if ( }')
+            $wrapper = InModuleScope RemoteTarget { Get-ScriptOnTargetModuleWrapper }
+            $result = Invoke-ModuleWrapperInCleanRunspace -Script $wrapper.ToString() -ArgumentList @($payload, '''caller ran''', @())
+            @($result.Output) | Should -Not -Contain 'caller ran'
+            @($result.Error | Where-Object { "$_" -match "could not build 'FixtureBeta'" }).Count | Should -Be 1
+        }
+
+        It 'removes the modules even when the caller block turns on WhatIf' {
+            $payload = InModuleScope RemoteTarget { Get-ScriptOnTargetModulePayload -Path $args } -ArgumentList $script:FixtureAlphaManifest
+            $wrapper = InModuleScope RemoteTarget { Get-ScriptOnTargetModuleWrapper }
+            $result = Invoke-ModuleWrapperInCleanRunspace -Script ('$w = ' + "{$wrapper}" + '; & $w @args; $global:WhatIfPreference = $false; [bool](Get-Module FixtureAlpha)') -ArgumentList @($payload, '$global:WhatIfPreference = $true', @())
+            $result.Error.Count | Should -Be 0
+            @($result.Output)[-1] | Should -BeFalse
         }
 
         It 'refuses when the session already has a module of the same name' {
