@@ -762,10 +762,11 @@ Describe 'Invoke-BaselineAuditCommand output folder' {
 
 Describe 'Invoke-HardeningKittyAudit.ps1 -Confirm forwarding' {
     BeforeAll {
-        # Run the script's top-level statements after its module import inside a function that
-        # has the script's parameters, so $PSBoundParameters behaves as it does for the script.
+        # Run the local branch's statements after its module import inside a function that has
+        # the script's parameters, so $PSBoundParameters behaves as it does for the script.
         $scriptAst = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
-        $topLevel = @($scriptAst.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
+        $branch = @($scriptAst.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.IfStatementAst] })[-1]
+        $topLevel = @($branch.Clauses[0].Item2.Statements)
         $importIndex = [array]::FindLastIndex($topLevel, [Predicate[object]] { param($Statement) $Statement.Extent.Text -like 'Import-Module*' })
         $body = ($topLevel[($importIndex + 1)..($topLevel.Count - 1)] | ForEach-Object { $_.Extent.Text }) -join [Environment]::NewLine
         $script:ForwardingBlock = [scriptblock]::Create("[CmdletBinding(SupportsShouldProcess)] param([string]`$Benchmark, [string]`$Scope, [string]`$OutputPath, [string]`$HardeningKittyModulePath)`n$body")
@@ -801,6 +802,145 @@ Describe 'Invoke-HardeningKittyAudit.ps1 -Confirm forwarding' {
         & $script:ForwardingBlock -Benchmark 'CIS' -Scope 'Machine'
 
         $script:ForwardedConfirm | Should -Be 'absent'
+    }
+}
+
+Describe 'Invoke-HardeningKittyAudit.ps1 on remote targets' {
+    BeforeAll {
+        Import-Module -Name (Join-Path -Path $script:RepoRoot -ChildPath 'Modules/RemoteTarget/RemoteTarget.psd1') -Force
+        $script:RemoteModuleBase = Join-Path -Path $TestDrive -ChildPath 'remote/HardeningKitty'
+        $null = New-Item -Path (Join-Path -Path $script:RemoteModuleBase -ChildPath 'lists') -ItemType Directory -Force
+        [System.IO.File]::WriteAllText((Join-Path -Path $script:RemoteModuleBase -ChildPath 'lists/finding_list_cis_microsoft_windows_11_enterprise_24h2_machine.csv'), $script:ListCsv, [System.Text.UTF8Encoding]::new($false))
+    }
+
+    AfterAll {
+        Remove-Module -Name RemoteTarget -Force -ErrorAction SilentlyContinue # nothing to remove when the import failed
+    }
+
+    BeforeEach {
+        # Unqualified on purpose: in a mock called from the script under test, $script: is that
+        # script's scope, not this file's.
+        $targetSession = New-MockObject -Type System.Management.Automation.Runspaces.PSSession
+        $sentModules = [System.Collections.Generic.List[string]]::new()
+        $targetFolder = Join-Path -Path $TestDrive -ChildPath "target-$([guid]::NewGuid().ToString('N'))"
+        $null = New-Item -Path $targetFolder -ItemType Directory -Force
+        $moduleBase = $script:RemoteModuleBase
+        $reportCsv = $script:ReportCsv
+        Mock New-PSSession -ModuleName RemoteTarget { $targetSession }
+        Mock Get-PSSession -ModuleName RemoteTarget { $targetSession }
+        Mock Remove-PSSession -ModuleName RemoteTarget {}
+        Mock Test-SshRemotingSupport -ModuleName RemoteTarget { $true }
+        # Runs the sent text here, as the target would, and adds PSComputerName as Invoke-Command
+        # does. The modules are already imported in this session, so only their names are kept.
+        Mock Invoke-Command -ModuleName RemoteTarget {
+            foreach ($entry in $ArgumentList[0]) { $sentModules.Add($entry.Name) }
+            try {
+                & ([scriptblock]::Create($ArgumentList[1])) -Arguments $ArgumentList[2][0] | Add-Member -NotePropertyName PSComputerName -NotePropertyValue 'PC01' -PassThru
+            } catch {
+                # Invoke-Command reports a throw on the target as a RemoteException.
+                throw [System.Management.Automation.RemoteException]::new($_.Exception.Message)
+            }
+        }
+        # Stand-ins for the target. Mocks are aliases, which win over the functions the sent text defines.
+        Mock Test-BaselineAuditWindowsHost { $true }
+        Mock Test-BaselineAuditElevated { $true }
+        Mock Get-BaselineAuditTarget { New-TestTarget }
+        Mock Resolve-SupportPath { $targetFolder }
+        Mock Import-HardeningKittyModule { [pscustomobject]@{ ModuleBase = $moduleBase; Version = '0.9.4' } }
+        Mock Invoke-HardeningKitty { Set-Content -LiteralPath $ReportFile -Value $reportCsv -ErrorAction Stop }
+    }
+
+    It 'audits the target with the modules it sends and returns the rows with PSComputerName under <Preference>' -ForEach @(
+        @{ Preference = 'Stop' }
+        @{ Preference = 'Continue' }
+    ) {
+        Mock Resolve-HardeningKittyModule { [pscustomobject]@{ ManifestPath = 'C:\fake\HardeningKitty.psd1'; Version = '0.9.4' } }
+        $ErrorActionPreference = $Preference
+
+        $rows = @(& $script:ScriptPath -Benchmark CIS -ComputerName 'PC01')
+
+        $sentModules | Should -BeExactly @('BaselineAudit', 'SupportPath')
+        $rows.Count | Should -Be 6
+        @($rows | Where-Object { $_.PSComputerName -ne 'PC01' }).Count | Should -Be 0
+        $rows[1].Id | Should -Be '1.2.1'
+        $rows[1].Result | Should -Be 'Failed'
+        $json = @(Get-ChildItem -LiteralPath $targetFolder -Filter 'baseline-audit-*-CIS-*.json')
+        $json.Count | Should -Be 1
+        (Read-BaselineAuditResult -Path $json[0].FullName).Results.Count | Should -Be 6
+        Test-Path -LiteralPath ([System.IO.Path]::ChangeExtension($json[0].FullName, '.html')) | Should -BeTrue
+    }
+
+    It 'still audits this computer in this process with no target parameter' {
+        Mock Resolve-HardeningKittyModule { [pscustomobject]@{ ManifestPath = 'C:\fake\HardeningKitty.psd1'; Version = '0.9.4' } }
+        $output = Join-Path -Path $targetFolder -ChildPath 'local.json'
+
+        $rows = @(& $script:ScriptPath -Benchmark CIS -OutputPath $output)
+
+        $rows.Count | Should -Be 6
+        $rows[0].PSObject.Properties.Name | Should -Not -Contain 'PSComputerName'
+        Test-Path -LiteralPath $output | Should -BeTrue
+        Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+        Should -Invoke Invoke-Command -ModuleName RemoteTarget -Times 0 -Exactly
+    }
+
+    It 'reports a target without HardeningKitty with the install steps under <Preference>' -ForEach @(
+        @{ Preference = 'Stop' }
+        @{ Preference = 'Continue' }
+    ) {
+        Mock Get-Module -ParameterFilter { $Name -eq 'HardeningKitty' } { }
+        $ErrorActionPreference = $Preference
+
+        if ($Preference -eq 'Stop') {
+            { & $script:ScriptPath -Benchmark CIS -ComputerName 'PC01' } | Should -Throw '*HardeningKitty 0.9.4 is not installed*Download*'
+        } else {
+            $failures = $null
+            $rows = @(& $script:ScriptPath -Benchmark CIS -ComputerName 'PC01' -ErrorVariable failures 2>$null)
+            $rows.Count | Should -Be 0
+            "$failures" | Should -BeLike '*HardeningKitty 0.9.4 is not installed*Download*'
+        }
+        Should -Invoke Invoke-HardeningKitty -Times 0 -Exactly
+    }
+
+    It 'refuses -Scope User with <Case> before any session opens under <Preference>' -ForEach @(
+        @{ Case = '-ComputerName'; Target = @{ ComputerName = 'PC01' }; Preference = 'Stop' }
+        @{ Case = '-ComputerName'; Target = @{ ComputerName = 'PC01' }; Preference = 'Continue' }
+        @{ Case = '-HostName'; Target = @{ HostName = 'admin@srv01' }; Preference = 'Continue' }
+        @{ Case = '-Session'; Target = @{ Session = 'caller session' }; Preference = 'Continue' }
+    ) {
+        if ($Target.ContainsKey('Session')) { $Target.Session = New-MockObject -Type System.Management.Automation.Runspaces.PSSession }
+        $ErrorActionPreference = $Preference
+
+        { & $script:ScriptPath -Benchmark CIS -Scope User @Target } | Should -Throw '*-Scope User is refused*connecting account*'
+        Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+        Should -Invoke Invoke-Command -ModuleName RemoteTarget -Times 0 -Exactly
+    }
+
+    It 'refuses -<Name> <Value> that is not a local full path on the target under <Preference>' -ForEach @(
+        @{ Name = 'OutputPath'; Value = 'cis.json'; Preference = 'Stop' }
+        @{ Name = 'OutputPath'; Value = '.\Audit\cis.json'; Preference = 'Continue' }
+        @{ Name = 'OutputPath'; Value = '\\server\share\cis.json'; Preference = 'Continue' }
+        @{ Name = 'HardeningKittyModulePath'; Value = 'Modules\HardeningKitty'; Preference = 'Stop' }
+        @{ Name = 'HardeningKittyModulePath'; Value = '\\server\share\HardeningKitty'; Preference = 'Continue' }
+    ) {
+        $given = @{ $Name = $Value }
+        $ErrorActionPreference = $Preference
+
+        { & $script:ScriptPath -Benchmark CIS -ComputerName 'PC01' @given } | Should -Throw "*-$Name must be a local full path on the target*'$Value'*"
+        Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+    }
+
+    It 'sends full and blank paths to the target as given' {
+        Mock Invoke-Command -ModuleName RemoteTarget { $sentModules.Add(($ArgumentList[2][0] | ConvertTo-Json -Compress)) }
+
+        $null = & $script:ScriptPath -Benchmark CIS -ComputerName 'PC01' -OutputPath 'D:\Audit\cis.json' -HardeningKittyModulePath 'C:/Tools/HardeningKitty'
+        $null = & $script:ScriptPath -Benchmark CIS -ComputerName 'PC01' -OutputPath '' -HardeningKittyModulePath ' '
+
+        $first = $sentModules[0] | ConvertFrom-Json
+        $first.OutputPath | Should -BeExactly 'D:\Audit\cis.json'
+        $first.HardeningKittyModulePath | Should -BeExactly 'C:/Tools/HardeningKitty'
+        $second = $sentModules[1] | ConvertFrom-Json
+        $second.OutputPath | Should -BeExactly ''
+        $second.HardeningKittyModulePath | Should -BeExactly ' '
     }
 }
 

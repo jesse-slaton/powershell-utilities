@@ -12,6 +12,7 @@ BeforeDiscovery {
         @{ Script = 'Scripts/Network/EnableNTPClient.ps1'; Entry = 'Enable-NtpClient' }
         @{ Script = 'Scripts/Network/EnableTimeZoneUpdate.ps1'; Entry = 'Enable-TimeZoneUpdate' }
         @{ Script = 'Scripts/Network/Find-WMIPigs.ps1'; Entry = 'Invoke-WmiActivityCapture'; Modules = @('Modules/SupportPath/SupportPath.psd1'); SentArgs = @{ ErrorAction = { "$ErrorActionPreference" } } }
+        @{ Script = 'Scripts/System/Invoke-HardeningKittyAudit.ps1'; Entry = 'Invoke-BaselineAuditCommand'; OwnArgs = @{ Benchmark = 'CIS' }; Modules = @('Modules/BaselineAudit/BaselineAudit.psd1', 'Modules/SupportPath/SupportPath.psd1'); SentArgs = @{ ErrorAction = { "$ErrorActionPreference" } }; ConfirmImpact = 'Low' }
         @{ Script = 'Scripts/System/PSWindowsUpdateModule-Package.ps1'; Entry = 'Install-PSWindowsUpdateModule' }
         @{ Script = 'Scripts/System/RemoveWSUSSettings.ps1'; Entry = 'Remove-WSUSSettings' }
         @{ Script = 'Scripts/System/ResetDisplay.ps1'; Entry = 'Reset-Display' }
@@ -26,6 +27,9 @@ BeforeDiscovery {
         # Confirm, each with a script block that gives the value expected from the caller's scope
         # (CI runs Pester with $ErrorActionPreference = 'Stop', a local run with Continue).
         if (-not $row.ContainsKey('SentArgs')) { $row.SentArgs = @{} }
+        # The ConfirmImpact column is optional: the script's ConfirmImpact, Medium unless it says
+        # otherwise. A local run asks when $ConfirmPreference is at or below it.
+        if (-not $row.ContainsKey('ConfirmImpact')) { $row.ConfirmImpact = 'Medium' }
     }
 }
 
@@ -116,11 +120,15 @@ Describe '<Script> on targets' -ForEach $scripts {
         foreach ($name in $OwnArgs.Keys) { $sent[0].Arguments[$name] | Should -BeExactly $OwnArgs[$name] }
     }
 
-    It 'follows a $ConfirmPreference of Medium and a $WhatIfPreference, as a local run does' {
-        & { Set-Variable -Name ConfirmPreference -Value 'Medium'; $null = & $path -ComputerName 'PC01' @OwnArgs }
+    It 'follows a $ConfirmPreference of <ConfirmImpact> and a $WhatIfPreference, as a local run does' {
+        & { Set-Variable -Name ConfirmPreference -Value $ConfirmImpact; $null = & $path -ComputerName 'PC01' @OwnArgs }
         $sent[0].Arguments.Confirm | Should -BeTrue
         & { Set-Variable -Name WhatIfPreference -Value $true; $null = & $path -ComputerName 'PC01' @OwnArgs }
         $sent[1].Arguments.WhatIf | Should -BeTrue
+        # One level above the script's ConfirmImpact, a local run does not ask.
+        $above = @{ Low = 'Medium'; Medium = 'High'; High = 'None' }[$ConfirmImpact]
+        & { Set-Variable -Name ConfirmPreference -Value $above; $null = & $path -ComputerName 'PC01' @OwnArgs }
+        $sent[2].Arguments.Confirm | Should -BeFalse
     }
 
     It 'sends every function it defines, unchanged, and then calls <Entry>' {
@@ -144,6 +152,7 @@ param($Probe, [switch]$Remote, $OwnArgsFile)
 if ($Remote) { $PSSenderInfo = 'a remote session' }
 function Get-StandInTrue { $true }
 function Get-StandInPath { 'D:\Support' }
+function Resolve-SupportPath { [System.IO.Path]::GetTempPath() }
 Set-Alias -Name Test-ElevatedSession -Value Get-StandInTrue
 Set-Alias -Name Get-MachineVariable -Value Get-StandInPath
 Set-Alias -Name ConvertTo-FullPath -Value Get-StandInPath

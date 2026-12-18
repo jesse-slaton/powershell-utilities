@@ -2,7 +2,7 @@
 
 <!-- Generated from the comment-based help in Scripts/System/Invoke-HardeningKittyAudit.ps1. Edit the help there, not this page. -->
 
-Audits this Windows computer against a CIS or Microsoft security baseline with HardeningKitty and writes the shared result JSON plus an HTML report.
+Audits this Windows computer, or remote computers, against a CIS or Microsoft security baseline with HardeningKitty and writes the shared result JSON plus an HTML report.
 
 Script: [`Scripts/System/Invoke-HardeningKittyAudit.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/System/Invoke-HardeningKittyAudit.ps1)
 
@@ -16,10 +16,16 @@ The result follows the shared baseline audit contract also written by the PowerS
 
 Machine settings need an elevated PowerShell 7 session. User lists audit the signed-in user's settings, so run that scope as the user, not elevated.
 
+With no target parameter it runs on this computer. With -ComputerName, -HostName or -Session it runs the same functions on each target through Invoke-ScriptOnTarget (Modules/RemoteTarget), which sends the BaselineAudit and SupportPath modules into the session, so nothing from this repository has to be installed there. Each target audits itself and writes its JSON and HTML files on the target, under -OutputPath or the target's SUPPORT\_PATH or temp folder; the files are not copied back. The rows are also written to the pipeline, and each remote row carries PSComputerName set to the target. A target that cannot be reached, or whose audit stops with an error (HardeningKitty missing, no matching list), writes an error and the others still run; -ErrorAction Stop makes it stop the run. -WhatIf and -Confirm apply to each target, and the preview or question names the target. -Scope User is refused with a remote target before any session opens: the remote session runs as the connecting account, so it would audit that account instead of a user, and that account's elevated token is refused by the User scope.
+
 ## Syntax
 
 ```powershell
-Invoke-HardeningKittyAudit.ps1 [-Benchmark] <string> [[-Scope] <string>] [[-OutputPath] <string>] [[-HardeningKittyModulePath] <string>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Invoke-HardeningKittyAudit.ps1 -Benchmark <string> [-Scope <string>] [-OutputPath <string>] [-HardeningKittyModulePath <string>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Invoke-HardeningKittyAudit.ps1 -Benchmark <string> [-Scope <string>] [-OutputPath <string>] [-HardeningKittyModulePath <string>] -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Invoke-HardeningKittyAudit.ps1 -Benchmark <string> [-Scope <string>] [-OutputPath <string>] [-HardeningKittyModulePath <string>] [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Invoke-HardeningKittyAudit.ps1 -Benchmark <string> [-Scope <string>] [-OutputPath <string>] [-HardeningKittyModulePath <string>] -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Invoke-HardeningKittyAudit.ps1 -Benchmark <string> [-Scope <string>] [-OutputPath <string>] [-HardeningKittyModulePath <string>] -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ## Parameters
@@ -30,41 +36,173 @@ The benchmark family to audit: CIS or Microsoft.
 
 - Type: `string`
 - Mandatory: Yes
-- Position: 0
+- Position: Named
 - Default value: None
 - Pipeline input: No
 - Accepted values: `CIS`, `Microsoft`
 
 ### -Scope
 
-Machine for the machine-wide list (elevated), or User for the current user's list (not elevated). Defaults to Machine.
+Machine for the machine-wide list (elevated), or User for the current user's list (not elevated). Defaults to Machine. User is refused with a remote target: run it locally as the user instead.
 
 - Type: `string`
 - Mandatory: No
-- Position: 1
+- Position: Named
 - Default value: `'Machine'`
 - Pipeline input: No
 - Accepted values: `Machine`, `User`
 
 ### -OutputPath
 
-Path of the JSON result. It must end in .json. The HTML report is written beside it with the same base name and the .html extension. When blank, a generated baseline-audit-&lt;computer&gt;-&lt;benchmark&gt;-&lt;timestamp&gt;.json is written to the machine SUPPORT\_PATH folder, else the user's temp folder (the machine TEMP when running as SYSTEM). The parent folder must already exist.
+Path of the JSON result. It must end in .json. The HTML report is written beside it with the same base name and the .html extension. When blank, a generated baseline-audit-&lt;computer&gt;-&lt;benchmark&gt;-&lt;timestamp&gt;.json is written to the machine SUPPORT\_PATH folder, else the user's temp folder (the machine TEMP when running as SYSTEM). The parent folder must already exist. With a remote target it must be a local full path on the target, such as D:\\Audit\\cis.json; a UNC path cannot be reached from a remote session. Omit it (or pass an empty string) to use the target's SUPPORT\_PATH or temp folder.
 
 - Type: `string`
 - Mandatory: No
-- Position: 2
+- Position: Named
 - Default value: None
 - Pipeline input: No
 
 ### -HardeningKittyModulePath
 
-Optional path to the installed HardeningKitty 0.9.4 manifest or module folder. Use it when the module is not on PSModulePath. The version is checked either way; another version is refused.
+Optional path to the installed HardeningKitty 0.9.4 manifest or module folder. Use it when the module is not on PSModulePath. The version is checked either way; another version is refused. With a remote target it must be a local full path on the target, such as C:\\Tools\\HardeningKitty\\0.9.4.
 
 - Type: `string`
 - Mandatory: No
-- Position: 3
+- Position: Named
 - Default value: None
 - Pipeline input: No
+
+### -ComputerName
+
+The computers to audit over WinRM, or over SSH with -SSHTransport.
+
+- Type: `string[]`
+- Mandatory: Yes
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: ComputerName, SSHComputerName
+
+### -Credential
+
+The account for the WinRM connection. Defaults to the current user.
+
+- Type: `pscredential`
+- Mandatory: No
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: ComputerName
+
+### -Port
+
+The port for the WinRM or SSH connection. Defaults to the transport's default port.
+
+- Type: `int`
+- Mandatory: No
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: ComputerName, SSHComputerName, HostName
+
+### -UseSSL
+
+Connects over WinRM with HTTPS.
+
+- Type: `switch`
+- Mandatory: No
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: ComputerName
+
+### -ConfigurationName
+
+The WinRM session configuration (endpoint) on the target. Defaults to PowerShell.7, the endpoint that Enable-PSRemoting creates when it runs in PowerShell 7, because this script needs PowerShell 7 and the WinRM default is Windows PowerShell 5.1.
+
+- Type: `string`
+- Mandatory: No
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: ComputerName
+
+### -HostName
+
+The computers to audit over SSH. Each may be written user@host.
+
+- Type: `string[]`
+- Mandatory: Yes
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: HostName
+
+### -SSHTransport
+
+With -ComputerName, connects over SSH instead of WinRM.
+
+- Type: `switch`
+- Mandatory: Yes
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: SSHComputerName
+
+### -UserName
+
+The account for the SSH connection. Defaults to the current user.
+
+- Type: `string`
+- Mandatory: No
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: SSHComputerName, HostName
+
+### -KeyFilePath
+
+The private key file for the SSH connection.
+
+- Type: `string`
+- Mandatory: No
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: SSHComputerName, HostName
+
+### -Subsystem
+
+The SSH subsystem that hosts PowerShell on the target. Defaults to powershell.
+
+- Type: `string`
+- Mandatory: No
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: SSHComputerName, HostName
+
+### -Session
+
+Sessions you opened with New-PSSession. They are used as they are and left open.
+
+- Type: `System.Management.Automation.Runspaces.PSSession[]`
+- Mandatory: Yes
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: Session
+
+### -ThrottleLimit
+
+The most targets to connect to and run on at once. Defaults to 32.
+
+- Type: `int`
+- Mandatory: No
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: ComputerName, SSHComputerName, HostName, Session
 
 ## Examples
 
@@ -93,6 +231,14 @@ Get-BaselineAuditSummary -Path C:\Audit\cis.json
 
 Summarises a saved result later without running the audit again.
 
+### Example 4
+
+```powershell
+.\Invoke-HardeningKittyAudit.ps1 -Benchmark CIS -ComputerName PC01, PC02 -Credential (Get-Credential) -OutputPath D:\Audit\cis.json
+```
+
+Audits PC01 and PC02 over WinRM, on their PowerShell.7 endpoint, with the HardeningKitty 0.9.4 installed on each. Each target writes D:\\Audit\\cis.json and D:\\Audit\\cis.html on itself, and every row comes back on the pipeline with PSComputerName set to the target.
+
 ## Notes
 
 Requires Windows and PowerShell 7.0 or later. HardeningKitty 0.9.4 must be installed under a PSModulePath folder such as %ProgramFiles%\\WindowsPowerShell\\Modules\\HardeningKitty\\0.9.4 with its lists folder; the audit stops with install steps when it is missing. Download the pinned release from <https://github.com/scipag/HardeningKitty/archive/refs/tags/v.0.9.4.zip>.
@@ -102,3 +248,5 @@ NotRead rule: a setting is NotRead when HardeningKitty did not read a value. Whe
 On a non-English system locale some upstream checks parse English tool output (auditpol in particular), so those rows can show Failed with an empty current value rather than NotRead; they are never Passed.
 
 The audit is read-only: no setting is changed. Read the saved result later with the BaselineAudit module on PowerShell 7 (Read-BaselineAuditResult, Get-BaselineAuditSummary, Export-BaselineAuditHtml).
+
+Remote targets need the repository's Modules folder next to Scripts on this computer, and PowerShell 7 on each target. Over WinRM, run Enable-PSRemoting in PowerShell 7 on the target, which registers the PowerShell.7 endpoint; SSH needs the powershell SSH subsystem configured on the target. The connecting account must be an administrator on the target, because the Machine scope needs an elevated session there. HardeningKitty 0.9.4 with its lists folder must already be installed on each target, in a PSModulePath folder or at -HardeningKittyModulePath; this script does not install it, and a target without it reports the install steps as its error.
