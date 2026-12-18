@@ -303,9 +303,26 @@ Describe 'Enable-WmiActivityTrace and Disable-WmiActivityTrace' {
         @{ Failing = 'process creation auditing'; Call = 'auditpol.exe /set /subcategory:process creation /success:disable' }
     ) {
         $global:WmiTraceExit[$Call] = 'throw'
-        { Disable-WmiActivityTrace -LogName $script:Log } | Should -Throw '*threw*'
+        { Disable-WmiActivityTrace -LogName $script:Log -ErrorAction Stop } | Should -Throw '*threw*'
         $global:WmiTraceCalls | Should -Contain 'auditpol.exe /set /subcategory:process creation /success:disable'
         $global:WmiTraceCalls | Should -Contain 'auditpol.exe /set /subcategory:process termination /success:disable'
+    }
+
+    It 'Disable-WmiActivityTrace reports a nonzero exit and a thrown <Subcategory> command together, under -ErrorAction <Preference>' -ForEach @(
+        @{ Preference = 'Stop'; Subcategory = 'process creation' }
+        @{ Preference = 'Continue'; Subcategory = 'process creation' }
+        @{ Preference = 'Stop'; Subcategory = 'process termination' }
+        @{ Preference = 'Continue'; Subcategory = 'process termination' }
+    ) {
+        $global:WmiTraceExit["wevtutil set-log $script:Log /enabled:false"] = 5
+        $global:WmiTraceExit["auditpol.exe /set /subcategory:$Subcategory /success:disable"] = 'throw'
+        $caught = $null
+        # The failures are read from -ErrorVariable, so they are kept off the console.
+        try { Disable-WmiActivityTrace -LogName $script:Log -ErrorAction $Preference -ErrorVariable failures 2>$null } catch { $caught = $_ }
+        if ($Preference -eq 'Stop') { "$caught" | Should -BeLike '*auditpol.exe failed*threw*' } else { $caught | Should -BeNullOrEmpty }
+        @($failures | Where-Object { "$_" -like '*wevtutil set-log failed (5)*' }).Count | Should -Be 1
+        @($failures | Where-Object { "$_" -like '*auditpol.exe failed*threw*' }).Count | Should -BeGreaterThan 0
+        @($global:WmiTraceCalls).Count | Should -Be 3
     }
 
     It 'Disable-WmiActivityTrace reports both auditing failures under -ErrorAction Stop, the last one stopping it' {
@@ -474,6 +491,24 @@ Describe 'Invoke-WmiActivityTrace' {
         @($failures | Where-Object { "$_" -like '*cleanup failed*' }).Count | Should -Be 1
     }
 
+    It 'keeps the error that ended the run when the cleanup throws, under -ErrorAction <Preference>' -ForEach @(
+        @{ Preference = 'Stop' }
+        @{ Preference = 'Continue' }
+    ) {
+        Mock Start-Sleep { throw 'interrupted' }
+        Mock Disable-WmiActivityTrace { throw 'cleanup threw' }
+        $caught = $null
+        # The cleanup failure is read from -ErrorVariable, so it is kept off the console.
+        try { Invoke-WmiActivityTrace -ErrorAction $Preference -ErrorVariable failures 2>$null } catch { $caught = $_ }
+        "$caught" | Should -BeLike '*interrupted*'
+        @($failures | Where-Object { "$_" -like '*cleanup threw*' }).Count | Should -BeGreaterThan 0
+    }
+
+    It 'stops on a cleanup exception after a full capture under -ErrorAction Stop' {
+        Mock Disable-WmiActivityTrace { throw 'cleanup threw' }
+        { Invoke-WmiActivityTrace -ErrorAction Stop } | Should -Throw '*cleanup threw*'
+    }
+
     It 'keeps the local behavior in a job or remote session that sets $PSSenderInfo' {
         $PSSenderInfo = 'a job'
         Mock Test-JoinObjectAvailable { $false }
@@ -611,25 +646,22 @@ Describe 'Invoke-WmiActivityTrace on a remote target' {
 }
 
 Describe 'Test-JoinObjectAvailable' {
-    It 'is true when Join-Object can be found and false when it cannot' {
-        Test-JoinObjectAvailable | Should -BeTrue
-        Remove-CommandStub -Name Join-Object
-        try {
-            Test-JoinObjectAvailable | Should -BeFalse
-        } finally {
-            Register-CommandStub -Name Join-Object -Parameter Left, Right, LeftJoinProperty, RightJoinProperty, LeftProperties, RightProperties, Prefix, Type
-        }
-    }
-
-    It 'is false for another module''s Join-Object without -LeftJoinProperty' {
-        Remove-CommandStub -Name Join-Object
-        try {
-            Register-CommandStub -Name Join-Object -Parameter Left, Right, On, Equals
-            Test-JoinObjectAvailable | Should -BeFalse
-        } finally {
-            Remove-CommandStub -Name Join-Object
-            Register-CommandStub -Name Join-Object -Parameter Left, Right, LeftJoinProperty, RightJoinProperty, LeftProperties, RightProperties, Prefix, Type
-        }
+    # Get-Command is mocked, so the result does not depend on whether a real Join-Object is installed.
+    It 'is <Expected> when Get-Command finds <Case>' -ForEach @(
+        @{ Case = 'the gallery Join-Object'; Parameters = @('Left', 'Right', 'LeftJoinProperty'); Expected = $true }
+        @{ Case = 'no Join-Object'; Parameters = $null; Expected = $false }
+        @{ Case = 'another module''s Join-Object without -LeftJoinProperty'; Parameters = @('Left', 'Right', 'On', 'Equals'); Expected = $false }
+    ) {
+        $found = $Parameters
+        Mock Get-Command {
+            if ($null -ne $found) {
+                $table = @{}
+                foreach ($name in $found) { $table[$name] = $null }
+                [pscustomobject]@{ Name = 'Join-Object'; Parameters = $table }
+            }
+        } -ParameterFilter { $Name -eq 'Join-Object' }
+        Test-JoinObjectAvailable | Should -Be $Expected
+        Should -Invoke Get-Command -Times 1 -Exactly -ParameterFilter { $Name -eq 'Join-Object' }
     }
 }
 

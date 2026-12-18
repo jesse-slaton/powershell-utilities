@@ -466,33 +466,39 @@ function Disable-WmiActivityTrace {
         [string[]]$Undo = @('TraceLog', 'Auditing')
     )
 
-    # Every cleanup command runs before any failure is reported, and auditing is turned off in a
-    # finally, so neither a failed command nor a thrown one skips the rest. The failures are then
-    # written in order: under -ErrorAction Stop all but the last are written without stopping, and
-    # the last one stops the run, so no failure hides an earlier one.
+    # Every cleanup command runs before any failure is reported: a nonzero exit code and an
+    # exception (a tool that cannot run) are both collected, so neither skips the rest or loses
+    # an earlier failure. The failures are then written in order: under -ErrorAction Stop all but
+    # the last are written without stopping, and the last one stops the run.
     $failures = [System.Collections.Generic.List[string]]::new()
-    try {
-        if ($Undo -contains 'TraceLog') {
+    if ($Undo -contains 'TraceLog') {
+        try {
             $result = wevtutil set-log "$LogName" /enabled:false 2>&1
             Write-Verbose "wevtutil: $($result -join ' ')"
             if ($LASTEXITCODE -ne 0) { $failures.Add("wevtutil set-log failed ($LASTEXITCODE): $($result -join ' ')") }
+        } catch {
+            $failures.Add("wevtutil set-log failed: $($_.Exception.Message)")
         }
-    } finally {
-        if ($Undo -contains 'Auditing') {
-            try {
-                $result = auditpol.exe /set /subcategory:"process creation" /success:disable 2>&1
-                Write-Verbose "auditpol.exe: $($result -join ' ')"
-                if ($LASTEXITCODE -ne 0) { $failures.Add("auditpol.exe failed ($LASTEXITCODE): $($result -join ' ')") }
-            } finally {
-                $result = auditpol.exe /set /subcategory:"process termination" /success:disable 2>&1
-                Write-Verbose "auditpol.exe: $($result -join ' ')"
-                if ($LASTEXITCODE -ne 0) { $failures.Add("auditpol.exe failed ($LASTEXITCODE): $($result -join ' ')") }
-            }
+    }
+    if ($Undo -contains 'Auditing') {
+        try {
+            $result = auditpol.exe /set /subcategory:"process creation" /success:disable 2>&1
+            Write-Verbose "auditpol.exe: $($result -join ' ')"
+            if ($LASTEXITCODE -ne 0) { $failures.Add("auditpol.exe failed ($LASTEXITCODE): $($result -join ' ')") }
+        } catch {
+            $failures.Add("auditpol.exe failed: $($_.Exception.Message)")
         }
-        $earlierAction = if ($ErrorActionPreference -eq 'Stop') { 'Continue' } else { $ErrorActionPreference }
-        for ($index = 0; $index -lt $failures.Count; $index++) {
-            if ($index -lt $failures.Count - 1) { Write-Error $failures[$index] -ErrorAction $earlierAction } else { Write-Error $failures[$index] }
+        try {
+            $result = auditpol.exe /set /subcategory:"process termination" /success:disable 2>&1
+            Write-Verbose "auditpol.exe: $($result -join ' ')"
+            if ($LASTEXITCODE -ne 0) { $failures.Add("auditpol.exe failed ($LASTEXITCODE): $($result -join ' ')") }
+        } catch {
+            $failures.Add("auditpol.exe failed: $($_.Exception.Message)")
         }
+    }
+    $earlierAction = if ($ErrorActionPreference -eq 'Stop') { 'Continue' } else { $ErrorActionPreference }
+    for ($index = 0; $index -lt $failures.Count; $index++) {
+        if ($index -lt $failures.Count - 1) { Write-Error $failures[$index] -ErrorAction $earlierAction } else { Write-Error $failures[$index] }
     }
 
     (Get-Process -Id $PID).PriorityClass = 'Normal'
@@ -579,8 +585,9 @@ function Invoke-WmiActivityTrace {
     # Disable-WmiActivityTrace runs in a finally so the log and auditing are turned off even
     # when the run fails or is stopped during the wait, and it undoes only the changes
     # Enable-WmiActivityTrace reached.
-    # When the run is failing or stopped, a cleanup failure is written without stopping, so it
-    # does not replace the error that ended the run.
+    # When the run is failing or stopped, a cleanup failure, written or thrown, is written without
+    # stopping, so it does not replace the error that ended the run. After a full capture a
+    # cleanup failure follows -ErrorAction as usual.
     $changed = @{}
     $completed = $false
     try {
@@ -588,9 +595,15 @@ function Invoke-WmiActivityTrace {
         Start-Sleep -Seconds 180
         $completed = $true
     } finally {
-        if ($changed.Count -gt 0) {
-            $cleanupAction = if ($completed -or $ErrorActionPreference -ne 'Stop') { $ErrorActionPreference } else { 'Continue' }
-            Disable-WmiActivityTrace -LogName $wmiTracingLog -Undo @($changed.Keys) -ErrorAction $cleanupAction
+        if ($changed.Count -gt 0 -and $completed) {
+            Disable-WmiActivityTrace -LogName $wmiTracingLog -Undo @($changed.Keys)
+        } elseif ($changed.Count -gt 0) {
+            $cleanupAction = if ($ErrorActionPreference -eq 'Stop') { 'Continue' } else { $ErrorActionPreference }
+            try {
+                Disable-WmiActivityTrace -LogName $wmiTracingLog -Undo @($changed.Keys) -ErrorAction $cleanupAction
+            } catch {
+                Write-Error -ErrorRecord $_ -ErrorAction $cleanupAction
+            }
         }
     }
 
