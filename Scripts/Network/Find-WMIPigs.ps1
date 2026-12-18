@@ -33,13 +33,18 @@
     off the pipeline and written through Write-Verbose instead.
 
     Supports -WhatIf and -Confirm: the whole capture is one confirmed operation. Under -WhatIf,
-    or when the prompt is declined, nothing is changed, read or written.
+    or when the prompt is declined, nothing is changed, read or written. Once the trace starts,
+    the trace log and process creation auditing are turned off again even when the capture fails
+    or is stopped. A capture window with no WMI activity is not an error: it writes one warning,
+    writes empty CSV and JSON files, and returns no rows.
 
     With no target parameter it runs on this computer. With -ComputerName, -HostName or
     -Session it runs the same functions on each target through Invoke-ScriptOnTarget
     (Modules/RemoteTarget), which sends the SupportPath module into the session so
     Resolve-SupportPath exists there. Each target blocks for -DurationSeconds while it
-    captures, and -ThrottleLimit caps how many targets run at once. A target that cannot be
+    captures, and -ThrottleLimit caps how many targets run at once; targets beyond the limit run
+    in later waves, each capturing its own window, so the run takes about
+    ceil(targets / ThrottleLimit) x DurationSeconds. A target that cannot be
     reached writes an error and the others still run. An error that would stop a local run is
     written as an error for that target; -ErrorAction Stop makes it stop the run. -WhatIf and
     -Confirm apply to each target: the preview or question names the target. The report rows
@@ -52,8 +57,9 @@
 .PARAMETER OutputPath
     Folder that receives the CSV and JSON files. When blank, the machine SUPPORT_PATH variable
     is used, else the user's temp folder (the machine TEMP when running as SYSTEM). Created
-    when it does not exist. With a remote target it must be a full path on the target, such as
-    D:\Reports.
+    when it does not exist. With a remote target it must be a local full path on the target,
+    such as D:\Reports; a UNC path cannot be reached from a remote session. Omit it (or pass an
+    empty string) to use the target's SUPPORT_PATH or temp folder.
 
 .PARAMETER ComputerName
     The computers to change over WinRM, or over SSH with -SSHTransport.
@@ -139,9 +145,11 @@
 
 [CmdletBinding(DefaultParameterSetName = 'Local', SupportsShouldProcess = $true)]
 param (
+    [Parameter(Position = 0)]
     [ValidateRange(1, 3600)]
     [int]$DurationSeconds = 5,
 
+    [Parameter(Position = 1)]
     [string]$OutputPath,
 
     [Parameter(Mandatory, ParameterSetName = 'ComputerName')]
@@ -224,7 +232,11 @@ function Start-WmiTrace {
     #Enable WMI Tracing Log
     $traceResult = wevtutil set-log "$LogName" /enabled:false 2>&1
     Write-Verbose "wevtutil: $($traceResult -join ' ')"
-    Write-Output y | wevtutil set-log "$LogName" /enabled:true /quiet:true #Note that this will clear the WMI Tracing Log
+    if ($LASTEXITCODE -ne 0) { Write-Error "wevtutil set-log failed ($LASTEXITCODE): $($traceResult -join ' ')" }
+
+    $traceResult = Write-Output y | wevtutil set-log "$LogName" /enabled:true /quiet:true 2>&1 #Note that this will clear the WMI Tracing Log
+    Write-Verbose "wevtutil: $($traceResult -join ' ')"
+    if ($LASTEXITCODE -ne 0) { Write-Error "wevtutil set-log failed ($LASTEXITCODE): $($traceResult -join ' ')" }
 
     #enable audit process tracking in the security event log
     $auditKey = 'hklm:\software\microsoft\windows\currentversion\policies\system\audit'
@@ -232,6 +244,7 @@ function Start-WmiTrace {
     Write-Verbose "New-ItemProperty: $registryResult"
     $auditResult = auditpol.exe /set /subcategory:"process creation" /success:enable 2>&1
     Write-Verbose "auditpol.exe: $($auditResult -join ' ')"
+    if ($LASTEXITCODE -ne 0) { Write-Error "auditpol.exe failed ($LASTEXITCODE): $($auditResult -join ' ')" }
 }
 
 function Stop-WmiTrace {
@@ -256,8 +269,11 @@ function Stop-WmiTrace {
 
     $traceResult = wevtutil set-log "$LogName" /enabled:false 2>&1
     Write-Verbose "wevtutil: $($traceResult -join ' ')"
+    if ($LASTEXITCODE -ne 0) { Write-Error "wevtutil set-log failed ($LASTEXITCODE): $($traceResult -join ' ')" }
+
     $auditResult = auditpol.exe /set /subcategory:"process creation" /success:disable 2>&1
     Write-Verbose "auditpol.exe: $($auditResult -join ' ')"
+    if ($LASTEXITCODE -ne 0) { Write-Error "auditpol.exe failed ($LASTEXITCODE): $($auditResult -join ' ')" }
 }
 
 function ConvertFrom-WmiActivityEvent {
@@ -267,34 +283,34 @@ function ConvertFrom-WmiActivityEvent {
 
     .PARAMETER Entry
         An event object with a ToXml() method, as Get-WinEvent returns.
+
+    .PARAMETER ProcessNameCache
+        A hashtable that caches process names by process ID for one capture run, so repeated
+        events share one lookup and a process that has already exited is remembered as empty
+        instead of throwing again. Invoke-WmiActivityCapture creates one per run and passes it.
     #>
     [CmdletBinding()]
     param (
         [Parameter(Mandatory)]
-        [object]$Entry
+        [object]$Entry,
+
+        [Parameter(Mandatory)]
+        [hashtable]$ProcessNameCache
     )
 
     $xmlEntry = ([xml]$Entry.ToXml()).Event
     [string]$clientProcessId = $xmlEntry.UserData.Operation_New.ClientProcessId
 
-    # Cache process names by process ID so repeated events share one lookup, and a process
-    # that has already exited is remembered as empty instead of throwing again.
-    if (Test-Path -LiteralPath 'variable:script:WmiProcessNameCache') {
-        $processCache = $script:WmiProcessNameCache
-    } else {
-        $processCache = @{}
-        $script:WmiProcessNameCache = $processCache
-    }
     [string]$processName = ''
-    if ($processCache.ContainsKey($clientProcessId)) {
-        $processName = $processCache[$clientProcessId]
+    if ($ProcessNameCache.ContainsKey($clientProcessId)) {
+        $processName = $ProcessNameCache[$clientProcessId]
     } else {
         try {
             $processName = (Get-Process -Id $clientProcessId -ErrorAction Stop).Path | Split-Path -Leaf -Resolve
         } catch {
             $processName = ''
         }
-        $processCache[$clientProcessId] = $processName
+        $ProcessNameCache[$clientProcessId] = $processName
     }
 
     [DateTime]$operationStartTime = $xmlEntry.System.TimeCreated.SystemTime
@@ -477,9 +493,12 @@ function Invoke-WmiActivityCapture {
     $startTime = Get-Date
     $logStartTime = Get-Date -Date $startTime -Format 'yyyy-MM-dd_HH-mm'
     $wmiTracingLog = 'Microsoft-Windows-WMI-Activity/Trace'
+    # One cache per run: in a caller's -Session the wrapper runs at global scope, and a cache
+    # there would outlive this run and name a later PID from an earlier owner.
+    $processNameCache = @{}
 
     # With several remote targets, the preview and the question have to say which one they mean.
-    $changeTarget = 'this computer'
+    $changeTarget = $env:COMPUTERNAME
     if (Test-Path -LiteralPath 'Variable:PSSenderInfo') { $changeTarget += " on $([Environment]::MachineName)" }
 
     $approved = $false
@@ -499,18 +518,43 @@ function Invoke-WmiActivityCapture {
         $null = New-Item -ItemType Directory -Path $outputFolder -Force -WhatIf:$false -Confirm:$false -ErrorAction Stop
     }
 
-    # -Confirm was answered above, so the nested calls pass -Confirm:$false. Otherwise each would
-    # prompt again, and declining Stop-WmiTrace would leave the trace log and auditing on.
-    Start-WmiTrace -LogName $wmiTracingLog -Confirm:$false
+    # -Confirm was answered above, so the nested calls pass -Confirm:$false. Once the trace is
+    # started, Stop-WmiTrace runs in a finally so the log and auditing are turned off even when
+    # the capture fails or is stopped.
+    try {
+        Start-WmiTrace -LogName $wmiTracingLog -Confirm:$false
+        Start-Sleep -Seconds $DurationSeconds
+    } finally {
+        Stop-WmiTrace -LogName $wmiTracingLog -Confirm:$false
+    }
 
-    Start-Sleep -Seconds $DurationSeconds
+    # An empty capture is not an error: Get-WinEvent reports "no events" with
+    # NoMatchingEventsFound, which becomes zero events (and a warning) instead of terminating
+    # under -ErrorAction Stop. Any other Get-WinEvent error still surfaces.
+    $wmiEventLog = @()
+    try {
+        $wmiEventLog = @(Get-WinEvent -FilterHashtable @{Logname = $wmiTracingLog; StartTime = $startTime.AddHours(-2); ID = 11 } -Oldest -ErrorAction Stop)
+    } catch {
+        if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') {
+            $wmiEventLog = @()
+            Write-Warning 'No WMI activity was captured during the capture window, so the report is empty.'
+        } else {
+            throw
+        }
+    }
 
-    Stop-WmiTrace -LogName $wmiTracingLog -Confirm:$false
+    $securityEventLog = @()
+    try {
+        $securityEventLog = @(Get-WinEvent -FilterHashtable @{Logname = 'Security'; StartTime = $startTime.AddHours(-2); ID = 4688 } -Oldest -ErrorAction Stop)
+    } catch {
+        if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') {
+            $securityEventLog = @()
+        } else {
+            throw
+        }
+    }
 
-    $wmiEventLog = Get-WinEvent -FilterHashtable @{Logname = $wmiTracingLog; StartTime = $startTime.AddHours(-2); ID = 11 } -Oldest
-    $securityEventLog = Get-WinEvent -FilterHashtable @{Logname = 'Security'; StartTime = $startTime.AddHours(-2); ID = 4688 } -Oldest
-
-    $wmiObjects = @($wmiEventLog | ForEach-Object { ConvertFrom-WmiActivityEvent -Entry $_ })
+    $wmiObjects = @($wmiEventLog | ForEach-Object { ConvertFrom-WmiActivityEvent -Entry $_ -ProcessNameCache $processNameCache })
     $securityObjects = @($securityEventLog | ForEach-Object { ConvertFrom-ProcessAuditEvent -AuditEvent $_ })
 
     $reportRows = @(ConvertTo-WmiUsageRow -WmiRecords $wmiObjects -SecurityRecords $securityObjects)
@@ -528,9 +572,10 @@ if ($PSCmdlet.ParameterSetName -eq 'Local') {
     Invoke-WmiActivityCapture @PSBoundParameters
 } else {
     # On a target, the current location is the connecting user's own folder, so the output folder
-    # must be a full path there. Blank is fine: the target's Resolve-SupportPath fills it in.
-    if ($PSBoundParameters.ContainsKey('OutputPath') -and $PSBoundParameters['OutputPath'] -notmatch '^[A-Za-z]:[\\/]') {
-        throw "With a remote target, -OutputPath must be a full path on the target, such as D:\Reports, not '$($PSBoundParameters['OutputPath'])'."
+    # must be a local full path there. A blank -OutputPath means "not given": the target's
+    # Resolve-SupportPath fills it in.
+    if ($PSBoundParameters.ContainsKey('OutputPath') -and -not [string]::IsNullOrWhiteSpace($PSBoundParameters['OutputPath']) -and $PSBoundParameters['OutputPath'] -notmatch '^[A-Za-z]:[\\/]') {
+        throw "With a remote target, -OutputPath must be a local full path on the target, such as D:\Reports (a UNC path cannot be reached from a remote session), not '$($PSBoundParameters['OutputPath'])'."
     }
     if ($PSBoundParameters.ContainsKey('ComputerName') -and -not $SSHTransport -and -not $PSBoundParameters.ContainsKey('ConfigurationName')) {
         # This script requires PowerShell 7, and the default WinRM endpoint is Windows PowerShell 5.1.

@@ -49,9 +49,35 @@ Describe 'Find-WMIPigs.ps1' {
         "$($script:Top[-1].Clauses[0].Item1)" | Should -BeExactly '$PSCmdlet.ParameterSetName -eq ''Local'''
         "$($script:Top[-1].Clauses[0].Item2.Statements[-1])" | Should -BeExactly 'Invoke-WmiActivityCapture @PSBoundParameters'
     }
+
+    It 'imports SupportPath in the local run before the capture' {
+        "$($script:Top[-1].Clauses[0].Item2.Statements[0])" | Should -Match 'Import-Module.*SupportPath'
+    }
+
+    It 'keeps -DurationSeconds at position 0 and -OutputPath at position 1 in every parameter set' {
+        $command = Get-Command -Name $script:ScriptPath
+        foreach ($set in $command.ParameterSets) {
+            ($set.Parameters | Where-Object { $_.Name -eq 'DurationSeconds' }).Position | Should -Be 0
+            ($set.Parameters | Where-Object { $_.Name -eq 'OutputPath' }).Position | Should -Be 1
+        }
+    }
+
+    It 'keeps the computer name as the local -WhatIf/-Confirm target text' {
+        $body = "$($script:Capture.Body)"
+        $body | Should -Match '\$changeTarget = \$env:COMPUTERNAME'
+        $body | Should -Not -Match 'this computer'
+    }
 }
 
 Describe 'Find-WMIPigs.ps1 remote targets' {
+    BeforeAll {
+        Register-CommandStub -Name Get-WinEvent -Parameter FilterHashtable -Switch Oldest
+    }
+
+    AfterAll {
+        Remove-CommandStub -Name Get-WinEvent
+    }
+
     It 'sends -Module SupportPath to the target' {
         Mock Import-Module { }
         $sent = [System.Collections.Generic.List[hashtable]]::new()
@@ -87,10 +113,42 @@ Describe 'Find-WMIPigs.ps1 remote targets' {
         @{ Value = 'D:Reports' }
         @{ Value = '.\Reports' }
         @{ Value = '\\server\share' }
-        @{ Value = '' }
     ) {
         Mock Import-Module { throw 'reached the remote run' }
-        { & $script:ScriptPath -ComputerName 'PC01' -OutputPath $Value } | Should -Throw '*-OutputPath must be a full path on the target*'
+        { & $script:ScriptPath -ComputerName 'PC01' -OutputPath $Value } | Should -Throw '*-OutputPath must be a local full path on the target*'
+    }
+
+    It 'treats -OutputPath "" as not given on a remote target' {
+        Mock Import-Module { }
+        $sent = [System.Collections.Generic.List[hashtable]]::new()
+        function Invoke-ScriptOnTarget {
+            param($ScriptBlock, $ArgumentList, $Module, $BoundParameters)
+            $null = $ScriptBlock, $Module, $BoundParameters
+            $sent.Add($ArgumentList)
+        }
+        & $script:ScriptPath -ComputerName 'PC01' -OutputPath ''
+        $sent[0]['OutputPath'] | Should -BeExactly ''
+    }
+
+    It 'returns the report rows from a remote target too' {
+        Mock Import-Module { }
+        Mock Read-EnvironmentVariable -ModuleName SupportPath (New-SupportPathEnvironmentMock -Temp $TestDrive)
+        Mock Test-SystemIdentity -ModuleName SupportPath { $false }
+        Mock Start-WmiTrace { }
+        Mock Stop-WmiTrace { }
+        Mock Start-Sleep { }
+        Mock Get-WinEvent { @() }
+        Mock Export-WmiUsageReport { }
+        Mock ConvertTo-WmiUsageRow { [pscustomobject]@{ 'Process Name' = 'remote.exe' } }
+        function Invoke-ScriptOnTarget {
+            param($ScriptBlock, $ArgumentList, $Module, $BoundParameters)
+            $null = $Module, $BoundParameters
+            $PSSenderInfo = 'a remote session'
+            & $ScriptBlock $ArgumentList
+        }
+        $output = @(& $script:ScriptPath -ComputerName 'PC01')
+        $output.Count | Should -Be 1
+        $output[0].'Process Name' | Should -BeExactly 'remote.exe'
     }
 
     It 'opens no capture on a remote target under -WhatIf' {
@@ -200,6 +258,67 @@ Describe 'Find-WMIPigs.ps1 capture timing' {
         Should -Invoke Get-WinEvent -Times 2 -Exactly
         Should -Invoke Export-WmiUsageReport -Times 1 -Exactly
     }
+
+    It 'binds -DurationSeconds and -OutputPath by position' {
+        $given = Join-Path -Path $TestDrive -ChildPath 'pos'
+        & $script:ScriptPath 3 $given
+        Should -Invoke Start-Sleep -Times 1 -Exactly -ParameterFilter { $Seconds -eq 3 }
+        Should -Invoke Export-WmiUsageReport -Times 1 -Exactly -ParameterFilter { $OutputPath -eq $given }
+    }
+
+    It 'runs Stop-WmiTrace once when the capture sleep throws' {
+        Mock Start-Sleep { throw 'interrupted' }
+        { & $script:ScriptPath } | Should -Throw '*interrupted*'
+        Should -Invoke Stop-WmiTrace -Times 1 -Exactly
+    }
+
+    It 'runs Stop-WmiTrace once when Start-WmiTrace throws' {
+        Mock Start-WmiTrace { throw 'trace failed' }
+        { & $script:ScriptPath } | Should -Throw '*trace failed*'
+        Should -Invoke Stop-WmiTrace -Times 1 -Exactly
+    }
+
+    It 'treats an empty capture as zero events, writes the files, and warns' {
+        Mock Get-WinEvent {
+            throw [System.Management.Automation.ErrorRecord]::new(
+                [Exception]::new('No events were found that match the specified selection criteria.'),
+                'NoMatchingEventsFound,Microsoft.PowerShell.Commands.GetWinEventCommand',
+                [System.Management.Automation.ErrorCategory]::ObjectNotFound,
+                $null)
+        }
+        $warnings = [System.Collections.Generic.List[string]]::new()
+        Mock Write-Warning { $warnings.Add($Message) }
+        $output = @(& $script:ScriptPath)
+        $output | Should -BeNullOrEmpty
+        Should -Invoke Export-WmiUsageReport -Times 1 -Exactly
+        ($warnings -join ' ') | Should -Match 'No WMI activity'
+    }
+
+    It 'surfaces a real Get-WinEvent error' {
+        Mock Get-WinEvent { throw 'log read failed' }
+        { & $script:ScriptPath } | Should -Throw '*log read failed*'
+    }
+
+    It 'does not reuse a process name across two runs in the same session' {
+        Mock Get-WinEvent {
+            if ($FilterHashtable['ID'] -eq 11) {
+                New-WmiEventStub -ClientProcessId 4242 -Operation 'Start IWbemServices::ExecQuery - root\cimv2 : SELECT 1'
+            } else {
+                @()
+            }
+        }
+        $first = Join-Path -Path $TestDrive -ChildPath 'first-owner.exe'
+        Set-Content -LiteralPath $first -Value 'x'
+        Mock Get-Process { [pscustomobject]@{ Path = $first } }
+        $run1 = @(Invoke-WmiActivityCapture)
+        $run1[0].'Process Name' | Should -BeExactly 'first-owner.exe'
+
+        $second = Join-Path -Path $TestDrive -ChildPath 'second-owner.exe'
+        Set-Content -LiteralPath $second -Value 'x'
+        Mock Get-Process { [pscustomobject]@{ Path = $second } }
+        $run2 = @(Invoke-WmiActivityCapture)
+        $run2[0].'Process Name' | Should -BeExactly 'second-owner.exe'
+    }
 }
 
 Describe 'ConvertFrom-WmiActivityEvent' {
@@ -208,12 +327,12 @@ Describe 'ConvertFrom-WmiActivityEvent' {
     }
 
     BeforeEach {
-        $script:WmiProcessNameCache = @{}
+        $script:Cache = @{}
     }
 
     It 'reads the client process, operation, namespace and query of an ExecQuery event' {
         Mock Get-Process { throw 'gone' }
-        $result = ConvertFrom-WmiActivityEvent -Entry (New-WmiEventStub -ClientProcessId 1234 -Operation $script:Query)
+        $result = ConvertFrom-WmiActivityEvent -Entry (New-WmiEventStub -ClientProcessId 1234 -Operation $script:Query) -ProcessNameCache $script:Cache
         $result.ProcessID | Should -BeExactly '1234'
         $result.Operation | Should -BeExactly $script:Query
         $result.Namespace | Should -BeExactly 'root\cimv2'
@@ -222,7 +341,7 @@ Describe 'ConvertFrom-WmiActivityEvent' {
 
     It 'leaves namespace and query empty for an operation that is not ExecQuery' {
         Mock Get-Process { throw 'gone' }
-        $result = ConvertFrom-WmiActivityEvent -Entry (New-WmiEventStub -ClientProcessId 7 -Operation 'Start IWbemServices::OpenNamespace - root\cimv2')
+        $result = ConvertFrom-WmiActivityEvent -Entry (New-WmiEventStub -ClientProcessId 7 -Operation 'Start IWbemServices::OpenNamespace - root\cimv2') -ProcessNameCache $script:Cache
         $result.Operation | Should -Be 'Start IWbemServices::OpenNamespace - root\cimv2'
         $result.Namespace | Should -BeNullOrEmpty
         $result.Query | Should -BeNullOrEmpty
@@ -232,7 +351,7 @@ Describe 'ConvertFrom-WmiActivityEvent' {
     It 'adds kernel and user time to the start time as ticks and reports the elapsed milliseconds' {
         Mock Get-Process { throw 'gone' }
         # 25,000 ticks = 2.5 ms
-        $result = ConvertFrom-WmiActivityEvent -Entry (New-WmiEventStub -ClientProcessId 7 -Operation $script:Query -KernelTime 10000 -UserTime 15000)
+        $result = ConvertFrom-WmiActivityEvent -Entry (New-WmiEventStub -ClientProcessId 7 -Operation $script:Query -KernelTime 10000 -UserTime 15000) -ProcessNameCache $script:Cache
         $result.OperationElapsedTime | Should -Be 2.5
         ($result.OperationStopTime - $result.OperationStartTime).Ticks | Should -Be 25000
         $result.OperationStartTime | Should -Be ([datetime]'2026-12-11T10:00:00.0000000Z')
@@ -243,7 +362,7 @@ Describe 'ConvertFrom-WmiActivityEvent' {
     It 'treats missing kernel and user time as zero' {
         Mock Get-Process { throw 'gone' }
         $xml = '<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><System><TimeCreated SystemTime="2026-12-11T10:00:00.0000000Z"/><Execution ProcessID="4" ThreadID="8"/></System><UserData><Operation_New xmlns="http://manifests.microsoft.com/win/2006/windows/WMI"><ClientProcessId>7</ClientProcessId><Operation>x</Operation></Operation_New></UserData></Event>'
-        $result = ConvertFrom-WmiActivityEvent -Entry (New-EventStub -Xml $xml)
+        $result = ConvertFrom-WmiActivityEvent -Entry (New-EventStub -Xml $xml) -ProcessNameCache $script:Cache
         $result.OperationElapsedTime | Should -Be 0
         $result.ProcessID | Should -Be '7'
     }
@@ -252,14 +371,14 @@ Describe 'ConvertFrom-WmiActivityEvent' {
         $exe = Join-Path -Path $TestDrive -ChildPath 'wmiclient.exe'
         Set-Content -LiteralPath $exe -Value 'x'
         Mock Get-Process { [pscustomobject]@{ Path = $exe } } -ParameterFilter { $Id -eq '4321' }
-        $result = ConvertFrom-WmiActivityEvent -Entry (New-WmiEventStub -ClientProcessId 4321 -Operation $script:Query)
+        $result = ConvertFrom-WmiActivityEvent -Entry (New-WmiEventStub -ClientProcessId 4321 -Operation $script:Query) -ProcessNameCache $script:Cache
         $result.ProcessName | Should -BeExactly 'wmiclient.exe'
         Should -Invoke Get-Process -Times 1 -Exactly -ParameterFilter { $Id -eq '4321' }
     }
 
     It 'leaves the process name empty when the process has already exited' {
         Mock Get-Process { throw 'Cannot find a process with the process identifier 4321.' }
-        $result = ConvertFrom-WmiActivityEvent -Entry (New-WmiEventStub -ClientProcessId 4321 -Operation $script:Query)
+        $result = ConvertFrom-WmiActivityEvent -Entry (New-WmiEventStub -ClientProcessId 4321 -Operation $script:Query) -ProcessNameCache $script:Cache
         $result.ProcessName | Should -BeNullOrEmpty
     }
 
@@ -267,8 +386,8 @@ Describe 'ConvertFrom-WmiActivityEvent' {
         $exe = Join-Path -Path $TestDrive -ChildPath 'shared.exe'
         Set-Content -LiteralPath $exe -Value 'x'
         Mock Get-Process { [pscustomobject]@{ Path = $exe } } -ParameterFilter { $Id -eq '5678' }
-        $first = ConvertFrom-WmiActivityEvent -Entry (New-WmiEventStub -ClientProcessId 5678 -Operation $script:Query)
-        $second = ConvertFrom-WmiActivityEvent -Entry (New-WmiEventStub -ClientProcessId 5678 -Operation $script:Query)
+        $first = ConvertFrom-WmiActivityEvent -Entry (New-WmiEventStub -ClientProcessId 5678 -Operation $script:Query) -ProcessNameCache $script:Cache
+        $second = ConvertFrom-WmiActivityEvent -Entry (New-WmiEventStub -ClientProcessId 5678 -Operation $script:Query) -ProcessNameCache $script:Cache
         $first.ProcessName | Should -BeExactly 'shared.exe'
         $second.ProcessName | Should -BeExactly 'shared.exe'
         Should -Invoke Get-Process -Times 1 -Exactly -ParameterFilter { $Id -eq '5678' }
@@ -276,7 +395,7 @@ Describe 'ConvertFrom-WmiActivityEvent' {
 
     It 'outputs one record with the eight documented properties' {
         Mock Get-Process { throw 'gone' }
-        $result = @(ConvertFrom-WmiActivityEvent -Entry (New-WmiEventStub -ClientProcessId 1 -Operation $script:Query))
+        $result = @(ConvertFrom-WmiActivityEvent -Entry (New-WmiEventStub -ClientProcessId 1 -Operation $script:Query) -ProcessNameCache $script:Cache)
         $result.Count | Should -Be 1
         $result[0].PSObject.Properties.Name | Should -Be @('ProcessID', 'ProcessName', 'OperationStartTime', 'OperationStopTime', 'OperationElapsedTime', 'Operation', 'Namespace', 'Query')
     }
@@ -328,9 +447,8 @@ Describe 'ConvertFrom-ProcessAuditEvent' {
     }
 
     It 'matches the WMI record on ProcessID, so a decimal client process ID joins to a hex NewProcessId' {
-        $script:WmiProcessNameCache = @{}
         Mock Get-Process { throw 'gone' }
-        $wmi = ConvertFrom-WmiActivityEvent -Entry (New-WmiEventStub -ClientProcessId 1234 -Operation 'Start IWbemServices::ExecQuery - root\cimv2 : SELECT 1')
+        $wmi = ConvertFrom-WmiActivityEvent -Entry (New-WmiEventStub -ClientProcessId 1234 -Operation 'Start IWbemServices::ExecQuery - root\cimv2 : SELECT 1') -ProcessNameCache @{}
         $sec = ConvertFrom-ProcessAuditEvent -AuditEvent (New-AuditEventStub -Data @{ NewProcessId = '0x4d2'; NewProcessName = 'C:\Missing\a.exe'; CommandLine = 'a.exe' })
         $rows = @(ConvertTo-WmiUsageRow -WmiRecords @($wmi) -SecurityRecords @($sec))
         $rows.Count | Should -Be 1
@@ -500,12 +618,15 @@ Describe 'Export-WmiUsageReport with a real folder' {
 Describe 'Start-WmiTrace and Stop-WmiTrace' {
     BeforeAll {
         $script:Log = 'Microsoft-Windows-WMI-Activity/Trace'
-        # Functions shadow the native tools during command lookup, so neither ever runs.
+        # Functions shadow the native tools during command lookup, so neither ever runs. They set
+        # $LASTEXITCODE like the real tools do, so the success path never reads a stale value.
         function global:wevtutil {
             $global:WmiPigCalls.Add(('wevtutil ' + ($args -join ' ') + ' | input=' + (@($input) -join ',')))
+            $global:LASTEXITCODE = 0
         }
         function global:auditpol.exe {
             $global:WmiPigCalls.Add('auditpol.exe ' + ($args -join ' '))
+            $global:LASTEXITCODE = 0
         }
     }
 
@@ -576,8 +697,14 @@ Describe 'Start-WmiTrace and Stop-WmiTrace' {
 
     It 'keeps the registry and audit output off the pipeline, through Write-Verbose' {
         Mock New-ItemProperty { 'registry-result' }
+        function global:wevtutil {
+            $global:WmiPigCalls.Add(('wevtutil ' + ($args -join ' ') + ' | input=' + (@($input) -join ',')))
+            $global:LASTEXITCODE = 0
+            'trace-status'
+        }
         function global:auditpol.exe {
             $global:WmiPigCalls.Add('auditpol.exe ' + ($args -join ' '))
+            $global:LASTEXITCODE = 0
             'audit-status'
         }
         @(Start-WmiTrace -LogName $script:Log) | Should -BeNullOrEmpty
@@ -585,6 +712,18 @@ Describe 'Start-WmiTrace and Stop-WmiTrace' {
         $verboseStart = Start-WmiTrace -LogName $script:Log -Verbose 4>&1
         ($verboseStart -join ' ') | Should -Match 'registry-result'
         ($verboseStart -join ' ') | Should -Match 'audit-status'
+        ($verboseStart -join ' ') | Should -Match 'trace-status'
+    }
+
+    It 'writes a non-terminating error when a native tool exits nonzero' {
+        function global:auditpol.exe {
+            $global:WmiPigCalls.Add('auditpol.exe ' + ($args -join ' '))
+            $global:LASTEXITCODE = 5
+            'audit failed'
+        }
+        Mock Write-Error { }
+        Stop-WmiTrace -LogName $script:Log
+        Should -Invoke Write-Error -Times 1 -Exactly -ParameterFilter { $Message -like '*auditpol.exe*failed*5*' }
     }
 }
 

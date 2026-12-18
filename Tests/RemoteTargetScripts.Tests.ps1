@@ -57,7 +57,7 @@ Describe '<Script> on targets' -ForEach $scripts {
                 # block is the fixed wrapper. Unwrap so the checks below read the caller's script
                 # and arguments as the rows without a module do. The helper wraps the arguments in
                 # an extra single-element array, so read the element out.
-                $sent.Add(@{ Script = [scriptblock]::Create($ArgumentList[1]); Arguments = $ArgumentList[2][0]; Session = $Session })
+                $sent.Add(@{ Script = [scriptblock]::Create($ArgumentList[1]); Arguments = $ArgumentList[2][0]; Session = $Session; ModulePayload = $ArgumentList[0] })
             } else {
                 $sent.Add(@{ Script = $ScriptBlock; Arguments = $ArgumentList[0]; Session = $Session })
             }
@@ -83,6 +83,13 @@ Describe '<Script> on targets' -ForEach $scripts {
         [object]::ReferenceEquals($sent[0].Session[0], $callerSession) | Should -BeTrue
         $opened.Count | Should -Be 0
         Should -Invoke Remove-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+    }
+
+    It 'sends the modules its row declares' -Skip:(-not $Modules.Count) {
+        $null = & $path -ComputerName 'PC01' @OwnArgs
+        $sentNames = @($sent[0].ModulePayload | ForEach-Object { $_.Name })
+        $expectedNames = @($Modules | ForEach-Object { [System.IO.Path]::GetFileNameWithoutExtension($_) })
+        $sentNames | Should -BeExactly $expectedNames
     }
 
     It 'passes its error preference on, so an unreachable target stops the run only when asked' {

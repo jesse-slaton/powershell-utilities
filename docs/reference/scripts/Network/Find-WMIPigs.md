@@ -24,18 +24,18 @@ Changes system state when run. In order, the script:
 
 It then reads WMI-Activity event 11 and Security event 4688 from the last two hours, matches them on process ID (case-insensitively) and reports the time, process, WMI namespace and query, operation start, stop and elapsed time, command line and parent process. Every WMI operation is kept, with Security-log details where a match exists; a WMI operation that matches more than one Security event produces one row per match. The same rows are written to two files with the same base name: &lt;output folder&gt;\\WMIUsage-&lt;COMPUTERNAME&gt;\_&lt;yyyy-MM-dd\_HH-mm&gt;.csv and &lt;output folder&gt;\\WMIUsage-&lt;COMPUTERNAME&gt;\_&lt;yyyy-MM-dd\_HH-mm&gt;.json. The output folder is -OutputPath, else the machine SUPPORT\_PATH variable, else the user's temp folder (the machine TEMP when running as SYSTEM); it is created when it does not exist. The rows are also written to the pipeline, one object per row. The incidental output that used to leak (the New-ItemProperty result and the status lines printed by wevtutil and auditpol.exe) is kept off the pipeline and written through Write-Verbose instead.
 
-Supports -WhatIf and -Confirm: the whole capture is one confirmed operation. Under -WhatIf, or when the prompt is declined, nothing is changed, read or written.
+Supports -WhatIf and -Confirm: the whole capture is one confirmed operation. Under -WhatIf, or when the prompt is declined, nothing is changed, read or written. Once the trace starts, the trace log and process creation auditing are turned off again even when the capture fails or is stopped. A capture window with no WMI activity is not an error: it writes one warning, writes empty CSV and JSON files, and returns no rows.
 
-With no target parameter it runs on this computer. With -ComputerName, -HostName or -Session it runs the same functions on each target through Invoke-ScriptOnTarget (Modules/RemoteTarget), which sends the SupportPath module into the session so Resolve-SupportPath exists there. Each target blocks for -DurationSeconds while it captures, and -ThrottleLimit caps how many targets run at once. A target that cannot be reached writes an error and the others still run. An error that would stop a local run is written as an error for that target; -ErrorAction Stop makes it stop the run. -WhatIf and -Confirm apply to each target: the preview or question names the target. The report rows are also written to the pipeline from a remote target, and each remote row carries PSComputerName set to the target.
+With no target parameter it runs on this computer. With -ComputerName, -HostName or -Session it runs the same functions on each target through Invoke-ScriptOnTarget (Modules/RemoteTarget), which sends the SupportPath module into the session so Resolve-SupportPath exists there. Each target blocks for -DurationSeconds while it captures, and -ThrottleLimit caps how many targets run at once; targets beyond the limit run in later waves, each capturing its own window, so the run takes about ceil(targets / ThrottleLimit) x DurationSeconds. A target that cannot be reached writes an error and the others still run. An error that would stop a local run is written as an error for that target; -ErrorAction Stop makes it stop the run. -WhatIf and -Confirm apply to each target: the preview or question names the target. The report rows are also written to the pipeline from a remote target, and each remote row carries PSComputerName set to the target.
 
 ## Syntax
 
 ```powershell
-Find-WMIPigs.ps1 [-DurationSeconds <int>] [-OutputPath <string>] [-WhatIf] [-Confirm] [<CommonParameters>]
-Find-WMIPigs.ps1 [-DurationSeconds <int>] [-OutputPath <string>] -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-Find-WMIPigs.ps1 [-DurationSeconds <int>] [-OutputPath <string>] [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-Find-WMIPigs.ps1 [-DurationSeconds <int>] [-OutputPath <string>] -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-Find-WMIPigs.ps1 [-DurationSeconds <int>] [-OutputPath <string>] -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Find-WMIPigs.ps1 [[-DurationSeconds] <int>] [[-OutputPath] <string>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Find-WMIPigs.ps1 [[-DurationSeconds] <int>] [[-OutputPath] <string>] -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Find-WMIPigs.ps1 [[-DurationSeconds] <int>] [[-OutputPath] <string>] [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Find-WMIPigs.ps1 [[-DurationSeconds] <int>] [[-OutputPath] <string>] -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Find-WMIPigs.ps1 [[-DurationSeconds] <int>] [[-OutputPath] <string>] -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ## Parameters
@@ -46,17 +46,17 @@ Number of seconds to capture WMI activity, from 1 to 3600. Defaults to 5.
 
 - Type: `int`
 - Mandatory: No
-- Position: Named
+- Position: 0
 - Default value: `5`
 - Pipeline input: No
 
 ### -OutputPath
 
-Folder that receives the CSV and JSON files. When blank, the machine SUPPORT\_PATH variable is used, else the user's temp folder (the machine TEMP when running as SYSTEM). Created when it does not exist. With a remote target it must be a full path on the target, such as D:\\Reports.
+Folder that receives the CSV and JSON files. When blank, the machine SUPPORT\_PATH variable is used, else the user's temp folder (the machine TEMP when running as SYSTEM). Created when it does not exist. With a remote target it must be a local full path on the target, such as D:\\Reports; a UNC path cannot be reached from a remote session. Omit it (or pass an empty string) to use the target's SUPPORT\_PATH or temp folder.
 
 - Type: `string`
 - Mandatory: No
-- Position: Named
+- Position: 1
 - Default value: None
 - Pipeline input: No
 
