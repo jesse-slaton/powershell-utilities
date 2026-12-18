@@ -48,6 +48,12 @@ Describe 'Get-GPProcessingTime' {
         $script:EventComputer = 'PC01'
 
         Mock Test-Connection { $true }
+        # The function switches the thread culture to en-US. A host in globalization-invariant
+        # mode cannot create that culture, so there the switch gets the invariant culture and the
+        # rest of the function is still tested. CI runners have ICU and create en-US for real.
+        if (-not (Test-CultureData -Name 'en-US')) {
+            Mock New-Object { [System.Globalization.CultureInfo]::InvariantCulture } -ParameterFilter { $TypeName -eq 'System.Globalization.CultureInfo' }
+        }
         Mock Get-WinEvent {
             if ($ComputerName -ne $script:EventComputer) { return }
             # The real cmdlet types FilterXml as XmlDocument; the stub passes the string through.

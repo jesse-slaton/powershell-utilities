@@ -716,4 +716,44 @@ function Invoke-InCleanRunspace {
     }
 }
 
-Export-ModuleMember -Function Invoke-InCleanRunspace, New-SupportPathEnvironmentMock, Get-RepoRoot, Get-TrackedScript, Resolve-ScriptUnderTest, Get-ScriptFunctionDefinition, Register-CommandStub, Remove-CommandStub, Get-PowerShellEncodingProblem, Get-Utf16ByteOrderMark, Get-RejectedCharacterName, Get-TextFileContent, Get-EmojiExcludePattern, Test-ExcludedPath, Get-RejectedTextCharacter
+function Test-CultureData {
+    <#
+    .SYNOPSIS
+        Tells whether this host can create a culture, so a culture test can skip where it cannot.
+
+    .DESCRIPTION
+        A host in globalization-invariant mode (for example a Linux container without ICU) has
+        only the invariant culture, and creating any other culture throws
+        CultureNotFoundException. With DOTNET_SYSTEM_GLOBALIZATION_PREDEFINED_CULTURES_ONLY=0 a
+        named culture can be created there but has no data of its own (tr-TR uppercases i as
+        I), so invariant mode itself is checked first. A test that switches to a named culture
+        calls this first and skips with Set-ItResult when it returns $false. CI runners have
+        ICU, so the tests still run there.
+
+    .PARAMETER Name
+        The culture name, for example 'fi-FI'.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory = $true)][AllowEmptyString()][string]$Name
+    )
+    if ($Name -ne '') {
+        # .NET has no public flag for invariant mode; the internal one is read, and a runtime
+        # without it falls through to the construction check below.
+        $mode = [System.Globalization.CultureInfo].Assembly.GetType('System.Globalization.GlobalizationMode')
+        $invariant = if ($mode) { $mode.GetProperty('Invariant', [System.Reflection.BindingFlags]'NonPublic, Static') }
+        if ($invariant -and $invariant.GetValue($null)) { return $false }
+    }
+    try {
+        $null = [System.Globalization.CultureInfo]::GetCultureInfo($Name)
+        $true
+    } catch [System.Globalization.CultureNotFoundException] {
+        $false
+    } catch [System.Management.Automation.MethodInvocationException] {
+        if ($_.Exception.InnerException -is [System.Globalization.CultureNotFoundException]) { return $false }
+        throw
+    }
+}
+
+Export-ModuleMember -Function Test-CultureData, Invoke-InCleanRunspace, New-SupportPathEnvironmentMock, Get-RepoRoot, Get-TrackedScript, Resolve-ScriptUnderTest, Get-ScriptFunctionDefinition, Register-CommandStub, Remove-CommandStub, Get-PowerShellEncodingProblem, Get-Utf16ByteOrderMark, Get-RejectedCharacterName, Get-TextFileContent, Get-EmojiExcludePattern, Test-ExcludedPath, Get-RejectedTextCharacter

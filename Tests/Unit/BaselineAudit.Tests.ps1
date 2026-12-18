@@ -5,6 +5,7 @@
 Set-StrictMode -Version 3.0
 
 BeforeAll {
+    Import-Module "$PSScriptRoot/../TestHelpers.psm1" -Force
     $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
     Import-Module -Name (Join-Path -Path $repoRoot -ChildPath 'Modules/BaselineAudit/BaselineAudit.psd1') -Force
 
@@ -391,6 +392,10 @@ Describe 'Read-BaselineAuditResult' {
     }
 
     It 'reads an ISO timestamp under fi-FI' {
+        if (-not (Test-CultureData -Name 'fi-FI')) {
+            Set-ItResult -Skipped -Because 'this host has no fi-FI culture data (globalization-invariant mode)'
+            return
+        }
         $path = Write-AuditJson -Name 'fi-fi-reader.json' -Document (New-AuditDocument -Results @((New-AuditRow)))
         $previousCulture = [System.Globalization.CultureInfo]::CurrentCulture
         try {
@@ -447,6 +452,10 @@ Describe 'Get-BaselineAuditSummary' {
     }
 
     It 'formats timestamps as ISO 8601 in the invariant culture' {
+        if (-not (Test-CultureData -Name 'fi-FI')) {
+            Set-ItResult -Skipped -Because 'this host has no fi-FI culture data (globalization-invariant mode)'
+            return
+        }
         $previousCulture = [System.Globalization.CultureInfo]::CurrentCulture
         try {
             [System.Globalization.CultureInfo]::CurrentCulture = [System.Globalization.CultureInfo]::GetCultureInfo('fi-FI')

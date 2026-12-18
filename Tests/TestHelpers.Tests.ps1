@@ -211,3 +211,32 @@ Describe 'Get-Utf16ByteOrderMark' {
         if ($Expected) { $result | Should -Be $Expected } else { $result | Should -BeNullOrEmpty }
     }
 }
+
+Describe 'Test-CultureData' {
+    It 'returns $true for the invariant culture, which every host has' {
+        Test-CultureData -Name '' | Should -BeTrue
+    }
+
+    It 'returns $false, without throwing, for a culture this host cannot create' {
+        Test-CultureData -Name 'not a culture!' | Should -BeFalse
+    }
+
+    It 'returns $false for a named culture in invariant mode, even when it can be created there' {
+        # A child process, because the globalization mode is fixed when the runtime starts.
+        $helpers = Join-Path -Path $PSScriptRoot -ChildPath 'TestHelpers.psm1'
+        $command = "Import-Module '$helpers'; [cultureinfo]::GetCultureInfo('tr-TR').Name; Test-CultureData -Name 'tr-TR'; Test-CultureData -Name ''"
+        $saved = @{
+            Invariant = $env:DOTNET_SYSTEM_GLOBALIZATION_INVARIANT
+            Predefined = $env:DOTNET_SYSTEM_GLOBALIZATION_PREDEFINED_CULTURES_ONLY
+        }
+        try {
+            $env:DOTNET_SYSTEM_GLOBALIZATION_INVARIANT = '1'
+            $env:DOTNET_SYSTEM_GLOBALIZATION_PREDEFINED_CULTURES_ONLY = '0'
+            $output = @(& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -Command $command)
+        } finally {
+            $env:DOTNET_SYSTEM_GLOBALIZATION_INVARIANT = $saved.Invariant
+            $env:DOTNET_SYSTEM_GLOBALIZATION_PREDEFINED_CULTURES_ONLY = $saved.Predefined
+        }
+        $output | Should -Be @('tr-TR', 'False', 'True')
+    }
+}
