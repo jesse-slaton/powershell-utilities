@@ -13,10 +13,15 @@
       HKLM:\Software\Microsoft\Windows\CurrentVersion\Policies\System\Audit, so process
       creation events record the command line (only if the Audit key already exists). This
       value is left in place.
-    - Enables success auditing for the "Process Creation" subcategory with auditpol.exe.
+    - Enables success auditing for the "Process Creation" subcategory with auditpol.exe, unless
+      it is already on. The setting is read first, before the trace log is touched, from an
+      auditpol.exe /backup file (its numeric setting value and subcategory GUID, which do not
+      change with the display language); the temporary file is deleted afterwards. When the
+      setting cannot be read, the script writes a warning naming the subcategory and leaves it
+      as it is, so the report may lack Security-log details.
     - Waits the number of seconds given by -DurationSeconds (5 by default), then disables the
-      WMI trace log and disables success auditing for that subcategory. The earlier setting is
-      not restored: auditing ends up disabled even if it was enabled before the script ran.
+      WMI trace log and, only when this run turned it on, success auditing for that
+      subcategory. Auditing that was already on before the run stays on.
 
     It then reads WMI-Activity event 11 and Security event 4688 from the last two hours,
     matches them on process ID (case-insensitively) and reports the time, process, WMI
@@ -34,8 +39,8 @@
 
     Supports -WhatIf and -Confirm: the whole capture is one confirmed operation. Under -WhatIf,
     or when the prompt is declined, nothing is changed, read or written. Once the trace starts,
-    the trace log and process creation auditing are turned off again even when the capture fails
-    or is stopped. A capture window with no WMI activity is not an error: it writes one warning,
+    the trace log, and process creation auditing when this run turned it on, are turned off
+    again even when the capture fails or is stopped. A capture window with no WMI activity is not an error: it writes one warning,
     writes empty CSV and JSON files, and returns no rows.
 
     With no target parameter it runs on this computer. With -ComputerName, -HostName or
@@ -209,6 +214,69 @@ param (
 
 Set-StrictMode -Version 3.0
 
+function Get-AuditSuccessSetting {
+    <#
+    .SYNOPSIS
+        Reads whether success auditing is on for each audit subcategory GUID, from an auditpol.exe backup.
+
+    .DESCRIPTION
+        Returns a hashtable keyed by GUID: $true when success auditing is on, $false when off, and
+        no key when the setting cannot be read. It goes by the GUID and the numeric Setting Value
+        (0 none, 1 success, 2 failure, 3 both), which no display language translates. A valid
+        backup without the subcategory means no auditing. The temporary file is deleted in a finally.
+
+    .PARAMETER SubcategoryGuid
+        The audit subcategory GUIDs to read, with braces.
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param (
+        [Parameter(Mandatory)]
+        [string[]]$SubcategoryGuid
+    )
+
+    $settings = @{}
+    $backupFile = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath "auditpol-$([guid]::NewGuid().ToString('N')).csv"
+    try {
+        $backupResult = auditpol.exe /backup /file:"$backupFile" 2>&1
+        Write-Verbose "auditpol.exe: $($backupResult -join ' ')"
+        if ($LASTEXITCODE -ne 0) {
+            Write-Verbose "auditpol.exe /backup failed ($LASTEXITCODE)."
+            return $settings
+        }
+        $rows = @(Import-Csv -LiteralPath $backupFile -ErrorAction Stop)
+        $columns = @(if ($rows.Count -gt 0) { $rows[0].PSObject.Properties.Name })
+        if ($columns -notcontains 'Subcategory GUID' -or $columns -notcontains 'Setting Value') {
+            Write-Verbose 'The auditpol.exe backup has no Subcategory GUID and Setting Value columns.'
+            return $settings
+        }
+        foreach ($guid in $SubcategoryGuid) {
+            $values = @($rows | Where-Object { $_.'Subcategory GUID' -eq $guid } | ForEach-Object { "$($_.'Setting Value')".Trim() } | Select-Object -Unique)
+            if ($values.Count -eq 0) {
+                $settings[$guid] = $false
+                continue
+            }
+            $value = 0
+            if ($values.Count -eq 1 -and [int]::TryParse($values[0], [System.Globalization.NumberStyles]::None, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$value) -and $value -le 3) {
+                $settings[$guid] = ($value -band 1) -eq 1
+            } else {
+                Write-Verbose "The auditpol.exe backup has an unreadable setting for $guid`: $($values -join ', ')"
+            }
+        }
+    } catch {
+        Write-Verbose "The auditpol.exe backup could not be read: $($_.Exception.Message)"
+    } finally {
+        if (Test-Path -LiteralPath $backupFile) {
+            try {
+                Remove-Item -LiteralPath $backupFile -Force -WhatIf:$false -Confirm:$false -ErrorAction Stop
+            } catch {
+                Write-Warning "The temporary audit policy backup '$backupFile' could not be deleted: $($_.Exception.Message)"
+            }
+        }
+    }
+    $settings
+}
+
 function Start-WmiTrace {
     <#
     .SYNOPSIS
@@ -235,6 +303,19 @@ function Start-WmiTrace {
     }
     if (-not $proceed) { return }
 
+    # The setting is read before any change. Auditing that was already on is left on, and a setting
+    # that cannot be read is neither turned on now nor turned off at the end.
+    $processCreation = '{0CCE922B-69AE-11D9-BED3-505054503030}'
+    $auditSettings = Get-AuditSuccessSetting -SubcategoryGuid $processCreation
+    $enableAuditing = $false
+    if (-not $auditSettings.ContainsKey($processCreation)) {
+        Write-Warning "The Process Creation audit setting could not be read, so it is left as it is. The report has no Security-log details unless that auditing is already on."
+    } elseif ($auditSettings[$processCreation]) {
+        Write-Verbose 'Process Creation success auditing is already on; it is left on.'
+    } else {
+        $enableAuditing = $true
+    }
+
     #Enable WMI Tracing Log
     $traceResult = wevtutil set-log "$LogName" /enabled:false 2>&1
     Write-Verbose "wevtutil: $($traceResult -join ' ')"
@@ -249,10 +330,13 @@ function Start-WmiTrace {
     $auditKey = 'hklm:\software\microsoft\windows\currentversion\policies\system\audit'
     $registryResult = Get-Item -Path $auditKey | New-ItemProperty -Name processcreationincludecmdline_enabled -Value 1 -PropertyType dword -Force
     Write-Verbose "New-ItemProperty: $registryResult"
-    $Changed['Auditing'] = $true
-    $auditResult = auditpol.exe /set /subcategory:"process creation" /success:enable 2>&1
-    Write-Verbose "auditpol.exe: $($auditResult -join ' ')"
-    if ($LASTEXITCODE -ne 0) { Write-Error "auditpol.exe failed ($LASTEXITCODE): $($auditResult -join ' ')" }
+    if ($enableAuditing) {
+        # The GUID names the subcategory in every display language.
+        $Changed['Auditing'] = $true
+        $auditResult = auditpol.exe /set /subcategory:"$processCreation" /success:enable 2>&1
+        Write-Verbose "auditpol.exe: $($auditResult -join ' ')"
+        if ($LASTEXITCODE -ne 0) { Write-Error "auditpol.exe failed ($LASTEXITCODE): $($auditResult -join ' ')" }
+    }
 }
 
 function Stop-WmiTrace {
@@ -291,7 +375,7 @@ function Stop-WmiTrace {
         }
     } finally {
         if ($Undo -contains 'Auditing') {
-            $auditResult = auditpol.exe /set /subcategory:"process creation" /success:disable 2>&1
+            $auditResult = auditpol.exe /set /subcategory:'{0CCE922B-69AE-11D9-BED3-505054503030}' /success:disable 2>&1
             Write-Verbose "auditpol.exe: $($auditResult -join ' ')"
             if ($LASTEXITCODE -ne 0) { Write-Error "auditpol.exe failed ($LASTEXITCODE): $($auditResult -join ' ')" }
         }
@@ -601,7 +685,10 @@ if ($PSCmdlet.ParameterSetName -eq 'Local') {
     # must be a local full path there. A blank -OutputPath means "not given": the target's
     # Resolve-SupportPath fills it in.
     if ($PSBoundParameters.ContainsKey('OutputPath') -and -not [string]::IsNullOrWhiteSpace($PSBoundParameters['OutputPath']) -and $PSBoundParameters['OutputPath'] -notmatch '^[A-Za-z]:[\\/]') {
-        throw "With a remote target, -OutputPath must be a local full path on the target, such as D:\Reports (a UNC path cannot be reached from a remote session), not '$($PSBoundParameters['OutputPath'])'."
+        # ThrowTerminatingError, not throw: under -ErrorAction SilentlyContinue a plain throw outside a
+        # try goes on to the next statement, and the target would be reached with the refused path.
+        $refusal = "With a remote target, -OutputPath must be a local full path on the target, such as D:\Reports (a UNC path cannot be reached from a remote session), not '$($PSBoundParameters['OutputPath'])'."
+        $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.ArgumentException]::new($refusal), 'RemoteTargetArgumentRefused', [System.Management.Automation.ErrorCategory]::InvalidArgument, $null))
     }
     if ($PSBoundParameters.ContainsKey('ComputerName') -and -not $SSHTransport -and -not $PSBoundParameters.ContainsKey('ConfigurationName')) {
         # This script requires PowerShell 7, and the default WinRM endpoint is Windows PowerShell 5.1.
@@ -613,6 +700,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Local') {
     $probe = [scriptblock]::Create(@"
 param([hashtable]`$Arguments)
 Set-StrictMode -Version 3.0
+function Get-AuditSuccessSetting {${function:Get-AuditSuccessSetting}}
 function Start-WmiTrace {${function:Start-WmiTrace}}
 function Stop-WmiTrace {${function:Stop-WmiTrace}}
 function ConvertFrom-WmiActivityEvent {${function:ConvertFrom-WmiActivityEvent}}

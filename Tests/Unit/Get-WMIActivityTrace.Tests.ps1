@@ -202,6 +202,8 @@ Describe 'Enable-WmiActivityTrace and Disable-WmiActivityTrace' {
         Mock Get-Item { [pscustomobject]@{ PSPath = 'Microsoft.PowerShell.Core\Registry::HKEY_LOCAL_MACHINE\audit' } }
         Mock New-ItemProperty { [pscustomobject]@{ PSPath = 'Microsoft.PowerShell.Core\Registry::HKEY_LOCAL_MACHINE\audit\processcreationincludecmdline_enabled' } }
         Mock Get-Process { [pscustomobject]@{ PriorityClass = 'Idle' } }
+        # Both subcategories start off; the tests of the read itself are further down.
+        Mock Get-AuditSuccessSetting { @{ '{0CCE922B-69AE-11D9-BED3-505054503030}' = $false; '{0CCE922C-69AE-11D9-BED3-505054503030}' = $false } }
     }
 
     It 'Enable-WmiActivityTrace installs the module and clears and enables the log and auditing' {
@@ -214,16 +216,16 @@ Describe 'Enable-WmiActivityTrace and Disable-WmiActivityTrace' {
         Should -Invoke New-ItemProperty -Times 1 -Exactly -ParameterFilter {
             $Name -eq 'processcreationincludecmdline_enabled' -and $Value -eq 1 -and $PropertyType -eq 'dword' -and $Force -and $Confirm -eq $false
         }
-        $global:WmiTraceCalls | Should -Contain 'auditpol.exe /set /subcategory:process creation /success:enable'
-        $global:WmiTraceCalls | Should -Contain 'auditpol.exe /set /subcategory:process termination /success:enable'
+        $global:WmiTraceCalls | Should -Contain 'auditpol.exe /set /subcategory:{0CCE922B-69AE-11D9-BED3-505054503030} /success:enable'
+        $global:WmiTraceCalls | Should -Contain 'auditpol.exe /set /subcategory:{0CCE922C-69AE-11D9-BED3-505054503030} /success:enable'
     }
 
     It 'Disable-WmiActivityTrace disables the log and auditing' {
         Disable-WmiActivityTrace -LogName $script:Log
         @($global:WmiTraceCalls) | Should -Be @(
             "wevtutil set-log $script:Log /enabled:false | input="
-            'auditpol.exe /set /subcategory:process creation /success:disable'
-            'auditpol.exe /set /subcategory:process termination /success:disable'
+            'auditpol.exe /set /subcategory:{0CCE922B-69AE-11D9-BED3-505054503030} /success:disable'
+            'auditpol.exe /set /subcategory:{0CCE922C-69AE-11D9-BED3-505054503030} /success:disable'
         )
         Should -Invoke New-ItemProperty -Times 0 -Exactly
     }
@@ -240,14 +242,15 @@ Describe 'Enable-WmiActivityTrace and Disable-WmiActivityTrace' {
         Mock Get-Command { } -ParameterFilter { $Name -eq 'Install-PSResource' }
         Enable-WmiActivityTrace -LogName $script:Log -SkipJoinObjectInstall
         Should -Invoke Install-PSResource -Times 0 -Exactly
-        $global:WmiTraceCalls | Should -Contain 'auditpol.exe /set /subcategory:process creation /success:enable'
+        $global:WmiTraceCalls | Should -Contain 'auditpol.exe /set /subcategory:{0CCE922B-69AE-11D9-BED3-505054503030} /success:enable'
     }
 
     It 'Enable-WmiActivityTrace records the trace log and auditing changes it made' {
         $changed = @{}
         Enable-WmiActivityTrace -LogName $script:Log -Changed $changed
         $changed['TraceLog'] | Should -BeTrue
-        $changed['Auditing'] | Should -BeTrue
+        $changed['ProcessCreation'] | Should -BeTrue
+        $changed['ProcessTermination'] | Should -BeTrue
     }
 
     It 'Enable-WmiActivityTrace does not record auditing when the registry step fails before auditing is turned on' {
@@ -255,13 +258,16 @@ Describe 'Enable-WmiActivityTrace and Disable-WmiActivityTrace' {
         $changed = @{}
         { Enable-WmiActivityTrace -LogName $script:Log -Changed $changed } | Should -Throw '*no audit key*'
         $changed['TraceLog'] | Should -BeTrue
-        $changed.ContainsKey('Auditing') | Should -BeFalse
+        $changed.ContainsKey('ProcessCreation') | Should -BeFalse
+        $changed.ContainsKey('ProcessTermination') | Should -BeFalse
         @($global:WmiTraceCalls | Where-Object { $_ -like 'auditpol.exe*' }) | Should -BeNullOrEmpty
     }
 
     It 'Disable-WmiActivityTrace -Undo <Undo> runs only <Expected>' -ForEach @(
         @{ Undo = 'TraceLog'; Expected = 'wevtutil'; Count = 1 }
-        @{ Undo = 'Auditing'; Expected = 'auditpol.exe'; Count = 2 }
+        @{ Undo = 'ProcessCreation'; Expected = 'auditpol.exe /set /subcategory:{0CCE922B-69AE-11D9-BED3-505054503030}'; Count = 1 }
+        @{ Undo = 'ProcessTermination'; Expected = 'auditpol.exe /set /subcategory:{0CCE922C-69AE-11D9-BED3-505054503030}'; Count = 1 }
+        @{ Undo = 'ProcessCreation', 'ProcessTermination'; Expected = 'auditpol.exe'; Count = 2 }
     ) {
         Disable-WmiActivityTrace -LogName $script:Log -Undo $Undo
         @($global:WmiTraceCalls).Count | Should -Be $Count
@@ -270,19 +276,19 @@ Describe 'Enable-WmiActivityTrace and Disable-WmiActivityTrace' {
 
     It 'Disable-WmiActivityTrace still turns off both auditing subcategories when <Failing> fails under -ErrorAction Stop' -ForEach @(
         @{ Failing = 'the trace-log command'; Call = 'wevtutil set-log Microsoft-Windows-WMI-Activity/Trace /enabled:false'; Pattern = '*wevtutil set-log failed (5)*' }
-        @{ Failing = 'process creation auditing'; Call = 'auditpol.exe /set /subcategory:process creation /success:disable'; Pattern = '*auditpol.exe failed (5)*' }
+        @{ Failing = 'process creation auditing'; Call = 'auditpol.exe /set /subcategory:{0CCE922B-69AE-11D9-BED3-505054503030} /success:disable'; Pattern = '*auditpol.exe failed (5)*' }
     ) {
         $global:WmiTraceExit[$Call] = 5
         { Disable-WmiActivityTrace -LogName $script:Log -ErrorAction Stop } | Should -Throw $Pattern
-        $global:WmiTraceCalls | Should -Contain 'auditpol.exe /set /subcategory:process creation /success:disable'
-        $global:WmiTraceCalls | Should -Contain 'auditpol.exe /set /subcategory:process termination /success:disable'
+        $global:WmiTraceCalls | Should -Contain 'auditpol.exe /set /subcategory:{0CCE922B-69AE-11D9-BED3-505054503030} /success:disable'
+        $global:WmiTraceCalls | Should -Contain 'auditpol.exe /set /subcategory:{0CCE922C-69AE-11D9-BED3-505054503030} /success:disable'
     }
 
     It '<Function> writes a non-terminating error naming the command when it exits nonzero' -ForEach @(
         @{ Function = 'Enable-WmiActivityTrace'; Call = 'wevtutil set-log Microsoft-Windows-WMI-Activity/Trace /enabled:false'; Pattern = '*wevtutil set-log failed (5)*' }
-        @{ Function = 'Enable-WmiActivityTrace'; Call = 'auditpol.exe /set /subcategory:process termination /success:enable'; Pattern = '*auditpol.exe failed (5)*' }
+        @{ Function = 'Enable-WmiActivityTrace'; Call = 'auditpol.exe /set /subcategory:{0CCE922C-69AE-11D9-BED3-505054503030} /success:enable'; Pattern = '*auditpol.exe failed (5)*' }
         @{ Function = 'Enable-WmiActivityTrace'; Call = 'wevtutil set-log Microsoft-Windows-WMI-Activity/Trace /enabled:true /quiet:true'; Pattern = '*wevtutil set-log failed (5)*' }
-        @{ Function = 'Disable-WmiActivityTrace'; Call = 'auditpol.exe /set /subcategory:process termination /success:disable'; Pattern = '*auditpol.exe failed (5)*' }
+        @{ Function = 'Disable-WmiActivityTrace'; Call = 'auditpol.exe /set /subcategory:{0CCE922C-69AE-11D9-BED3-505054503030} /success:disable'; Pattern = '*auditpol.exe failed (5)*' }
     ) {
         $global:WmiTraceExit[$Call] = 5
         # The errors are read from -ErrorVariable, so they are kept off the console.
@@ -300,19 +306,19 @@ Describe 'Enable-WmiActivityTrace and Disable-WmiActivityTrace' {
 
     It 'Disable-WmiActivityTrace still turns off both auditing subcategories when <Failing> throws' -ForEach @(
         @{ Failing = 'the trace-log command'; Call = 'wevtutil set-log Microsoft-Windows-WMI-Activity/Trace /enabled:false' }
-        @{ Failing = 'process creation auditing'; Call = 'auditpol.exe /set /subcategory:process creation /success:disable' }
+        @{ Failing = 'process creation auditing'; Call = 'auditpol.exe /set /subcategory:{0CCE922B-69AE-11D9-BED3-505054503030} /success:disable' }
     ) {
         $global:WmiTraceExit[$Call] = 'throw'
         { Disable-WmiActivityTrace -LogName $script:Log -ErrorAction Stop } | Should -Throw '*threw*'
-        $global:WmiTraceCalls | Should -Contain 'auditpol.exe /set /subcategory:process creation /success:disable'
-        $global:WmiTraceCalls | Should -Contain 'auditpol.exe /set /subcategory:process termination /success:disable'
+        $global:WmiTraceCalls | Should -Contain 'auditpol.exe /set /subcategory:{0CCE922B-69AE-11D9-BED3-505054503030} /success:disable'
+        $global:WmiTraceCalls | Should -Contain 'auditpol.exe /set /subcategory:{0CCE922C-69AE-11D9-BED3-505054503030} /success:disable'
     }
 
     It 'Disable-WmiActivityTrace reports a nonzero exit and a thrown <Subcategory> command together, under -ErrorAction <Preference>' -ForEach @(
-        @{ Preference = 'Stop'; Subcategory = 'process creation' }
-        @{ Preference = 'Continue'; Subcategory = 'process creation' }
-        @{ Preference = 'Stop'; Subcategory = 'process termination' }
-        @{ Preference = 'Continue'; Subcategory = 'process termination' }
+        @{ Preference = 'Stop'; Subcategory = '{0CCE922B-69AE-11D9-BED3-505054503030}' }
+        @{ Preference = 'Continue'; Subcategory = '{0CCE922B-69AE-11D9-BED3-505054503030}' }
+        @{ Preference = 'Stop'; Subcategory = '{0CCE922C-69AE-11D9-BED3-505054503030}' }
+        @{ Preference = 'Continue'; Subcategory = '{0CCE922C-69AE-11D9-BED3-505054503030}' }
     ) {
         $global:WmiTraceExit["wevtutil set-log $script:Log /enabled:false"] = 5
         $global:WmiTraceExit["auditpol.exe /set /subcategory:$Subcategory /success:disable"] = 'throw'
@@ -326,8 +332,8 @@ Describe 'Enable-WmiActivityTrace and Disable-WmiActivityTrace' {
     }
 
     It 'Disable-WmiActivityTrace reports both auditing failures under -ErrorAction Stop, the last one stopping it' {
-        $global:WmiTraceExit['auditpol.exe /set /subcategory:process creation /success:disable'] = 5
-        $global:WmiTraceExit['auditpol.exe /set /subcategory:process termination /success:disable'] = 6
+        $global:WmiTraceExit['auditpol.exe /set /subcategory:{0CCE922B-69AE-11D9-BED3-505054503030} /success:disable'] = 5
+        $global:WmiTraceExit['auditpol.exe /set /subcategory:{0CCE922C-69AE-11D9-BED3-505054503030} /success:disable'] = 6
         $caught = $null
         # The earlier failure is read from -ErrorVariable, so it is kept off the console.
         try { Disable-WmiActivityTrace -LogName $script:Log -ErrorAction Stop -ErrorVariable failures 2>$null } catch { $caught = $_ }
@@ -363,7 +369,7 @@ Describe 'Invoke-WmiActivityTrace' {
                 [pscustomobject]@{ Name = 'other.exe'; Id = 1; Path = 'C:\missing\other.exe' }
             }
         }
-        Mock Enable-WmiActivityTrace { $script:Order.Add('enable'); $Changed['TraceLog'] = $true; $Changed['Auditing'] = $true }
+        Mock Enable-WmiActivityTrace { $script:Order.Add('enable'); $Changed['TraceLog'] = $true; $Changed['ProcessCreation'] = $true; $Changed['ProcessTermination'] = $true }
         Mock Disable-WmiActivityTrace { $script:Order.Add('disable') }
         Mock Start-Sleep { $script:Order.Add("sleep:$Seconds") }
         Mock Get-WinEvent {
@@ -436,7 +442,7 @@ Describe 'Invoke-WmiActivityTrace' {
     It 'runs Disable-WmiActivityTrace once when the wait throws' {
         Mock Start-Sleep { throw 'interrupted' }
         { Invoke-WmiActivityTrace } | Should -Throw '*interrupted*'
-        Should -Invoke Disable-WmiActivityTrace -Times 1 -Exactly -ParameterFilter { (@($Undo) | Sort-Object) -join ',' -eq 'Auditing,TraceLog' }
+        Should -Invoke Disable-WmiActivityTrace -Times 1 -Exactly -ParameterFilter { (@($Undo) | Sort-Object) -join ',' -eq 'ProcessCreation,ProcessTermination,TraceLog' }
     }
 
     It 'undoes only the trace log when Enable-WmiActivityTrace fails before it turns on auditing' {
@@ -535,7 +541,7 @@ Describe 'Invoke-WmiActivityTrace' {
 
     It 'asks once under -Confirm, and the answer <Answer> runs: <Expected>' -ForEach @(
         @{ Answer = 'N'; Expected = '' }
-        @{ Answer = 'Y'; Expected = 'install,log,log,registry,audit,audit,sleep,log,audit,audit,read,read,join' }
+        @{ Answer = 'Y'; Expected = 'install,auditread,log,log,registry,audit,audit,sleep,log,audit,audit,read,read,join' }
     ) {
         # A child process reads the answer from standard input, so the real prompt is used.
         # Install-PSResource and New-ItemProperty support ShouldProcess here as the real ones
@@ -552,6 +558,7 @@ function Install-PSResource { [CmdletBinding(SupportsShouldProcess)] param($Name
 function New-ItemProperty { [CmdletBinding(SupportsShouldProcess)] param([Parameter(ValueFromPipeline)]$Key, $Name, $Value, $PropertyType, [switch]$Force) process { if ($PSCmdlet.ShouldProcess($Name)) { Write-Host 'CALL:registry' } } }
 function wevtutil { Write-Host 'CALL:log'; $global:LASTEXITCODE = 0 }
 function auditpol.exe { Write-Host 'CALL:audit'; $global:LASTEXITCODE = 0 }
+function Get-AuditSuccessSetting { Write-Host 'CALL:auditread'; @{ '{0CCE922B-69AE-11D9-BED3-505054503030}' = $false; '{0CCE922C-69AE-11D9-BED3-505054503030}' = $false } }
 function Start-Sleep { Write-Host 'CALL:sleep' }
 # One event, so the run reaches the join; an empty capture stops before it.
 function Get-WinEvent {
@@ -601,7 +608,7 @@ Describe 'Invoke-WmiActivityTrace on a remote target' {
 
     BeforeEach {
         Mock Get-Process { [pscustomobject]@{ Name = 'a.exe'; Id = 1; Path = 'C:\missing\a.exe' } }
-        Mock Enable-WmiActivityTrace { $Changed['TraceLog'] = $true; $Changed['Auditing'] = $true }
+        Mock Enable-WmiActivityTrace { $Changed['TraceLog'] = $true; $Changed['ProcessCreation'] = $true; $Changed['ProcessTermination'] = $true }
         Mock Disable-WmiActivityTrace { }
         Mock Start-Sleep { }
         Mock Get-WinEvent {
@@ -673,7 +680,7 @@ Describe 'Get-WMIActivityTrace.ps1' {
         $openNamespace = 'Start IWbemServices::OpenNamespace - root\cimv2'
         Mock Import-Module { }
         Mock Get-Process { [pscustomobject]@{ Name = 'a.exe'; Id = 7; Path = 'C:\missing\a.exe' } }
-        Mock Enable-WmiActivityTrace { $Changed['TraceLog'] = $true; $Changed['Auditing'] = $true }
+        Mock Enable-WmiActivityTrace { $Changed['TraceLog'] = $true; $Changed['ProcessCreation'] = $true; $Changed['ProcessTermination'] = $true }
         Mock Disable-WmiActivityTrace { }
         Mock Start-Sleep { }
         Mock Get-WinEvent {
@@ -753,5 +760,236 @@ Describe 'Get-WMIActivityTrace.ps1' {
         Should -Invoke Enable-WmiActivityTrace -Times 1 -Exactly -ParameterFilter { -not $SkipJoinObjectInstall }
         Should -Invoke Import-Module -Times 0 -Exactly
         $sent.Count | Should -Be 0
+    }
+}
+
+Describe 'Get-AuditSuccessSetting' {
+    BeforeAll {
+        $script:ProcessCreation = '{0CCE922B-69AE-11D9-BED3-505054503030}'
+        $script:ProcessTermination = '{0CCE922C-69AE-11D9-BED3-505054503030}'
+        $script:Header = 'Machine Name,Policy Target,Subcategory,Subcategory GUID,Inclusion Setting,Exclusion Setting,Setting Value'
+        # Writes the backup the way auditpol.exe /backup /file:<path> does; the CSV text and the
+        # exit code come from the test. $global:AuditBackupFile keeps the path it was given.
+        function global:auditpol.exe {
+            $global:AuditBackupFile = $args[1] -replace '^/file:', ''
+            if ($null -ne $global:AuditBackupCsv) { Set-Content -LiteralPath $global:AuditBackupFile -Value $global:AuditBackupCsv -WhatIf:$false -Confirm:$false }
+            $global:LASTEXITCODE = $global:AuditBackupExit
+        }
+    }
+
+    AfterAll {
+        Remove-Item -LiteralPath 'Function:\auditpol.exe' -ErrorAction Stop
+        # Best effort: a variable is absent when the test failed before creating it.
+        Remove-Variable -Name AuditBackupFile, AuditBackupCsv, AuditBackupExit -Scope Global -ErrorAction SilentlyContinue
+    }
+
+    BeforeEach {
+        $global:AuditBackupFile = $null
+        $global:AuditBackupExit = 0
+    }
+
+    It 'reads both subcategories by GUID and number, not by the translated text, under -ErrorAction <Preference>' -ForEach @(
+        @{ Preference = 'Stop' }
+        @{ Preference = 'Continue' }
+    ) {
+        $global:AuditBackupCsv = @(
+            $script:Header
+            ",Systeme,Creation du processus,$script:ProcessCreation,Aucun audit,,1"
+            ",Systeme,Fin du processus,$script:ProcessTermination,Reussite,,2"
+        )
+        $settings = Get-AuditSuccessSetting -SubcategoryGuid $script:ProcessCreation, $script:ProcessTermination -ErrorAction $Preference
+        $settings[$script:ProcessCreation] | Should -BeTrue
+        $settings[$script:ProcessTermination] | Should -BeFalse
+        Test-Path -LiteralPath $global:AuditBackupFile | Should -BeFalse
+    }
+
+    It 'leaves out only the subcategory whose setting is unreadable' {
+        $global:AuditBackupCsv = @($script:Header, ",System,Process Creation,$script:ProcessCreation,Success,,Success", ",System,Process Termination,$script:ProcessTermination,Success,,3")
+        $settings = Get-AuditSuccessSetting -SubcategoryGuid $script:ProcessCreation, $script:ProcessTermination
+        $settings.ContainsKey($script:ProcessCreation) | Should -BeFalse
+        $settings[$script:ProcessTermination] | Should -BeTrue
+    }
+
+    It 'leaves both out and deletes the file when auditpol.exe exits nonzero, under -ErrorAction <Preference>' -ForEach @(
+        @{ Preference = 'Stop' }
+        @{ Preference = 'Continue' }
+    ) {
+        $global:AuditBackupCsv = @($script:Header, ",System,Process Creation,$script:ProcessCreation,Success,,1")
+        $global:AuditBackupExit = 5
+        $settings = Get-AuditSuccessSetting -SubcategoryGuid $script:ProcessCreation, $script:ProcessTermination -ErrorAction $Preference
+        $settings.Count | Should -Be 0
+        Test-Path -LiteralPath $global:AuditBackupFile | Should -BeFalse
+    }
+}
+
+Describe 'Enable-WmiActivityTrace audit state' {
+    BeforeAll {
+        $script:Log = 'Microsoft-Windows-WMI-Activity/Trace'
+        $script:ProcessCreation = '{0CCE922B-69AE-11D9-BED3-505054503030}'
+        $script:ProcessTermination = '{0CCE922C-69AE-11D9-BED3-505054503030}'
+        function global:wevtutil {
+            $global:WmiTraceCalls.Add('wevtutil ' + ($args -join ' '))
+            $global:LASTEXITCODE = 0
+        }
+        function global:auditpol.exe {
+            $global:WmiTraceCalls.Add('auditpol.exe ' + ($args -join ' '))
+            $global:LASTEXITCODE = 0
+        }
+    }
+
+    AfterAll {
+        Remove-Item -LiteralPath 'Function:\wevtutil', 'Function:\auditpol.exe' -ErrorAction Stop
+        # Best effort: the variable is absent when the test failed before creating it.
+        Remove-Variable -Name WmiTraceCalls -Scope Global -ErrorAction SilentlyContinue
+    }
+
+    BeforeEach {
+        $global:WmiTraceCalls = [System.Collections.Generic.List[string]]::new()
+        Mock Install-PSResource { }
+        Mock Add-Type { }
+        Mock Get-Item { [pscustomobject]@{ PSPath = 'Microsoft.PowerShell.Core\Registry::HKEY_LOCAL_MACHINE\audit' } }
+        Mock New-ItemProperty { }
+        Mock Write-Warning { $global:WmiTraceCalls.Add("warning: $Message") }
+    }
+
+    It 'reads both settings before any trace change' {
+        Mock Get-AuditSuccessSetting { $global:WmiTraceCalls.Add("read: $($SubcategoryGuid -join ',')"); @{ $script:ProcessCreation = $false; $script:ProcessTermination = $false } }
+        Enable-WmiActivityTrace -LogName $script:Log
+        $global:WmiTraceCalls[0] | Should -Be "read: $script:ProcessCreation,$script:ProcessTermination"
+        $global:WmiTraceCalls[1] | Should -BeLike 'wevtutil *'
+    }
+
+    It 'turns on only <Off> when <On> is already on, under -ErrorAction <Preference>' -ForEach @(
+        @{ On = 'ProcessCreation'; Off = 'ProcessTermination'; Preference = 'Stop' }
+        @{ On = 'ProcessTermination'; Off = 'ProcessCreation'; Preference = 'Continue' }
+    ) {
+        $guids = @{ ProcessCreation = $script:ProcessCreation; ProcessTermination = $script:ProcessTermination }
+        $settings = @{ $guids[$On] = $true; $guids[$Off] = $false }
+        Mock Get-AuditSuccessSetting { $settings }.GetNewClosure()
+        $changed = @{}
+        Enable-WmiActivityTrace -LogName $script:Log -Changed $changed -ErrorAction $Preference
+        @($global:WmiTraceCalls | Where-Object { $_ -like 'auditpol.exe*' }) | Should -Be @("auditpol.exe /set /subcategory:$($guids[$Off]) /success:enable")
+        @($changed.Keys | Sort-Object) | Should -Be @($Off, 'TraceLog' | Sort-Object)
+    }
+
+    It 'warns before any trace change and leaves <Name> alone when its setting cannot be read, under -ErrorAction <Preference>' -ForEach @(
+        @{ Name = 'Process Creation'; Unread = 'ProcessCreation'; Other = 'ProcessTermination'; Preference = 'Stop' }
+        @{ Name = 'Process Termination'; Unread = 'ProcessTermination'; Other = 'ProcessCreation'; Preference = 'Continue' }
+    ) {
+        $guids = @{ ProcessCreation = $script:ProcessCreation; ProcessTermination = $script:ProcessTermination }
+        $settings = @{ $guids[$Other] = $false }
+        Mock Get-AuditSuccessSetting { $settings }.GetNewClosure()
+        $changed = @{}
+        Enable-WmiActivityTrace -LogName $script:Log -Changed $changed -ErrorAction $Preference
+        $global:WmiTraceCalls[0] | Should -BeLike "warning: The $Name audit setting could not be read*"
+        @($global:WmiTraceCalls | Where-Object { $_ -like 'auditpol.exe*' }) | Should -Be @("auditpol.exe /set /subcategory:$($guids[$Other]) /success:enable")
+        $changed.ContainsKey($Unread) | Should -BeFalse
+    }
+}
+
+Describe 'Invoke-WmiActivityTrace restores the auditing it found' {
+    BeforeAll {
+        $script:ProcessCreation = '{0CCE922B-69AE-11D9-BED3-505054503030}'
+        $script:ProcessTermination = '{0CCE922C-69AE-11D9-BED3-505054503030}'
+        # A stand-in auditpol.exe with a policy: /backup writes it, /set changes success auditing.
+        function global:auditpol.exe {
+            $global:AuditCalls.Add('auditpol.exe ' + ($args -join ' '))
+            $global:LASTEXITCODE = 0
+            if ($args[0] -eq '/backup') {
+                if ($global:AuditBackupExit -ne 0) { $global:LASTEXITCODE = $global:AuditBackupExit; return }
+                $rows = @('Machine Name,Policy Target,Subcategory,Subcategory GUID,Inclusion Setting,Exclusion Setting,Setting Value')
+                foreach ($guid in $global:AuditPolicy.Keys) { $rows += ",System,translated name,$guid,translated text,,$($global:AuditPolicy[$guid])" }
+                Set-Content -LiteralPath ($args[1] -replace '^/file:', '') -Value $rows -WhatIf:$false -Confirm:$false
+            } elseif ($args[0] -eq '/set') {
+                $guid = $args[1] -replace '^/subcategory:', ''
+                $global:AuditPolicy[$guid] = if ($args[2] -eq '/success:enable') { $global:AuditPolicy[$guid] -bor 1 } else { $global:AuditPolicy[$guid] -band 2 }
+            }
+        }
+        function global:wevtutil { $global:LASTEXITCODE = 0 }
+    }
+
+    AfterAll {
+        Remove-Item -LiteralPath 'Function:\wevtutil', 'Function:\auditpol.exe' -ErrorAction Stop
+        # Best effort: a variable is absent when the test failed before creating it.
+        Remove-Variable -Name AuditCalls, AuditPolicy, AuditBackupExit -Scope Global -ErrorAction SilentlyContinue
+    }
+
+    BeforeEach {
+        $global:AuditCalls = [System.Collections.Generic.List[string]]::new()
+        $global:AuditBackupExit = 0
+        Mock Install-PSResource { }
+        Mock Add-Type { }
+        Mock Get-Item { [pscustomobject]@{ PSPath = 'Microsoft.PowerShell.Core\Registry::HKEY_LOCAL_MACHINE\audit' } }
+        Mock New-ItemProperty { }
+        Mock Get-Process { [pscustomobject]@{ Name = 'a.exe'; Id = 1; Path = 'C:\missing\a.exe'; PriorityClass = 'Idle' } }
+        Mock Start-Sleep { }
+        Mock Get-WinEvent { }
+        Mock Write-Warning { }
+    }
+
+    It 'restores creation <Creation> and termination <Termination>, under -ErrorAction <Preference>' -ForEach @(
+        @{ Creation = 1; Termination = 1; Preference = 'Stop' }
+        @{ Creation = 0; Termination = 0; Preference = 'Continue' }
+        @{ Creation = 3; Termination = 0; Preference = 'Stop' }
+        @{ Creation = 2; Termination = 1; Preference = 'Continue' }
+    ) {
+        $ErrorActionPreference = $Preference
+        $global:AuditPolicy = @{ $script:ProcessCreation = $Creation; $script:ProcessTermination = $Termination }
+        Mock Start-Sleep { $script:DuringCapture = @($global:AuditPolicy[$script:ProcessCreation], $global:AuditPolicy[$script:ProcessTermination]) }
+        $null = Invoke-WmiActivityTrace -Confirm:$false
+        $script:DuringCapture | Should -Be @(($Creation -bor 1), ($Termination -bor 1))
+        $global:AuditPolicy[$script:ProcessCreation] | Should -Be $Creation
+        $global:AuditPolicy[$script:ProcessTermination] | Should -Be $Termination
+    }
+
+    It 'changes no auditing when the settings cannot be read, under -ErrorAction <Preference>' -ForEach @(
+        @{ Preference = 'Stop' }
+        @{ Preference = 'Continue' }
+    ) {
+        $ErrorActionPreference = $Preference
+        $global:AuditPolicy = @{ $script:ProcessCreation = 1; $script:ProcessTermination = 0 }
+        $global:AuditBackupExit = 5
+        $null = Invoke-WmiActivityTrace -Confirm:$false
+        @($global:AuditCalls | Where-Object { $_ -like 'auditpol.exe /set*' }) | Should -BeNullOrEmpty
+        Should -Invoke Write-Warning -Times 2 -Exactly -ParameterFilter { $Message -like '*audit setting could not be read*' }
+    }
+}
+
+Describe 'Get-WMIActivityTrace refusals outside a try' {
+    It 'starts no trace when Install-PSResource is missing, under SilentlyContinue (<Mode>) at the top level of <Call>' -ForEach @(
+        @{ Mode = 'Parameter'; Call = 'Enable-WmiActivityTrace' }
+        @{ Mode = 'Preference'; Call = 'Enable-WmiActivityTrace' }
+        @{ Mode = 'Parameter'; Call = 'Invoke-WmiActivityTrace' }
+        @{ Mode = 'Preference'; Call = 'Invoke-WmiActivityTrace' }
+    ) {
+        # Pester runs each test inside a try, where any throw stops; a console run has no try, so
+        # the call runs at the top level of a child process. The stand-ins record what is reached.
+        $child = Join-Path -Path $TestDrive -ChildPath 'silent.ps1'
+        Set-Content -LiteralPath $child -Value @'
+param($Helpers, $Script, $Mode, $Call)
+Import-Module $Helpers
+. (Get-ScriptFunctionDefinition -Path $Script)
+$global:reached = [System.Collections.Generic.List[string]]::new()
+function Get-Command { }
+function Get-Process { [pscustomobject]@{ Name = 'a.exe'; Id = 1; Path = 'C:\missing\a.exe'; PriorityClass = 'Idle' } }
+function Install-PSResource { $global:reached.Add('install') }
+function Add-Type { $global:reached.Add('Add-Type') }
+function Get-AuditSuccessSetting { $global:reached.Add('read'); @{} }
+function wevtutil { $global:reached.Add('wevtutil') }
+function auditpol.exe { $global:reached.Add('auditpol') }
+function Get-Item { $global:reached.Add('Get-Item') }
+function Start-Sleep { $global:reached.Add('sleep') }
+function Get-WinEvent { $global:reached.Add('Get-WinEvent') }
+$common = @{ ErrorAction = 'SilentlyContinue' }
+if ($Mode -eq 'Preference') { $ErrorActionPreference = 'SilentlyContinue'; $common = @{} }
+$Error.Clear()
+if ($Call -eq 'Enable-WmiActivityTrace') { Enable-WmiActivityTrace -LogName 'Trace' @common } else { Invoke-WmiActivityTrace -Confirm:$false @common }
+$message = if ($Error.Count -gt 0) { $Error[0].Exception.Message } else { '' }
+"$($global:reached -join ',')|$message"
+'@
+        $shell = (Get-Process -Id $PID).Path
+        $lines = @(& $shell -NoProfile -NonInteractive -File $child -Helpers "$PSScriptRoot/../TestHelpers.psm1" -Script $script:ScriptPath -Mode $Mode -Call $Call 2>$null)
+        $lines.Count | Should -Be 1
+        $lines[0] | Should -BeLike '|*Install-PSResource is not available*'
     }
 }
