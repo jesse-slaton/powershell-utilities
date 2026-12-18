@@ -412,6 +412,10 @@ function Invoke-StigAudit {
     if ($missing.Count -gt 0) { throw ('Cannot run the PowerSTIG audit. Missing: ' + ($missing -join '; ')) }
     # Asked after every check, so -WhatIf never describes a run that would be refused; with several
     # remote targets, the preview and the question name the one they mean.
+    # The operating system check is read-only, so it runs before the approval point: -WhatIf then
+    # refuses an unsupported build as a real run does.
+    $hostInfo = Get-StigAuditOperatingSystem
+    $target = Resolve-StigAuditTarget -Caption $hostInfo.Caption -Version $hostInfo.Version -BuildNumber $hostInfo.BuildNumber -ProductType $hostInfo.ProductType -DomainRole $hostInfo.DomainRole -OperatingSystemSKU $hostInfo.OperatingSystemSKU
     $auditTarget = $resolvedOutput
     if ($remote) { $auditTarget += " on $([Environment]::MachineName)" }
     $action = 'Run the read-only PowerSTIG audit and write the JSON report'
@@ -424,8 +428,7 @@ function Invoke-StigAudit {
     }
     if (-not $proceed) { return }
     Import-Module -Name PowerSTIG -RequiredVersion 4.30.0 -ErrorAction Stop
-    $moduleBase = Get-StigPowerStigModuleBase; $hostInfo = Get-StigAuditOperatingSystem
-    $target = Resolve-StigAuditTarget -Caption $hostInfo.Caption -Version $hostInfo.Version -BuildNumber $hostInfo.BuildNumber -ProductType $hostInfo.ProductType -DomainRole $hostInfo.DomainRole -OperatingSystemSKU $hostInfo.OperatingSystemSKU
+    $moduleBase = Get-StigPowerStigModuleBase
     $stigVersion = Select-StigRelease -Technology $target.Technology -OsVersion $target.OsVersion -OsRole $target.OsRole
     $definition = Get-StigDefinition -ModuleBase $moduleBase -Target $target -StigVersion $stigVersion
     $startedUtc = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
@@ -518,13 +521,13 @@ try { `$report = Invoke-StigAudit @Arguments } catch { throw }
 # The rows come back flat: a nested Results list would not survive the remoting serialization depth.
 if (`$null -ne `$report) { `$report.Results }
 "@)
-    # The target does not see -WhatIf, -Confirm, -ErrorAction or the preferences behind them, so
-    # the values in effect here are sent. Like a local run of this Low-impact audit, it asks only
+    # The target does not see -WhatIf, -Confirm, -ErrorAction, -WarningAction or the preferences
+    # behind them, so the values in effect here are sent. Like a local run of this Low-impact audit, it asks only
     # when $ConfirmPreference is Low, which -Confirm sets.
     # A blank -ChecklistPath means no checklist, so it is sent as empty rather than refused there.
     $checklistArgument = $ChecklistPath
     if ([string]::IsNullOrWhiteSpace($ChecklistPath)) { $checklistArgument = '' }
-    $arguments = @{ OutputPath = $OutputPath; ChecklistPath = $checklistArgument; WhatIf = [bool]$WhatIfPreference; Confirm = "$ConfirmPreference" -eq 'Low'; ErrorAction = "$ErrorActionPreference" }
+    $arguments = @{ OutputPath = $OutputPath; ChecklistPath = $checklistArgument; WhatIf = [bool]$WhatIfPreference; Confirm = "$ConfirmPreference" -eq 'Low'; ErrorAction = "$ErrorActionPreference"; WarningAction = "$WarningPreference" }
     if ("$VerbosePreference" -eq 'Continue') { $arguments['Verbose'] = $true }
     $modules = @(Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/DisaStig/DisaStig.psd1')
     Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/RemoteTarget/RemoteTarget.psd1') -ErrorAction Stop

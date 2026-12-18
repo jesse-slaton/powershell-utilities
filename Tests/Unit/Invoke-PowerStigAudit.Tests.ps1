@@ -1076,6 +1076,18 @@ Describe 'Invoke-StigAudit' {
         Mock New-StigCheckList -RemoveParameterValidation XccdfPath { }
         Mock Update-StigChecklistStatus { }
     }
+    It 'refuses an unsupported operating system under -WhatIf, before the approval point, under <Preference>' -ForEach @(
+        @{ Preference = 'Stop' }
+        @{ Preference = 'Continue' }
+    ) {
+        Mock Get-StigAuditOperatingSystem { [pscustomobject]@{ Caption = 'Microsoft Windows Server 2012 R2 Standard'; Version = '6.3.9600'; BuildNumber = 9600; ProductType = 3; OperatingSystemSKU = 7; CSName = 'HOST01'; DomainRole = 3; PartOfDomain = $false; Domain = 'WORKGROUP' } }
+        $ErrorActionPreference = $Preference
+
+        { Invoke-StigAudit -OutputPath (Join-Path -Path $TestDrive -ChildPath 'report-2012.json') -WhatIf } | Should -Throw '*2012 R2*'
+        Should -Invoke Import-Module -Times 0 -Exactly -ParameterFilter { $Name -eq 'PowerSTIG' }
+        Should -Invoke Invoke-StigMofCompile -Times 0 -Exactly
+    }
+
     It 'tests the reference configuration, cleans the temp folder and never calls Start-DscConfiguration' {
         $report = Invoke-StigAudit -OutputPath (Join-Path -Path $TestDrive -ChildPath 'report-no-apply.json')
         Should -Invoke Test-DscConfiguration -Times 1 -Exactly -ParameterFilter { $ReferenceConfiguration -eq $script:MofPath }
@@ -1562,6 +1574,14 @@ Describe 'Invoke-PowerStigAudit.ps1 on remote targets' {
         Test-Path -LiteralPath (Join-Path -Path $targetFolder -ChildPath 'stig.json') | Should -BeFalse
     }
 
+    It 'sends the caller -WarningAction to the target audit' {
+        $null = & $script:Harness -ComputerName 'PC01' -OutputPath 'D:\Audit\stig.json' -WarningAction SilentlyContinue
+        $null = & $script:Harness -ComputerName 'PC01' -OutputPath 'D:\Audit\stig.json'
+
+        $sentArguments[0]['WarningAction'] | Should -BeExactly 'SilentlyContinue'
+        $sentArguments[1]['WarningAction'] | Should -BeExactly "$WarningPreference"
+    }
+
     It 'sends -Verbose only when the caller asked' {
         $null = & $script:Harness -ComputerName 'PC01' -OutputPath 'D:\Audit\stig.json' -Verbose 4>$null
         $null = & $script:Harness -ComputerName 'PC01' -OutputPath 'D:\Audit\stig.json'
@@ -1645,6 +1665,8 @@ $m = Import-Module -Name $RemoteTarget -Force -PassThru
 function global:Test-StigAuditHost { }
 $global:StandInMissing = @()
 function global:Get-StigMissingPrerequisite { $global:StandInMissing }
+function global:Get-StigAuditOperatingSystem { [pscustomobject]@{ Caption = 'Microsoft Windows 11 Enterprise'; Version = '10.0.26100'; BuildNumber = 26100; ProductType = 1; OperatingSystemSKU = 4; CSName = 'HOST01'; DomainRole = 1; PartOfDomain = $false; Domain = 'WORKGROUP' } }
+function global:Resolve-StigAuditTarget { [pscustomobject]@{ Technology = 'WindowsClient'; OsVersion = '11'; OsRole = '' } }
 # RemoteTarget is already imported above, so only the PowerSTIG import, the first step after the approval, is marked.
 function global:Import-Module { [CmdletBinding()] param($Name, $RequiredVersion) if ("$Name" -eq 'PowerSTIG') { [Console]::Out.WriteLine('CALL:import'); throw 'stop after approval' } }
 $target = @{ ComputerName = 'PC01'; OutputPath = 'D:\Audit\stig.json' }

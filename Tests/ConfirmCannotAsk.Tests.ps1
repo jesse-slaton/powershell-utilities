@@ -58,7 +58,7 @@ BeforeDiscovery {
             Changes = @('Invoke-HardeningKittyAuditRun'); Setup = 'function Assert-BaselineAuditOutputPath { }'
         }
         @{ Script = 'Scripts/System/Invoke-PowerStigAudit.ps1'; Site = 'Invoke-StigAudit'; Call = 'Invoke-StigAudit -OutputPath "$Marker.json"'
-            Changes = @('Import-Module', 'Invoke-StigMofCompile'); Setup = 'function Test-StigAuditHost { }; function Get-StigMissingPrerequisite { @() }'
+            Changes = @('Import-Module', 'Invoke-StigMofCompile'); Setup = 'function Test-StigAuditHost { }; function Get-StigMissingPrerequisite { @() }; function Get-StigAuditOperatingSystem { [pscustomobject]@{ Caption = ''Microsoft Windows 11 Enterprise''; Version = ''10.0.26100''; BuildNumber = 26100; ProductType = 1; OperatingSystemSKU = 4; CSName = ''HOST01''; DomainRole = 1; PartOfDomain = $false; Domain = ''WORKGROUP'' } }; function Resolve-StigAuditTarget { [pscustomobject]@{ Technology = ''WindowsClient''; OsVersion = ''11''; OsRole = '''' } }'
         }
         @{ Script = 'Scripts/System/Invoke-PowerStigAudit.ps1'; Site = 'Update-StigChecklistStatus'; Call = 'Update-StigChecklistStatus -Path $checklist -Results @()'
             # The save is a .NET call, so the stand-in is the first command after the question.
