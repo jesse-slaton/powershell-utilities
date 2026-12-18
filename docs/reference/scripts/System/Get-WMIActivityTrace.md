@@ -10,7 +10,8 @@ Script: [`Scripts/System/Get-WMIActivityTrace.ps1`](https://github.com/jesse-sla
 
 ```text
 On a local run, installs the Join-Object module from the PowerShell Gallery
-(Install-PSResource, on every run); a remote target must already have it. It compiles a small C# helper for process I/O priority. Then:
+(Install-PSResource, on every run); a remote target must already have it. It
+compiles a small C# helper for process I/O priority. Then:
 - Clears and enables the Microsoft-Windows-WMI-Activity/Trace event log (disabling
   and re-enabling it clears it).
 - Sets ProcessCreationIncludeCmdLine_Enabled = 1 under
@@ -201,6 +202,6 @@ Records 3 minutes of WMI activity on PC01 and PC02 at the same time, over WinRM 
 
 ## Notes
 
-Requires administrator rights (wevtutil, auditpol, the Security log and HKLM), internet access to the PowerShell Gallery for Join-Object, and PSResourceGet (PowerShell 7.4\+, or the Microsoft.PowerShell.PSResourceGet module on 7.0-7.3). Changes the local audit policy and clears the WMI-Activity/Trace log.
+Requires administrator rights (wevtutil, auditpol, the Security log and HKLM) on the computer it traces. A local run also needs internet access to the PowerShell Gallery for Join-Object and PSResourceGet (PowerShell 7.4\+, or the Microsoft.PowerShell.PSResourceGet module on 7.0-7.3). It changes the audit policy and clears the WMI-Activity/Trace log of the computer it traces: this computer on a local run, each target on a remote run, which needs no gallery access.
 
 Remote targets need PowerShell 7 and an account that is an administrator there. Over WinRM, run Enable-PSRemoting in PowerShell 7 on the target, which registers the PowerShell.7 endpoint; SSH needs the powershell SSH subsystem on the target. Install Join-Object on each target first, for example with Install-PSResource -Name Join-Object -Repository PSGallery run there in PowerShell 7 (\#323 tracks installing prerequisites on targets). Each target waits its own 180 seconds; targets run in parallel up to -ThrottleLimit, and targets beyond it run in later waves.

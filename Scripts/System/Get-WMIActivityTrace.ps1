@@ -6,7 +6,8 @@
 
 .DESCRIPTION
     On a local run, installs the Join-Object module from the PowerShell Gallery
-    (Install-PSResource, on every run); a remote target must already have it. It compiles a small C# helper for process I/O priority. Then:
+    (Install-PSResource, on every run); a remote target must already have it. It
+    compiles a small C# helper for process I/O priority. Then:
     - Clears and enables the Microsoft-Windows-WMI-Activity/Trace event log (disabling
       and re-enabling it clears it).
     - Sets ProcessCreationIncludeCmdLine_Enabled = 1 under
@@ -104,10 +105,12 @@
     has PSComputerName set to its target.
 
 .NOTES
-    Requires administrator rights (wevtutil, auditpol, the Security log and HKLM),
-    internet access to the PowerShell Gallery for Join-Object, and PSResourceGet
-    (PowerShell 7.4+, or the Microsoft.PowerShell.PSResourceGet module on 7.0-7.3).
-    Changes the local audit policy and clears the WMI-Activity/Trace log.
+    Requires administrator rights (wevtutil, auditpol, the Security log and HKLM) on the
+    computer it traces. A local run also needs internet access to the PowerShell Gallery
+    for Join-Object and PSResourceGet (PowerShell 7.4+, or the
+    Microsoft.PowerShell.PSResourceGet module on 7.0-7.3). It changes the audit policy and
+    clears the WMI-Activity/Trace log of the computer it traces: this computer on a local
+    run, each target on a remote run, which needs no gallery access.
 
     Remote targets need PowerShell 7 and an account that is an administrator there. Over
     WinRM, run Enable-PSRemoting in PowerShell 7 on the target, which registers the
@@ -463,26 +466,32 @@ function Disable-WmiActivityTrace {
         [string[]]$Undo = @('TraceLog', 'Auditing')
     )
 
-    # Auditing is turned off in a finally: under -ErrorAction Stop a failed trace-log command
-    # throws, and auditing must still be turned off before that error ends the run. The
-    # termination subcategory has its own finally for the same reason.
+    # Every cleanup command runs before any failure is reported, and auditing is turned off in a
+    # finally, so neither a failed command nor a thrown one skips the rest. The failures are then
+    # written in order: under -ErrorAction Stop all but the last are written without stopping, and
+    # the last one stops the run, so no failure hides an earlier one.
+    $failures = [System.Collections.Generic.List[string]]::new()
     try {
         if ($Undo -contains 'TraceLog') {
             $result = wevtutil set-log "$LogName" /enabled:false 2>&1
             Write-Verbose "wevtutil: $($result -join ' ')"
-            if ($LASTEXITCODE -ne 0) { Write-Error "wevtutil set-log failed ($LASTEXITCODE): $($result -join ' ')" }
+            if ($LASTEXITCODE -ne 0) { $failures.Add("wevtutil set-log failed ($LASTEXITCODE): $($result -join ' ')") }
         }
     } finally {
         if ($Undo -contains 'Auditing') {
             try {
                 $result = auditpol.exe /set /subcategory:"process creation" /success:disable 2>&1
                 Write-Verbose "auditpol.exe: $($result -join ' ')"
-                if ($LASTEXITCODE -ne 0) { Write-Error "auditpol.exe failed ($LASTEXITCODE): $($result -join ' ')" }
+                if ($LASTEXITCODE -ne 0) { $failures.Add("auditpol.exe failed ($LASTEXITCODE): $($result -join ' ')") }
             } finally {
                 $result = auditpol.exe /set /subcategory:"process termination" /success:disable 2>&1
                 Write-Verbose "auditpol.exe: $($result -join ' ')"
-                if ($LASTEXITCODE -ne 0) { Write-Error "auditpol.exe failed ($LASTEXITCODE): $($result -join ' ')" }
+                if ($LASTEXITCODE -ne 0) { $failures.Add("auditpol.exe failed ($LASTEXITCODE): $($result -join ' ')") }
             }
+        }
+        $earlierAction = if ($ErrorActionPreference -eq 'Stop') { 'Continue' } else { $ErrorActionPreference }
+        for ($index = 0; $index -lt $failures.Count; $index++) {
+            if ($index -lt $failures.Count - 1) { Write-Error $failures[$index] -ErrorAction $earlierAction } else { Write-Error $failures[$index] }
         }
     }
 
@@ -501,14 +510,16 @@ function Disable-WmiActivityTrace {
 function Test-JoinObjectAvailable {
     <#
     .SYNOPSIS
-        Returns $true when the Join-Object command can be found (loaded or installed), else $false.
+        Returns $true when the gallery Join-Object command (the one with -LeftJoinProperty) can be found, loaded or installed, else $false.
     #>
     [CmdletBinding()]
     [OutputType([bool])]
     param()
 
-    # A missing command is the expected "no" answer here, not an error to report.
-    $null -ne (Get-Command -Name Join-Object -ErrorAction SilentlyContinue)
+    # A missing command is the expected "no" answer here, not an error to report. Another module's
+    # Join-Object with different parameters would only fail after the trace, so it counts as missing.
+    $commands = @(Get-Command -Name Join-Object -ErrorAction SilentlyContinue)
+    @($commands | Where-Object { $_.Parameters.ContainsKey('LeftJoinProperty') }).Count -gt 0
 }
 
 function Invoke-WmiActivityTrace {
@@ -520,19 +531,24 @@ function Invoke-WmiActivityTrace {
         Clears and enables the WMI trace log, enables process auditing, waits 180 seconds,
         disables both, then reads the events, resolves process names and joins and groups
         the result. Supports -WhatIf and -Confirm: the whole trace is one confirmed
-        operation, and nothing runs when it is skipped. In a remote session ($PSSenderInfo
-        is set) it does not install Join-Object, refuses before any change when Join-Object
-        is missing, and outputs the records ungrouped, because a grouped object loses its
-        records when it is serialized back to the caller.
+        operation, and nothing runs when it is skipped.
+
+    .PARAMETER OnTarget
+        Set by the script's remote path only. Join-Object is not installed, a missing
+        Join-Object is refused before any change, and the records are output ungrouped,
+        because a grouped object loses its records when it is serialized back to the caller.
+        A local run inside a job or a remote session does not set it, so it keeps the local
+        behavior.
     #>
     [CmdletBinding(SupportsShouldProcess)]
-    param()
+    param(
+        [switch]$OnTarget
+    )
 
-    # $PSSenderInfo exists only in a remoting session (WinRM or SSH), so it marks a remote target.
-    $onTarget = Test-Path -LiteralPath 'Variable:PSSenderInfo'
     # With several remote targets, the preview and the question have to say which one they mean.
+    # $PSSenderInfo is set in any remoting session or job, so it only words the target here.
     $changeTarget = 'this computer'
-    if ($onTarget) { $changeTarget += " on $([Environment]::MachineName)" }
+    if (Test-Path -LiteralPath 'Variable:PSSenderInfo') { $changeTarget += " on $([Environment]::MachineName)" }
 
     $approved = $false
     try {
@@ -546,7 +562,7 @@ function Invoke-WmiActivityTrace {
 
     # Third-party modules are not installed on a remote target (#304 decision 3), so a target
     # without Join-Object refuses here, before the trace log or auditing is changed.
-    if ($onTarget -and -not (Test-JoinObjectAvailable)) {
+    if ($OnTarget -and -not (Test-JoinObjectAvailable)) {
         $message = "Join-Object is not available on $([Environment]::MachineName). A remote run does not install modules on the target: install it there first, for example with 'Install-PSResource -Name Join-Object -Repository PSGallery' in PowerShell 7 on the target (#323 tracks installing prerequisites on targets)."
         $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new(
                 [System.InvalidOperationException]::new($message), 'JoinObjectNotAvailable',
@@ -563,13 +579,18 @@ function Invoke-WmiActivityTrace {
     # Disable-WmiActivityTrace runs in a finally so the log and auditing are turned off even
     # when the run fails or is stopped during the wait, and it undoes only the changes
     # Enable-WmiActivityTrace reached.
+    # When the run is failing or stopped, a cleanup failure is written without stopping, so it
+    # does not replace the error that ended the run.
     $changed = @{}
+    $completed = $false
     try {
-        Enable-WmiActivityTrace -LogName $wmiTracingLog -Changed $changed -SkipJoinObjectInstall:$onTarget
+        Enable-WmiActivityTrace -LogName $wmiTracingLog -Changed $changed -SkipJoinObjectInstall:$OnTarget
         Start-Sleep -Seconds 180
+        $completed = $true
     } finally {
         if ($changed.Count -gt 0) {
-            Disable-WmiActivityTrace -LogName $wmiTracingLog -Undo @($changed.Keys)
+            $cleanupAction = if ($completed -or $ErrorActionPreference -ne 'Stop') { $ErrorActionPreference } else { 'Continue' }
+            Disable-WmiActivityTrace -LogName $wmiTracingLog -Undo @($changed.Keys) -ErrorAction $cleanupAction
         }
     }
 
@@ -635,7 +656,7 @@ function Invoke-WmiActivityTrace {
             @{Name = 'Parent Process Name'; Expression = { $_.sec_ParentProcessName } }
         )
     # A remote target returns the records themselves; the caller groups them.
-    if ($onTarget) { $records } else { $records | Group-Object -Property Operation }
+    if ($OnTarget) { $records } else { $records | Group-Object -Property Operation }
 }
 
 if ($PSCmdlet.ParameterSetName -eq 'Local') {
@@ -648,6 +669,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Local') {
     }
     # The target receives the functions as text, so it needs nothing that exists only here. No
     # repo module is used, so nothing travels with -Module; Join-Object must be on the target.
+    # -OnTarget is in the text, not in the arguments, so only this path can set it.
     $probe = [scriptblock]::Create(@"
 param([hashtable]`$Arguments)
 Set-StrictMode -Version 3.0
@@ -660,7 +682,7 @@ function Enable-WmiActivityTrace {${function:Enable-WmiActivityTrace}}
 function Disable-WmiActivityTrace {${function:Disable-WmiActivityTrace}}
 function Test-JoinObjectAvailable {${function:Test-JoinObjectAvailable}}
 function Invoke-WmiActivityTrace {${function:Invoke-WmiActivityTrace}}
-Invoke-WmiActivityTrace @Arguments
+Invoke-WmiActivityTrace @Arguments -OnTarget
 "@)
     # The target does not see -WhatIf, -Confirm, -ErrorAction or the preferences behind them, so
     # the values in effect here are sent. Like a local run, it asks when $ConfirmPreference is

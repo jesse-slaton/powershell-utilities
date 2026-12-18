@@ -14,7 +14,7 @@ BeforeDiscovery {
         @{ Script = 'Scripts/Network/Find-WMIPigs.ps1'; Entry = 'Invoke-WmiActivityCapture'; Modules = @('Modules/SupportPath/SupportPath.psd1'); SentArgs = @{ ErrorAction = { "$ErrorActionPreference" } } }
         @{ Script = 'Scripts/System/Invoke-HardeningKittyAudit.ps1'; Entry = 'Invoke-BaselineAuditCommand'; OwnArgs = @{ Benchmark = 'CIS' }; Modules = @('Modules/BaselineAudit/BaselineAudit.psd1', 'Modules/SupportPath/SupportPath.psd1'); SentArgs = @{ ErrorAction = { "$ErrorActionPreference" } }; ConfirmImpact = 'Low' }
         @{ Script = 'Scripts/System/PSWindowsUpdateModule-Package.ps1'; Entry = 'Install-PSWindowsUpdateModule' }
-        @{ Script = 'Scripts/System/Get-WMIActivityTrace.ps1'; Entry = 'Invoke-WmiActivityTrace'; SentArgs = @{ ErrorAction = { "$ErrorActionPreference" } }; Grouped = $true }
+        @{ Script = 'Scripts/System/Get-WMIActivityTrace.ps1'; Entry = 'Invoke-WmiActivityTrace'; SentArgs = @{ ErrorAction = { "$ErrorActionPreference" } }; Grouped = $true; Call = 'Invoke-WmiActivityTrace @Arguments -OnTarget' }
         @{ Script = 'Scripts/System/RemoveWSUSSettings.ps1'; Entry = 'Remove-WSUSSettings' }
         @{ Script = 'Scripts/System/ResetDisplay.ps1'; Entry = 'Reset-Display' }
     )
@@ -34,6 +34,9 @@ BeforeDiscovery {
         # The Grouped column is optional: a script with it groups the remote output on this
         # computer (Group-Object), so the checks below read the records back out of the groups.
         if (-not $row.ContainsKey('Grouped')) { $row.Grouped = $false }
+        # The Call column is optional: the last statement of the sent text, by default the entry
+        # point with the sent arguments.
+        if (-not $row.ContainsKey('Call')) { $row.Call = "$($row.Entry) @Arguments" }
     }
 }
 
@@ -136,7 +139,7 @@ Describe '<Script> on targets' -ForEach $scripts {
         $sent[2].Arguments.Confirm | Should -BeFalse
     }
 
-    It 'sends every function it defines, unchanged, and then calls <Entry>' {
+    It 'sends every function it defines, unchanged, and then calls <Call>' {
         $null = & $path -ComputerName 'PC01' @OwnArgs
         $isFunction = { $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }
         $local = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$null, [ref]$null)
@@ -145,7 +148,7 @@ Describe '<Script> on targets' -ForEach $scripts {
         $expected.Count | Should -BeGreaterThan 0
         $actual | Should -BeExactly $expected
         "$($sent[0].Script.Ast.EndBlock.Statements[0])" | Should -BeExactly 'Set-StrictMode -Version 3.0'
-        "$($sent[0].Script.Ast.EndBlock.Statements[-1])" | Should -BeExactly "$Entry @Arguments"
+        "$($sent[0].Script.Ast.EndBlock.Statements[-1])" | Should -BeExactly $Call
     }
 
     It 'names the target in the -WhatIf preview in a remote session, and not in a local run' {

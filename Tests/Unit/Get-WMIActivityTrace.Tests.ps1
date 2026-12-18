@@ -32,6 +32,18 @@ BeforeAll {
         New-EventStub -Xml ('<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><System><TimeCreated SystemTime="{0}"/>{1}</System><UserData><Operation_New xmlns="http://manifests.microsoft.com/win/2006/windows/WMI"><ClientProcessId>{2}</ClientProcessId><Operation>{3}</Operation></Operation_New></UserData></Event>' -f $SystemTime, $execution, $ClientProcessId, $encoded)
     }
 
+    # Writes "no events" the way the real Get-WinEvent does: a non-terminating error that
+    # follows the -ErrorAction the command received.
+    function Write-NoEventsError {
+        param ([hashtable]$Bound)
+        $record = [System.Management.Automation.ErrorRecord]::new(
+            [Exception]::new('No events were found that match the specified selection criteria.'),
+            'NoMatchingEventsFound,Microsoft.PowerShell.Commands.GetWinEventCommand',
+            [System.Management.Automation.ErrorCategory]::ObjectNotFound, $null)
+        $action = if ($Bound.ContainsKey('ErrorAction')) { $Bound['ErrorAction'] } else { $ErrorActionPreference }
+        Write-Error -ErrorRecord $record -ErrorAction $action
+    }
+
     function New-AuditEventStub {
         param ([hashtable]$Data, [datetime]$TimeCreated = [datetime]'2026-12-11T10:15:30')
         $items = foreach ($key in $Data.Keys) { '<Data Name="{0}">{1}</Data>' -f $key, [System.Security.SecurityElement]::Escape([string]$Data[$key]) }
@@ -158,16 +170,19 @@ Describe 'Enable-WmiActivityTrace and Disable-WmiActivityTrace' {
     BeforeAll {
         $script:Log = 'Microsoft-Windows-WMI-Activity/Trace'
         # Functions shadow the native tools during command lookup, so neither ever runs. They set
-        # $LASTEXITCODE as the real tools do; $global:WmiTraceExit maps a call to a failing code.
+        # $LASTEXITCODE as the real tools do; $global:WmiTraceExit maps a call to a failing code,
+        # or to 'throw' for a command that cannot run at all.
         function global:wevtutil {
             $call = 'wevtutil ' + ($args -join ' ')
             $global:WmiTraceCalls.Add(($call + ' | input=' + (@($input) -join ',')))
+            if ($global:WmiTraceExit[$call] -eq 'throw') { throw "$call threw" }
             $global:LASTEXITCODE = if ($global:WmiTraceExit.ContainsKey($call)) { $global:WmiTraceExit[$call] } else { 0 }
             'wevtutil output'
         }
         function global:auditpol.exe {
             $call = 'auditpol.exe ' + ($args -join ' ')
             $global:WmiTraceCalls.Add($call)
+            if ($global:WmiTraceExit[$call] -eq 'throw') { throw "$call threw" }
             $global:LASTEXITCODE = if ($global:WmiTraceExit.ContainsKey($call)) { $global:WmiTraceExit[$call] } else { 0 }
             'auditpol output'
         }
@@ -264,6 +279,7 @@ Describe 'Enable-WmiActivityTrace and Disable-WmiActivityTrace' {
     }
 
     It '<Function> writes a non-terminating error naming the command when it exits nonzero' -ForEach @(
+        @{ Function = 'Enable-WmiActivityTrace'; Call = 'wevtutil set-log Microsoft-Windows-WMI-Activity/Trace /enabled:false'; Pattern = '*wevtutil set-log failed (5)*' }
         @{ Function = 'Enable-WmiActivityTrace'; Call = 'auditpol.exe /set /subcategory:process termination /success:enable'; Pattern = '*auditpol.exe failed (5)*' }
         @{ Function = 'Enable-WmiActivityTrace'; Call = 'wevtutil set-log Microsoft-Windows-WMI-Activity/Trace /enabled:true /quiet:true'; Pattern = '*wevtutil set-log failed (5)*' }
         @{ Function = 'Disable-WmiActivityTrace'; Call = 'auditpol.exe /set /subcategory:process termination /success:disable'; Pattern = '*auditpol.exe failed (5)*' }
@@ -272,6 +288,34 @@ Describe 'Enable-WmiActivityTrace and Disable-WmiActivityTrace' {
         # The errors are read from -ErrorVariable, so they are kept off the console.
         $errors = @(& $Function -LogName $script:Log -ErrorAction SilentlyContinue -ErrorVariable failures; $failures)
         @($errors | Where-Object { "$_" -like $Pattern }).Count | Should -Be 1
+    }
+
+    It 'Enable-WmiActivityTrace records no change when its first trace-log command fails under -ErrorAction Stop' {
+        $global:WmiTraceExit["wevtutil set-log $script:Log /enabled:false"] = 5
+        $changed = @{}
+        { Enable-WmiActivityTrace -LogName $script:Log -Changed $changed -ErrorAction Stop } | Should -Throw '*wevtutil set-log failed (5)*'
+        $changed.ContainsKey('TraceLog') | Should -BeFalse
+        $global:WmiTraceCalls.Count | Should -Be 1
+    }
+
+    It 'Disable-WmiActivityTrace still turns off both auditing subcategories when <Failing> throws' -ForEach @(
+        @{ Failing = 'the trace-log command'; Call = 'wevtutil set-log Microsoft-Windows-WMI-Activity/Trace /enabled:false' }
+        @{ Failing = 'process creation auditing'; Call = 'auditpol.exe /set /subcategory:process creation /success:disable' }
+    ) {
+        $global:WmiTraceExit[$Call] = 'throw'
+        { Disable-WmiActivityTrace -LogName $script:Log } | Should -Throw '*threw*'
+        $global:WmiTraceCalls | Should -Contain 'auditpol.exe /set /subcategory:process creation /success:disable'
+        $global:WmiTraceCalls | Should -Contain 'auditpol.exe /set /subcategory:process termination /success:disable'
+    }
+
+    It 'Disable-WmiActivityTrace reports both auditing failures under -ErrorAction Stop, the last one stopping it' {
+        $global:WmiTraceExit['auditpol.exe /set /subcategory:process creation /success:disable'] = 5
+        $global:WmiTraceExit['auditpol.exe /set /subcategory:process termination /success:disable'] = 6
+        $caught = $null
+        # The earlier failure is read from -ErrorVariable, so it is kept off the console.
+        try { Disable-WmiActivityTrace -LogName $script:Log -ErrorAction Stop -ErrorVariable failures 2>$null } catch { $caught = $_ }
+        "$caught" | Should -BeLike '*auditpol.exe failed (6)*'
+        @($failures | Where-Object { "$_" -like '*auditpol.exe failed (5)*' }).Count | Should -Be 1
     }
 
     It 'keeps the native tool output off the pipeline, through Write-Verbose' {
@@ -399,18 +443,44 @@ Describe 'Invoke-WmiActivityTrace' {
         @{ Preference = 'Stop' }
         @{ Preference = 'Continue' }
     ) {
-        Mock Get-WinEvent {
-            throw [System.Management.Automation.ErrorRecord]::new(
-                [Exception]::new('No events were found that match the specified selection criteria.'),
-                'NoMatchingEventsFound,Microsoft.PowerShell.Commands.GetWinEventCommand',
-                [System.Management.Automation.ErrorCategory]::ObjectNotFound, $null)
-        }
-        # The warning is read from -WarningVariable, so it is kept off the console.
-        $output = @(Invoke-WmiActivityTrace -ErrorAction $Preference -WarningVariable warnings -WarningAction SilentlyContinue)
+        Mock Get-WinEvent { Write-NoEventsError -Bound $PesterBoundParameters }
+        # The warning is read from -WarningVariable, so it is kept off the console. The error
+        # stream is merged in: -ErrorVariable would also hold errors the function catches itself.
+        $output = @(Invoke-WmiActivityTrace -ErrorAction $Preference -WarningVariable warnings -WarningAction SilentlyContinue 2>&1)
         $output | Should -BeNullOrEmpty
         ($warnings -join ' ') | Should -Match 'No WMI activity'
         Should -Invoke Join-Object -Times 0 -Exactly
         Should -Invoke Disable-WmiActivityTrace -Times 1 -Exactly
+    }
+
+    It 'reports the records when the Security log has no matching events, under -ErrorAction <Preference>' -ForEach @(
+        @{ Preference = 'Stop' }
+        @{ Preference = 'Continue' }
+    ) {
+        Mock Get-WinEvent { Write-NoEventsError -Bound $PesterBoundParameters } -ParameterFilter { @($FilterHashtable)[0]['Logname'] -eq 'Security' }
+        # The error stream is merged in, so an error written there would show in the output.
+        $output = @(Invoke-WmiActivityTrace -ErrorAction $Preference 2>&1)
+        @($output | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] }) | Should -BeNullOrEmpty
+        $output.Count | Should -Be 2
+    }
+
+    It 'keeps the error that ended the run when the cleanup also fails under -ErrorAction Stop' {
+        Mock Start-Sleep { throw 'interrupted' }
+        Mock Disable-WmiActivityTrace { Write-Error 'cleanup failed' -ErrorAction $PesterBoundParameters['ErrorAction'] }
+        $caught = $null
+        # The cleanup failure is read from -ErrorVariable, so it is kept off the console.
+        try { Invoke-WmiActivityTrace -ErrorAction Stop -ErrorVariable failures 2>$null } catch { $caught = $_ }
+        "$caught" | Should -BeLike '*interrupted*'
+        @($failures | Where-Object { "$_" -like '*cleanup failed*' }).Count | Should -Be 1
+    }
+
+    It 'keeps the local behavior in a job or remote session that sets $PSSenderInfo' {
+        $PSSenderInfo = 'a job'
+        Mock Test-JoinObjectAvailable { $false }
+        $result = @(Invoke-WmiActivityTrace)
+        Should -Invoke Enable-WmiActivityTrace -Times 1 -Exactly -ParameterFilter { -not $SkipJoinObjectInstall }
+        $result.Count | Should -Be 2
+        $result | ForEach-Object { $_ | Should -BeOfType [Microsoft.PowerShell.Commands.GroupInfo] }
     }
 
     It 'surfaces a real Get-WinEvent error' {
@@ -452,7 +522,7 @@ function Start-Sleep { Write-Host 'CALL:sleep' }
 function Get-WinEvent {
     Write-Host 'CALL:read'
     [pscustomobject]@{ TimeCreated = Get-Date } | Add-Member -MemberType ScriptMethod -Name ToXml -PassThru -Value {
-        '<Event><System><TimeCreated SystemTime="2026-12-11T10:00:00Z"/><Execution/></System><UserData><Operation_New><ClientProcessId>1</ClientProcessId><Operation>op</Operation></Operation_New></UserData></Event>'
+        '<Event><System><TimeCreated SystemTime="2026-12-11T10:00:00Z"/><Execution ProcessID="4" ThreadID="8"/></System><UserData><Operation_New><ClientProcessId>1</ClientProcessId><Operation>op</Operation></Operation_New></UserData></Event>'
     }
 }
 function Join-Object { Write-Host 'CALL:join' }
@@ -495,8 +565,6 @@ Describe 'Invoke-WmiActivityTrace on a remote target' {
     }
 
     BeforeEach {
-        # $PSSenderInfo exists only in a remoting session; the function reads it through scope.
-        $PSSenderInfo = 'a remote session'
         Mock Get-Process { [pscustomobject]@{ Name = 'a.exe'; Id = 1; Path = 'C:\missing\a.exe' } }
         Mock Enable-WmiActivityTrace { $Changed['TraceLog'] = $true; $Changed['Auditing'] = $true }
         Mock Disable-WmiActivityTrace { }
@@ -517,7 +585,7 @@ Describe 'Invoke-WmiActivityTrace on a remote target' {
     ) {
         Mock Test-JoinObjectAvailable { $false }
         $caught = $null
-        try { $null = Invoke-WmiActivityTrace -ErrorAction $Preference } catch { $caught = $_ }
+        try { $null = Invoke-WmiActivityTrace -OnTarget -ErrorAction $Preference } catch { $caught = $_ }
         "$caught" | Should -BeLike '*Join-Object is not available*Install-PSResource -Name Join-Object*#323*'
         $caught.FullyQualifiedErrorId | Should -BeLike 'JoinObjectNotAvailable*'
         Should -Invoke Get-Process -Times 0 -Exactly
@@ -527,7 +595,7 @@ Describe 'Invoke-WmiActivityTrace on a remote target' {
     }
 
     It 'does not install Join-Object and outputs the records ungrouped' {
-        $output = @(Invoke-WmiActivityTrace)
+        $output = @(Invoke-WmiActivityTrace -OnTarget)
         Should -Invoke Enable-WmiActivityTrace -Times 1 -Exactly -ParameterFilter { $SkipJoinObjectInstall }
         $output.Count | Should -Be 2
         $output | ForEach-Object { $_ | Should -Not -BeOfType [Microsoft.PowerShell.Commands.GroupInfo] }
@@ -536,7 +604,7 @@ Describe 'Invoke-WmiActivityTrace on a remote target' {
 
     It 'changes nothing and checks nothing under -WhatIf' {
         Mock Test-JoinObjectAvailable { $false }
-        Invoke-WmiActivityTrace -WhatIf *> $null
+        Invoke-WmiActivityTrace -OnTarget -WhatIf *> $null
         Should -Invoke Test-JoinObjectAvailable -Times 0 -Exactly
         Should -Invoke Enable-WmiActivityTrace -Times 0 -Exactly
     }
@@ -549,6 +617,17 @@ Describe 'Test-JoinObjectAvailable' {
         try {
             Test-JoinObjectAvailable | Should -BeFalse
         } finally {
+            Register-CommandStub -Name Join-Object -Parameter Left, Right, LeftJoinProperty, RightJoinProperty, LeftProperties, RightProperties, Prefix, Type
+        }
+    }
+
+    It 'is false for another module''s Join-Object without -LeftJoinProperty' {
+        Remove-CommandStub -Name Join-Object
+        try {
+            Register-CommandStub -Name Join-Object -Parameter Left, Right, On, Equals
+            Test-JoinObjectAvailable | Should -BeFalse
+        } finally {
+            Remove-CommandStub -Name Join-Object
             Register-CommandStub -Name Join-Object -Parameter Left, Right, LeftJoinProperty, RightJoinProperty, LeftProperties, RightProperties, Prefix, Type
         }
     }
@@ -578,14 +657,32 @@ Describe 'Get-WMIActivityTrace.ps1' {
         # back through the remoting serializer at its default depth (1) with PSComputerName.
         function Invoke-ScriptOnTarget {
             param($ScriptBlock, $ArgumentList, $Module, $BoundParameters)
-            $sent.Add(@{ Module = $Module; BoundParameters = $BoundParameters; Arguments = $ArgumentList })
+            $sent.Add(@{ ScriptBlock = $ScriptBlock; Module = $Module; BoundParameters = $BoundParameters; Arguments = $ArgumentList })
             $PSSenderInfo = 'a remote session'
-            $output = @(& $ScriptBlock $ArgumentList)
-            $xml = [System.Management.Automation.PSSerializer]::Serialize($output, 1)
-            foreach ($item in [System.Management.Automation.PSSerializer]::Deserialize($xml)) {
-                $item | Add-Member -NotePropertyName PSComputerName -NotePropertyValue 'PC01' -PassThru
+            foreach ($target in $targets) {
+                $output = @(& $ScriptBlock $ArgumentList)
+                $xml = [System.Management.Automation.PSSerializer]::Serialize($output, 1)
+                foreach ($item in [System.Management.Automation.PSSerializer]::Deserialize($xml)) {
+                    $item | Add-Member -NotePropertyName PSComputerName -NotePropertyValue $target -PassThru
+                }
             }
         }
+        $targets = @('PC01')
+    }
+
+    It 'calls the trace with -OnTarget in the sent text, not in the arguments' {
+        $null = & $script:ScriptPath -ComputerName 'PC01'
+        "$($sent[0].ScriptBlock.Ast.EndBlock.Statements[-1])" | Should -BeExactly 'Invoke-WmiActivityTrace @Arguments -OnTarget'
+        $sent[0].Arguments.ContainsKey('OnTarget') | Should -BeFalse
+    }
+
+    It 'groups the records of two targets into one group per operation that holds both' {
+        $targets = @('PC01', 'PC02')
+        $output = @(& $script:ScriptPath -ComputerName 'PC01', 'PC02')
+        $output.Count | Should -Be 2
+        $queryGroup = @($output | Where-Object { $_.Name -eq $query })[0]
+        $queryGroup.Count | Should -Be 4
+        @($queryGroup.Group | ForEach-Object { $_.PSComputerName } | Sort-Object -Unique) | Should -Be @('PC01', 'PC02')
     }
 
     It 'groups the remote records on this computer, each record intact and naming its target' {
