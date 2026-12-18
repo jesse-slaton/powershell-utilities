@@ -157,13 +157,18 @@ Describe 'ConvertFrom-ProcessAuditEvent' {
 Describe 'Enable-WmiActivityTrace and Disable-WmiActivityTrace' {
     BeforeAll {
         $script:Log = 'Microsoft-Windows-WMI-Activity/Trace'
-        # Functions shadow the native tools during command lookup, so neither ever runs.
+        # Functions shadow the native tools during command lookup, so neither ever runs. They set
+        # $LASTEXITCODE as the real tools do; $global:WmiTraceExit maps a call to a failing code.
         function global:wevtutil {
-            $global:WmiTraceCalls.Add(('wevtutil ' + ($args -join ' ') + ' | input=' + (@($input) -join ',')))
+            $call = 'wevtutil ' + ($args -join ' ')
+            $global:WmiTraceCalls.Add(($call + ' | input=' + (@($input) -join ',')))
+            $global:LASTEXITCODE = if ($global:WmiTraceExit.ContainsKey($call)) { $global:WmiTraceExit[$call] } else { 0 }
             'wevtutil output'
         }
         function global:auditpol.exe {
-            $global:WmiTraceCalls.Add('auditpol.exe ' + ($args -join ' '))
+            $call = 'auditpol.exe ' + ($args -join ' ')
+            $global:WmiTraceCalls.Add($call)
+            $global:LASTEXITCODE = if ($global:WmiTraceExit.ContainsKey($call)) { $global:WmiTraceExit[$call] } else { 0 }
             'auditpol output'
         }
     }
@@ -171,11 +176,12 @@ Describe 'Enable-WmiActivityTrace and Disable-WmiActivityTrace' {
     AfterAll {
         Remove-Item -LiteralPath 'Function:\wevtutil', 'Function:\auditpol.exe' -ErrorAction Stop
         # Best effort: the variable is absent when the test failed before creating it.
-        Remove-Variable -Name WmiTraceCalls -Scope Global -ErrorAction SilentlyContinue
+        Remove-Variable -Name WmiTraceCalls, WmiTraceExit -Scope Global -ErrorAction SilentlyContinue
     }
 
     BeforeEach {
         $global:WmiTraceCalls = [System.Collections.Generic.List[string]]::new()
+        $global:WmiTraceExit = @{}
         Mock Install-PSResource { }
         Mock Add-Type { }
         Mock Get-Item { [pscustomobject]@{ PSPath = 'Microsoft.PowerShell.Core\Registry::HKEY_LOCAL_MACHINE\audit' } }
@@ -214,6 +220,65 @@ Describe 'Enable-WmiActivityTrace and Disable-WmiActivityTrace' {
     It 'Disable-WmiActivityTrace outputs nothing' {
         @(Disable-WmiActivityTrace -LogName $script:Log) | Should -BeNullOrEmpty
     }
+
+    It 'Enable-WmiActivityTrace -SkipJoinObjectInstall installs nothing, even without Install-PSResource' {
+        Mock Get-Command { } -ParameterFilter { $Name -eq 'Install-PSResource' }
+        Enable-WmiActivityTrace -LogName $script:Log -SkipJoinObjectInstall
+        Should -Invoke Install-PSResource -Times 0 -Exactly
+        $global:WmiTraceCalls | Should -Contain 'auditpol.exe /set /subcategory:process creation /success:enable'
+    }
+
+    It 'Enable-WmiActivityTrace records the trace log and auditing changes it made' {
+        $changed = @{}
+        Enable-WmiActivityTrace -LogName $script:Log -Changed $changed
+        $changed['TraceLog'] | Should -BeTrue
+        $changed['Auditing'] | Should -BeTrue
+    }
+
+    It 'Enable-WmiActivityTrace does not record auditing when the registry step fails before auditing is turned on' {
+        Mock Get-Item { throw 'no audit key' }
+        $changed = @{}
+        { Enable-WmiActivityTrace -LogName $script:Log -Changed $changed } | Should -Throw '*no audit key*'
+        $changed['TraceLog'] | Should -BeTrue
+        $changed.ContainsKey('Auditing') | Should -BeFalse
+        @($global:WmiTraceCalls | Where-Object { $_ -like 'auditpol.exe*' }) | Should -BeNullOrEmpty
+    }
+
+    It 'Disable-WmiActivityTrace -Undo <Undo> runs only <Expected>' -ForEach @(
+        @{ Undo = 'TraceLog'; Expected = 'wevtutil'; Count = 1 }
+        @{ Undo = 'Auditing'; Expected = 'auditpol.exe'; Count = 2 }
+    ) {
+        Disable-WmiActivityTrace -LogName $script:Log -Undo $Undo
+        @($global:WmiTraceCalls).Count | Should -Be $Count
+        @($global:WmiTraceCalls | Where-Object { $_ -notlike "$Expected *" }) | Should -BeNullOrEmpty
+    }
+
+    It 'Disable-WmiActivityTrace still turns off both auditing subcategories when <Failing> fails under -ErrorAction Stop' -ForEach @(
+        @{ Failing = 'the trace-log command'; Call = 'wevtutil set-log Microsoft-Windows-WMI-Activity/Trace /enabled:false'; Pattern = '*wevtutil set-log failed (5)*' }
+        @{ Failing = 'process creation auditing'; Call = 'auditpol.exe /set /subcategory:process creation /success:disable'; Pattern = '*auditpol.exe failed (5)*' }
+    ) {
+        $global:WmiTraceExit[$Call] = 5
+        { Disable-WmiActivityTrace -LogName $script:Log -ErrorAction Stop } | Should -Throw $Pattern
+        $global:WmiTraceCalls | Should -Contain 'auditpol.exe /set /subcategory:process creation /success:disable'
+        $global:WmiTraceCalls | Should -Contain 'auditpol.exe /set /subcategory:process termination /success:disable'
+    }
+
+    It '<Function> writes a non-terminating error naming the command when it exits nonzero' -ForEach @(
+        @{ Function = 'Enable-WmiActivityTrace'; Call = 'auditpol.exe /set /subcategory:process termination /success:enable'; Pattern = '*auditpol.exe failed (5)*' }
+        @{ Function = 'Enable-WmiActivityTrace'; Call = 'wevtutil set-log Microsoft-Windows-WMI-Activity/Trace /enabled:true /quiet:true'; Pattern = '*wevtutil set-log failed (5)*' }
+        @{ Function = 'Disable-WmiActivityTrace'; Call = 'auditpol.exe /set /subcategory:process termination /success:disable'; Pattern = '*auditpol.exe failed (5)*' }
+    ) {
+        $global:WmiTraceExit[$Call] = 5
+        # The errors are read from -ErrorVariable, so they are kept off the console.
+        $errors = @(& $Function -LogName $script:Log -ErrorAction SilentlyContinue -ErrorVariable failures; $failures)
+        @($errors | Where-Object { "$_" -like $Pattern }).Count | Should -Be 1
+    }
+
+    It 'keeps the native tool output off the pipeline, through Write-Verbose' {
+        $verbose = @(Enable-WmiActivityTrace -LogName $script:Log -Verbose 4>&1)
+        ($verbose -join ' ') | Should -Match 'wevtutil: wevtutil output'
+        ($verbose -join ' ') | Should -Match 'auditpol.exe: auditpol output'
+    }
 }
 
 Describe 'Invoke-WmiActivityTrace' {
@@ -237,7 +302,7 @@ Describe 'Invoke-WmiActivityTrace' {
                 [pscustomobject]@{ Name = 'other.exe'; Id = 1; Path = 'C:\missing\other.exe' }
             }
         }
-        Mock Enable-WmiActivityTrace { $script:Order.Add('enable') }
+        Mock Enable-WmiActivityTrace { $script:Order.Add('enable'); $Changed['TraceLog'] = $true; $Changed['Auditing'] = $true }
         Mock Disable-WmiActivityTrace { $script:Order.Add('disable') }
         Mock Start-Sleep { $script:Order.Add("sleep:$Seconds") }
         Mock Get-WinEvent {
@@ -307,6 +372,52 @@ Describe 'Invoke-WmiActivityTrace' {
         $queryGroup.Group[0].ProcessName | Should -Be 'gone.exe'
     }
 
+    It 'runs Disable-WmiActivityTrace once when the wait throws' {
+        Mock Start-Sleep { throw 'interrupted' }
+        { Invoke-WmiActivityTrace } | Should -Throw '*interrupted*'
+        Should -Invoke Disable-WmiActivityTrace -Times 1 -Exactly -ParameterFilter { (@($Undo) | Sort-Object) -join ',' -eq 'Auditing,TraceLog' }
+    }
+
+    It 'undoes only the trace log when Enable-WmiActivityTrace fails before it turns on auditing' {
+        Mock Enable-WmiActivityTrace { $Changed['TraceLog'] = $true; throw 'enable failed' }
+        { Invoke-WmiActivityTrace } | Should -Throw '*enable failed*'
+        Should -Invoke Disable-WmiActivityTrace -Times 1 -Exactly -ParameterFilter { @($Undo) -join ',' -eq 'TraceLog' }
+    }
+
+    It 'runs no cleanup when Enable-WmiActivityTrace fails before it changes anything' {
+        Mock Enable-WmiActivityTrace { throw 'install failed' }
+        { Invoke-WmiActivityTrace } | Should -Throw '*install failed*'
+        Should -Invoke Disable-WmiActivityTrace -Times 0 -Exactly
+    }
+
+    It 'installs Join-Object in a local run' {
+        Invoke-WmiActivityTrace | Out-Null
+        Should -Invoke Enable-WmiActivityTrace -Times 1 -Exactly -ParameterFilter { -not $SkipJoinObjectInstall }
+    }
+
+    It 'warns and outputs nothing for an empty capture under -ErrorAction <Preference>' -ForEach @(
+        @{ Preference = 'Stop' }
+        @{ Preference = 'Continue' }
+    ) {
+        Mock Get-WinEvent {
+            throw [System.Management.Automation.ErrorRecord]::new(
+                [Exception]::new('No events were found that match the specified selection criteria.'),
+                'NoMatchingEventsFound,Microsoft.PowerShell.Commands.GetWinEventCommand',
+                [System.Management.Automation.ErrorCategory]::ObjectNotFound, $null)
+        }
+        # The warning is read from -WarningVariable, so it is kept off the console.
+        $output = @(Invoke-WmiActivityTrace -ErrorAction $Preference -WarningVariable warnings -WarningAction SilentlyContinue)
+        $output | Should -BeNullOrEmpty
+        ($warnings -join ' ') | Should -Match 'No WMI activity'
+        Should -Invoke Join-Object -Times 0 -Exactly
+        Should -Invoke Disable-WmiActivityTrace -Times 1 -Exactly
+    }
+
+    It 'surfaces a real Get-WinEvent error' {
+        Mock Get-WinEvent { throw 'log read failed' }
+        { Invoke-WmiActivityTrace } | Should -Throw '*log read failed*'
+    }
+
     It 'changes nothing under -WhatIf' {
         Invoke-WmiActivityTrace -WhatIf *> $null
         Should -Invoke Get-Process -Times 0 -Exactly
@@ -334,10 +445,16 @@ function Get-Item { 'key' }
 function Get-Process { [pscustomobject]@{ Name = 'a.exe'; Id = 1; Path = 'C:\missing\a.exe'; PriorityClass = 'Idle' } }
 function Install-PSResource { [CmdletBinding(SupportsShouldProcess)] param($Name, $Repository, [switch]$TrustRepository, [switch]$AcceptLicense) if ($PSCmdlet.ShouldProcess($Name)) { Write-Host 'CALL:install' } }
 function New-ItemProperty { [CmdletBinding(SupportsShouldProcess)] param([Parameter(ValueFromPipeline)]$Key, $Name, $Value, $PropertyType, [switch]$Force) process { if ($PSCmdlet.ShouldProcess($Name)) { Write-Host 'CALL:registry' } } }
-function wevtutil { Write-Host 'CALL:log' }
-function auditpol.exe { Write-Host 'CALL:audit' }
+function wevtutil { Write-Host 'CALL:log'; $global:LASTEXITCODE = 0 }
+function auditpol.exe { Write-Host 'CALL:audit'; $global:LASTEXITCODE = 0 }
 function Start-Sleep { Write-Host 'CALL:sleep' }
-function Get-WinEvent { Write-Host 'CALL:read' }
+# One event, so the run reaches the join; an empty capture stops before it.
+function Get-WinEvent {
+    Write-Host 'CALL:read'
+    [pscustomobject]@{ TimeCreated = Get-Date } | Add-Member -MemberType ScriptMethod -Name ToXml -PassThru -Value {
+        '<Event><System><TimeCreated SystemTime="2026-12-11T10:00:00Z"/><Execution/></System><UserData><Operation_New><ClientProcessId>1</ClientProcessId><Operation>op</Operation></Operation_New></UserData></Event>'
+    }
+}
 function Join-Object { Write-Host 'CALL:join' }
 Invoke-WmiActivityTrace -Confirm
 '@
@@ -369,5 +486,143 @@ Invoke-WmiActivityTrace -Confirm
         $LASTEXITCODE | Should -Not -Be 0
         $output | Should -Match 'NonInteractive'
         Test-Path -LiteralPath $marker | Should -BeFalse
+    }
+}
+
+Describe 'Invoke-WmiActivityTrace on a remote target' {
+    BeforeAll {
+        $script:Query = 'Start IWbemServices::ExecQuery - root\cimv2 : SELECT * FROM Win32_Process'
+    }
+
+    BeforeEach {
+        # $PSSenderInfo exists only in a remoting session; the function reads it through scope.
+        $PSSenderInfo = 'a remote session'
+        Mock Get-Process { [pscustomobject]@{ Name = 'a.exe'; Id = 1; Path = 'C:\missing\a.exe' } }
+        Mock Enable-WmiActivityTrace { $Changed['TraceLog'] = $true; $Changed['Auditing'] = $true }
+        Mock Disable-WmiActivityTrace { }
+        Mock Start-Sleep { }
+        Mock Get-WinEvent {
+            # The real cmdlet binds -FilterHashtable as [hashtable[]], the stub as one hashtable.
+            if (@($FilterHashtable)[0]['Logname'] -eq 'Security') { return }
+            New-WmiEventStub -ClientProcessId 1 -Operation $script:Query
+            New-WmiEventStub -ClientProcessId 1 -Operation $script:Query
+        }
+        Mock Join-Object { $Left }
+        Mock Test-JoinObjectAvailable { $true }
+    }
+
+    It 'refuses before any change when Join-Object is missing, under -ErrorAction <Preference>' -ForEach @(
+        @{ Preference = 'Stop' }
+        @{ Preference = 'SilentlyContinue' }
+    ) {
+        Mock Test-JoinObjectAvailable { $false }
+        $caught = $null
+        try { $null = Invoke-WmiActivityTrace -ErrorAction $Preference } catch { $caught = $_ }
+        "$caught" | Should -BeLike '*Join-Object is not available*Install-PSResource -Name Join-Object*#323*'
+        $caught.FullyQualifiedErrorId | Should -BeLike 'JoinObjectNotAvailable*'
+        Should -Invoke Get-Process -Times 0 -Exactly
+        Should -Invoke Enable-WmiActivityTrace -Times 0 -Exactly
+        Should -Invoke Disable-WmiActivityTrace -Times 0 -Exactly
+        Should -Invoke Start-Sleep -Times 0 -Exactly
+    }
+
+    It 'does not install Join-Object and outputs the records ungrouped' {
+        $output = @(Invoke-WmiActivityTrace)
+        Should -Invoke Enable-WmiActivityTrace -Times 1 -Exactly -ParameterFilter { $SkipJoinObjectInstall }
+        $output.Count | Should -Be 2
+        $output | ForEach-Object { $_ | Should -Not -BeOfType [Microsoft.PowerShell.Commands.GroupInfo] }
+        $output[0].Operation | Should -Be $script:Query
+    }
+
+    It 'changes nothing and checks nothing under -WhatIf' {
+        Mock Test-JoinObjectAvailable { $false }
+        Invoke-WmiActivityTrace -WhatIf *> $null
+        Should -Invoke Test-JoinObjectAvailable -Times 0 -Exactly
+        Should -Invoke Enable-WmiActivityTrace -Times 0 -Exactly
+    }
+}
+
+Describe 'Test-JoinObjectAvailable' {
+    It 'is true when Join-Object can be found and false when it cannot' {
+        Test-JoinObjectAvailable | Should -BeTrue
+        Remove-CommandStub -Name Join-Object
+        try {
+            Test-JoinObjectAvailable | Should -BeFalse
+        } finally {
+            Register-CommandStub -Name Join-Object -Parameter Left, Right, LeftJoinProperty, RightJoinProperty, LeftProperties, RightProperties, Prefix, Type
+        }
+    }
+}
+
+Describe 'Get-WMIActivityTrace.ps1' {
+    BeforeEach {
+        # Unqualified on purpose: in a mock called from the script under test, $script: is
+        # that script's scope, not this file's.
+        $query = 'Start IWbemServices::ExecQuery - root\cimv2 : SELECT * FROM Win32_Process'
+        $openNamespace = 'Start IWbemServices::OpenNamespace - root\cimv2'
+        Mock Import-Module { }
+        Mock Get-Process { [pscustomobject]@{ Name = 'a.exe'; Id = 7; Path = 'C:\missing\a.exe' } }
+        Mock Enable-WmiActivityTrace { $Changed['TraceLog'] = $true; $Changed['Auditing'] = $true }
+        Mock Disable-WmiActivityTrace { }
+        Mock Start-Sleep { }
+        Mock Get-WinEvent {
+            if (@($FilterHashtable)[0]['Logname'] -eq 'Security') { return }
+            New-WmiEventStub -ClientProcessId 7 -Operation $query
+            New-WmiEventStub -ClientProcessId 8 -Operation $query
+            New-WmiEventStub -ClientProcessId 9 -Operation $openNamespace
+        }
+        Mock Join-Object { $Left }
+        Mock Test-JoinObjectAvailable { $true }
+        $sent = [System.Collections.Generic.List[hashtable]]::new()
+        # Stands in for the helper: runs the sent text as a target would, then sends the output
+        # back through the remoting serializer at its default depth (1) with PSComputerName.
+        function Invoke-ScriptOnTarget {
+            param($ScriptBlock, $ArgumentList, $Module, $BoundParameters)
+            $sent.Add(@{ Module = $Module; BoundParameters = $BoundParameters; Arguments = $ArgumentList })
+            $PSSenderInfo = 'a remote session'
+            $output = @(& $ScriptBlock $ArgumentList)
+            $xml = [System.Management.Automation.PSSerializer]::Serialize($output, 1)
+            foreach ($item in [System.Management.Automation.PSSerializer]::Deserialize($xml)) {
+                $item | Add-Member -NotePropertyName PSComputerName -NotePropertyValue 'PC01' -PassThru
+            }
+        }
+    }
+
+    It 'groups the remote records on this computer, each record intact and naming its target' {
+        $output = @(& $script:ScriptPath -ComputerName 'PC01')
+        $output.Count | Should -Be 2
+        $output | ForEach-Object { $_ | Should -BeOfType [Microsoft.PowerShell.Commands.GroupInfo] }
+        $queryGroup = @($output | Where-Object { $_.Name -eq $query })[0]
+        $queryGroup.Count | Should -Be 2
+        @($queryGroup.Group | ForEach-Object { $_.'Process ID' }) | Should -Be @('7', '8')
+        @($queryGroup.Group | ForEach-Object { $_.PSComputerName }) | Should -Be @('PC01', 'PC01')
+        Should -Invoke Enable-WmiActivityTrace -Times 1 -Exactly -ParameterFilter { $SkipJoinObjectInstall }
+    }
+
+    It 'would lose the records if the target sent the groups (the reason for grouping here)' {
+        $groups = @([pscustomobject]@{ Operation = 'op'; 'Process ID' = '7' } | Group-Object -Property Operation)
+        $back = [System.Management.Automation.PSSerializer]::Deserialize([System.Management.Automation.PSSerializer]::Serialize($groups, 1))
+        @($back)[0].Group[0] | Should -BeOfType [string]
+    }
+
+    It 'imports RemoteTarget and sends no repo module' {
+        $null = & $script:ScriptPath -ComputerName 'PC01'
+        Should -Invoke Import-Module -Times 1 -Exactly -ParameterFilter { $Name -like '*RemoteTarget.psd1' }
+        $sent[0].Module | Should -BeNullOrEmpty
+    }
+
+    It 'writes the target refusal for a target without Join-Object and changes nothing' {
+        Mock Test-JoinObjectAvailable { $false }
+        { & $script:ScriptPath -ComputerName 'PC01' -ErrorAction Stop } | Should -Throw '*Join-Object is not available*#323*'
+        Should -Invoke Enable-WmiActivityTrace -Times 0 -Exactly
+    }
+
+    It 'runs on this computer and groups there without a target parameter' {
+        $output = @(& $script:ScriptPath)
+        $output.Count | Should -Be 2
+        $output | ForEach-Object { $_ | Should -BeOfType [Microsoft.PowerShell.Commands.GroupInfo] }
+        Should -Invoke Enable-WmiActivityTrace -Times 1 -Exactly -ParameterFilter { -not $SkipJoinObjectInstall }
+        Should -Invoke Import-Module -Times 0 -Exactly
+        $sent.Count | Should -Be 0
     }
 }

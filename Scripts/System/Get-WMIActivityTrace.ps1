@@ -5,8 +5,8 @@
     Captures WMI activity for 3 minutes and reports which processes ran which WMI operations.
 
 .DESCRIPTION
-    Installs the Join-Object module from the PowerShell Gallery (Install-PSResource,
-    on every run) and compiles a small C# helper for process I/O priority. Then:
+    On a local run, installs the Join-Object module from the PowerShell Gallery
+    (Install-PSResource, on every run); a remote target must already have it. It compiles a small C# helper for process I/O priority. Then:
     - Clears and enables the Microsoft-Windows-WMI-Activity/Trace event log (disabling
       and re-enabling it clears it).
     - Sets ProcessCreationIncludeCmdLine_Enabled = 1 under
@@ -28,10 +28,63 @@
     operations.
 
     Audit policy for process creation and termination is set to disabled at the end
-    even if it was enabled before the script ran.
+    even if it was enabled before the script ran. Once the trace starts, the trace log
+    and auditing are turned off again even when the run fails or is stopped during the
+    wait; a run that failed before turning auditing on leaves auditing as it was. A
+    wevtutil or auditpol.exe command that exits nonzero writes an error naming the
+    command. A capture with no WMI activity writes one warning and returns nothing.
 
     Supports -WhatIf and -Confirm: the whole trace is one confirmed operation, and
     nothing runs when it is skipped.
+
+    With no target parameter it runs on this computer. With -ComputerName, -HostName or
+    -Session it runs the same functions on each target through Invoke-ScriptOnTarget
+    (Modules/RemoteTarget). Join-Object must already be on each target: a remote run never
+    installs it, and a target without it refuses with an error before it changes the trace
+    log or auditing. A target returns its records ungrouped, each with PSComputerName set to
+    the target, and this computer groups the records of all targets by Operation, so the
+    output has the same shape as a local run with every record intact (a grouped object
+    loses its records when it crosses a remoting session). A target that cannot be reached
+    or fails writes an error and the others still run; -ErrorAction Stop makes it stop the
+    run. -WhatIf and -Confirm apply to each target, and the preview or question names it.
+
+.PARAMETER ComputerName
+    The computers to trace over WinRM, or over SSH with -SSHTransport.
+
+.PARAMETER Credential
+    The account for the WinRM connection. Defaults to the current user.
+
+.PARAMETER Port
+    The port for the WinRM or SSH connection. Defaults to the transport's default port.
+
+.PARAMETER UseSSL
+    Connects over WinRM with HTTPS.
+
+.PARAMETER ConfigurationName
+    The WinRM session configuration (endpoint) on the target. Defaults to PowerShell.7,
+    the endpoint that Enable-PSRemoting creates when it runs in PowerShell 7, because
+    this script needs PowerShell 7 and the WinRM default is Windows PowerShell 5.1.
+
+.PARAMETER HostName
+    The computers to trace over SSH. Each may be written user@host.
+
+.PARAMETER SSHTransport
+    With -ComputerName, connects over SSH instead of WinRM.
+
+.PARAMETER UserName
+    The account for the SSH connection. Defaults to the current user.
+
+.PARAMETER KeyFilePath
+    The private key file for the SSH connection.
+
+.PARAMETER Subsystem
+    The SSH subsystem that hosts PowerShell on the target. Defaults to powershell.
+
+.PARAMETER Session
+    Sessions you opened with New-PSSession. They are used as they are and left open.
+
+.PARAMETER ThrottleLimit
+    The most targets to connect to and trace at once. Defaults to 32.
 
 .EXAMPLE
     .\Get-WMIActivityTrace.ps1
@@ -43,17 +96,86 @@
 
     Saves the individual records to a CSV file.
 
+.EXAMPLE
+    .\Get-WMIActivityTrace.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential)
+
+    Records 3 minutes of WMI activity on PC01 and PC02 at the same time, over WinRM on their
+    PowerShell.7 endpoint, and outputs the records of both grouped by operation; each record
+    has PSComputerName set to its target.
+
 .NOTES
     Requires administrator rights (wevtutil, auditpol, the Security log and HKLM),
     internet access to the PowerShell Gallery for Join-Object, and PSResourceGet
     (PowerShell 7.4+, or the Microsoft.PowerShell.PSResourceGet module on 7.0-7.3).
     Changes the local audit policy and clears the WMI-Activity/Trace log.
+
+    Remote targets need PowerShell 7 and an account that is an administrator there. Over
+    WinRM, run Enable-PSRemoting in PowerShell 7 on the target, which registers the
+    PowerShell.7 endpoint; SSH needs the powershell SSH subsystem on the target. Install
+    Join-Object on each target first, for example with
+    Install-PSResource -Name Join-Object -Repository PSGallery run there in PowerShell 7
+    (#323 tracks installing prerequisites on targets). Each target waits its own 180 seconds;
+    targets run in parallel up to -ThrottleLimit, and targets beyond it run in later waves.
 .LINK
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/Get-WMIActivityTrace/
 #>
 
-[CmdletBinding(SupportsShouldProcess)]
-param()
+[CmdletBinding(DefaultParameterSetName = 'Local', SupportsShouldProcess = $true)]
+param (
+    [Parameter(Mandatory, ParameterSetName = 'ComputerName')]
+    [Parameter(Mandatory, ParameterSetName = 'SSHComputerName')]
+    [ValidateNotNullOrEmpty()]
+    [string[]]$ComputerName,
+
+    [Parameter(ParameterSetName = 'ComputerName')]
+    [pscredential]$Credential,
+
+    [Parameter(ParameterSetName = 'ComputerName')]
+    [Parameter(ParameterSetName = 'SSHComputerName')]
+    [Parameter(ParameterSetName = 'HostName')]
+    [ValidateRange(1, 65535)]
+    [int]$Port,
+
+    [Parameter(ParameterSetName = 'ComputerName')]
+    [switch]$UseSSL,
+
+    [Parameter(ParameterSetName = 'ComputerName')]
+    [ValidateNotNullOrEmpty()]
+    [string]$ConfigurationName,
+
+    [Parameter(Mandatory, ParameterSetName = 'HostName')]
+    [ValidateNotNullOrEmpty()]
+    [string[]]$HostName,
+
+    [Parameter(Mandatory, ParameterSetName = 'SSHComputerName')]
+    [switch]$SSHTransport,
+
+    [Parameter(ParameterSetName = 'SSHComputerName')]
+    [Parameter(ParameterSetName = 'HostName')]
+    [ValidateNotNullOrEmpty()]
+    [string]$UserName,
+
+    [Parameter(ParameterSetName = 'SSHComputerName')]
+    [Parameter(ParameterSetName = 'HostName')]
+    [ValidateNotNullOrEmpty()]
+    [string]$KeyFilePath,
+
+    [Parameter(ParameterSetName = 'SSHComputerName')]
+    [Parameter(ParameterSetName = 'HostName')]
+    [ValidateNotNullOrEmpty()]
+    [string]$Subsystem,
+
+    [Parameter(Mandatory, ParameterSetName = 'Session')]
+    [ValidateNotNullOrEmpty()]
+    [System.Management.Automation.Runspaces.PSSession[]]$Session,
+
+    [Parameter(ParameterSetName = 'ComputerName')]
+    [Parameter(ParameterSetName = 'SSHComputerName')]
+    [Parameter(ParameterSetName = 'HostName')]
+    [Parameter(ParameterSetName = 'Session')]
+    [ValidateRange(1, 2147483647)]
+    [int]$ThrottleLimit
+)
 
 Set-StrictMode -Version 3.0
 
@@ -234,20 +356,33 @@ function Enable-WmiActivityTrace {
 
     .PARAMETER LogName
         Name of the WMI trace log to clear and enable.
+
+    .PARAMETER Changed
+        A hashtable that receives a TraceLog and an Auditing key, each set just before that change
+        is made, so the cleanup undoes only what this run started.
+
+    .PARAMETER SkipJoinObjectInstall
+        Does not install Join-Object. A remote target must already have it.
     #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
-        [string]$LogName
+        [string]$LogName,
+
+        [hashtable]$Changed = @{},
+
+        [switch]$SkipJoinObjectInstall
     )
 
-    # Install-PSResource is absent on PowerShell 7.0-7.3; check before any state change below.
-    if (-not (Get-Command -Name Install-PSResource -ErrorAction SilentlyContinue)) {
-        throw 'Install-PSResource is not available. Install the Microsoft.PowerShell.PSResourceGet module or upgrade to PowerShell 7.4 or later.'
-    }
     # The ShouldProcess gate in Invoke-WmiActivityTrace already answered -Confirm, so the
     # commands below that support ShouldProcess pass -Confirm:$false to avoid asking again.
-    Install-PSResource -Name Join-Object -Repository PSGallery -TrustRepository -AcceptLicense -Confirm:$false
+    if (-not $SkipJoinObjectInstall) {
+        # Install-PSResource is absent on PowerShell 7.0-7.3; check before any state change below.
+        if (-not (Get-Command -Name Install-PSResource -ErrorAction SilentlyContinue)) {
+            throw 'Install-PSResource is not available. Install the Microsoft.PowerShell.PSResourceGet module or upgrade to PowerShell 7.4 or later.'
+        }
+        Install-PSResource -Name Join-Object -Repository PSGallery -TrustRepository -AcceptLicense -Confirm:$false
+    }
     Add-Type @"
 using System;
 using System.Runtime.InteropServices;
@@ -288,13 +423,24 @@ namespace Utility
 }
 "@
 
-    wevtutil set-log "$LogName" /enabled:false | Out-Null
-    Write-Output y | wevtutil set-log "$LogName" /enabled:true /quiet:true | Out-Null
+    # Each native command's output goes to Write-Verbose; a nonzero exit code is a
+    # non-terminating error naming the command, which -ErrorAction Stop turns into a stop.
+    $result = wevtutil set-log "$LogName" /enabled:false 2>&1
+    Write-Verbose "wevtutil: $($result -join ' ')"
+    if ($LASTEXITCODE -ne 0) { Write-Error "wevtutil set-log failed ($LASTEXITCODE): $($result -join ' ')" }
+    $Changed['TraceLog'] = $true
+    $result = Write-Output y | wevtutil set-log "$LogName" /enabled:true /quiet:true 2>&1
+    Write-Verbose "wevtutil: $($result -join ' ')"
+    if ($LASTEXITCODE -ne 0) { Write-Error "wevtutil set-log failed ($LASTEXITCODE): $($result -join ' ')" }
 
     $auditKey = 'hklm:\software\microsoft\windows\currentversion\policies\system\audit'
     Get-Item $auditKey | New-ItemProperty -Name processcreationincludecmdline_enabled -Value 1 -PropertyType dword -Force -Confirm:$false | Out-Null
-    auditpol.exe /set /subcategory:"process creation" /success:enable | Out-Null
-    auditpol.exe /set /subcategory:"process termination" /success:enable | Out-Null
+    $Changed['Auditing'] = $true
+    foreach ($subcategory in 'process creation', 'process termination') {
+        $result = auditpol.exe /set /subcategory:"$subcategory" /success:enable 2>&1
+        Write-Verbose "auditpol.exe: $($result -join ' ')"
+        if ($LASTEXITCODE -ne 0) { Write-Error "auditpol.exe failed ($LASTEXITCODE): $($result -join ' ')" }
+    }
 }
 
 function Disable-WmiActivityTrace {
@@ -304,16 +450,41 @@ function Disable-WmiActivityTrace {
 
     .PARAMETER LogName
         Name of the WMI trace log to disable.
+
+    .PARAMETER Undo
+        The changes to undo: TraceLog, Auditing or both (the default).
     #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
-        [string]$LogName
+        [string]$LogName,
+
+        [ValidateSet('TraceLog', 'Auditing')]
+        [string[]]$Undo = @('TraceLog', 'Auditing')
     )
 
-    wevtutil set-log "$LogName" /enabled:false | Out-Null
-    auditpol.exe /set /subcategory:"process creation" /success:disable | Out-Null
-    auditpol.exe /set /subcategory:"process termination" /success:disable | Out-Null
+    # Auditing is turned off in a finally: under -ErrorAction Stop a failed trace-log command
+    # throws, and auditing must still be turned off before that error ends the run. The
+    # termination subcategory has its own finally for the same reason.
+    try {
+        if ($Undo -contains 'TraceLog') {
+            $result = wevtutil set-log "$LogName" /enabled:false 2>&1
+            Write-Verbose "wevtutil: $($result -join ' ')"
+            if ($LASTEXITCODE -ne 0) { Write-Error "wevtutil set-log failed ($LASTEXITCODE): $($result -join ' ')" }
+        }
+    } finally {
+        if ($Undo -contains 'Auditing') {
+            try {
+                $result = auditpol.exe /set /subcategory:"process creation" /success:disable 2>&1
+                Write-Verbose "auditpol.exe: $($result -join ' ')"
+                if ($LASTEXITCODE -ne 0) { Write-Error "auditpol.exe failed ($LASTEXITCODE): $($result -join ' ')" }
+            } finally {
+                $result = auditpol.exe /set /subcategory:"process termination" /success:disable 2>&1
+                Write-Verbose "auditpol.exe: $($result -join ' ')"
+                if ($LASTEXITCODE -ne 0) { Write-Error "auditpol.exe failed ($LASTEXITCODE): $($result -join ' ')" }
+            }
+        }
+    }
 
     (Get-Process -Id $PID).PriorityClass = 'Normal'
     try {
@@ -327,6 +498,19 @@ function Disable-WmiActivityTrace {
     }
 }
 
+function Test-JoinObjectAvailable {
+    <#
+    .SYNOPSIS
+        Returns $true when the Join-Object command can be found (loaded or installed), else $false.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param()
+
+    # A missing command is the expected "no" answer here, not an error to report.
+    $null -ne (Get-Command -Name Join-Object -ErrorAction SilentlyContinue)
+}
+
 function Invoke-WmiActivityTrace {
     <#
     .SYNOPSIS
@@ -336,20 +520,38 @@ function Invoke-WmiActivityTrace {
         Clears and enables the WMI trace log, enables process auditing, waits 180 seconds,
         disables both, then reads the events, resolves process names and joins and groups
         the result. Supports -WhatIf and -Confirm: the whole trace is one confirmed
-        operation, and nothing runs when it is skipped.
+        operation, and nothing runs when it is skipped. In a remote session ($PSSenderInfo
+        is set) it does not install Join-Object, refuses before any change when Join-Object
+        is missing, and outputs the records ungrouped, because a grouped object loses its
+        records when it is serialized back to the caller.
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param()
 
+    # $PSSenderInfo exists only in a remoting session (WinRM or SSH), so it marks a remote target.
+    $onTarget = Test-Path -LiteralPath 'Variable:PSSenderInfo'
+    # With several remote targets, the preview and the question have to say which one they mean.
+    $changeTarget = 'this computer'
+    if ($onTarget) { $changeTarget += " on $([Environment]::MachineName)" }
+
     $approved = $false
     try {
-        $approved = $PSCmdlet.ShouldProcess('this computer', 'clear and enable the WMI trace log, enable process auditing, wait three minutes, disable them, then report the WMI operations')
+        $approved = $PSCmdlet.ShouldProcess($changeTarget, 'clear and enable the WMI trace log, enable process auditing, wait three minutes, disable them, then report the WMI operations')
     } catch {
         # A non-interactive -Confirm cannot prompt; end the run with an error and change nothing.
         throw
     }
     # Tested after the catch: with -ErrorAction SilentlyContinue, throw does not end this run.
     if (-not $approved) { return }
+
+    # Third-party modules are not installed on a remote target (#304 decision 3), so a target
+    # without Join-Object refuses here, before the trace log or auditing is changed.
+    if ($onTarget -and -not (Test-JoinObjectAvailable)) {
+        $message = "Join-Object is not available on $([Environment]::MachineName). A remote run does not install modules on the target: install it there first, for example with 'Install-PSResource -Name Join-Object -Repository PSGallery' in PowerShell 7 on the target (#323 tracks installing prerequisites on targets)."
+        $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new(
+                [System.InvalidOperationException]::new($message), 'JoinObjectNotAvailable',
+                [System.Management.Automation.ErrorCategory]::NotInstalled, 'Join-Object'))
+    }
 
     $computerName = $env:COMPUTERNAME
     $startTime = Get-Date
@@ -358,16 +560,42 @@ function Invoke-WmiActivityTrace {
     # Path is looked up when it is read and is lost once a process exits, so read it now.
     $beforeProcesses = Get-Process | Select-Object -Property Id, Name, Path
 
-    Enable-WmiActivityTrace -LogName $wmiTracingLog
-    Start-Sleep -Seconds 180
-    Disable-WmiActivityTrace -LogName $wmiTracingLog
+    # Disable-WmiActivityTrace runs in a finally so the log and auditing are turned off even
+    # when the run fails or is stopped during the wait, and it undoes only the changes
+    # Enable-WmiActivityTrace reached.
+    $changed = @{}
+    try {
+        Enable-WmiActivityTrace -LogName $wmiTracingLog -Changed $changed -SkipJoinObjectInstall:$onTarget
+        Start-Sleep -Seconds 180
+    } finally {
+        if ($changed.Count -gt 0) {
+            Disable-WmiActivityTrace -LogName $wmiTracingLog -Undo @($changed.Keys)
+        }
+    }
 
     $afterProcesses = Get-Process
 
     $processNameTable = Get-ProcessNameTable -BeforeProcesses $beforeProcesses -AfterProcesses $afterProcesses
 
-    $wmiEventLog = Get-WinEvent -FilterHashtable @{ Logname = $wmiTracingLog; ID = 11 } -Oldest
-    $securityEventLog = Get-WinEvent -FilterHashtable @{ Logname = 'Security'; StartTime = $startTime.AddHours(-2); ID = 4688, 4689 } -Oldest
+    # An empty capture is not an error: Get-WinEvent reports "no events" with
+    # NoMatchingEventsFound, which becomes a warning and no output, also under -ErrorAction Stop.
+    # Any other Get-WinEvent error still surfaces.
+    $wmiEventLog = @()
+    try {
+        $wmiEventLog = @(Get-WinEvent -FilterHashtable @{ Logname = $wmiTracingLog; ID = 11 } -Oldest -ErrorAction Stop)
+    } catch {
+        if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { throw }
+    }
+    if ($wmiEventLog.Count -eq 0) {
+        Write-Warning 'No WMI activity was captured during the trace, so there is nothing to report.'
+        return
+    }
+    $securityEventLog = @()
+    try {
+        $securityEventLog = @(Get-WinEvent -FilterHashtable @{ Logname = 'Security'; StartTime = $startTime.AddHours(-2); ID = 4688, 4689 } -Oldest -ErrorAction Stop)
+    } catch {
+        if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { throw }
+    }
 
     $securityObjects = @($securityEventLog | ForEach-Object { ConvertFrom-ProcessAuditEvent -AuditEvent $_ })
     foreach ($securityObject in $securityObjects) {
@@ -391,7 +619,7 @@ function Invoke-WmiActivityTrace {
 
     $combinedObject = Join-Object @joinParams
 
-    $combinedObject |
+    $records = $combinedObject |
         Select-Object -Property @(
             @{Name = 'Computer Name'; Expression = { $computerName } },
             @{Name = 'Time Created'; Expression = { $_.sec_TimeCreated } },
@@ -405,8 +633,43 @@ function Invoke-WmiActivityTrace {
             @{Name = 'WMI Operation Elapsed Time (ms)'; Expression = { $_.OperationElapsedTime } },
             @{Name = 'Command Line'; Expression = { $_.sec_CommandLine } },
             @{Name = 'Parent Process Name'; Expression = { $_.sec_ParentProcessName } }
-        ) |
-        Group-Object -Property Operation
+        )
+    # A remote target returns the records themselves; the caller groups them.
+    if ($onTarget) { $records } else { $records | Group-Object -Property Operation }
 }
 
-Invoke-WmiActivityTrace
+if ($PSCmdlet.ParameterSetName -eq 'Local') {
+    Invoke-WmiActivityTrace @PSBoundParameters
+} else {
+    if ($PSBoundParameters.ContainsKey('ComputerName') -and -not $SSHTransport -and -not $PSBoundParameters.ContainsKey('ConfigurationName')) {
+        # This script requires PowerShell 7, and the default WinRM endpoint is Windows PowerShell 5.1.
+        # The switch value is checked, not the parameter set: -SSHTransport:$false still means WinRM.
+        $PSBoundParameters['ConfigurationName'] = 'PowerShell.7'
+    }
+    # The target receives the functions as text, so it needs nothing that exists only here. No
+    # repo module is used, so nothing travels with -Module; Join-Object must be on the target.
+    $probe = [scriptblock]::Create(@"
+param([hashtable]`$Arguments)
+Set-StrictMode -Version 3.0
+function Get-EventDataValue {${function:Get-EventDataValue}}
+function Get-ProcessFileName {${function:Get-ProcessFileName}}
+function Get-ProcessNameTable {${function:Get-ProcessNameTable}}
+function ConvertFrom-ProcessAuditEvent {${function:ConvertFrom-ProcessAuditEvent}}
+function ConvertFrom-WmiActivityEvent {${function:ConvertFrom-WmiActivityEvent}}
+function Enable-WmiActivityTrace {${function:Enable-WmiActivityTrace}}
+function Disable-WmiActivityTrace {${function:Disable-WmiActivityTrace}}
+function Test-JoinObjectAvailable {${function:Test-JoinObjectAvailable}}
+function Invoke-WmiActivityTrace {${function:Invoke-WmiActivityTrace}}
+Invoke-WmiActivityTrace @Arguments
+"@)
+    # The target does not see -WhatIf, -Confirm, -ErrorAction or the preferences behind them, so
+    # the values in effect here are sent. Like a local run, it asks when $ConfirmPreference is
+    # Medium or lower, and a failed trace or audit command stops it under -ErrorAction Stop.
+    $arguments = @{ WhatIf = [bool]$WhatIfPreference; Confirm = "$ConfirmPreference" -in 'Low', 'Medium'; ErrorAction = "$ErrorActionPreference" }
+    Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/RemoteTarget/RemoteTarget.psd1') -ErrorAction Stop
+    # A module does not see this script's error preference, so it is passed on: an unreachable
+    # target then stops the run only when the caller asked for that. The targets return their
+    # records ungrouped, and they are grouped here as a local run groups them.
+    Invoke-ScriptOnTarget -ScriptBlock $probe -ArgumentList $arguments -BoundParameters $PSBoundParameters -ErrorAction $ErrorActionPreference |
+        Group-Object -Property Operation
+}
