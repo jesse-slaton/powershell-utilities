@@ -588,8 +588,10 @@ Describe 'Set-DisaStigSettings.ps1 on remote targets' {
             $sentArguments.Add($sent.Clone())
             if ("$($sent['AuditPath'])" -like 'D:\Audit\*') { $sent['AuditPath'] = Join-Path -Path $targetFolder -ChildPath $sent['AuditPath'].Substring(9) }
             $PSSenderInfo = 'a remote session'
-            # The target's own preference, its default, whatever the caller's is.
+            # The target's own preferences, its defaults, whatever the caller's are: a High-impact
+            # script asks there unless -Confirm:$false arrives.
             $WarningPreference = 'Continue'
+            Set-Variable -Name ConfirmPreference -Value 'High'
             try {
                 $output = & ([scriptblock]::Create($ArgumentList[1])) -Arguments $sent
             } catch {
@@ -625,7 +627,8 @@ Describe 'Set-DisaStigSettings.ps1 on remote targets' {
 
         $sentModules | Should -BeExactly @('DisaStig')
         $sentArguments[0]['ErrorAction'] | Should -Be "$ErrorActionPreference"
-        $sentArguments[0]['Confirm'] | Should -BeFalse
+        $sentArguments[0].ContainsKey('Confirm') | Should -BeTrue
+        $sentArguments[0]['Confirm'] | Should -BeExactly $false
         $sentArguments[0]['WhatIf'] | Should -BeFalse
         $plans = @(Get-TestPlan -Output $output)
         $plans.Count | Should -Be 1
@@ -893,11 +896,19 @@ $m = Import-Module -Name $RemoteTarget -Force -PassThru
 function global:Test-StigAuditHost { }
 $global:StandInMissing = @()
 function global:Get-StigMissingPrerequisite { $global:StandInMissing }
-# RemoteTarget is already imported above, so only the PowerSTIG import, the first step after the checks, is marked.
-function global:Import-Module { [CmdletBinding()] param($Name, $RequiredVersion) if ("$Name" -eq 'PowerSTIG') { [Console]::Out.WriteLine('CALL:import'); throw 'stop after the checks' } }
+# RemoteTarget is already imported above, so only the PowerSTIG import is marked, and DisaStig is
+# replaced: this computer is OTHER-HOST, so the report fails the cross-host check that follows the
+# checks' try/finally. Resolve-StigAuditDomain is the first call after the approval point; it marks
+# a run that went on past a failed check.
+function global:Import-Module { [CmdletBinding()] param($Name, $RequiredVersion) if ("$Name" -eq 'PowerSTIG') { [Console]::Out.WriteLine('CALL:import') } }
+function global:Get-StigPowerStigModuleBase { 'C:\fake\PowerSTIG\4.30.0' }
+function global:Get-StigAuditOperatingSystem { [pscustomobject]@{ Caption = 'Microsoft Windows 11 Enterprise'; Version = '10.0.26100'; BuildNumber = 26100; ProductType = 1; OperatingSystemSKU = 4; CSName = 'OTHER-HOST'; DomainRole = 1; PartOfDomain = $false; Domain = 'WORKGROUP' } }
+function global:Resolve-StigAuditTarget { [pscustomobject]@{ Technology = 'WindowsClient'; OsVersion = '11'; OsRole = '' } }
+function global:Select-StigRelease { '2.7' }
+function global:Get-StigDefinition { [pscustomobject]@{ Benchmark = 'Windows 11 STIG'; BenchmarkVersion = 'V2R7'; Rules = @() } }
+function global:Resolve-StigAuditDomain { [Console]::Out.WriteLine('CALL:afterapproval'); throw 'stop after the approval' }
 $target = @{ ComputerName = 'PC01'; AuditPath = 'D:\Audit\stig.json'; RuleId = 'V-100'; Confirm = $false }
 if ($Mode -eq 'LocalSilent') {
-    $global:StandInMissing = 'PowerSTIG 4.30.0 (not installed)'
     & $ScriptPath -AuditPath (Join-Path -Path $Folder -ChildPath 'stig.json') -RuleId 'V-100' -Confirm:$false -ErrorAction SilentlyContinue
     return
 }
@@ -911,8 +922,8 @@ foreach ($case in @(@{ AuditPath = 'rel.json' }, @{ Confirm = $null }, @{})) {
 }
 # A target whose check fails must stop there even when the caller silences errors. Here the
 # helper's own try would hide a missing one in the sent text, so that text runs as a target runs
-# it: at the top level of its own process, outside any try.
-$global:StandInMissing = 'PowerSTIG 4.30.0 (not installed)'
+# it: at the top level of its own process, outside any try. The check that fails is the
+# cross-host one, after the checks' own try/finally, where only the guard stops the run.
 & $m { $script:capture = $true }
 & $ScriptPath @target -ErrorAction SilentlyContinue
 $probe, $sent = & $m { $script:sent }
@@ -930,10 +941,13 @@ $PSSenderInfo = 'a remote session'
             $lines[0] | Should -BeLike 'LOG:|*-AuditPath must be a local full path*'
             $lines[1] | Should -BeLike 'LOG:|*needs -Confirm:$false*'
             $lines[2] | Should -BeLike 'LOG:New-PSSession,Invoke-Command|*'
-            # Only the valid run reaches the PowerSTIG import, not the target missing PowerSTIG.
-            [regex]::Matches($output, 'CALL:import').Count | Should -Be 1
+            # The valid run and the top-level target run both pass the checks' try/finally (the
+            # PowerSTIG import), fail the cross-host check, and stop there.
+            [regex]::Matches($output, 'CALL:import').Count | Should -Be 2
+            $output | Should -Not -Match 'CALL:afterapproval'
         } else {
-            $output | Should -Not -Match 'CALL:import'
+            $output | Should -Match 'CALL:import'
+            $output | Should -Not -Match 'CALL:afterapproval'
         }
     }
 }

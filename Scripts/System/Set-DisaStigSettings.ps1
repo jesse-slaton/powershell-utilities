@@ -40,9 +40,9 @@
     at -AuditPath, checks the report against itself, prints the remote access warnings, which
     reach this console, and compiles, all in one call, so the plan cannot change between the check
     and the compile. The temp folder is removed on the target, and nothing is applied there.
-    Each target returns the same plan object as a local run, with PSComputerName set to the
-    target: the Changes rows are custom objects, which keep every property across remoting (the
-    remoting serialization depth cuts down only the properties of other object types). A target
+    Each target returns a plan with the same properties as a local run, with PSComputerName set
+    to the target: the Changes rows are custom objects, which keep every property across remoting
+    (the remoting serialization depth cuts down only the properties of other object types). A target
     whose check fails writes an error and the others still run; -ErrorAction Stop makes it stop
     the run.
 
