@@ -96,7 +96,8 @@ Describe '<Function> on targets' -ForEach $functions {
     }
 
     It 'sends its own arguments and nothing else' {
-        $null = & $Function -ComputerName 'PC01' @OwnArgs
+        # Continue, so a run with $ErrorActionPreference = 'Stop' does not add the ErrorAction a function may send.
+        $null = & $Function -ComputerName 'PC01' @OwnArgs -ErrorAction Continue
         $expected = @($OwnArgs.Keys) + @(if ($Changes) { 'WhatIf', 'Confirm' })
         @($sent[0].Arguments.Keys | Sort-Object) | Should -Be @($expected | Sort-Object)
         foreach ($name in $OwnArgs.Keys) { $sent[0].Arguments[$name] | Should -BeExactly $OwnArgs[$name] }

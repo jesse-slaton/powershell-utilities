@@ -555,4 +555,42 @@ Reset-AclInheritance -Path 'Data' -ComputerName 'PC01' -ErrorAction SilentlyCont
         $null = Reset-AclInheritance -Path 'C:\Data' -ComputerName 'PC01'
         Should -Invoke Invoke-ScriptOnTarget -Times 1 -Exactly -ParameterFilter { -not $ArgumentList[0].ContainsKey('Verbose') }
     }
+
+    It 'sends -Verbose to the target when the caller''s verbose preference is Continue' {
+        # The preference variable, set for this test only, not the -Verbose switch.
+        Set-Variable -Name VerbosePreference -Value 'Continue'
+        $null = Reset-AclInheritance -Path 'C:\Data' -ComputerName 'PC01' 4>$null # the verbose lines are not under test
+        Should -Invoke Invoke-ScriptOnTarget -Times 1 -Exactly -ParameterFilter { $ArgumentList[0].Verbose -eq $true }
+    }
+
+    It 'sends -ErrorAction Stop to the target only when it is in effect' {
+        $null = Reset-AclInheritance -Path 'C:\Data' -ComputerName 'PC01' -ErrorAction Stop
+        Should -Invoke Invoke-ScriptOnTarget -Times 1 -Exactly -ParameterFilter { $ArgumentList[0].ErrorAction -eq 'Stop' }
+        $null = Reset-AclInheritance -Path 'C:\Data' -ComputerName 'PC01' -ErrorAction Continue
+        Should -Invoke Invoke-ScriptOnTarget -Times 1 -Exactly -ParameterFilter { -not $ArgumentList[0].ContainsKey('ErrorAction') }
+    }
+}
+
+Describe 'Reset-AclInheritance running on a target' {
+    BeforeEach {
+        Mock Write-Verbose { }
+        Mock Write-SecurityDescriptor { }
+        Mock Get-ChildItem { }
+        Mock Get-Acl { New-TestDescriptor -Protected $true }
+    }
+
+    It 'stops at a missing path under -ErrorAction Stop, and resets no later path' {
+        Mock Test-Path { $LiteralPath -in 'Variable:PSSenderInfo', 'C:\Other' }
+
+        { Reset-AclInheritance -Path 'C:\missing', 'C:\Other' -ErrorAction Stop } | Should -Throw -ExpectedMessage "*'C:\missing' does not exist*"
+        Should -Invoke Write-SecurityDescriptor -Times 0 -Exactly
+    }
+
+    It 'goes on after a missing path here, even under -ErrorAction Stop' {
+        Mock Test-Path { $LiteralPath -eq 'C:\Other' }
+
+        Reset-AclInheritance -Path 'C:\missing', 'C:\Other' -ErrorAction Stop 2>$null
+
+        Should -Invoke Write-SecurityDescriptor -Times 1 -Exactly -ParameterFilter { $Path -eq 'C:\Other' }
+    }
 }

@@ -259,7 +259,11 @@ Function Reset-AclInheritance {
         }
         foreach ($targetPath in $Path) {
             if (-not (Test-Path -LiteralPath $targetPath)) {
-                Write-Error -ErrorAction Continue -Message "The object at '$targetPath' does not exist"
+                # Here a missing path is reported and the run goes on. On a target, -ErrorAction Stop ends
+                # the run there, so the target resets no more paths after the caller has stopped.
+                $missingAction = 'Continue'
+                if ($ErrorActionPreference -eq 'Stop' -and (Test-Path -LiteralPath 'Variable:PSSenderInfo')) { $missingAction = 'Stop' }
+                Write-Error -ErrorAction $missingAction -Message "The object at '$targetPath' does not exist"
                 continue
             }
 
@@ -360,7 +364,11 @@ Reset-AclInheritance @Arguments
         # The target does not see -WhatIf, -Confirm or the preferences behind them, so the values in
         # effect here are sent. Like a local run, it asks when $ConfirmPreference is Medium or lower.
         $arguments = @{ WhatIf = [bool]$WhatIfPreference; Confirm = "$ConfirmPreference" -in 'Low', 'Medium'; Path = $remotePaths.ToArray() }
-        if ($PSBoundParameters.ContainsKey('Verbose')) { $arguments['Verbose'] = [bool]$PSBoundParameters['Verbose'] }
+        # The preference in effect, given as -Verbose or set in the caller's scope.
+        if ($VerbosePreference -eq 'Continue') { $arguments['Verbose'] = $true }
+        # The target starts with Continue: without Stop there, it would go on resetting paths after the
+        # caller has stopped on its first error.
+        if ($ErrorActionPreference -eq 'Stop') { $arguments['ErrorAction'] = 'Stop' }
         # The target starts with the default information preference, so Ignore is sent for it to
         # apply there too; Invoke-ScriptOnTarget does not pass it on.
         if ($InformationPreference -eq 'Ignore') { $arguments['InformationAction'] = 'Ignore' }
