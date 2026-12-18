@@ -7,11 +7,19 @@ Set-StrictMode -Version 3.0
 BeforeDiscovery {
     # Call is the last statement of the text sent to the target. Changes marks a function that
     # supports -WhatIf and -Confirm, so it sends them. Ran is what the sent text prints when it
-    # runs against the stand-ins of the last test. LocalCommands names the commands the local
-    # path calls, with the parameters their stubs need, so a local run is mocked out.
+    # runs against the stand-ins of the last test (under -WhatIf when it changes something).
+    # LocalCommands names the commands the local path calls, with the parameters their stubs
+    # need, so a local run is mocked out. Own names the parameter that takes pipeline input,
+    # Piped holds values to pipe, and Read returns them from what was sent; the three are optional.
     $functions = @(
         @{ Script = 'Scripts/General/Test-VPNConnection.ps1'; Function = 'Test-VPNConnection'; OwnArgs = @{ LikeAdapterDNSDomain = '*.contoso.com' }; Call = 'Test-VPNConnection @Arguments'; Changes = $false; Ran = '(?m)^True$'; LocalCommands = @{ 'Get-CimInstance' = @('ClassName') } }
+        @{ Script = 'Scripts/System/Reset-AclInheritance.ps1'; Function = 'Reset-AclInheritance'; OwnArgs = @{ Path = 'C:\Data' }; Call = 'Reset-AclInheritance @Arguments'; Changes = $true; Ran = 'What if: .*Persisting new security descriptor'; LocalCommands = @{ 'Test-Path' = @('LiteralPath') }
+            Own = 'Path'; Piped = @('C:\Data', 'HKLM:\Software\Contoso'); Read = { $args[0].Arguments.Path }
+        }
     )
+    foreach ($row in $functions) {
+        if (-not $row.ContainsKey('Own')) { $row.Own = $null; $row.Piped = @(); $row.Read = $null }
+    }
 }
 
 BeforeAll {
@@ -88,7 +96,8 @@ Describe '<Function> on targets' -ForEach $functions {
     }
 
     It 'sends its own arguments and nothing else' {
-        $null = & $Function -ComputerName 'PC01' @OwnArgs
+        # Continue, so a run with $ErrorActionPreference = 'Stop' does not add the ErrorAction a function may send.
+        $null = & $Function -ComputerName 'PC01' @OwnArgs -ErrorAction Continue
         $expected = @($OwnArgs.Keys) + @(if ($Changes) { 'WhatIf', 'Confirm' })
         @($sent[0].Arguments.Keys | Sort-Object) | Should -Be @($expected | Sort-Object)
         foreach ($name in $OwnArgs.Keys) { $sent[0].Arguments[$name] | Should -BeExactly $OwnArgs[$name] }
@@ -113,8 +122,10 @@ Describe '<Function> on targets' -ForEach $functions {
         . (Get-ScriptFunctionDefinition -Path $copy)
         Mock Import-Module { throw 'imported' }
         # The local work is mocked out, so it reads nothing from this computer.
+        @($LocalCommands.Keys).Count | Should -BeGreaterThan 0 # each row names the commands it mocks out
         foreach ($name in $LocalCommands.Keys) { Mock $name {} }
-        $null = & $Function @OwnArgs
+        # With its commands mocked out, the local work may report that it found nothing.
+        $null = & $Function @OwnArgs 2>$null
         foreach ($name in $LocalCommands.Keys) { Should -Invoke $name -Times 1 }
         Should -Invoke Import-Module -Times 0 -Exactly
         $opened.Count | Should -Be 0
@@ -132,6 +143,33 @@ Describe '<Function> on targets' -ForEach $functions {
         "$($sent[0].Script.Ast.EndBlock.Statements[-1])" | Should -BeExactly $Call
     }
 
+    # Skipped for a function without pipeline input.
+    It 'takes pipeline input only through -<Own>' -Skip:(-not $Own) {
+        $isPipeline = { $_ -is [System.Management.Automation.ParameterAttribute] -and ($_.ValueFromPipeline -or $_.ValueFromPipelineByPropertyName) }
+        $names = @((Get-Command -Name $Function).Parameters.Values | Where-Object { @($_.Attributes | Where-Object $isPipeline).Count -gt 0 } | ForEach-Object -MemberName Name)
+        $names | Should -Be @($Own)
+    }
+
+    It 'sends every piped value in one call, over one set of sessions' -Skip:(-not $Own) {
+        $Piped | & $Function -ComputerName 'PC01', 'PC02' | Should -Be 'remote result'
+        $opened.Count | Should -Be 1
+        $sent.Count | Should -Be 1
+        @(& $Read $sent[0]) | Should -BeExactly $Piped
+        Should -Invoke Remove-PSSession -ModuleName RemoteTarget -Times 1 -Exactly
+    }
+
+    It 'binds a piped string to -<Own>, also with -Session' -Skip:(-not $Own) {
+        $callerSession = New-MockObject -Type System.Management.Automation.Runspaces.PSSession
+        $Piped[0] | & $Function -Session $callerSession | Should -Be 'remote result'
+        @(& $Read $sent[0]) | Should -BeExactly @($Piped[0])
+    }
+
+    It 'opens no session when nothing is piped' -Skip:(-not $Own) {
+        @() | & $Function -ComputerName 'PC01' | Should -BeNullOrEmpty
+        $opened.Count | Should -Be 0
+        $sent.Count | Should -Be 0
+    }
+
     It 'runs the sent text under strict mode, and names the machine in a preview only in a remote session' {
         # A child process, because only its redirected output holds the preview text. The stand-ins
         # are aliases where the sent text defines a function of the same name: an alias wins.
@@ -141,6 +179,19 @@ param($Probe, [switch]$Remote, [switch]$WhatIf, $OwnArgsFile)
 if ($Remote) { $PSSenderInfo = 'a remote session' }
 function Get-StandInTrue { $true }
 Set-Alias -Name Test-IsAdministrator -Value Get-StandInTrue
+# Every path exists except a variable, which is looked up for real so $PSSenderInfo counts.
+function Test-Path {
+    param($LiteralPath, $PathType)
+    if ($LiteralPath -like 'Variable:*') { return Microsoft.PowerShell.Management\Test-Path -LiteralPath $LiteralPath }
+    $true
+}
+function Get-ChildItem { }
+function Get-Acl {
+    $descriptor = [pscustomobject]@{ AreAccessRulesProtected = $true }
+    $descriptor | Add-Member -MemberType ScriptMethod -Name SetAccessRuleProtection -Value { }
+    $descriptor | Add-Member -MemberType ScriptMethod -Name GetAccessRules -Value { , @() }
+    $descriptor
+}
 function Get-CimInstance {
     [pscustomobject]@{ DeviceID = '1'; Index = 1; PNPDeviceID = 'ROOT\NET\0000'; Manufacturer = 'Contoso'; DNSDomain = $null
         DefaultIPGateway = $null; DHCPServer = $null; IPEnabled = $true; PhysicalAdapter = $true; Description = 'Contoso VPN Adapter' }
@@ -156,11 +207,14 @@ if ($WhatIf) { $splat += @{ WhatIf = $true; Confirm = $false } }
         # In a file, because PowerShell before 7.3 drops the quotes of a JSON argument.
         $ownArgsFile = Join-Path -Path $TestDrive -ChildPath 'ownargs.json'
         ConvertTo-Json -InputObject $OwnArgs | Set-Content -LiteralPath $ownArgsFile
-        (& $shell -NoProfile -File $child -Probe $probe -OwnArgsFile $ownArgsFile) -join "`n" | Should -Match $Ran
+        # A function that changes something runs under -WhatIf, so the stand-ins are never written to.
+        $whatIf = @(if ($Changes) { '-WhatIf' })
+        $localRun = (& $shell -NoProfile -File $child -Probe $probe -OwnArgsFile $ownArgsFile @whatIf) -join "`n"
+        $localRun | Should -Match $Ran
         if ($Changes) {
             $name = [regex]::Escape([Environment]::MachineName)
             (& $shell -NoProfile -File $child -Probe $probe -Remote -WhatIf -OwnArgsFile $ownArgsFile) -join "`n" | Should -Match "What if: .* on $name"
-            (& $shell -NoProfile -File $child -Probe $probe -WhatIf -OwnArgsFile $ownArgsFile) -join "`n" | Should -Match "What if: (?!.* on $name)"
+            $localRun | Should -Match "What if: (?!.* on $name)"
         }
     }
 }
