@@ -50,7 +50,7 @@ One page per script and per exported module function, generated from the comment
 | [Invoke-PowerStigAudit](scripts/System/Invoke-PowerStigAudit.md) | System | Audits the local computer against a DISA STIG with PowerSTIG and writes the shared audit JSON report. |
 | [PSWindowsUpdateModule-Package](scripts/System/PSWindowsUpdateModule-Package.md) | System | Installs the PSWindowsUpdate module from the PowerShell Gallery if it is not already installed. |
 | [RemoveWSUSSettings](scripts/System/RemoveWSUSSettings.md) | System | Removes the Windows Update (WSUS) policy settings and restarts the Windows Update service. |
-| [Reset-AclInheritance](scripts/System/Reset-AclInheritance.md) | System | Defines Reset-AclInheritance, Write-SecurityDescriptor. |
+| [Reset-AclInheritance](scripts/System/Reset-AclInheritance.md) | System | Defines Reset-AclInheritance, a function that removes explicit ACEs and re-enables inheritance on this computer or on remote targets. |
 | [ResetDisplay](scripts/System/ResetDisplay.md) | System | Disables and re-enables every monitor device to reset the displays. |
 | [Set-DisaStigSettings](scripts/System/Set-DisaStigSettings.md) | System | Checks chosen DISA STIG registry rules against an audit report and compiles a reduced PowerSTIG configuration for them. This release changes no settings. |
 | [UpdatePSModules](scripts/System/UpdatePSModules.md) | System | Defines Update-Modules, a function that updates installed PowerShell Gallery modules and removes older versions. |

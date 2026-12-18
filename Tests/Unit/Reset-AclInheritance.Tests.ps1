@@ -385,3 +385,129 @@ Describe 'Write-SecurityDescriptor' {
         Should -Invoke Set-Acl -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq $providerPath -and $AclObject -eq 'descriptor' }
     }
 }
+
+Describe 'Reset-AclInheritance.ps1' {
+    It 'only defines its functions, and runs nothing else' {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
+        $top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
+        $top.Count | Should -Be 0
+        & $script:ScriptPath | Should -BeNullOrEmpty
+    }
+
+    It 'leaves strict mode off in the scope that dot-sources it, and turns it on in the function' {
+        # A child process, because this test file itself runs under strict mode. The stand-in
+        # for Test-Path runs in the function's scope, so it sees the function's strict mode.
+        $child = Join-Path -Path $TestDrive -ChildPath 'dotsource.ps1'
+        Set-Content -LiteralPath $child -Value @'
+param($Path)
+. $Path
+function Test-Path { try { $null = $neverSet; $script:inside = 'off' } catch { $script:inside = 'on' }; $false }
+$script:inside = 'not run'
+Reset-AclInheritance -Path 'C:\Data' 2>$null # the missing path is not under test
+if ($neverSet) { 'set' } else { "caller off, function $script:inside" }
+'@
+        $output = & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File $child -Path $script:ScriptPath
+        "$output" | Should -BeExactly 'caller off, function on'
+    }
+}
+
+Describe 'Reset-AclInheritance positions' {
+    It 'keeps -Path at position 0 in every parameter set, and no target parameter has a position' {
+        foreach ($set in (Get-Command -Name Reset-AclInheritance).ParameterSets) {
+            @($set.Parameters | Where-Object { $_.Position -ge 0 } | ForEach-Object -MemberName Name) | Should -Be @('Path')
+        }
+    }
+
+    It 'binds a path by position in a local run' {
+        Mock Test-Path { $false }
+        Mock Write-Error { }
+        # Called through a variable, which is how a positional call is written in a test here.
+        $command = 'Reset-AclInheritance'
+        & $command 'C:\missing'
+        Should -Invoke Write-Error -Times 1 -Exactly -ParameterFilter { $Message -eq "The object at 'C:\missing' does not exist" }
+    }
+}
+
+Describe 'Reset-AclInheritance with a target' {
+    BeforeAll {
+        Import-Module (Join-Path -Path (Get-RepoRoot) -ChildPath 'Modules/RemoteTarget/RemoteTarget.psd1') -Force
+    }
+
+    AfterAll {
+        Remove-Module -Name RemoteTarget -Force -ErrorAction SilentlyContinue # nothing to remove when the import failed
+    }
+
+    BeforeEach {
+        Mock Invoke-ScriptOnTarget { 'remote result' }
+        Mock Test-Path { $true }
+        Mock Get-Acl { throw 'read here' }
+        Mock Get-ChildItem { throw 'listed here' }
+        Mock Write-SecurityDescriptor { }
+    }
+
+    It 'reads and writes no ACL here' {
+        Reset-AclInheritance -Path 'C:\Data' -ComputerName 'PC01' | Should -Be 'remote result'
+        Should -Invoke Test-Path -Times 0 -Exactly
+        Should -Invoke Get-Acl -Times 0 -Exactly
+        Should -Invoke Get-ChildItem -Times 0 -Exactly
+        Should -Invoke Write-SecurityDescriptor -Times 0 -Exactly
+    }
+
+    It 'sends <Value> as a path on the target' -ForEach @(
+        @{ Value = 'C:\Data' }
+        @{ Value = 'd:/data' }
+        @{ Value = 'HKLM:\Software\Contoso' }
+        @{ Value = 'HKCU:/Software/Contoso' }
+        @{ Value = 'Registry::HKEY_LOCAL_MACHINE\Software\Contoso' }
+        @{ Value = 'Microsoft.PowerShell.Core\FileSystem::C:\Data' }
+    ) {
+        $null = Reset-AclInheritance -Path $Value -HostName 'srv01'
+        Should -Invoke Invoke-ScriptOnTarget -Times 1 -Exactly -ParameterFilter { @($ArgumentList[0].Path) -ceq @($Value) }
+    }
+
+    It 'refuses "<Value>" before it connects, even with -ErrorAction SilentlyContinue' -ForEach @(
+        @{ Value = 'Data' }
+        @{ Value = '.\Data' }
+        @{ Value = '\Data' }
+        @{ Value = 'C:Data' }
+        @{ Value = '\\server\share\Data' }
+        @{ Value = '~\Data' }
+        @{ Value = 'HKLM:Software' }
+    ) {
+        { Reset-AclInheritance -Path $Value -ComputerName 'PC01' } | Should -Throw -ExpectedMessage "*must be a full path on the target*not '$Value'*"
+        try {
+            # SilentlyContinue is the case under test: a plain throw would not end the call with it.
+            Reset-AclInheritance -Path $Value -ComputerName 'PC01' -ErrorAction SilentlyContinue
+        } catch {
+            $null = $_ # the refusal still ends the call; only the missing connection matters here
+        }
+        Should -Invoke Invoke-ScriptOnTarget -Times 0 -Exactly
+    }
+
+    It 'ends the call on a refused path under -ErrorAction SilentlyContinue, with no try around it' {
+        # A child process, because a try anywhere above (Pester has one) makes any throw end the call.
+        $child = Join-Path -Path $TestDrive -ChildPath 'refuse.ps1'
+        Set-Content -LiteralPath $child -Value @'
+param($Path)
+. $Path
+function Import-Module { }
+function Invoke-ScriptOnTarget { 'connected' }
+Reset-AclInheritance -Path 'Data' -ComputerName 'PC01' -ErrorAction SilentlyContinue
+'@
+        $shell = (Get-Process -Id $PID).Path
+        # The refusal itself goes to the error stream, which is not under test.
+        (& $shell -NoProfile -File $child -Path $script:ScriptPath 2>$null) -join "`n" | Should -Not -Match 'connected'
+    }
+
+    It 'refuses a bad path piped after a good one, before it connects' {
+        { 'C:\Data', 'Data' | Reset-AclInheritance -ComputerName 'PC01' } | Should -Throw -ExpectedMessage "*not 'Data'*"
+        Should -Invoke Invoke-ScriptOnTarget -Times 0 -Exactly
+    }
+
+    It 'sends -Verbose to the target only when it was given, and shows the target''s verbose lines' {
+        $null = Reset-AclInheritance -Path 'C:\Data' -ComputerName 'PC01' -Verbose 4>$null # the verbose lines are not under test
+        Should -Invoke Invoke-ScriptOnTarget -Times 1 -Exactly -ParameterFilter { $ArgumentList[0].Verbose -eq $true -and $PesterBoundParameters['Verbose'] }
+        $null = Reset-AclInheritance -Path 'C:\Data' -ComputerName 'PC01'
+        Should -Invoke Invoke-ScriptOnTarget -Times 1 -Exactly -ParameterFilter { -not $ArgumentList[0].ContainsKey('Verbose') }
+    }
+}
