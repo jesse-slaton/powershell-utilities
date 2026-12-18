@@ -7,11 +7,43 @@
 Set-StrictMode -Version 3.0
 
 BeforeAll {
+    # Runs the -Module wrapper script block in a fresh runspace, as a remote target does, and
+    # returns its output and errors instead of throwing, so a test can assert either.
+    function script:Invoke-ModuleWrapperInCleanRunspace {
+        param(
+            [string]$Stub = '',
+            [Parameter(Mandatory = $true)]
+            [string]$Script,
+            [object[]]$ArgumentList = @()
+        )
+
+        $shell = [powershell]::Create()
+        try {
+            if ($Stub) {
+                $null = $shell.AddScript($Stub).AddStatement()
+            }
+            $null = $shell.AddScript($Script)
+            foreach ($argument in $ArgumentList) {
+                $null = $shell.AddArgument($argument)
+            }
+            [pscustomobject]@{
+                Output = @($shell.Invoke())
+                Error  = @($shell.Streams.Error)
+            }
+        } finally {
+            $shell.Dispose()
+        }
+    }
+
     $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
     Import-Module (Join-Path -Path $repoRoot -ChildPath 'Modules/RemoteTarget/RemoteTarget.psd1') -Force
     # The New-PSSession parameters a test may expect; Pester also lists each bound parameter's
     # aliases (Cn for ComputerName), and the command adds its own error handling parameters.
     $script:SessionParameterNames = @('ComputerName', 'Credential', 'Port', 'UseSSL', 'ConfigurationName', 'ThrottleLimit', 'HostName', 'UserName', 'KeyFilePath', 'Subsystem')
+    # Repo modules and fixtures the -Module delivery tests read on this computer.
+    $script:SupportPathManifest = Join-Path -Path $repoRoot -ChildPath 'Modules/SupportPath/SupportPath.psd1'
+    $script:FixtureAlphaManifest = Join-Path -Path $repoRoot -ChildPath 'Tests/Fixtures/ModuleDelivery/FixtureAlpha/FixtureAlpha.psd1'
+    $script:FixtureBetaManifest = Join-Path -Path $repoRoot -ChildPath 'Tests/Fixtures/ModuleDelivery/FixtureBeta/FixtureBeta.psd1'
 }
 
 AfterAll {
@@ -293,6 +325,151 @@ Describe 'Invoke-ScriptOnTarget' {
             Invoke-ScriptOnTarget -ScriptBlock { 1 } -BoundParameters @{ Session = $callerSessions; ThrottleLimit = 3 }
             Should -Invoke Invoke-Command -ModuleName RemoteTarget -Times 1 -Exactly -ParameterFilter { $ThrottleLimit -eq 3 }
             Should -Invoke Remove-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+        }
+    }
+
+    Context 'with -Module' {
+        BeforeEach {
+            $script:SentScriptBlock = $null
+            $script:SentArgumentList = $null
+            Mock Invoke-Command -ModuleName RemoteTarget {
+                $script:SentScriptBlock = $ScriptBlock
+                $script:SentArgumentList = $ArgumentList
+                'remote result'
+            }
+        }
+
+        It 'refuses a missing path before opening any session, under <Preference>' -ForEach @(
+            foreach ($preference in 'Continue', 'Stop') { @{ Preference = $preference } }
+        ) {
+            $previous = $ErrorActionPreference
+            try {
+                $ErrorActionPreference = $Preference
+                { Invoke-ScriptOnTarget -ScriptBlock { 1 } -ComputerName 'PC01' -Module (Join-Path -Path $TestDrive -ChildPath 'missing.psd1') } | Should -Throw '*does not exist or is not a file*'
+            } finally { $ErrorActionPreference = $previous }
+            Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+            Should -Invoke Invoke-Command -ModuleName RemoteTarget -Times 0 -Exactly
+        }
+
+        It 'refuses a path that is not a .psd1, under <Preference>' -ForEach @(
+            foreach ($preference in 'Continue', 'Stop') { @{ Preference = $preference } }
+        ) {
+            $notManifest = Join-Path -Path $TestDrive -ChildPath 'NotAManifest.psm1'
+            Set-Content -LiteralPath $notManifest -Value 'Set-StrictMode -Version 3.0'
+            $previous = $ErrorActionPreference
+            try {
+                $ErrorActionPreference = $Preference
+                { Invoke-ScriptOnTarget -ScriptBlock { 1 } -ComputerName 'PC01' -Module $notManifest } | Should -Throw '*is not a module manifest*'
+            } finally { $ErrorActionPreference = $previous }
+            Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+        }
+
+        It 'refuses a manifest with no sibling .psm1, under <Preference>' -ForEach @(
+            foreach ($preference in 'Continue', 'Stop') { @{ Preference = $preference } }
+        ) {
+            $manifest = Join-Path -Path $TestDrive -ChildPath 'NoLoader.psd1'
+            Set-Content -LiteralPath $manifest -Value "@{ RootModule = 'NoLoader.psm1' }"
+            $previous = $ErrorActionPreference
+            try {
+                $ErrorActionPreference = $Preference
+                { Invoke-ScriptOnTarget -ScriptBlock { 1 } -ComputerName 'PC01' -Module $manifest } | Should -Throw '*no sibling loader*'
+            } finally { $ErrorActionPreference = $previous }
+            Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+        }
+
+        It 'sends the wrapper and the payload, script text and caller arguments to Invoke-Command, under <Preference>' -ForEach @(
+            foreach ($preference in 'Continue', 'Stop') { @{ Preference = $preference } }
+        ) {
+            $previous = $ErrorActionPreference
+            try {
+                $ErrorActionPreference = $Preference
+                Invoke-ScriptOnTarget -ScriptBlock { param($Folder) Resolve-SupportPath -Kind Support -Path $Folder } -ArgumentList 'D:\Reports' -ComputerName 'PC01' -Module $script:SupportPathManifest | Should -Be 'remote result'
+            } finally { $ErrorActionPreference = $previous }
+            "$($script:SentScriptBlock)" | Should -Match 'New-Module'
+            "$($script:SentScriptBlock)" | Should -Match 'Remove-Module'
+            $script:SentArgumentList.Count | Should -Be 3
+            $script:SentArgumentList[0][0].Name | Should -Be 'SupportPath'
+            "$($script:SentArgumentList[1])" | Should -Match 'Resolve-SupportPath'
+            $script:SentArgumentList[2] | Should -Be @('D:\Reports')
+        }
+
+        It 'sends the caller script block as today when -Module is not given' {
+            Invoke-ScriptOnTarget -ScriptBlock { 'probe' } -ArgumentList 'arg' -ComputerName 'PC01' | Should -Be 'remote result'
+            "$($script:SentScriptBlock)".Trim() | Should -Be "'probe'"
+            $script:SentArgumentList.Count | Should -Be 1
+        }
+
+        It 'forwards -Module through -BoundParameters' {
+            $bound = @{ ComputerName = @('PC01'); Module = @($script:SupportPathManifest) }
+            Invoke-ScriptOnTarget -ScriptBlock { 1 } -BoundParameters $bound | Should -Be 'remote result'
+            Should -Invoke Invoke-Command -ModuleName RemoteTarget -Times 1 -Exactly -ParameterFilter {
+                $ArgumentList.Count -eq 3 -and $ArgumentList[0][0].Name -eq 'SupportPath'
+            }
+        }
+    }
+
+    Context 'with -Module in a clean runspace' {
+        # These run in a fresh [powershell]::Create() runspace whose language mode is FullLanguage and
+        # whose error preference is its own default, so the caller's $ErrorActionPreference cannot reach
+        # them; the wrapper's error handling is what the tests assert.
+        It 'builds SupportPath in memory and runs its exported function' {
+            $payload = InModuleScope RemoteTarget { Get-ScriptOnTargetModulePayload -Path $args } -ArgumentList $script:SupportPathManifest
+            $wrapper = InModuleScope RemoteTarget { Get-ScriptOnTargetModuleWrapper }
+            $result = Invoke-ModuleWrapperInCleanRunspace -Script $wrapper.ToString() -ArgumentList @($payload, 'param($Given) Resolve-SupportPath -Kind Support -Path $Given', @('D:\Given'))
+            @($result.Output) | Should -Be @('D:\Given')
+            $result.Error.Count | Should -Be 0
+        }
+
+        It 'does not export the private helpers' {
+            $payload = InModuleScope RemoteTarget { Get-ScriptOnTargetModulePayload -Path $args } -ArgumentList $script:SupportPathManifest
+            $wrapper = InModuleScope RemoteTarget { Get-ScriptOnTargetModuleWrapper }
+            $result = Invoke-ModuleWrapperInCleanRunspace -Script $wrapper.ToString() -ArgumentList @($payload, 'Get-Command Read-EnvironmentVariable -ErrorAction SilentlyContinue', @())
+            @($result.Output).Count | Should -Be 0
+        }
+
+        It 'applies strict mode inside the modules' {
+            $payload = InModuleScope RemoteTarget { Get-ScriptOnTargetModulePayload -Path $args } -ArgumentList $script:FixtureAlphaManifest
+            $wrapper = InModuleScope RemoteTarget { Get-ScriptOnTargetModuleWrapper }
+            $result = Invoke-ModuleWrapperInCleanRunspace -Script $wrapper.ToString() -ArgumentList @($payload, 'Test-FixtureStrictMode', @())
+            $result.Error.Count | Should -Be 1
+            "$($result.Error[0])" | Should -Match 'cannot be retrieved because it has not been set'
+        }
+
+        It 'loads two modules in order so the second may call the first' {
+            $payload = InModuleScope RemoteTarget { Get-ScriptOnTargetModulePayload -Path $args } -ArgumentList @($script:FixtureAlphaManifest, $script:FixtureBetaManifest)
+            $wrapper = InModuleScope RemoteTarget { Get-ScriptOnTargetModuleWrapper }
+            $result = Invoke-ModuleWrapperInCleanRunspace -Script $wrapper.ToString() -ArgumentList @($payload, 'Get-FixtureBetaValue', @())
+            @($result.Output) | Should -Be @('beta-alpha-secret')
+            $result.Error.Count | Should -Be 0
+        }
+
+        It 'removes the modules it loaded' {
+            $payload = InModuleScope RemoteTarget { Get-ScriptOnTargetModulePayload -Path $args } -ArgumentList $script:FixtureAlphaManifest
+            $wrapper = InModuleScope RemoteTarget { Get-ScriptOnTargetModuleWrapper }
+            $shell = [powershell]::Create()
+            try {
+                $null = $shell.AddScript($wrapper.ToString())
+                $null = $shell.AddArgument($payload)
+                $null = $shell.AddArgument('Get-FixtureAlphaValue')
+                $null = $shell.AddArgument(@())
+                $null = $shell.AddStatement().AddScript('@(Get-Module -Name FixtureAlpha -ErrorAction SilentlyContinue).Count')
+                $out = @($shell.Invoke())
+                $out[0] | Should -Be 'alpha-secret'
+                $out[1] | Should -Be 0
+            } finally {
+                $shell.Dispose()
+            }
+        }
+
+        It 'writes no file, with the repo module files unreachable' {
+            $payload = InModuleScope RemoteTarget { Get-ScriptOnTargetModulePayload -Path $args } -ArgumentList $script:SupportPathManifest
+            $wrapper = InModuleScope RemoteTarget { Get-ScriptOnTargetModuleWrapper }
+            $tmp = Join-Path -Path $TestDrive -ChildPath ('module-delivery-' + [guid]::NewGuid().ToString('N'))
+            $null = New-Item -ItemType Directory -Path $tmp
+            $stub = "Set-Location -LiteralPath '$($tmp.Replace("'", "''"))'"
+            $result = Invoke-ModuleWrapperInCleanRunspace -Stub $stub -Script $wrapper.ToString() -ArgumentList @($payload, 'param($Given) Resolve-SupportPath -Kind Support -Path $Given', @('D:\Given'))
+            @($result.Output) | Should -Be @('D:\Given')
+            @(Get-ChildItem -LiteralPath $tmp -Force).Count | Should -Be 0
         }
     }
 

@@ -24,17 +24,17 @@ Takes the target parameters of Invoke-Command, so a script that forwards them of
   parameters above (ignoring the rest and any switch set to $false) and runs with them.
 ```
 
-Remote output carries PSComputerName, as Invoke-Command output does. A target that cannot be reached, or on which the script block throws, writes an error and the other targets still run, however many there are, unless -ErrorAction makes that error stop the command; the sessions that did open are removed either way. A module does not see a calling script's \$ErrorActionPreference, so a script passes it as -ErrorAction. The script block runs on the target, so it must not call functions or modules that exist only on this computer, and it gets its inputs from -ArgumentList, not from \$using: variables, which do not work on the local path.
+Remote output carries PSComputerName, as Invoke-Command output does. A target that cannot be reached, or on which the script block throws, writes an error and the other targets still run, however many there are, unless -ErrorAction makes that error stop the command; the sessions that did open are removed either way. A module does not see a calling script's \$ErrorActionPreference, so a script passes it as -ErrorAction. The script block runs on the target, so it must not call functions or modules that exist only on this computer; pass a repo module with -Module and the helper builds it in memory there. It gets its inputs from -ArgumentList, not from \$using: variables, which do not work on the local path.
 
 ## Syntax
 
 ```powershell
-Invoke-ScriptOnTarget [-ScriptBlock] <scriptblock> [-ArgumentList <object[]>] [<CommonParameters>]
-Invoke-ScriptOnTarget [-ScriptBlock] <scriptblock> [-ArgumentList <object[]>] -BoundParameters <System.Collections.IDictionary> [<CommonParameters>]
-Invoke-ScriptOnTarget [-ScriptBlock] <scriptblock> [-ArgumentList <object[]>] -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [<CommonParameters>]
-Invoke-ScriptOnTarget [-ScriptBlock] <scriptblock> [-ArgumentList <object[]>] [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [<CommonParameters>]
-Invoke-ScriptOnTarget [-ScriptBlock] <scriptblock> [-ArgumentList <object[]>] -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [<CommonParameters>]
-Invoke-ScriptOnTarget [-ScriptBlock] <scriptblock> [-ArgumentList <object[]>] -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [<CommonParameters>]
+Invoke-ScriptOnTarget [-ScriptBlock] <scriptblock> [-ArgumentList <object[]>] [-Module <string[]>] [<CommonParameters>]
+Invoke-ScriptOnTarget [-ScriptBlock] <scriptblock> [-ArgumentList <object[]>] [-Module <string[]>] -BoundParameters <System.Collections.IDictionary> [<CommonParameters>]
+Invoke-ScriptOnTarget [-ScriptBlock] <scriptblock> [-ArgumentList <object[]>] [-Module <string[]>] -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [<CommonParameters>]
+Invoke-ScriptOnTarget [-ScriptBlock] <scriptblock> [-ArgumentList <object[]>] [-Module <string[]>] [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [<CommonParameters>]
+Invoke-ScriptOnTarget [-ScriptBlock] <scriptblock> [-ArgumentList <object[]>] [-Module <string[]>] -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [<CommonParameters>]
+Invoke-ScriptOnTarget [-ScriptBlock] <scriptblock> [-ArgumentList <object[]>] [-Module <string[]>] -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [<CommonParameters>]
 ```
 
 ## Parameters
@@ -57,6 +57,16 @@ The arguments passed to the script block, in order.
 - Mandatory: No
 - Position: Named
 - Default value: `@()`
+- Pipeline input: No
+
+### -Module
+
+The path, on this computer, of each repo module manifest (.psd1) whose functions the script block needs on a remote target, for example Modules/SupportPath/SupportPath.psd1. Each module must be in the standard layout (README.md, "Module layout standard"). The helper sends the module source into the session and builds it in memory there, so nothing is installed on the target, and removes it afterward. Ignored on the local path, where the calling script imports its modules itself. Needs a FullLanguage endpoint; a JEA or ConstrainedLanguage endpoint refuses it.
+
+- Type: `string[]`
+- Mandatory: No
+- Position: Named
+- Default value: None
 - Pipeline input: No
 
 ### -ComputerName
@@ -238,6 +248,17 @@ Invoke-ScriptOnTarget -ScriptBlock $probe -ArgumentList $Name -BoundParameters $
 ```
 
 Inside a script with the standard target parameters: runs locally when the user gave none, and on the targets the user named otherwise.
+
+### Example 5
+
+```powershell
+Invoke-ScriptOnTarget -ComputerName PC01 -Module ./Modules/SupportPath/SupportPath.psd1 -ScriptBlock {
+    param($Folder)
+    Resolve-SupportPath -Kind Support -Path $Folder
+} -ArgumentList 'D:\Reports'
+```
+
+Sends the SupportPath module source to PC01, builds it in memory there, and runs the script block against it. Nothing is installed on PC01.
 
 ## Notes
 
