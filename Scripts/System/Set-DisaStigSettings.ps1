@@ -526,17 +526,21 @@ begin {
             if ($null -ne $compile -and (Test-Path -LiteralPath $compile.TempDirectory)) { Remove-Item -LiteralPath $compile.TempDirectory -Recurse -Force -ErrorAction Continue -WhatIf:$false -Confirm:$false }
         }
     }
+    # The rule ID refusals below are raised with ThrowTerminatingError: under -ErrorAction
+    # SilentlyContinue a plain throw in the process block moves on to the next piped record, and the
+    # end block would then run, or send to the targets, the IDs that remain.
+    $ruleIdError = { param([string]$Message, [string]$ErrorId) New-Object -TypeName System.Management.Automation.ErrorRecord -ArgumentList (New-Object -TypeName System.ArgumentException -ArgumentList $Message), $ErrorId, ([System.Management.Automation.ErrorCategory]::InvalidArgument), $null }
     $collectedRuleIds = New-Object -TypeName System.Collections.Generic.List[string]
     $seenRuleIds = New-Object -TypeName System.Collections.Generic.HashSet[string] -ArgumentList ([System.StringComparer]::OrdinalIgnoreCase)
 }
 process {
     $pipelineInput = $PSCmdlet.MyInvocation.ExpectingInput
     $blankMessage = 'RuleId has a blank or null value. Give rule IDs such as V-253291; nothing was selected.'
-    if ($null -eq $RuleId) { throw $blankMessage }
-    if (@($RuleId).Count -eq 0) { throw 'RuleId is empty. Give at least one rule ID such as V-253291.' }
+    if ($null -eq $RuleId) { $PSCmdlet.ThrowTerminatingError((& $ruleIdError $blankMessage 'RuleIdBlank')) }
+    if (@($RuleId).Count -eq 0) { $PSCmdlet.ThrowTerminatingError((& $ruleIdError 'RuleId is empty. Give at least one rule ID such as V-253291.' 'RuleIdEmpty')) }
     foreach ($id in $RuleId) {
         $blank = if ($pipelineInput) { [string]::IsNullOrWhiteSpace($id) } else { [string]::IsNullOrEmpty($id) }
-        if ($blank) { throw $blankMessage }
+        if ($blank) { $PSCmdlet.ThrowTerminatingError((& $ruleIdError $blankMessage 'RuleIdBlank')) }
         if (-not $pipelineInput) { $collectedRuleIds.Add($id) } elseif ($seenRuleIds.Add($id)) { $collectedRuleIds.Add($id) }
     }
 }
@@ -544,8 +548,8 @@ end {
     # Repeated from begin: Tests/Test-PowerShellStandards.ps1 looks for it in the end block.
     Set-StrictMode -Version 3.0
     if ($collectedRuleIds.Count -eq 0) {
-        if ($PSCmdlet.MyInvocation.ExpectingInput) { throw 'No rule IDs arrived from the pipeline, so no settings were selected. Pipe rule IDs, or objects with an Id or RuleId property.' }
-        throw 'RuleId is empty. Give at least one rule ID such as V-253291.'
+        if ($PSCmdlet.MyInvocation.ExpectingInput) { $PSCmdlet.ThrowTerminatingError((& $ruleIdError 'No rule IDs arrived from the pipeline, so no settings were selected. Pipe rule IDs, or objects with an Id or RuleId property.' 'RuleIdNone')) }
+        $PSCmdlet.ThrowTerminatingError((& $ruleIdError 'RuleId is empty. Give at least one rule ID such as V-253291.' 'RuleIdEmpty'))
     }
     if ($PSCmdlet.ParameterSetName -eq 'Local') {
         # The remote path sends DisaStig with -Module instead, so a target does not need it installed.

@@ -867,6 +867,9 @@ Describe 'Set-DisaStigSettings.ps1 on remote targets' {
     It 'in a child process, <Case>' -ForEach @(
         @{ Case = 'opens no session for a refused run, and a target stops at a failed check, under -ErrorAction SilentlyContinue outside a try'; Mode = 'Silent' }
         @{ Case = 'stops a local run at a failed check under -ErrorAction SilentlyContinue outside a try'; Mode = 'LocalSilent' }
+        @{ Case = 'opens no session when a blank rule ID is piped between good ones, under -ErrorAction SilentlyContinue outside a try'; Mode = 'PipedBlank' }
+        @{ Case = 'compiles nothing locally when a null rule ID is piped between good ones, under -ErrorAction SilentlyContinue outside a try'; Mode = 'LocalPipedBlank' }
+        @{ Case = 'compiles nothing locally when an empty pipeline arrives, under -ErrorAction SilentlyContinue outside a try'; Mode = 'LocalPipedNone' }
     ) {
         # Pester runs each test inside a try, where any throw stops; a child process runs the script
         # at its top level. The session cmdlets are replaced inside RemoteTarget there, and the sent
@@ -908,6 +911,21 @@ function global:Select-StigRelease { '2.7' }
 function global:Get-StigDefinition { [pscustomobject]@{ Benchmark = 'Windows 11 STIG'; BenchmarkVersion = 'V2R7'; Rules = @() } }
 function global:Resolve-StigAuditDomain { [Console]::Out.WriteLine('CALL:afterapproval'); throw 'stop after the approval' }
 $target = @{ ComputerName = 'PC01'; AuditPath = 'D:\Audit\stig.json'; RuleId = 'V-100'; Confirm = $false }
+if ($Mode -eq 'PipedBlank') {
+    # A blank string reaches the per-ID check; the local case below pipes a null Id, which the
+    # check before it refuses.
+    'V-100', '   ', 'V-200' | & $ScriptPath -ComputerName 'PC01' -AuditPath 'D:\Audit\stig.json' -Confirm:$false -ErrorAction SilentlyContinue
+    "LOG:$(& $m { $script:log -join ',' })|$(if ($Error.Count -gt 0) { $Error[0].Exception.Message })"
+    return
+}
+if ($Mode -eq 'LocalPipedNone') {
+    @() | & $ScriptPath -AuditPath (Join-Path -Path $Folder -ChildPath 'stig.json') -Confirm:$false -ErrorAction SilentlyContinue
+    return
+}
+if ($Mode -eq 'LocalPipedBlank') {
+    'V-100', [pscustomobject]@{ Id = $null }, 'V-200' | & $ScriptPath -AuditPath (Join-Path -Path $Folder -ChildPath 'stig.json') -Confirm:$false -ErrorAction SilentlyContinue
+    return
+}
 if ($Mode -eq 'LocalSilent') {
     & $ScriptPath -AuditPath (Join-Path -Path $Folder -ChildPath 'stig.json') -RuleId 'V-100' -Confirm:$false -ErrorAction SilentlyContinue
     return
@@ -935,19 +953,33 @@ $PSSenderInfo = 'a remote session'
 
         $output = @(& $shell -NoProfile -NonInteractive -File $child $script:Harness $script:RemoteTargetPath $Mode $targetFolder 2>$null 3>$null) -join "`n"
 
-        if ($Mode -eq 'Silent') {
-            $lines = @([regex]::Matches($output, '(?m)^LOG:.*$') | ForEach-Object { $_.Value })
-            $lines.Count | Should -Be 3
-            $lines[0] | Should -BeLike 'LOG:|*-AuditPath must be a local full path*'
-            $lines[1] | Should -BeLike 'LOG:|*needs -Confirm:$false*'
-            $lines[2] | Should -BeLike 'LOG:New-PSSession,Invoke-Command|*'
-            # The valid run and the top-level target run both pass the checks' try/finally (the
-            # PowerSTIG import), fail the cross-host check, and stop there.
-            [regex]::Matches($output, 'CALL:import').Count | Should -Be 2
-            $output | Should -Not -Match 'CALL:afterapproval'
-        } else {
-            $output | Should -Match 'CALL:import'
-            $output | Should -Not -Match 'CALL:afterapproval'
+        switch ($Mode) {
+            'Silent' {
+                $lines = @([regex]::Matches($output, '(?m)^LOG:.*$') | ForEach-Object { $_.Value })
+                $lines.Count | Should -Be 3
+                $lines[0] | Should -BeLike 'LOG:|*-AuditPath must be a local full path*'
+                $lines[1] | Should -BeLike 'LOG:|*needs -Confirm:$false*'
+                $lines[2] | Should -BeLike 'LOG:New-PSSession,Invoke-Command|*'
+                # The valid run and the top-level target run both pass the checks' try/finally (the
+                # PowerSTIG import), fail the cross-host check, and stop there.
+                [regex]::Matches($output, 'CALL:import').Count | Should -Be 2
+                $output | Should -Not -Match 'CALL:afterapproval'
+            }
+            'PipedBlank' {
+                # The refusal comes before the end block, so no session is opened for the good IDs.
+                $output | Should -Match '(?m)^LOG:\|.*blank or null'
+                $output | Should -Not -Match 'CALL:import'
+            }
+            'LocalPipedBlank' {
+                $output | Should -Not -Match 'CALL:import'
+            }
+            'LocalPipedNone' {
+                $output | Should -Not -Match 'CALL:import'
+            }
+            default {
+                $output | Should -Match 'CALL:import'
+                $output | Should -Not -Match 'CALL:afterapproval'
+            }
         }
     }
 }
