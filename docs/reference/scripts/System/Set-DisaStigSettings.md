@@ -2,7 +2,7 @@
 
 <!-- Generated from the comment-based help in Scripts/System/Set-DisaStigSettings.ps1. Edit the help there, not this page. -->
 
-Checks chosen DISA STIG registry rules against an audit report and compiles a reduced PowerSTIG configuration for them. This release changes no settings.
+Checks chosen DISA STIG registry rules against an audit report and compiles a reduced PowerSTIG configuration for them, on the local computer or on remote computers over WinRM. This release changes no settings.
 
 Script: [`Scripts/System/Set-DisaStigSettings.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/System/Set-DisaStigSettings.ps1)
 
@@ -14,17 +14,23 @@ The script then prints a warning for each setting that can cut off remote access
 
 This release compiles and inspects only. It never calls Start-DscConfiguration and writes nothing outside the temp folder, which it removes. Applying the reduced MOF, saving a backup of the current values and auditing again come in a later release.
 
+With no target parameter it runs on this computer and returns the plan object, as before. With -ComputerName or -Session it runs the same functions on each target over WinRM through Invoke-ScriptOnTarget (Modules/RemoteTarget), which sends this repository's DisaStig module into the session, so DisaStig is not installed there. Each target checks its own edition, architecture and prerequisites (PowerSTIG 4.30.0 and its modules), reads its own audit report at -AuditPath, checks the report against itself, prints the remote access warnings, which reach this console, and compiles, all in one call, so the plan cannot change between the check and the compile. The temp folder is removed on the target, and nothing is applied there. Each target returns the same plan object as a local run, with PSComputerName set to the target: the Changes rows are custom objects, which keep every property across remoting (the remoting serialization depth cuts down only the properties of other object types). A target whose check fails writes an error and the others still run; -ErrorAction Stop makes it stop the run.
+
+A remote session cannot show the confirmation prompt, so a run against remote targets is refused before any session opens unless -Confirm:\$false is given; -WhatIf runs every check on each target and returns the plan with the settings list, compiling nothing.
+
 ## Syntax
 
 ```powershell
 Set-DisaStigSettings.ps1 [-AuditPath] <string> [-RuleId] <string[]> [-WhatIf] [-Confirm] [<CommonParameters>]
+Set-DisaStigSettings.ps1 [-AuditPath] <string> [-RuleId] <string[]> -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Set-DisaStigSettings.ps1 [-AuditPath] <string> [-RuleId] <string[]> -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ## Parameters
 
 ### -AuditPath
 
-Path of the JSON report that Invoke-PowerStigAudit.ps1 wrote on this computer.
+Path of the JSON report that Invoke-PowerStigAudit.ps1 wrote on this computer. With a remote target it is the report on that target, and must be a local full path there, such as D:\\Audit\\stig.json; a relative or UNC path is refused before any session opens.
 
 - Type: `string`
 - Mandatory: Yes
@@ -34,7 +40,7 @@ Path of the JSON report that Invoke-PowerStigAudit.ps1 wrote on this computer.
 
 ### -RuleId
 
-One or more STIG rule IDs to set, such as V-253291. Sub-rule IDs such as V-253260.a are refused; give the rule ID and all of its sub-rules are included. Accepts pipeline input by value and by property name (Id or RuleId), so rows of an Invoke-PowerStigAudit.ps1 report can be piped in. Piped IDs are collected first, a duplicate is counted once, and the check, the single confirmation, the compile and the result cover all of them together. Without pipeline input a rule ID given twice is refused. If something is piped but no rule ID arrives (an empty pipeline), or any ID is blank or null, the script stops with an error and selects nothing; it never falls back to other rules. An object with neither property is refused when its text is not a rule ID. Do not combine piped IDs with -RuleId.
+One or more STIG rule IDs to set, such as V-253291. Sub-rule IDs such as V-253260.a are refused; give the rule ID and all of its sub-rules are included. Accepts pipeline input by value and by property name (Id or RuleId), so rows of an Invoke-PowerStigAudit.ps1 report can be piped in. Piped IDs are collected first, a duplicate is counted once, and the check, the single confirmation, the compile and the result cover all of them together. Without pipeline input a rule ID given twice is refused. If something is piped but no rule ID arrives (an empty pipeline), or any ID is blank or null, the script stops with an error and selects nothing; it never falls back to other rules. An object with neither property is refused when its text is not a rule ID. Do not combine piped IDs with -RuleId. With remote targets every target gets the same rule IDs in one call.
 
 - Type: `string[]`
 - Mandatory: Yes
@@ -42,6 +48,83 @@ One or more STIG rule IDs to set, such as V-253291. Sub-rule IDs such as V-25326
 - Default value: None
 - Pipeline input: ByValue, ByPropertyName
 - Aliases: `Id`
+
+### -ComputerName
+
+The computers to compile on over WinRM. SSH is not offered: PowerSTIG needs Windows PowerShell 5.1.
+
+- Type: `string[]`
+- Mandatory: Yes
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: ComputerName
+
+### -Credential
+
+The account for the WinRM connection. Defaults to the current user.
+
+- Type: `pscredential`
+- Mandatory: No
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: ComputerName
+
+### -Port
+
+The port for the WinRM connection. Defaults to the WinRM default port.
+
+- Type: `int`
+- Mandatory: No
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: ComputerName
+
+### -UseSSL
+
+Connects over WinRM with HTTPS.
+
+- Type: `switch`
+- Mandatory: No
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: ComputerName
+
+### -ConfigurationName
+
+The WinRM session configuration (endpoint) on the target. Defaults to Microsoft.PowerShell, the 64-bit Windows PowerShell 5.1 endpoint that PowerSTIG needs.
+
+- Type: `string`
+- Mandatory: No
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: ComputerName
+
+### -Session
+
+WinRM sessions you opened with New-PSSession. They are used as they are and left open; a session that is not WinRM is refused before anything runs.
+
+- Type: `System.Management.Automation.Runspaces.PSSession[]`
+- Mandatory: Yes
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: Session
+
+### -ThrottleLimit
+
+The most targets to connect to and run on at once. Defaults to 32.
+
+- Type: `int`
+- Mandatory: No
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: ComputerName, Session
 
 ## Inputs
 
@@ -76,6 +159,23 @@ $report.Results | Where-Object { $_.Id -in 'V-253291', 'V-253260' } |
 
 Pipes two report rows in. Both rules are checked and listed together, with one confirmation.
 
+### Example 4
+
+```powershell
+.\Set-DisaStigSettings.ps1 -ComputerName PC01, PC02 -AuditPath D:\Audit\stig.json -RuleId V-253291 -Confirm:$false
+```
+
+Compiles the reduced configuration on PC01 and PC02 over WinRM, each from the report at D:\\Audit\\stig.json on itself, and returns one plan per target with PSComputerName set. -Confirm:\$false is required: a remote session cannot ask.
+
+### Example 5
+
+```powershell
+$session = New-PSSession -ComputerName SRV01
+.\Set-DisaStigSettings.ps1 -Session $session -AuditPath D:\Audit\stig.json -RuleId V-253291, V-253260 -WhatIf
+```
+
+Checks both rules against the report and SRV01 in a session you opened, prints the warnings, and returns the settings list without compiling; the session stays open.
+
 ## Notes
 
 Windows PowerShell 5.1 (Desktop edition, 64-bit) only, elevated, with the same PowerSTIG 4.30.0 prerequisites as Invoke-PowerStigAudit.ps1. Run the audit first on the same computer.
@@ -84,4 +184,6 @@ Group Policy can undo these settings. A RegistryPolicyFile rule writes the local
 
 A setting that blocks remote access can lock you out. Keep local console access, such as a hypervisor console or an out-of-band management port, when you apply settings later.
 
-Not standalone: the script imports this repository's DisaStig module from ../../Modules/DisaStig relative to the script, so copy that folder with it.
+Not standalone: the script imports this repository's DisaStig module from ../../Modules/DisaStig relative to the script, so copy that folder with it. Remote targets also need ../../Modules/RemoteTarget on this computer.
+
+Remote targets: WinRM only, on the default Microsoft.PowerShell endpoint (64-bit Windows PowerShell 5.1) unless -ConfigurationName names another; a PowerShell 7 or 32-bit endpoint is refused on the target before any work. -Confirm:\$false is required (or -WhatIf), because a remote session cannot show the confirmation prompt. The audit report must be on the target, written there by Invoke-PowerStigAudit.ps1 (its -ComputerName runs do that). PowerSTIG 4.30.0 and its required modules must be installed on each target; this script does not install them, and a target without them reports what is missing. The connecting account must be an administrator on the target. Nothing is applied on a target: the MOF is compiled, checked and returned as text, as in a local run.
