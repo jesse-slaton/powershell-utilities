@@ -369,9 +369,9 @@ Reset-AclInheritance @Arguments
         # The target starts with Continue: without Stop there, it would go on resetting paths after the
         # caller has stopped on its first error.
         if ($ErrorActionPreference -eq 'Stop') { $arguments['ErrorAction'] = 'Stop' }
-        # The target starts with the default information preference, so Ignore is sent for it to
-        # apply there too; Invoke-ScriptOnTarget does not pass it on.
-        if ($InformationPreference -eq 'Ignore') { $arguments['InformationAction'] = 'Ignore' }
+        # The target has its own information preference, which may be Ignore in a reused session, so
+        # the caller's is sent when it was given or is Ignore; Invoke-ScriptOnTarget does not pass it on.
+        if ($PSBoundParameters.ContainsKey('InformationAction') -or $InformationPreference -eq 'Ignore') { $arguments['InformationAction'] = "$InformationPreference" }
         # $PSScriptRoot in a function is the folder of the file that defines it.
         Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/RemoteTarget/RemoteTarget.psd1') -ErrorAction Stop
         # A module does not see this function's error or verbose preference, so they are passed

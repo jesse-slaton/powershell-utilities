@@ -98,6 +98,11 @@ Describe '<Function> on targets' -ForEach $functions {
         $sent[0].Arguments['InformationAction'] | Should -BeExactly 'Ignore'
     }
 
+    It 'sends an InformationAction the caller gave, so a reused session set to Ignore still shows the lines' {
+        $null = & $Function -ComputerName 'PC01' -InformationAction Continue @OwnArgs
+        $sent[0].Arguments['InformationAction'] | Should -BeExactly 'Continue'
+    }
+
     It 'sends its own arguments and nothing else' {
         # Continue, so a run with $ErrorActionPreference = 'Stop' does not add the ErrorAction a function may send.
         $null = & $Function -ComputerName 'PC01' @OwnArgs -ErrorAction Continue
