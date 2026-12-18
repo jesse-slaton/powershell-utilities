@@ -451,14 +451,9 @@
     }
     'Scripts/System/UpdatePSModules.ps1' = @{
         'FileName' = 1
-        'KeywordCase' = 1
-        'LocalCasing' = 14
         'MissingParamBlock' = 1
         'MissingStrictMode' = 1
-        'PositionalArgument' = 1
         'PowerShellGetV2' = 2
-        'PSAvoidUsingWriteHost' = 11
-        'SilentPreference' = 1
     }
     'Scripts/Utilities/GPOAudit.ps1' = @{
         'FileName' = 1

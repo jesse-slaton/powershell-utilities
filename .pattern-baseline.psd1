@@ -56,9 +56,6 @@
     'Scripts/Network/GetLocation.ps1' = @{
         'web-timeout' = 2
     }
-    'Scripts/System/UpdatePSModules.ps1' = @{
-        'silentlycontinue-comment' = 1
-    }
     'Tests/Analyze-HelpCoverage.Tests.ps1' = @{
         'literal-path' = 1
     }

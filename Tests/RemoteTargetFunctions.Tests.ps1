@@ -16,6 +16,9 @@ BeforeDiscovery {
         @{ Script = 'Scripts/System/Reset-AclInheritance.ps1'; Function = 'Reset-AclInheritance'; OwnArgs = @{ Path = 'C:\Data' }; Call = 'Reset-AclInheritance @Arguments'; Changes = $true; Ran = 'What if: .*Persisting new security descriptor'; LocalCommands = @{ 'Test-Path' = @('LiteralPath') }
             Own = 'Path'; Piped = @('C:\Data', 'HKLM:\Software\Contoso'); Read = { $args[0].Arguments.Path }
         }
+        @{ Script = 'Scripts/System/UpdatePSModules.ps1'; Function = 'Update-Modules'; OwnArgs = @{ AllowPrerelease = $true }; Call = '$Name | Update-Modules @Arguments'; Changes = $true; Ran = 'What if: .*Update to version 2\.0\.0'; LocalCommands = @{ 'Test-IsAdministrator' = @() }
+            Own = 'Name'; Piped = @('Pester', 'PSScriptAnalyzer'); Read = { $args[0].All[1] }
+        }
     )
     foreach ($row in $functions) {
         if (-not $row.ContainsKey('Own')) { $row.Own = $null; $row.Piped = @(); $row.Read = $null }
@@ -58,7 +61,7 @@ Describe '<Function> on targets' -ForEach $functions {
         Mock Remove-PSSession -ModuleName RemoteTarget {}
         Mock Test-SshRemotingSupport -ModuleName RemoteTarget { $true }
         Mock Invoke-Command -ModuleName RemoteTarget {
-            $sent.Add(@{ Script = $ScriptBlock; Arguments = $ArgumentList[0]; Session = $Session })
+            $sent.Add(@{ Script = $ScriptBlock; Arguments = $ArgumentList[0]; All = $ArgumentList; Session = $Session })
             'remote result'
         }
     }
@@ -124,8 +127,8 @@ Describe '<Function> on targets' -ForEach $functions {
         # The local work is mocked out, so it reads nothing from this computer.
         @($LocalCommands.Keys).Count | Should -BeGreaterThan 0 # each row names the commands it mocks out
         foreach ($name in $LocalCommands.Keys) { Mock $name {} }
-        # With its commands mocked out, the local work may report that it found nothing.
-        $null = & $Function @OwnArgs 2>$null
+        # With its commands mocked out, the local work may report that it found nothing, or warn.
+        $null = & $Function @OwnArgs 2>$null 3>$null
         foreach ($name in $LocalCommands.Keys) { Should -Invoke $name -Times 1 }
         Should -Invoke Import-Module -Times 0 -Exactly
         $opened.Count | Should -Be 0
@@ -186,6 +189,11 @@ function Test-Path {
     $true
 }
 function Get-ChildItem { }
+function Get-InstalledModule { [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' } }
+function Find-Module { [pscustomobject]@{ Name = 'Foo'; Version = [version]'2.0.0' } }
+# Never the real ones, even if a change lets the run past its question.
+function Update-Module { throw 'real Update-Module reached' }
+function Uninstall-Module { throw 'real Uninstall-Module reached' }
 function Get-Acl {
     $descriptor = [pscustomobject]@{ AreAccessRulesProtected = $true }
     $descriptor | Add-Member -MemberType ScriptMethod -Name SetAccessRuleProtection -Value { }
