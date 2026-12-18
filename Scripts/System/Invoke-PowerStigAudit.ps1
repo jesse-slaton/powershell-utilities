@@ -461,7 +461,9 @@ if ($PSCmdlet.ParameterSetName -eq 'Local') {
     # suppresses the prompt instead of turning it on.
     $confirmParameter = @{}
     if ($PSBoundParameters.ContainsKey('Confirm')) { $confirmParameter['Confirm'] = [bool]$PSBoundParameters['Confirm'] }
-    Invoke-StigAudit -OutputPath $OutputPath -ChecklistPath $ChecklistPath -WhatIf:$WhatIfPreference @confirmParameter
+    # The try matters, as in the remote probe: under -ErrorAction SilentlyContinue a throw from a
+    # failed check would otherwise carry on into the PowerSTIG import and the compile.
+    try { Invoke-StigAudit -OutputPath $OutputPath -ChecklistPath $ChecklistPath -WhatIf:$WhatIfPreference @confirmParameter } catch { throw }
 } else {
     # Checked before any session opens, and raised with ThrowTerminatingError: a plain throw outside
     # a try does not stop a script run with -ErrorAction SilentlyContinue, which would then open the
@@ -478,10 +480,11 @@ if ($PSCmdlet.ParameterSetName -eq 'Local') {
         }
     }
     # On a target, the current location is the connecting user's own folder, so a path must be a
-    # local full path there. A blank -ChecklistPath means "not given".
+    # local full path there. A blank -ChecklistPath means "not given"; -OutputPath is mandatory,
+    # so a blank one is refused like a relative one.
     $pathExamples = [ordered]@{ OutputPath = 'D:\Audit\stig.json'; ChecklistPath = 'D:\Audit\stig.ckl' }
     foreach ($name in $pathExamples.Keys) {
-        if ($null -eq $refusal -and $PSBoundParameters.ContainsKey($name) -and -not [string]::IsNullOrWhiteSpace($PSBoundParameters[$name]) -and $PSBoundParameters[$name] -notmatch '^[A-Za-z]:[\\/]') {
+        if ($null -eq $refusal -and $PSBoundParameters.ContainsKey($name) -and ($name -eq 'OutputPath' -or -not [string]::IsNullOrWhiteSpace($PSBoundParameters[$name])) -and $PSBoundParameters[$name] -notmatch '^[A-Za-z]:[\\/]') {
             $refusal = "With a remote target, -$name must be a local full path on the target, such as $($pathExamples[$name]) (a UNC path cannot be reached from a remote session), not '$($PSBoundParameters[$name])'."
         }
     }

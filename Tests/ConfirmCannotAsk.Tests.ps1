@@ -57,6 +57,9 @@ BeforeDiscovery {
         @{ Script = 'Scripts/System/Invoke-HardeningKittyAudit.ps1'; Site = 'Invoke-BaselineAuditCommand'; Call = "Invoke-BaselineAuditCommand -Benchmark CIS -OutputPath 'C:\Audit\cis.json'"
             Changes = @('Invoke-HardeningKittyAuditRun'); Setup = 'function Assert-BaselineAuditOutputPath { }'
         }
+        @{ Script = 'Scripts/System/Invoke-PowerStigAudit.ps1'; Site = 'Invoke-StigAudit'; Call = 'Invoke-StigAudit -OutputPath "$Marker.json"'
+            Changes = @('Import-Module', 'Invoke-StigMofCompile'); Setup = 'function Test-StigAuditHost { }; function Get-StigMissingPrerequisite { @() }'
+        }
         @{ Script = 'Scripts/System/Invoke-PowerStigAudit.ps1'; Site = 'Update-StigChecklistStatus'; Call = 'Update-StigChecklistStatus -Path $checklist -Results @()'
             # The save is a .NET call, so the stand-in is the first command after the question.
             Changes = @('New-Object')
