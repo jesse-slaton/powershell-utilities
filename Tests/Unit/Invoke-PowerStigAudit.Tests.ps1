@@ -62,6 +62,8 @@ Describe 'Invoke-PowerStigAudit source' {
             while ($parent -and $parent -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) { $parent = $parent.Parent }
             if (-not $parent) { $imports += $command }
         }
+        # The other top-level import is RemoteTarget, on the remote path.
+        $imports = @($imports | Where-Object { $_.Extent.Text -like '*DisaStig*' })
         $imports.Count | Should -Be 1
         $elements = @($imports[0].CommandElements)
         $errorAction = [array]::FindIndex($elements, [Predicate[object]] { param($e) $e -is [System.Management.Automation.Language.CommandParameterAst] -and $e.ParameterName -eq 'ErrorAction' })
@@ -1069,7 +1071,9 @@ Describe 'Invoke-StigAudit' {
             }
         }
         Mock Start-DscConfiguration { throw 'Start-DscConfiguration must not be called.' }
-        Mock New-StigCheckList { }
+        # Where PowerSTIG is installed the mock binds its real parameters: the XccdfPath check
+        # needs a real STIG file, and the paths arrive typed, so filters compare them as text.
+        Mock New-StigCheckList -RemoveParameterValidation XccdfPath { }
         Mock Update-StigChecklistStatus { }
     }
     It 'tests the reference configuration, cleans the temp folder and never calls Start-DscConfiguration' {
@@ -1131,7 +1135,7 @@ Describe 'Invoke-StigAudit' {
             Pop-Location
         }
         Test-Path -LiteralPath (Join-Path -Path $expectedDir -ChildPath 'relative.json') -PathType Leaf | Should -BeTrue
-        Should -Invoke New-StigCheckList -Times 1 -Exactly -ParameterFilter { $OutputPath -eq (Join-Path -Path $expectedDir -ChildPath 'relative.ckl') }
+        Should -Invoke New-StigCheckList -Times 1 -Exactly -ParameterFilter { "$OutputPath" -eq (Join-Path -Path $expectedDir -ChildPath 'relative.ckl') }
     }
     It 'fails before auditing when OutputPath or ChecklistPath parent folder is missing' {
         $missingFolder = Join-Path -Path $TestDrive -ChildPath 'missing-folder'
@@ -1144,11 +1148,11 @@ Describe 'Invoke-StigAudit' {
         $outputPath = Join-Path -Path $TestDrive -ChildPath 'report-ckl.json'
         $checklistPath = Join-Path -Path $TestDrive -ChildPath 'report.ckl'
         $null = Invoke-StigAudit -OutputPath $outputPath -ChecklistPath $checklistPath
-        Should -Invoke New-StigCheckList -Times 1 -Exactly -ParameterFilter { $XccdfPath -eq $script:XccdfPath -and $OutputPath -eq $checklistPath -and $null -ne $DscResults }
+        Should -Invoke New-StigCheckList -Times 1 -Exactly -ParameterFilter { "$XccdfPath" -eq $script:XccdfPath -and "$OutputPath" -eq $checklistPath -and $null -ne $DscResults }
     }
     It 'writes the JSON report before the checklist so a checklist failure keeps the report' {
         $outputPath = Join-Path -Path $TestDrive -ChildPath 'report-before-ckl.json'
-        Mock New-StigCheckList { throw 'checklist failed' }
+        Mock New-StigCheckList -RemoveParameterValidation XccdfPath { throw 'checklist failed' }
         { Invoke-StigAudit -OutputPath $outputPath -ChecklistPath (Join-Path -Path $TestDrive -ChildPath 'fail.ckl') } | Should -Throw '*checklist failed*'
         Test-Path -LiteralPath $outputPath -PathType Leaf | Should -BeTrue
     }
@@ -1179,12 +1183,19 @@ Describe 'Invoke-StigAudit' {
     It 'clears the PowerSTIG checklist cache before New-StigCheckList and then sets statuses from the report' {
         $script:Calls = @()
         Mock Clear-StigChecklistCache { $script:Calls += 'clear' }
-        Mock New-StigCheckList { $script:Calls += 'export' }
+        Mock New-StigCheckList -RemoveParameterValidation XccdfPath { $script:Calls += 'export' }
         Mock Update-StigChecklistStatus { $script:Calls += 'status' }
         $checklistPath = Join-Path -Path $TestDrive -ChildPath 'cache.ckl'
         $null = Invoke-StigAudit -OutputPath (Join-Path -Path $TestDrive -ChildPath 'report-cache.json') -ChecklistPath $checklistPath
         $script:Calls | Should -Be @('clear', 'export', 'status')
+        # The run was approved once; the checklist write must not ask again.
+        Should -Invoke Update-StigChecklistStatus -Times 1 -Exactly -ParameterFilter { $PesterBoundParameters.ContainsKey('Confirm') -and -not $Confirm }
         Should -Invoke Update-StigChecklistStatus -Times 1 -Exactly -ParameterFilter { $Path -eq $checklistPath -and (@($Results) | Where-Object { $_.Id -eq 'V-100' }).Result -eq 'Passed' }
+    }
+    It 'cleans up the temp folder without asking again after the one approval' {
+        Mock Remove-Item { }
+        $null = Invoke-StigAudit -OutputPath (Join-Path -Path $TestDrive -ChildPath 'report-cleanup.json')
+        Should -Invoke Remove-Item -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq $script:TempDirectory -and $PesterBoundParameters.ContainsKey('Confirm') -and -not $Confirm -and $PesterBoundParameters.ContainsKey('WhatIf') -and -not $WhatIf }
     }
     It 'rejects a ChecklistPath that does not end in .ckl before compiling' {
         { Invoke-StigAudit -OutputPath (Join-Path -Path $TestDrive -ChildPath 'report-bad.json') -ChecklistPath (Join-Path -Path $TestDrive -ChildPath 'bad.txt') } | Should -Throw '*must end in .ckl*'
@@ -1195,6 +1206,17 @@ Describe 'Invoke-StigAudit' {
         { Invoke-StigAudit -OutputPath (Join-Path -Path $TestDrive -ChildPath 'report-missing.json') } | Should -Throw '*Missing: Administrator elevation; WinRM service (not installed)*'
         Should -Invoke Invoke-StigMofCompile -Times 0 -Exactly
         Should -Invoke Test-DscConfiguration -Times 0 -Exactly
+    }
+    It 'asks for an administrator account on the target when a remote session is not elevated, under <Preference>' -ForEach @(
+        @{ Preference = 'Stop' }
+        @{ Preference = 'Continue' }
+    ) {
+        Mock Get-StigMissingPrerequisite { @('Administrator elevation (run Windows PowerShell 5.1 as Administrator)', 'WinRM service (not installed)') }
+        $ErrorActionPreference = $Preference
+        { Invoke-StigAudit -OutputPath (Join-Path -Path $TestDrive -ChildPath 'local.json') } | Should -Throw '*Missing: Administrator elevation (run Windows PowerShell 5.1 as Administrator); WinRM*'
+        $PSSenderInfo = 'a remote session'
+        { Invoke-StigAudit -OutputPath (Join-Path -Path $TestDrive -ChildPath 'remote.json') } | Should -Throw "*Missing: Administrator elevation on $([Environment]::MachineName) (connect with an account that is an administrator on the target*UAC remote restrictions*); WinRM service (not installed)"
+        Should -Invoke Invoke-StigMofCompile -Times 0 -Exactly
     }
     It 'stops before compiling when the prerequisite check reports a Restricted machine execution policy' {
         Mock Get-StigMissingPrerequisite { @('Machine execution policy Restricted (LocalMachine); run Set-ExecutionPolicy -Scope LocalMachine RemoteSigned from an elevated 64-bit Windows PowerShell 5.1 session') }
@@ -1261,5 +1283,354 @@ Describe 'Update-StigChecklistStatus' {
         $status['V-200'] | Should -Be 'Not_Reviewed'
         $comments['V-200'] | Should -Be 'Addressed by PowerStig MOF'
         $status['V-999'] | Should -Be 'NotAFinding'
+    }
+}
+
+Describe 'Invoke-PowerStigAudit.ps1 on remote targets' {
+    BeforeAll {
+        # The script cannot run under PowerShell 7 because of its #Requires -PSEdition Desktop line,
+        # so these tests run a copy without #Requires lines, with $PSScriptRoot fixed to the real
+        # script folder so the repository modules resolve; everything else is the real script.
+        $script:Harness = Join-Path -Path $TestDrive -ChildPath 'Invoke-PowerStigAudit.ps1'
+        $scriptFolder = (Split-Path -Parent $script:ScriptPath) -replace "'", "''"
+        $text = [System.IO.File]::ReadAllText($script:ScriptPath) -replace '(?m)^#Requires[^\r\n]*\r?\n', ''
+        [System.IO.File]::WriteAllText($script:Harness, $text.Replace('$PSScriptRoot', "'$scriptFolder'"))
+        $script:RemoteTargetPath = Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/RemoteTarget/RemoteTarget.psd1'
+        Import-Module -Name $script:RemoteTargetPath -Force
+        function New-TestSession {
+            param($Connection)
+            New-MockObject -Type System.Management.Automation.Runspaces.PSSession -Properties @{ Name = 'caller session'; Runspace = [pscustomobject]@{ ConnectionInfo = $Connection } }
+        }
+    }
+    AfterAll {
+        Remove-Module -Name RemoteTarget -Force -ErrorAction SilentlyContinue # nothing to remove when the import failed
+    }
+    BeforeEach {
+        # Unqualified on purpose: in a mock called from the script under test, $script: is that
+        # script's scope, not this file's.
+        $targetSession = New-MockObject -Type System.Management.Automation.Runspaces.PSSession
+        $sentModules = [System.Collections.Generic.List[string]]::new()
+        $sentArguments = [System.Collections.Generic.List[hashtable]]::new()
+        $targetFolder = Join-Path -Path $TestDrive -ChildPath "target-$([guid]::NewGuid().ToString('N'))"
+        $null = New-Item -Path $targetFolder -ItemType Directory -Force
+        $compileFolder = Join-Path -Path $targetFolder -ChildPath 'compile'
+        $null = New-Item -Path $compileFolder -ItemType Directory -Force
+        $mofPath = Join-Path -Path $compileFolder -ChildPath 'localhost.mof'
+        [System.IO.File]::WriteAllText($mofPath, '')
+        Mock New-PSSession -ModuleName RemoteTarget { $targetSession }
+        Mock Get-PSSession -ModuleName RemoteTarget { $targetSession }
+        Mock Remove-PSSession -ModuleName RemoteTarget {}
+        # Runs the sent text here, as the target would, and adds PSComputerName as Invoke-Command
+        # does. DisaStig is already imported in this session, so only the module names are kept.
+        # The target's D:\Audit folder is $targetFolder here, so the paths work on any test host.
+        Mock Invoke-Command -ModuleName RemoteTarget {
+            foreach ($entry in $ArgumentList[0]) { $sentModules.Add($entry.Name) }
+            $sent = $ArgumentList[2][0]
+            $sentArguments.Add($sent.Clone())
+            foreach ($name in 'OutputPath', 'ChecklistPath') { if ("$($sent[$name])" -like 'D:\Audit\*') { $sent[$name] = Join-Path -Path $targetFolder -ChildPath $sent[$name].Substring(9) } }
+            $PSSenderInfo = 'a remote session'
+            try {
+                & ([scriptblock]::Create($ArgumentList[1])) -Arguments $sent | Add-Member -NotePropertyName PSComputerName -NotePropertyValue 'PC01' -PassThru
+            } catch {
+                # Invoke-Command reports a throw on the target as a RemoteException.
+                throw (New-Object -TypeName System.Management.Automation.RemoteException -ArgumentList $_.Exception.Message)
+            }
+        }
+        # Stand-ins for the target. Mocks are aliases, which win over the functions the sent text defines.
+        Mock Test-StigAuditHost { }
+        Mock Get-StigMissingPrerequisite { @() }
+        Mock Import-Module -ParameterFilter { $Name -eq 'PowerSTIG' } { }
+        Mock Get-StigPowerStigModuleBase { 'C:\Program Files\WindowsPowerShell\Modules\PowerSTIG\4.30.0' }
+        Mock Get-StigAuditOperatingSystem { [pscustomobject]@{ Caption = 'Microsoft Windows 11 Enterprise'; Version = '10.0.26100'; BuildNumber = 26100; ProductType = 1; OperatingSystemSKU = 48; CSName = 'PC01'; DomainRole = 1; PartOfDomain = $false; Domain = 'WORKGROUP' } }
+        Mock Select-StigRelease { '2.7' }
+        Mock Get-StigDefinition {
+            [pscustomobject]@{
+                Benchmark = 'Windows 11 STIG'; BenchmarkVersion = 'V2R7'; ReleaseInfo = 'Release: 7'; StigTitle = 'Windows 11 STIG'; XccdfPath = 'C:\x.xml'
+                Rules = @(
+                    [pscustomobject]@{ Id = 'V-100'; Name = 'Automated rule'; Severity = 'High'; IsManual = $false; SubRuleIds = @('V-100'); DuplicateOf = ''; RecommendedValue = 'ValueData=1' }
+                    [pscustomobject]@{ Id = 'V-200'; Name = 'Manual rule'; Severity = 'Medium'; IsManual = $true; SubRuleIds = @(); DuplicateOf = ''; RecommendedValue = '' }
+                )
+            }
+        }
+        Mock Invoke-StigMofCompile { [pscustomobject]@{ MofPath = $mofPath; TempDirectory = $compileFolder } }
+        Mock Test-DscConfiguration { [pscustomobject]@{ ResourcesInDesiredState = @([pscustomobject]@{ ResourceId = '[Registry][V-100][high][SRG-OS-1]::[WindowsClient]Baseline' }); ResourcesNotInDesiredState = @() } }
+        Mock Start-DscConfiguration { throw 'Start-DscConfiguration must not be called.' }
+        Mock New-StigCheckList -RemoveParameterValidation XccdfPath { }
+        Mock Update-StigChecklistStatus { }
+    }
+
+    It 'audits the target with DisaStig sent by -Module, leaves the report there and returns its rows under <Preference>' -ForEach @(
+        @{ Preference = 'Stop' }
+        @{ Preference = 'Continue' }
+    ) {
+        $ErrorActionPreference = $Preference
+
+        $rows = @(& $script:Harness -ComputerName 'PC01' -OutputPath 'D:\Audit\stig.json')
+
+        $sentModules | Should -BeExactly @('DisaStig')
+        $sentArguments[0]['ErrorAction'] | Should -Be "$ErrorActionPreference"
+        $rows.Count | Should -Be 2
+        $rows[0].Id | Should -Be 'V-100'
+        $rows[0].Result | Should -Be 'Passed'
+        $rows[1].Result | Should -Be 'Manual'
+        # Rows, not the report: a nested Results list would not survive remoting. The mock adds
+        # PSComputerName as Invoke-Command does.
+        $rows[0].PSObject.Properties.Name | Should -Not -Contain 'Results'
+        $rows[0].PSComputerName | Should -Be 'PC01'
+        $report = [System.IO.File]::ReadAllText((Join-Path -Path $targetFolder -ChildPath 'stig.json')) | ConvertFrom-Json
+        $report.ComputerName | Should -Be 'PC01'
+        @($report.Results).Count | Should -Be 2
+        Should -Invoke Start-DscConfiguration -Times 0 -Exactly
+        Should -Invoke Remove-PSSession -ModuleName RemoteTarget -Times 1 -Exactly
+    }
+
+    It 'opens the WinRM session on <Expected> for <Case>' -ForEach @(
+        @{ Case = 'no -ConfigurationName'; Given = @{}; Expected = 'Microsoft.PowerShell' }
+        @{ Case = 'an explicit -ConfigurationName'; Given = @{ ConfigurationName = 'Stig.Audit' }; Expected = 'Stig.Audit' }
+    ) {
+        $null = & $script:Harness -ComputerName 'PC01' -OutputPath 'D:\Audit\stig.json' @Given
+
+        Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 1 -Exactly -ParameterFilter { $ConfigurationName -eq $Expected -and "$ComputerName" -eq 'PC01' }
+    }
+
+    It 'runs in a supplied WinRM session and leaves it open under <Preference>' -ForEach @(
+        @{ Preference = 'Stop' }
+        @{ Preference = 'Continue' }
+    ) {
+        $session = New-TestSession -Connection (New-Object -TypeName System.Management.Automation.Runspaces.WSManConnectionInfo)
+        $ErrorActionPreference = $Preference
+
+        $rows = @(& $script:Harness -Session $session -OutputPath 'D:\Audit\stig.json' -ChecklistPath 'D:\Audit\stig.ckl')
+
+        $rows.Count | Should -Be 2
+        Should -Invoke Invoke-Command -ModuleName RemoteTarget -Times 1 -Exactly -ParameterFilter { @($Session).Count -eq 1 -and $Session[0].Name -eq 'caller session' }
+        Should -Invoke New-StigCheckList -Times 1 -Exactly -ParameterFilter { "$OutputPath" -eq (Join-Path -Path $targetFolder -ChildPath 'stig.ckl') }
+        Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+        Should -Invoke Remove-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+    }
+
+    It 'refuses <Case> before anything runs under <Preference>' -ForEach @(
+        @{ Case = 'an SSH session'; Kind = 'SSH'; Preference = 'Stop' }
+        @{ Case = 'an SSH session'; Kind = 'SSH'; Preference = 'Continue' }
+        @{ Case = 'a session without a connection'; Kind = 'None'; Preference = 'Continue' }
+    ) {
+        $connection = $null
+        if ($Kind -eq 'SSH') {
+            # Windows PowerShell 5.1 has no SSH type; any connection that is not WinRM is refused the same way.
+            $connection = [pscustomobject]@{ Transport = 'SSH' }
+            if ('System.Management.Automation.Runspaces.SSHConnectionInfo' -as [type]) { $connection = New-Object -TypeName System.Management.Automation.Runspaces.SSHConnectionInfo -ArgumentList 'admin', 'srv01', '' }
+        }
+        $sessions = @((New-TestSession -Connection (New-Object -TypeName System.Management.Automation.Runspaces.WSManConnectionInfo)), (New-TestSession -Connection $connection))
+        $ErrorActionPreference = $Preference
+
+        { & $script:Harness -Session $sessions -OutputPath 'D:\Audit\stig.json' } | Should -Throw "*every session must be a WinRM session*Session 'caller session' uses*"
+        Should -Invoke Invoke-Command -ModuleName RemoteTarget -Times 0 -Exactly
+    }
+
+    It 'reports a target that is not 64-bit Windows PowerShell 5.1 before any change, under <Preference> (<Case>)' -ForEach @(
+        @{ Case = 'PowerShell 7'; Preference = 'Stop'; Expected = '*requires Windows PowerShell 5.1 (Desktop edition)*' }
+        @{ Case = 'PowerShell 7'; Preference = 'Continue'; Expected = '*requires Windows PowerShell 5.1 (Desktop edition)*' }
+        @{ Case = '32-bit'; Preference = 'Continue'; Expected = '*requires 64-bit Windows PowerShell 5.1*' }
+    ) {
+        if ($Case -eq '32-bit') { Mock Test-StigAuditHost { & (Get-Module -Name DisaStig) { Test-StigAuditHost -Edition 'Desktop' -PSVersion '5.1.19041.1' -Is64BitOperatingSystem $true -Is64BitProcess $false } } }
+        else { Mock Test-StigAuditHost { & (Get-Module -Name DisaStig) { Test-StigAuditHost -Edition 'Core' -PSVersion '7.4.0' } } }
+        $ErrorActionPreference = $Preference
+
+        if ($Preference -eq 'Stop') {
+            { & $script:Harness -ComputerName 'PC01' -OutputPath 'D:\Audit\stig.json' } | Should -Throw $Expected
+        } else {
+            $failures = $null
+            $rows = @(& $script:Harness -ComputerName 'PC01' -OutputPath 'D:\Audit\stig.json' -ErrorVariable failures 2>$null)
+            $rows.Count | Should -Be 0
+            "$failures" | Should -BeLike $Expected
+        }
+        Should -Invoke Get-StigMissingPrerequisite -Times 0 -Exactly
+        Should -Invoke Invoke-StigMofCompile -Times 0 -Exactly
+        Test-Path -LiteralPath (Join-Path -Path $targetFolder -ChildPath 'stig.json') | Should -BeFalse
+    }
+
+    It 'reports a target without PowerSTIG 4.30.0 before it loads or compiles anything, under <Preference>' -ForEach @(
+        @{ Preference = 'Stop' }
+        @{ Preference = 'Continue' }
+    ) {
+        Mock Get-StigMissingPrerequisite { @('PowerSTIG 4.30.0 (not installed)') }
+        $ErrorActionPreference = $Preference
+
+        if ($Preference -eq 'Stop') {
+            { & $script:Harness -ComputerName 'PC01' -OutputPath 'D:\Audit\stig.json' } | Should -Throw '*Missing: PowerSTIG 4.30.0 (not installed)*'
+        } else {
+            $failures = $null
+            $null = & $script:Harness -ComputerName 'PC01' -OutputPath 'D:\Audit\stig.json' -ErrorVariable failures 2>$null
+            "$failures" | Should -BeLike '*Missing: PowerSTIG 4.30.0 (not installed)*'
+        }
+        Should -Invoke Import-Module -Times 0 -Exactly -ParameterFilter { $Name -eq 'PowerSTIG' }
+        Should -Invoke Invoke-StigMofCompile -Times 0 -Exactly
+        Test-Path -LiteralPath (Join-Path -Path $targetFolder -ChildPath 'stig.json') | Should -BeFalse
+    }
+
+    It 'refuses -<Name> <Value> before any session opens under <Preference>' -ForEach @(
+        @{ Name = 'OutputPath'; Value = 'stig.json'; Preference = 'Stop'; Expected = '*-OutputPath must be a local full path on the target*' }
+        @{ Name = 'OutputPath'; Value = '.\Audit\stig.json'; Preference = 'Continue'; Expected = '*-OutputPath must be a local full path on the target*' }
+        @{ Name = 'OutputPath'; Value = '\\server\share\stig.json'; Preference = 'Continue'; Expected = '*-OutputPath must be a local full path on the target*' }
+        @{ Name = 'ChecklistPath'; Value = 'stig.ckl'; Preference = 'Stop'; Expected = '*-ChecklistPath must be a local full path on the target*' }
+        @{ Name = 'ChecklistPath'; Value = '\\server\share\stig.ckl'; Preference = 'Continue'; Expected = '*-ChecklistPath must be a local full path on the target*' }
+        @{ Name = 'ChecklistPath'; Value = 'D:\Audit\stig.txt'; Preference = 'Continue'; Expected = '*ChecklistPath must end in .ckl*' }
+    ) {
+        $given = @{ OutputPath = 'D:\Audit\stig.json' }
+        $given[$Name] = $Value
+        $ErrorActionPreference = $Preference
+
+        { & $script:Harness -ComputerName 'PC01' @given } | Should -Throw $Expected
+        Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+    }
+
+    It 'treats a blank -ChecklistPath as not given and writes no checklist' {
+        $null = & $script:Harness -ComputerName 'PC01' -OutputPath 'D:\Audit\stig.json' -ChecklistPath ' '
+
+        Should -Invoke New-StigCheckList -Times 0 -Exactly
+        Test-Path -LiteralPath (Join-Path -Path $targetFolder -ChildPath 'stig.json') | Should -BeTrue
+    }
+
+    It 'sends -WhatIf and checks the target, but compiles and writes nothing, under <Preference>' -ForEach @(
+        @{ Preference = 'Stop' }
+        @{ Preference = 'Continue' }
+    ) {
+        $ErrorActionPreference = $Preference
+
+        $rows = @(& $script:Harness -ComputerName 'PC01' -OutputPath 'D:\Audit\stig.json' -WhatIf)
+
+        $rows.Count | Should -Be 0
+        $sentArguments[0]['WhatIf'] | Should -BeTrue
+        $sentArguments[0]['Confirm'] | Should -BeFalse
+        Should -Invoke Get-StigMissingPrerequisite -Times 1 -Exactly
+        Should -Invoke Invoke-StigMofCompile -Times 0 -Exactly
+        Test-Path -LiteralPath (Join-Path -Path $targetFolder -ChildPath 'stig.json') | Should -BeFalse
+    }
+
+    It 'sends -Verbose only when the caller asked' {
+        $null = & $script:Harness -ComputerName 'PC01' -OutputPath 'D:\Audit\stig.json' -Verbose 4>$null
+        $null = & $script:Harness -ComputerName 'PC01' -OutputPath 'D:\Audit\stig.json'
+
+        $sentArguments[0]['Verbose'] | Should -BeTrue
+        $sentArguments[1].ContainsKey('Verbose') | Should -BeFalse
+    }
+
+    It 'keeps -OutputPath and -ChecklistPath at positions 0 and 1 in every parameter set' {
+        $command = Get-Command -Name $script:Harness
+        @($command.ParameterSets.Name | Sort-Object) | Should -Be @('ComputerName', 'Local', 'Session')
+        foreach ($set in $command.ParameterSets) {
+            ($set.Parameters | Where-Object { $_.Name -eq 'OutputPath' }).Position | Should -Be 0 -Because "OutputPath in the $($set.Name) set"
+            ($set.Parameters | Where-Object { $_.Name -eq 'ChecklistPath' }).Position | Should -Be 1 -Because "ChecklistPath in the $($set.Name) set"
+        }
+    }
+
+    It 'still audits this computer in this process, importing DisaStig itself, with no target parameter' {
+        # The script imports DisaStig itself on the local path; this file's import must not hide that.
+        Remove-Module -Name DisaStig -Force
+        $output = Join-Path -Path $targetFolder -ChildPath 'local.json'
+        $checklist = Join-Path -Path $targetFolder -ChildPath 'local.ckl'
+
+        $result = @(& $script:Harness $output $checklist)
+
+        @(Get-Module -Name DisaStig).Count | Should -Be 1
+        $result.Count | Should -Be 1
+        $result[0].SchemaVersion | Should -Be 1
+        @($result[0].Results).Count | Should -Be 2
+        $result[0].PSObject.Properties.Name | Should -Not -Contain 'PSComputerName'
+        Test-Path -LiteralPath $output | Should -BeTrue
+        Should -Invoke New-StigCheckList -Times 1 -Exactly -ParameterFilter { "$OutputPath" -eq $checklist }
+        Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+        Should -Invoke Invoke-Command -ModuleName RemoteTarget -Times 0 -Exactly
+    }
+
+    It 'in a child process, <Case>' -ForEach @(
+        @{ Case = 'opens no session for a refused argument, and a target stops at a failed check, under -ErrorAction SilentlyContinue outside a try'; Mode = 'Silent'; Answers = @() }
+        @{ Case = 'previews the audit on the named target under -WhatIf'; Mode = 'WhatIf'; Answers = @() }
+        @{ Case = 'asks once and runs nothing when the approval is declined'; Mode = 'Decline'; Answers = @('N', 'N', 'N') }
+        @{ Case = 'asks once and runs the audit when it is approved'; Mode = 'Accept'; Answers = @('Y', 'N', 'N') }
+    ) {
+        # Pester runs each test inside a try, where any throw stops, and its host cannot answer a
+        # prompt; a child process runs the script at its top level and reads the answers from
+        # standard input. The session cmdlets are replaced inside RemoteTarget there, and the
+        # sent text runs in that process as the target would.
+        $child = Join-Path -Path $TestDrive -ChildPath 'remote-child.ps1'
+        Set-Content -LiteralPath $child -Value @'
+param($ScriptPath, $RemoteTarget, $Mode, $Folder)
+$m = Import-Module -Name $RemoteTarget -Force -PassThru
+& $m {
+    param($Folder)
+    $script:log = New-Object -TypeName System.Collections.Generic.List[string]
+    $script:capture = $false
+    function script:New-PSSession { $script:log.Add('New-PSSession'); [pscustomobject]@{ Name = 'fake' } }
+    function script:Get-PSSession { @() }
+    function script:Remove-PSSession { }
+    function script:Invoke-Command {
+        param($Session, $ScriptBlock, $ArgumentList, $ThrottleLimit)
+        $script:log.Add('Invoke-Command')
+        $PSSenderInfo = 'a remote session'
+        $sent = $ArgumentList[2][0]
+        $sent['OutputPath'] = Join-Path -Path $Folder -ChildPath 'stig.json'
+        $script:sent = @($ArgumentList[1], $sent)
+        if ($script:capture) { return }
+        & ([scriptblock]::Create($ArgumentList[1])) -Arguments $sent
+    }
+} $Folder
+function global:Test-StigAuditHost { }
+$global:StandInMissing = @()
+function global:Get-StigMissingPrerequisite { $global:StandInMissing }
+# RemoteTarget is already imported above, so only the PowerSTIG import, the first step after the approval, is marked.
+function global:Import-Module { [CmdletBinding()] param($Name, $RequiredVersion) if ("$Name" -eq 'PowerSTIG') { [Console]::Out.WriteLine('CALL:import'); throw 'stop after approval' } }
+$target = @{ ComputerName = 'PC01'; OutputPath = 'D:\Audit\stig.json' }
+if ($Mode -eq 'Silent') {
+    foreach ($case in @(@{ OutputPath = 'rel.json' }, @{ ChecklistPath = '\\server\share\stig.ckl' }, @{ ChecklistPath = 'D:\Audit\stig.txt' }, @{})) {
+        $Error.Clear()
+        $given = $target.Clone()
+        foreach ($key in $case.Keys) { $given[$key] = $case[$key] }
+        & $ScriptPath @given -ErrorAction SilentlyContinue
+        $message = if ($Error.Count -gt 0) { $Error[-1].Exception.Message } else { '' }
+        "LOG:$(& $m { $script:log -join ','; $script:log.Clear() })|$message"
+    }
+    # A target whose check fails must stop there even when the caller silences errors. Here the
+    # helper's own try would hide a missing one in the sent text, so that text runs as a target
+    # runs it: at the top level of its own process, outside any try.
+    $global:StandInMissing = 'PowerSTIG 4.30.0 (not installed)'
+    & $m { $script:capture = $true }
+    & $ScriptPath @target -ErrorAction SilentlyContinue
+    $probe, $sent = & $m { $script:sent }
+    $PSSenderInfo = 'a remote session'
+    & ([scriptblock]::Create($probe)) -Arguments $sent
+    return
+}
+try {
+    if ($Mode -eq 'WhatIf') { & $ScriptPath @target -WhatIf } else { & $ScriptPath @target -Confirm }
+} catch { "CAUGHT:$($_.Exception.Message)" }
+if ($Mode -ne 'WhatIf') {
+    $unread = 0
+    while ($unread -lt 5 -and $Host.UI.ReadLine()) { $unread++ }
+    "UNREAD:$unread"
+}
+'@
+        $ErrorActionPreference = 'Continue'
+        $shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+
+        $output = @($Answers | & $shell -NoProfile -File $child $script:Harness $script:RemoteTargetPath $Mode $targetFolder 2>$null) -join "`n"
+
+        if ($Mode -eq 'Silent') {
+            $lines = @([regex]::Matches($output, '(?m)^LOG:.*$') | ForEach-Object { $_.Value })
+            $lines.Count | Should -Be 4
+            $lines[0] | Should -BeLike 'LOG:|*-OutputPath must be a local full path*'
+            $lines[1] | Should -BeLike 'LOG:|*-ChecklistPath must be a local full path*'
+            $lines[2] | Should -BeLike 'LOG:|*must end in .ckl*'
+            $lines[3] | Should -BeLike 'LOG:New-PSSession,Invoke-Command|*'
+            # Only the valid run reaches the PowerSTIG import, not the target missing PowerSTIG.
+            [regex]::Matches($output, 'CALL:import').Count | Should -Be 1
+        } elseif ($Mode -eq 'WhatIf') {
+            $output | Should -Match "What if: Performing the operation .*stig\.json on $([regex]::Escape([Environment]::MachineName))"
+            $output | Should -Not -Match 'CALL:import'
+        } else {
+            $output | Should -Match 'UNREAD:2\b'
+            [regex]::Matches($output, 'CALL:import').Count | Should -Be ([int]($Mode -eq 'Accept'))
+        }
+        Test-Path -LiteralPath (Join-Path -Path $targetFolder -ChildPath 'stig.json') | Should -BeFalse
     }
 }
