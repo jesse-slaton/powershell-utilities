@@ -4,7 +4,8 @@
 <#
 .SYNOPSIS
     Checks chosen DISA STIG registry rules against an audit report and compiles a reduced PowerSTIG
-    configuration for them. This release changes no settings.
+    configuration for them, on the local computer or on remote computers over WinRM. This release
+    changes no settings.
 .DESCRIPTION
     Reads a JSON report from Invoke-PowerStigAudit.ps1 and the rule IDs to set, then checks the
     report against the local computer: schema 1, PowerSTIG 4.30.0, the same computer name, OS
@@ -30,8 +31,28 @@
     This release compiles and inspects only. It never calls Start-DscConfiguration and writes
     nothing outside the temp folder, which it removes. Applying the reduced MOF, saving a backup of
     the current values and auditing again come in a later release.
+
+    With no target parameter it runs on this computer and returns the plan object, as before.
+    With -ComputerName or -Session it runs the same functions on each target over WinRM through
+    Invoke-ScriptOnTarget (Modules/RemoteTarget), which sends this repository's DisaStig module
+    into the session, so DisaStig is not installed there. Each target checks its own edition,
+    architecture and prerequisites (PowerSTIG 4.30.0 and its modules), reads its own audit report
+    at -AuditPath, checks the report against itself, prints the remote access warnings, which
+    reach this console, and compiles, all in one call, so the plan cannot change between the check
+    and the compile. The temp folder is removed on the target, and nothing is applied there.
+    Each target returns a plan with the same properties as a local run, with PSComputerName set
+    to the target: the Changes rows are custom objects, which keep every property across remoting
+    (the remoting serialization depth cuts down only the properties of other object types). A target
+    whose check fails writes an error and the others still run; -ErrorAction Stop makes it stop
+    the run.
+
+    A remote session cannot show the confirmation prompt, so a run against remote targets is
+    refused before any session opens unless -Confirm:$false is given; -WhatIf runs every check on
+    each target and returns the plan with the settings list, compiling nothing.
 .PARAMETER AuditPath
-    Path of the JSON report that Invoke-PowerStigAudit.ps1 wrote on this computer.
+    Path of the JSON report that Invoke-PowerStigAudit.ps1 wrote on this computer. With a remote
+    target it is the report on that target, and must be a local full path there, such as
+    D:\Audit\stig.json; a relative or UNC path is refused before any session opens.
 .PARAMETER RuleId
     One or more STIG rule IDs to set, such as V-253291. Sub-rule IDs such as V-253260.a are refused;
     give the rule ID and all of its sub-rules are included. Accepts pipeline input by value and by
@@ -41,7 +62,25 @@
     rule ID given twice is refused. If something is piped but no rule ID arrives (an empty
     pipeline), or any ID is blank or null, the script stops with an error and selects nothing; it
     never falls back to other rules. An object with neither property is refused when its text is
-    not a rule ID. Do not combine piped IDs with -RuleId.
+    not a rule ID. Do not combine piped IDs with -RuleId. With remote targets every target gets
+    the same rule IDs in one call.
+.PARAMETER ComputerName
+    The computers to compile on over WinRM. SSH is not offered: PowerSTIG needs Windows PowerShell
+    5.1.
+.PARAMETER Credential
+    The account for the WinRM connection. Defaults to the current user.
+.PARAMETER Port
+    The port for the WinRM connection. Defaults to the WinRM default port.
+.PARAMETER UseSSL
+    Connects over WinRM with HTTPS.
+.PARAMETER ConfigurationName
+    The WinRM session configuration (endpoint) on the target. Defaults to Microsoft.PowerShell,
+    the 64-bit Windows PowerShell 5.1 endpoint that PowerSTIG needs.
+.PARAMETER Session
+    WinRM sessions you opened with New-PSSession. They are used as they are and left open; a
+    session that is not WinRM is refused before anything runs.
+.PARAMETER ThrottleLimit
+    The most targets to connect to and run on at once. Defaults to 32.
 .INPUTS
     System.String
     Rule IDs, or objects with an Id or RuleId property such as the Results rows of an
@@ -61,6 +100,18 @@
         .\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -WhatIf
 
     Pipes two report rows in. Both rules are checked and listed together, with one confirmation.
+.EXAMPLE
+    .\Set-DisaStigSettings.ps1 -ComputerName PC01, PC02 -AuditPath D:\Audit\stig.json -RuleId V-253291 -Confirm:$false
+
+    Compiles the reduced configuration on PC01 and PC02 over WinRM, each from the report at
+    D:\Audit\stig.json on itself, and returns one plan per target with PSComputerName set.
+    -Confirm:$false is required: a remote session cannot ask.
+.EXAMPLE
+    $session = New-PSSession -ComputerName SRV01
+    .\Set-DisaStigSettings.ps1 -Session $session -AuditPath D:\Audit\stig.json -RuleId V-253291, V-253260 -WhatIf
+
+    Checks both rules against the report and SRV01 in a session you opened, prints the warnings,
+    and returns the settings list without compiling; the session stays open.
 .NOTES
     Windows PowerShell 5.1 (Desktop edition, 64-bit) only, elevated, with the same PowerSTIG 4.30.0
     prerequisites as Invoke-PowerStigAudit.ps1. Run the audit first on the same computer.
@@ -74,27 +125,61 @@
     hypervisor console or an out-of-band management port, when you apply settings later.
 
     Not standalone: the script imports this repository's DisaStig module from
-    ../../Modules/DisaStig relative to the script, so copy that folder with it.
+    ../../Modules/DisaStig relative to the script, so copy that folder with it. Remote targets
+    also need ../../Modules/RemoteTarget on this computer.
+
+    Remote targets: WinRM only, on the default Microsoft.PowerShell endpoint (64-bit Windows
+    PowerShell 5.1) unless -ConfigurationName names another; a PowerShell 7 or 32-bit endpoint is
+    refused on the target before any work. -Confirm:$false is required (or -WhatIf), because a
+    remote session cannot show the confirmation prompt. The audit report must be on the target,
+    written there by Invoke-PowerStigAudit.ps1 (its -ComputerName runs do that). PowerSTIG 4.30.0
+    and its required modules must be installed on each target; this script does not install them,
+    and a target without them reports what is missing. The connecting account must be an
+    administrator on the target. Nothing is applied on a target: the MOF is compiled, checked and
+    returned as text, as in a local run.
 .LINK
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/Set-DisaStigSettings/
 #>
-[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+[CmdletBinding(DefaultParameterSetName = 'Local', SupportsShouldProcess = $true, ConfirmImpact = 'High')]
 param(
-    [Parameter(Mandatory = $true)]
+    # Positions 0 and 1 are explicit: before the target parameter sets these two were positional
+    # by declaration order, and an existing call such as .\Set-DisaStigSettings.ps1 C:\a.json V-1
+    # must keep binding.
+    [Parameter(Mandatory = $true, Position = 0)]
     [string]$AuditPath,
     # The Allow attributes let a blank or null piped ID reach the process block, which stops with
     # an error; otherwise the binder drops that record with a non-terminating error and the
     # script goes on with the other IDs.
-    [Parameter(Mandatory = $true, ValueFromPipeline = $true, ValueFromPipelineByPropertyName = $true)]
+    [Parameter(Mandatory = $true, Position = 1, ValueFromPipeline = $true, ValueFromPipelineByPropertyName = $true)]
     [Alias('Id')]
     [AllowNull()]
     [AllowEmptyString()]
     [AllowEmptyCollection()]
-    [string[]]$RuleId
+    [string[]]$RuleId,
+    # WinRM only: PowerSTIG needs Windows PowerShell 5.1, and SSH remoting needs PowerShell 7.
+    [Parameter(Mandatory = $true, ParameterSetName = 'ComputerName')]
+    [ValidateNotNullOrEmpty()]
+    [string[]]$ComputerName,
+    [Parameter(ParameterSetName = 'ComputerName')]
+    [pscredential]$Credential,
+    [Parameter(ParameterSetName = 'ComputerName')]
+    [ValidateRange(1, 65535)]
+    [int]$Port,
+    [Parameter(ParameterSetName = 'ComputerName')]
+    [switch]$UseSSL,
+    [Parameter(ParameterSetName = 'ComputerName')]
+    [ValidateNotNullOrEmpty()]
+    [string]$ConfigurationName,
+    [Parameter(Mandatory = $true, ParameterSetName = 'Session')]
+    [ValidateNotNullOrEmpty()]
+    [System.Management.Automation.Runspaces.PSSession[]]$Session,
+    [Parameter(ParameterSetName = 'ComputerName')]
+    [Parameter(ParameterSetName = 'Session')]
+    [ValidateRange(1, 2147483647)]
+    [int]$ThrottleLimit
 )
 begin {
     Set-StrictMode -Version 3.0
-    Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/DisaStig/DisaStig.psd1') -ErrorAction Stop
     function Get-StigObjectValue {
         param($InputObject, [string]$Name)
         if ($null -eq $InputObject) { return $null }
@@ -401,6 +486,10 @@ begin {
             Test-StigAuditHost
             $report = Read-StigAuditReport -Path $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($AuditPath)
             $missing = @(Get-StigMissingPrerequisite)
+            if (Test-Path -LiteralPath 'Variable:PSSenderInfo') {
+                # Starting PowerShell as administrator is no remedy for a remote session.
+                $missing = @($missing | ForEach-Object { if ("$_" -like 'Administrator elevation*') { "Administrator elevation on $([Environment]::MachineName) (connect with an account that is an administrator on the target: over WinRM, UAC remote restrictions filter a local administrator's token unless it is the built-in Administrator or a domain account)" } else { $_ } })
+            }
             if ($missing.Count -gt 0) { throw ('Cannot run PowerSTIG. Missing: ' + ($missing -join '; ')) }
             Import-Module -Name PowerSTIG -RequiredVersion 4.30.0 -ErrorAction Stop
             $moduleBase = Get-StigPowerStigModuleBase; $hostInfo = Get-StigAuditOperatingSystem
@@ -417,9 +506,17 @@ begin {
             RuleIds = $selectedIds; Changes = @($changes | Select-Object -Property RuleId, SubRuleId, ResourceName, Key, ValueName, ValueType, ValueData)
             Compiled = $false; MofText = ''; KeptResourceIds = @(); DroppedResourceIds = @()
         }
+        # A prompt that cannot ask throws. The catch keeps that from going on to the compile under
+        # -ErrorAction SilentlyContinue, where a throw in a catch does not stop the function.
+        $proceed = $false
+        try {
+            $proceed = $PSCmdlet.ShouldProcess($result.ComputerName, "Compile a reduced STIG configuration for $($changes.Count) $(if ($changes.Count -eq 1) { 'setting' } else { 'settings' }) in $($selectedIds -join ', ')")
+        } catch {
+            throw "The compile did not start because the confirmation prompt failed: $($_.Exception.Message)"
+        }
+        if (-not $proceed) { return $result }
         $compile = $null
         try {
-            if (-not $PSCmdlet.ShouldProcess($result.ComputerName, "Compile a reduced STIG configuration for $($changes.Count) $(if ($changes.Count -eq 1) { 'setting' } else { 'settings' }) in $($selectedIds -join ', ')")) { return $result }
             $domain = Resolve-StigAuditDomain -PartOfDomain $hostInfo.PartOfDomain -DomainName $hostInfo.Domain -WarningAction $WarningPreference
             $compile = Invoke-StigMofCompile -Target $target -StigVersion $stigVersion -DomainName $domain.DomainName -ForestName $domain.ForestName -SkipRule (Get-StigSkipRule -Definition $definition -SelectedRuleId $selectedIds)
             $reduced = Get-StigReducedMof -Text ([System.IO.File]::ReadAllText($compile.MofPath)) -Changes $changes -SelectedRuleId $selectedIds
@@ -429,17 +526,21 @@ begin {
             if ($null -ne $compile -and (Test-Path -LiteralPath $compile.TempDirectory)) { Remove-Item -LiteralPath $compile.TempDirectory -Recurse -Force -ErrorAction Continue -WhatIf:$false -Confirm:$false }
         }
     }
+    # The rule ID refusals below are raised with ThrowTerminatingError: under -ErrorAction
+    # SilentlyContinue a plain throw in the process block moves on to the next piped record, and the
+    # end block would then run, or send to the targets, the IDs that remain.
+    $ruleIdError = { param([string]$Message, [string]$ErrorId) New-Object -TypeName System.Management.Automation.ErrorRecord -ArgumentList (New-Object -TypeName System.ArgumentException -ArgumentList $Message), $ErrorId, ([System.Management.Automation.ErrorCategory]::InvalidArgument), $null }
     $collectedRuleIds = New-Object -TypeName System.Collections.Generic.List[string]
     $seenRuleIds = New-Object -TypeName System.Collections.Generic.HashSet[string] -ArgumentList ([System.StringComparer]::OrdinalIgnoreCase)
 }
 process {
     $pipelineInput = $PSCmdlet.MyInvocation.ExpectingInput
     $blankMessage = 'RuleId has a blank or null value. Give rule IDs such as V-253291; nothing was selected.'
-    if ($null -eq $RuleId) { throw $blankMessage }
-    if (@($RuleId).Count -eq 0) { throw 'RuleId is empty. Give at least one rule ID such as V-253291.' }
+    if ($null -eq $RuleId) { $PSCmdlet.ThrowTerminatingError((& $ruleIdError $blankMessage 'RuleIdBlank')) }
+    if (@($RuleId).Count -eq 0) { $PSCmdlet.ThrowTerminatingError((& $ruleIdError 'RuleId is empty. Give at least one rule ID such as V-253291.' 'RuleIdEmpty')) }
     foreach ($id in $RuleId) {
         $blank = if ($pipelineInput) { [string]::IsNullOrWhiteSpace($id) } else { [string]::IsNullOrEmpty($id) }
-        if ($blank) { throw $blankMessage }
+        if ($blank) { $PSCmdlet.ThrowTerminatingError((& $ruleIdError $blankMessage 'RuleIdBlank')) }
         if (-not $pipelineInput) { $collectedRuleIds.Add($id) } elseif ($seenRuleIds.Add($id)) { $collectedRuleIds.Add($id) }
     }
 }
@@ -447,8 +548,81 @@ end {
     # Repeated from begin: Tests/Test-PowerShellStandards.ps1 looks for it in the end block.
     Set-StrictMode -Version 3.0
     if ($collectedRuleIds.Count -eq 0) {
-        if ($PSCmdlet.MyInvocation.ExpectingInput) { throw 'No rule IDs arrived from the pipeline, so no settings were selected. Pipe rule IDs, or objects with an Id or RuleId property.' }
-        throw 'RuleId is empty. Give at least one rule ID such as V-253291.'
+        if ($PSCmdlet.MyInvocation.ExpectingInput) { $PSCmdlet.ThrowTerminatingError((& $ruleIdError 'No rule IDs arrived from the pipeline, so no settings were selected. Pipe rule IDs, or objects with an Id or RuleId property.' 'RuleIdNone')) }
+        $PSCmdlet.ThrowTerminatingError((& $ruleIdError 'RuleId is empty. Give at least one rule ID such as V-253291.' 'RuleIdEmpty'))
     }
-    Set-StigSetting -AuditPath $AuditPath -RuleId $collectedRuleIds.ToArray()
+    if ($PSCmdlet.ParameterSetName -eq 'Local') {
+        # The remote path sends DisaStig with -Module instead, so a target does not need it installed.
+        Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/DisaStig/DisaStig.psd1') -ErrorAction Stop
+        # The try matters, as in the remote probe: under -ErrorAction SilentlyContinue a throw from a
+        # failed check would otherwise carry on to the next step.
+        try { Set-StigSetting -AuditPath $AuditPath -RuleId $collectedRuleIds.ToArray() } catch { throw }
+        return
+    }
+    # Checked before any session opens, and raised with ThrowTerminatingError: a plain throw outside
+    # a try does not stop a script run with -ErrorAction SilentlyContinue, which would then open the
+    # sessions anyway.
+    $refusal = $null
+    foreach ($candidate in @($Session)) {
+        # SSH and other transports are refused: PowerSTIG needs the WinRM Windows PowerShell 5.1 host.
+        $connection = $null
+        if ($null -ne $candidate -and $null -ne $candidate.Runspace) { $connection = $candidate.Runspace.ConnectionInfo }
+        if ($null -eq $refusal -and $null -ne $candidate -and $connection -isnot [System.Management.Automation.Runspaces.WSManConnectionInfo]) {
+            $kind = 'no connection'
+            if ($null -ne $connection) { $kind = $connection.GetType().Name }
+            $refusal = "With -Session, every session must be a WinRM session: PowerSTIG runs on Windows PowerShell 5.1 over WinRM only. Session '$($candidate.Name)' uses $kind. Open it with New-PSSession -ComputerName."
+        }
+    }
+    # On a target, the current location is the connecting user's own folder, so the report path
+    # must be a local full path there.
+    if ($null -eq $refusal -and $AuditPath -notmatch '^[A-Za-z]:[\\/]') {
+        $refusal = "With a remote target, -AuditPath must be a local full path on the target, such as D:\Audit\stig.json (a UNC path cannot be reached from a remote session), not '$AuditPath'."
+    }
+    # Decision 8 of #304: this script is ConfirmImpact High and a remote session cannot show the
+    # confirmation prompt, so a remote run needs -Confirm:$false, or -WhatIf, which compiles nothing.
+    $approved = [bool]$WhatIfPreference -or ($PSBoundParameters.ContainsKey('Confirm') -and -not [bool]$PSBoundParameters['Confirm'])
+    if ($null -eq $refusal -and -not $approved) {
+        $refusal = 'A run against remote targets needs -Confirm:$false: this script asks before it compiles (ConfirmImpact High), and a remote session cannot show the confirmation prompt. Pass -Confirm:$false to compile, or -WhatIf to see the plan; nothing was run.'
+    }
+    if ($null -ne $refusal) {
+        $PSCmdlet.ThrowTerminatingError((New-Object -TypeName System.Management.Automation.ErrorRecord -ArgumentList (New-Object -TypeName System.ArgumentException -ArgumentList $refusal), 'RemoteTargetArgumentRefused', ([System.Management.Automation.ErrorCategory]::InvalidArgument), $null))
+    }
+    if ($PSBoundParameters.ContainsKey('ComputerName') -and -not $PSBoundParameters.ContainsKey('ConfigurationName')) {
+        # Named, not left to New-PSSession: a $PSSessionConfigurationName preference could pick another.
+        $PSBoundParameters['ConfigurationName'] = 'Microsoft.PowerShell'
+    }
+    # The target receives the functions as text, so it needs nothing that exists only here. DisaStig
+    # travels with -Module (its manifest is Desktop 5.1 only, which the wrapper checks on the
+    # target); PowerSTIG and its modules must already be there. The try matters: a throw inside the
+    # run, sent -ErrorAction SilentlyContinue, would otherwise carry on past a failed check.
+    $probe = [scriptblock]::Create(@"
+param([hashtable]`$Arguments)
+Set-StrictMode -Version 3.0
+function Get-StigObjectValue {${function:Get-StigObjectValue}}
+function Read-StigAuditReport {${function:Read-StigAuditReport}}
+function Assert-StigReportHost {${function:Assert-StigReportHost}}
+function ConvertTo-StigRegistryTarget {${function:ConvertTo-StigRegistryTarget}}
+function Resolve-StigRuleSelection {${function:Resolve-StigRuleSelection}}
+function Get-StigSkipRule {${function:Get-StigSkipRule}}
+function Get-StigCutOffWarning {${function:Get-StigCutOffWarning}}
+function ConvertFrom-StigMofString {${function:ConvertFrom-StigMofString}}
+function ConvertFrom-StigMofText {${function:ConvertFrom-StigMofText}}
+function Get-StigMofProperty {${function:Get-StigMofProperty}}
+function Assert-StigMofResourceProperty {${function:Assert-StigMofResourceProperty}}
+function Select-StigMofInstance {${function:Select-StigMofInstance}}
+function Get-StigReducedMof {${function:Get-StigReducedMof}}
+function Set-StigSetting {${function:Set-StigSetting}}
+try { Set-StigSetting @Arguments } catch { throw }
+"@)
+    # The target does not see -WhatIf, -ErrorAction, -WarningAction or the preferences behind them,
+    # so the values in effect here are sent: the target's own warning preference must not decide
+    # whether the remote access warnings show. Confirm is always off there: a run that gets this
+    # far was given -Confirm:$false or -WhatIf.
+    $arguments = @{ AuditPath = $AuditPath; RuleId = $collectedRuleIds.ToArray(); WhatIf = [bool]$WhatIfPreference; Confirm = $false; ErrorAction = "$ErrorActionPreference"; WarningAction = "$WarningPreference" }
+    if ("$VerbosePreference" -eq 'Continue') { $arguments['Verbose'] = $true }
+    $modules = @(Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/DisaStig/DisaStig.psd1')
+    Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/RemoteTarget/RemoteTarget.psd1') -ErrorAction Stop
+    # A module does not see this script's error preference, so it is passed on: a failing target
+    # then stops the run only when the caller asked for that.
+    Invoke-ScriptOnTarget -ScriptBlock $probe -ArgumentList $arguments -Module $modules -BoundParameters $PSBoundParameters -ErrorAction $ErrorActionPreference
 }

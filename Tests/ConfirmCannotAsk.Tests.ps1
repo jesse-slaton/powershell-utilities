@@ -88,6 +88,15 @@ function Get-Acl {
         @{ Script = 'Scripts/System/RemoveWSUSSettings.ps1'; Site = 'Remove-WSUSSettings'; Call = 'Remove-WSUSSettings'
             Changes = @('Stop-Service', 'Remove-ItemProperty', 'Remove-Item', 'Set-Service', 'Start-Service'); Setup = ''
         }
+        @{ Script = 'Scripts/System/Set-DisaStigSettings.ps1'; Site = 'Set-StigSetting'; Call = "Set-StigSetting -AuditPath 'stig.json' -RuleId 'V-100'"
+            Changes = @('Resolve-StigAuditDomain', 'Invoke-StigMofCompile')
+            Setup = @'
+foreach ($name in 'Test-StigAuditHost', 'Import-Module', 'Get-StigPowerStigModuleBase', 'Get-StigAuditOperatingSystem', 'Resolve-StigAuditTarget', 'Select-StigRelease', 'Get-StigDefinition', 'Assert-StigReportHost', 'Get-StigCutOffWarning') { Set-Item -Path "function:$name" -Value { } }
+function Read-StigAuditReport { [pscustomobject]@{ ComputerName = 'HOST01' } }
+function Get-StigMissingPrerequisite { @() }
+function Resolve-StigRuleSelection { [pscustomobject]@{ RuleId = 'V-100'; SubRuleId = 'V-100' } }
+'@
+        }
         @{ Script = 'Scripts/Utilities/GPOAudit.ps1'; Site = 'Export-GPOAudit'; Call = "Export-GPOAudit -OutputPath 'C:\GPOExport'"
             Changes = @('Get-GPOReport'); Setup = "function Get-GPO { [pscustomobject]@{ DisplayName = 'Policy'; Id = [guid]::NewGuid() } }"
         }
