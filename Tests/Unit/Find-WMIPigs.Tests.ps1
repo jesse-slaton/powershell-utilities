@@ -327,7 +327,9 @@ Describe 'Find-WMIPigs.ps1 capture timing' {
 
     It 'does not reuse a process name across two runs in the same session' {
         Mock Get-WinEvent {
-            if ($FilterHashtable['ID'] -eq 11) {
+            # The real Get-WinEvent (Windows) binds -FilterHashtable as [hashtable[]], the stub as one
+            # hashtable; @(...)[0] reads the ID either way.
+            if (@($FilterHashtable)[0]['ID'] -eq 11) {
                 New-WmiEventStub -ClientProcessId 4242 -Operation 'Start IWbemServices::ExecQuery - root\cimv2 : SELECT 1'
             } else {
                 @()
