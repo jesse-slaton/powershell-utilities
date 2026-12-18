@@ -392,7 +392,7 @@ Describe 'Test-VPNConnection with a target' {
         $null = & $command 'a' 'b' 'c' 'd' 'e' -ComputerName 'PC01' -DisplayNetworkAdapterTable
         Should -Invoke Invoke-ScriptOnTarget -Times 1 -Exactly -ParameterFilter {
             $sent = $ArgumentList[0]
-            $sent.Count -eq 6 -and $sent.NotMatchAdapterDescription -eq 'a' -and $sent.LikeAdapterDescription -eq 'b' -and
+            $sent.Count -eq 7 -and $sent.InformationAction -eq "$InformationPreference" -and $sent.NotMatchAdapterDescription -eq 'a' -and $sent.LikeAdapterDescription -eq 'b' -and
             $sent.LikeAdapterDNSDomain -eq 'c' -and $sent.LikeAdapterDHCPServer -eq 'd' -and $sent.LikeAdapterDefaultGateway -eq 'e' -and
             $sent.DisplayNetworkAdapterTable -is [bool] -and $sent.DisplayNetworkAdapterTable
         }
@@ -400,6 +400,6 @@ Describe 'Test-VPNConnection with a target' {
 
     It 'sends no criterion that was not given, so the target uses its defaults' {
         $null = Test-VPNConnection -HostName 'srv01'
-        Should -Invoke Invoke-ScriptOnTarget -Times 1 -Exactly -ParameterFilter { $ArgumentList[0].Count -eq 0 }
+        Should -Invoke Invoke-ScriptOnTarget -Times 1 -Exactly -ParameterFilter { (@($ArgumentList[0].Keys) -join ',') -ceq 'InformationAction' }
     }
 }

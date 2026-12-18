@@ -608,9 +608,10 @@ strict mode on for the caller and hide its functions from the reference page, so
 `process` and sends it in one call from `end`, so piped values share one set of sessions and nothing
 piped opens none. It declares the pipeline parameter for each parameter set by name, not once for
 all sets: otherwise PowerShell cannot choose between the `ComputerName` and `SSHComputerName` sets
-while it waits for piped input. See `Scripts/General/Test-VPNConnection.ps1`, and
-`Scripts/System/Reset-AclInheritance.ps1` for pipeline input; `Tests/RemoteTargetFunctions.Tests.ps1`
-checks each such function.
+while it waits for piped input. When that parameter is optional, it takes no pipeline input in the
+`SSHComputerName` set, or the choice still fails (see `Scripts/System/UpdatePSModules.ps1`). See
+`Scripts/General/Test-VPNConnection.ps1`, and `Scripts/System/Reset-AclInheritance.ps1` for pipeline
+input; `Tests/RemoteTargetFunctions.Tests.ps1` checks each such function.
 
 Why: one set of names that matches the native cmdlets, so a user who knows `Invoke-Command` knows
 every script. Sessions are opened and removed in one place, so a failing target or script block
