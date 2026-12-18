@@ -1414,9 +1414,9 @@ Describe 'Invoke-PowerStigAudit.ps1 on remote targets' {
         # Recorded only: nothing here could answer the question the target would ask.
         Mock Invoke-Command -ModuleName RemoteTarget { $sentArguments.Add($ArgumentList[2][0].Clone()) }
         $ErrorActionPreference = $Preference
-        $previous = $ConfirmPreference
-        # Pester's own Mock setup also honors ConfirmPreference, so it is set only around the call.
-        try { $ConfirmPreference = $Confirm; $null = & $script:Harness -ComputerName 'PC01' -OutputPath 'D:\Audit\stig.json' } finally { $ConfirmPreference = $previous }
+        # Pester's own Mock setup also honors ConfirmPreference, so it is set only in a child scope
+        # around the call, as Tests/RemoteTargetScripts.Tests.ps1 does.
+        & { Set-Variable -Name ConfirmPreference -Value $Confirm; $null = & $script:Harness -ComputerName 'PC01' -OutputPath 'D:\Audit\stig.json' }
 
         $sentArguments[0]['Confirm'] | Should -Be $Expected
     }
@@ -1697,26 +1697,32 @@ if ($Mode -ne 'WhatIf') {
 
         $output = @($Answers | & $shell -NoProfile -File $child $script:Harness $script:RemoteTargetPath $Mode $targetFolder 2>$null) -join "`n"
 
-        if ($Mode -eq 'Silent') {
-            $lines = @([regex]::Matches($output, '(?m)^LOG:.*$') | ForEach-Object { $_.Value })
-            $lines.Count | Should -Be 4
-            $lines[0] | Should -BeLike 'LOG:|*-OutputPath must be a local full path*'
-            $lines[1] | Should -BeLike 'LOG:|*-ChecklistPath must be a local full path*'
-            $lines[2] | Should -BeLike 'LOG:|*must end in .ckl*'
-            $lines[3] | Should -BeLike 'LOG:New-PSSession,Invoke-Command|*'
-            # Only the valid run reaches the PowerSTIG import, not the target missing PowerSTIG.
-            [regex]::Matches($output, 'CALL:import').Count | Should -Be 1
-        } elseif ($Mode -eq 'WhatIf') {
-            $output | Should -Match "What if: Performing the operation .*stig\.json on $([regex]::Escape([Environment]::MachineName))"
-            $output | Should -Not -Match 'CALL:import'
-        } elseif ($Mode -eq 'LocalSilent') {
-            $output | Should -Not -Match 'CALL:import'
-        } elseif ($Mode -eq 'LocalMedium') {
-            $output | Should -Match 'UNREAD:3\b'
-            [regex]::Matches($output, 'CALL:import').Count | Should -Be 1
-        } else {
-            $output | Should -Match 'UNREAD:2\b'
-            [regex]::Matches($output, 'CALL:import').Count | Should -Be ([int]($Mode -eq 'Accept'))
+        switch ($Mode) {
+            'Silent' {
+                $lines = @([regex]::Matches($output, '(?m)^LOG:.*$') | ForEach-Object { $_.Value })
+                $lines.Count | Should -Be 4
+                $lines[0] | Should -BeLike 'LOG:|*-OutputPath must be a local full path*'
+                $lines[1] | Should -BeLike 'LOG:|*-ChecklistPath must be a local full path*'
+                $lines[2] | Should -BeLike 'LOG:|*must end in .ckl*'
+                $lines[3] | Should -BeLike 'LOG:New-PSSession,Invoke-Command|*'
+                # Only the valid run reaches the PowerSTIG import, not the target missing PowerSTIG.
+                [regex]::Matches($output, 'CALL:import').Count | Should -Be 1
+            }
+            'WhatIf' {
+                $output | Should -Match "What if: Performing the operation .*stig\.json on $([regex]::Escape([Environment]::MachineName))"
+                $output | Should -Not -Match 'CALL:import'
+            }
+            'LocalSilent' {
+                $output | Should -Not -Match 'CALL:import'
+            }
+            'LocalMedium' {
+                $output | Should -Match 'UNREAD:3\b'
+                [regex]::Matches($output, 'CALL:import').Count | Should -Be 1
+            }
+            default {
+                $output | Should -Match 'UNREAD:2\b'
+                [regex]::Matches($output, 'CALL:import').Count | Should -Be ([int]($Mode -eq 'Accept'))
+            }
         }
         Test-Path -LiteralPath (Join-Path -Path $targetFolder -ChildPath 'stig.json') | Should -BeFalse
     }
