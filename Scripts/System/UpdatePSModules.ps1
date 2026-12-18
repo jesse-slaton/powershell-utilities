@@ -420,8 +420,8 @@ function Update-Modules {${function:Update-Modules}}
         # A plain bool, because a SwitchParameter does not survive the trip to the target as one.
         if ($PSBoundParameters.ContainsKey('AllowPrerelease')) { $arguments['AllowPrerelease'] = [bool]$AllowPrerelease }
         # The target has its own information preference, which may be Ignore in a reused session, so
-        # the caller's is sent when it was given or is Ignore; Invoke-ScriptOnTarget does not pass it on.
-        if ($PSBoundParameters.ContainsKey('InformationAction') -or $InformationPreference -eq 'Ignore') { $arguments['InformationAction'] = "$InformationPreference" }
+        # the caller's is always sent; Invoke-ScriptOnTarget does not pass it on.
+        $arguments['InformationAction'] = "$InformationPreference"
         # The target starts with Continue: without Stop there, it would go on updating modules after the
         # caller has stopped on its first error.
         if ($ErrorActionPreference -eq 'Stop') { $arguments['ErrorAction'] = 'Stop' }

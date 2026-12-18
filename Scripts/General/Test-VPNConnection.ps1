@@ -447,8 +447,8 @@ Test-VPNConnection @Arguments
             # A plain bool, because a SwitchParameter does not survive the trip to the target as one.
             if ($PSBoundParameters.ContainsKey('DisplayNetworkAdapterTable')) { $arguments['DisplayNetworkAdapterTable'] = [bool]$DisplayNetworkAdapterTable }
             # The target has its own information preference, which may be Ignore in a reused session, so
-            # the caller's is sent when it was given or is Ignore; Invoke-ScriptOnTarget does not pass it on.
-            if ($PSBoundParameters.ContainsKey('InformationAction') -or $InformationPreference -eq 'Ignore') { $arguments['InformationAction'] = "$InformationPreference" }
+            # the caller's is always sent; Invoke-ScriptOnTarget does not pass it on.
+            $arguments['InformationAction'] = "$InformationPreference"
             # $PSScriptRoot in a function is the folder of the file that defines it.
             Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/RemoteTarget/RemoteTarget.psd1') -ErrorAction Stop
             # A module does not see this function's error preference, so it is passed on: an

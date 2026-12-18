@@ -98,15 +98,20 @@ Describe '<Function> on targets' -ForEach $functions {
         $sent[0].Arguments['InformationAction'] | Should -BeExactly 'Ignore'
     }
 
-    It 'sends an InformationAction the caller gave, so a reused session set to Ignore still shows the lines' {
-        $null = & $Function -ComputerName 'PC01' -InformationAction Continue @OwnArgs
-        $sent[0].Arguments['InformationAction'] | Should -BeExactly 'Continue'
+    It 'sends the caller''s information preference <Preference>, so a reused session set to Ignore still follows it' -ForEach @(
+        @{ Preference = 'Continue' }
+        @{ Preference = 'SilentlyContinue' }
+    ) {
+        # Inherited from the caller's scope, not given with -InformationAction.
+        Set-Variable -Name InformationPreference -Value $Preference
+        $null = & $Function -ComputerName 'PC01' @OwnArgs
+        $sent[0].Arguments['InformationAction'] | Should -BeExactly $Preference
     }
 
     It 'sends its own arguments and nothing else' {
         # Continue, so a run with $ErrorActionPreference = 'Stop' does not add the ErrorAction a function may send.
         $null = & $Function -ComputerName 'PC01' @OwnArgs -ErrorAction Continue
-        $expected = @($OwnArgs.Keys) + @(if ($Changes) { 'WhatIf', 'Confirm' })
+        $expected = @($OwnArgs.Keys) + @('InformationAction') + @(if ($Changes) { 'WhatIf', 'Confirm' })
         @($sent[0].Arguments.Keys | Sort-Object) | Should -Be @($expected | Sort-Object)
         foreach ($name in $OwnArgs.Keys) { $sent[0].Arguments[$name] | Should -BeExactly $OwnArgs[$name] }
     }
