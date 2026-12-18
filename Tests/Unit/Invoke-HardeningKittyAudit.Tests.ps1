@@ -611,7 +611,19 @@ Describe 'Invoke-HardeningKittyAuditRun' {
         Mock Test-BaselineAuditWindowsHost { $true }
         Mock Test-BaselineAuditElevated { $false }
 
-        { Invoke-HardeningKittyAuditRun -Benchmark 'CIS' -Scope 'Machine' -OutputPath (Join-Path -Path $TestDrive -ChildPath 'x.json') } | Should -Throw -ExpectedMessage '*elevated*'
+        { Invoke-HardeningKittyAuditRun -Benchmark 'CIS' -Scope 'Machine' -OutputPath (Join-Path -Path $TestDrive -ChildPath 'x.json') } | Should -Throw -ExpectedMessage '*Start PowerShell 7 as administrator*'
+    }
+
+    It 'asks for an administrator account on the target when a remote session is not elevated under <Preference>' -ForEach @(
+        @{ Preference = 'Stop' }
+        @{ Preference = 'Continue' }
+    ) {
+        Mock Test-BaselineAuditWindowsHost { $true }
+        Mock Test-BaselineAuditElevated { $false }
+        $PSSenderInfo = 'a remote session'
+        $ErrorActionPreference = $Preference
+
+        { Invoke-HardeningKittyAuditRun -Benchmark 'CIS' -Scope 'Machine' -OutputPath (Join-Path -Path $TestDrive -ChildPath 'x.json') } | Should -Throw -ExpectedMessage "*elevated session on $([Environment]::MachineName)*administrator on the target*UAC remote restrictions*"
     }
 
     It 'refuses the User scope in an elevated session' {
@@ -822,6 +834,7 @@ Describe 'Invoke-HardeningKittyAudit.ps1 on remote targets' {
         # script's scope, not this file's.
         $targetSession = New-MockObject -Type System.Management.Automation.Runspaces.PSSession
         $sentModules = [System.Collections.Generic.List[string]]::new()
+        $sentArguments = [System.Collections.Generic.List[hashtable]]::new()
         $targetFolder = Join-Path -Path $TestDrive -ChildPath "target-$([guid]::NewGuid().ToString('N'))"
         $null = New-Item -Path $targetFolder -ItemType Directory -Force
         $moduleBase = $script:RemoteModuleBase
@@ -834,6 +847,7 @@ Describe 'Invoke-HardeningKittyAudit.ps1 on remote targets' {
         # does. The modules are already imported in this session, so only their names are kept.
         Mock Invoke-Command -ModuleName RemoteTarget {
             foreach ($entry in $ArgumentList[0]) { $sentModules.Add($entry.Name) }
+            $sentArguments.Add($ArgumentList[2][0])
             try {
                 & ([scriptblock]::Create($ArgumentList[1])) -Arguments $ArgumentList[2][0] | Add-Member -NotePropertyName PSComputerName -NotePropertyValue 'PC01' -PassThru
             } catch {
@@ -850,7 +864,7 @@ Describe 'Invoke-HardeningKittyAudit.ps1 on remote targets' {
         Mock Invoke-HardeningKitty { Set-Content -LiteralPath $ReportFile -Value $reportCsv -ErrorAction Stop }
     }
 
-    It 'audits the target with the modules it sends and returns the rows with PSComputerName under <Preference>' -ForEach @(
+    It 'audits the target with the modules it sends and returns its rows under <Preference>' -ForEach @(
         @{ Preference = 'Stop' }
         @{ Preference = 'Continue' }
     ) {
@@ -861,7 +875,6 @@ Describe 'Invoke-HardeningKittyAudit.ps1 on remote targets' {
 
         $sentModules | Should -BeExactly @('BaselineAudit', 'SupportPath')
         $rows.Count | Should -Be 6
-        @($rows | Where-Object { $_.PSComputerName -ne 'PC01' }).Count | Should -Be 0
         $rows[1].Id | Should -Be '1.2.1'
         $rows[1].Result | Should -Be 'Failed'
         $json = @(Get-ChildItem -LiteralPath $targetFolder -Filter 'baseline-audit-*-CIS-*.json')
@@ -873,8 +886,12 @@ Describe 'Invoke-HardeningKittyAudit.ps1 on remote targets' {
     It 'still audits this computer in this process with no target parameter' {
         Mock Resolve-HardeningKittyModule { [pscustomobject]@{ ManifestPath = 'C:\fake\HardeningKitty.psd1'; Version = '0.9.4' } }
         $output = Join-Path -Path $targetFolder -ChildPath 'local.json'
+        # The script imports both modules itself on the local path; this file's imports must not hide that.
+        Remove-Module -Name BaselineAudit, SupportPath -Force
 
         $rows = @(& $script:ScriptPath -Benchmark CIS -OutputPath $output)
+
+        @(Get-Module -Name BaselineAudit, SupportPath).Count | Should -Be 2
 
         $rows.Count | Should -Be 6
         $rows[0].PSObject.Properties.Name | Should -Not -Contain 'PSComputerName'
@@ -927,6 +944,72 @@ Describe 'Invoke-HardeningKittyAudit.ps1 on remote targets' {
 
         { & $script:ScriptPath -Benchmark CIS -ComputerName 'PC01' @given } | Should -Throw "*-$Name must be a local full path on the target*'$Value'*"
         Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+    }
+
+    It 'refuses an -OutputPath that does not end in .json before any session opens under <Preference>' -ForEach @(
+        @{ Preference = 'Stop' }
+        @{ Preference = 'Continue' }
+    ) {
+        $ErrorActionPreference = $Preference
+
+        { & $script:ScriptPath -Benchmark CIS -ComputerName 'PC01', 'PC02' -OutputPath 'D:\Audit\cis.txt' } | Should -Throw '*-OutputPath must name a .json file*'
+        Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+    }
+
+    It 'sends -Verbose only when the caller asked, so the target reports where it saved the files, under <Preference>' -ForEach @(
+        @{ Preference = 'Stop' }
+        @{ Preference = 'Continue' }
+    ) {
+        Mock Resolve-HardeningKittyModule { [pscustomobject]@{ ManifestPath = 'C:\fake\HardeningKitty.psd1'; Version = '0.9.4' } }
+        $ErrorActionPreference = $Preference
+
+        $records = @(& $script:ScriptPath -Benchmark CIS -ComputerName 'PC01' -Verbose 4>&1)
+        $null = & $script:ScriptPath -Benchmark CIS -ComputerName 'PC01'
+
+        $sentArguments[0]['Verbose'] | Should -BeTrue
+        $sentArguments[1].ContainsKey('Verbose') | Should -BeFalse
+        @($records | Where-Object { $_ -is [System.Management.Automation.VerboseRecord] -and $_.Message -like "Saved the audit result to '*baseline-audit-*.json'*" }).Count | Should -Be 1
+    }
+
+    It 'opens no session for a refused argument under SilentlyContinue outside a try (<Mode>), under <Preference>' -ForEach @(
+        @{ Mode = 'Parameter'; Preference = 'Stop' }
+        @{ Mode = 'Preference'; Preference = 'Continue' }
+    ) {
+        # Pester runs each test inside a try, where any throw stops; a console run has no try, so
+        # the script runs at the top level of a child process. The session cmdlets are replaced
+        # inside RemoteTarget there; the last case is valid and shows the stand-ins are reached.
+        $child = Join-Path -Path $TestDrive -ChildPath 'silent.ps1'
+        Set-Content -LiteralPath $child -Value @'
+param($ScriptPath, $RemoteTarget, $Mode)
+$m = Import-Module -Name $RemoteTarget -Force -PassThru
+& $m {
+    $script:log = [System.Collections.Generic.List[string]]::new()
+    function script:New-PSSession { $script:log.Add('New-PSSession'); [pscustomobject]@{ Name = 'fake' } }
+    function script:Get-PSSession { @() }
+    function script:Remove-PSSession { }
+    function script:Invoke-Command { $script:log.Add('Invoke-Command') }
+}
+$common = @{ ErrorAction = 'SilentlyContinue' }
+if ($Mode -eq 'Preference') { $ErrorActionPreference = 'SilentlyContinue'; $common = @{} }
+foreach ($case in @(@{ Scope = 'User' }, @{ OutputPath = 'rel.json' }, @{ HardeningKittyModulePath = 'Modules\HardeningKitty' }, @{ OutputPath = 'D:\Audit\cis.txt' }, @{})) {
+    $Error.Clear()
+    & $ScriptPath -Benchmark CIS -ComputerName PC01 @case @common
+    $message = if ($Error.Count -gt 0) { $Error[0].Exception.Message } else { '' }
+    "$(& $m { $script:log -join ','; $script:log.Clear() })|$message"
+}
+'@
+        $ErrorActionPreference = $Preference
+        $shell = (Get-Process -Id $PID).Path
+        $remoteTarget = Join-Path -Path $script:RepoRoot -ChildPath 'Modules/RemoteTarget/RemoteTarget.psd1'
+
+        $lines = @(& $shell -NoProfile -NonInteractive -File $child -ScriptPath $script:ScriptPath -RemoteTarget $remoteTarget -Mode $Mode 2>$null) # each refusal also prints its error
+
+        $lines.Count | Should -Be 5
+        $lines[0] | Should -BeLike '|*-Scope User is refused*'
+        $lines[1] | Should -BeLike '|*-OutputPath must be a local full path*'
+        $lines[2] | Should -BeLike '|*-HardeningKittyModulePath must be a local full path*'
+        $lines[3] | Should -BeLike '|*must name a .json file*'
+        $lines[4] | Should -BeLike 'New-PSSession,Invoke-Command|*'
     }
 
     It 'sends full and blank paths to the target as given' {

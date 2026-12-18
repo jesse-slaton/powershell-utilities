@@ -151,7 +151,9 @@
     PowerShell 7 on each target. Over WinRM, run Enable-PSRemoting in PowerShell 7 on the target,
     which registers the PowerShell.7 endpoint; SSH needs the powershell SSH subsystem configured on
     the target. The connecting account must be an administrator on the target, because the Machine
-    scope needs an elevated session there. HardeningKitty 0.9.4 with its lists folder must already
+    scope needs an elevated session there; over WinRM, UAC remote restrictions filter a local
+    administrator's token unless it is the built-in Administrator or a domain account. -Verbose
+    reports where each target wrote its files. HardeningKitty 0.9.4 with its lists folder must already
     be installed on each target, in a PSModulePath folder or at -HardeningKittyModulePath; this
     script does not install it, and a target without it reports the install steps as its error.
 .LINK
@@ -722,6 +724,10 @@ function Invoke-HardeningKittyAuditRun {
 
     $elevated = Test-BaselineAuditElevated
     if ($Scope -eq 'Machine' -and -not $elevated) {
+        if (Test-Path -LiteralPath 'Variable:PSSenderInfo') {
+            # Starting PowerShell as administrator is no remedy for a remote session.
+            throw "The Machine scope reads machine-wide settings and needs an elevated session on $([Environment]::MachineName). Connect with an account that is an administrator on the target: over WinRM, UAC remote restrictions filter a local administrator's token unless it is the built-in Administrator or a domain account."
+        }
         throw 'The Machine scope reads machine-wide settings and needs an elevated PowerShell session. Start PowerShell 7 as administrator and run the command again.'
     }
     if ($Scope -eq 'User' -and $elevated) {
@@ -788,18 +794,28 @@ if ($PSCmdlet.ParameterSetName -eq 'Local') {
     }
     Invoke-BaselineAuditCommand -Benchmark $Benchmark -Scope $Scope -OutputPath $OutputPath -HardeningKittyModulePath $HardeningKittyModulePath -WhatIf:$WhatIfPreference @confirmParameter
 } else {
-    # Checked before any session opens. A remote session runs as the connecting account, so the
-    # User scope would audit that account, not a user, and its elevated token is refused anyway.
+    # Checked before any session opens, and raised with ThrowTerminatingError: a plain throw outside
+    # a try does not stop a script run with -ErrorAction SilentlyContinue, which would then open the
+    # sessions anyway. A remote session runs as the connecting account, so the User scope would
+    # audit that account, not a user, and its elevated token is refused anyway.
+    $refusal = $null
     if ($Scope -eq 'User') {
-        throw "With a remote target, -Scope User is refused: the remote session runs as the connecting account, so it would audit that account instead of a user, and the User scope refuses that account's elevated session anyway. Run -Scope User locally as the user, or audit the target with -Scope Machine."
+        $refusal = "With a remote target, -Scope User is refused: the remote session runs as the connecting account, so it would audit that account instead of a user, and the User scope refuses that account's elevated session anyway. Run -Scope User locally as the user, or audit the target with -Scope Machine."
     }
     # On a target, the current location is the connecting user's own folder, so a path must be a
     # local full path there. A blank value means "not given": the target fills in its default.
     $pathExamples = [ordered]@{ OutputPath = 'D:\Audit\cis.json'; HardeningKittyModulePath = 'C:\Tools\HardeningKitty\0.9.4' }
     foreach ($name in $pathExamples.Keys) {
-        if ($PSBoundParameters.ContainsKey($name) -and -not [string]::IsNullOrWhiteSpace($PSBoundParameters[$name]) -and $PSBoundParameters[$name] -notmatch '^[A-Za-z]:[\\/]') {
-            throw "With a remote target, -$name must be a local full path on the target, such as $($pathExamples[$name]) (a UNC path cannot be reached from a remote session), not '$($PSBoundParameters[$name])'."
+        if ($null -eq $refusal -and $PSBoundParameters.ContainsKey($name) -and -not [string]::IsNullOrWhiteSpace($PSBoundParameters[$name]) -and $PSBoundParameters[$name] -notmatch '^[A-Za-z]:[\\/]') {
+            $refusal = "With a remote target, -$name must be a local full path on the target, such as $($pathExamples[$name]) (a UNC path cannot be reached from a remote session), not '$($PSBoundParameters[$name])'."
         }
+    }
+    # The extension needs nothing from the target, so a wrong one fails here, not once per target.
+    if ($null -eq $refusal -and -not [string]::IsNullOrWhiteSpace($OutputPath) -and [System.IO.Path]::GetExtension($OutputPath) -ne '.json') {
+        $refusal = 'The -OutputPath must name a .json file, for example C:\Audit\cis.json. The HTML report is written beside it with the same base name and the .html extension.'
+    }
+    if ($null -ne $refusal) {
+        $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.ArgumentException]::new($refusal), 'RemoteTargetArgumentRefused', [System.Management.Automation.ErrorCategory]::InvalidArgument, $null))
     }
     if ($PSBoundParameters.ContainsKey('ComputerName') -and -not $SSHTransport -and -not $PSBoundParameters.ContainsKey('ConfigurationName')) {
         # This script requires PowerShell 7, and the default WinRM endpoint is Windows PowerShell 5.1.
@@ -833,6 +849,8 @@ Invoke-BaselineAuditCommand @Arguments
     foreach ($name in 'Benchmark', 'Scope', 'OutputPath', 'HardeningKittyModulePath') {
         if ($PSBoundParameters.ContainsKey($name)) { $arguments[$name] = $PSBoundParameters[$name] }
     }
+    # -Verbose shows where the target wrote the files, the only place a generated name appears.
+    if ("$VerbosePreference" -eq 'Continue') { $arguments['Verbose'] = $true }
     $modules = @(
         Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/BaselineAudit/BaselineAudit.psd1'
         Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/SupportPath/SupportPath.psd1'
