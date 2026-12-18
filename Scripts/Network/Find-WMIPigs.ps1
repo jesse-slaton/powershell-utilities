@@ -3,7 +3,7 @@
 <#
 .SYNOPSIS
     Records WMI activity for a configurable number of seconds, matches it to the processes
-    that made each call, and writes the result to a CSV file and a JSON file.
+    that made each call, and writes the result to a CSV file, a JSON file and the pipeline.
 
 .DESCRIPTION
     Changes system state when run. In order, the script:
@@ -27,12 +27,24 @@
     <output folder>\WMIUsage-<COMPUTERNAME>_<yyyy-MM-dd_HH-mm>.csv and
     <output folder>\WMIUsage-<COMPUTERNAME>_<yyyy-MM-dd_HH-mm>.json. The output folder is
     -OutputPath, else the machine SUPPORT_PATH variable, else the user's temp folder (the machine
-    TEMP when running as SYSTEM); it is created when it does not exist. The rows are
-    not written to the pipeline. The only pipeline output is the New-ItemProperty result for
-    the registry value and the status lines printed by the two auditpol.exe calls.
+    TEMP when running as SYSTEM); it is created when it does not exist. The rows are also
+    written to the pipeline, one object per row. The incidental output that used to leak (the
+    New-ItemProperty result and the status lines printed by wevtutil and auditpol.exe) is kept
+    off the pipeline and written through Write-Verbose instead.
 
     Supports -WhatIf and -Confirm: the whole capture is one confirmed operation. Under -WhatIf,
     or when the prompt is declined, nothing is changed, read or written.
+
+    With no target parameter it runs on this computer. With -ComputerName, -HostName or
+    -Session it runs the same functions on each target through Invoke-ScriptOnTarget
+    (Modules/RemoteTarget), which sends the SupportPath module into the session so
+    Resolve-SupportPath exists there. Each target blocks for -DurationSeconds while it
+    captures, and -ThrottleLimit caps how many targets run at once. A target that cannot be
+    reached writes an error and the others still run. An error that would stop a local run is
+    written as an error for that target; -ErrorAction Stop makes it stop the run. -WhatIf and
+    -Confirm apply to each target: the preview or question names the target. The report rows
+    are also written to the pipeline from a remote target, and each remote row carries
+    PSComputerName set to the target.
 
 .PARAMETER DurationSeconds
     Number of seconds to capture WMI activity, from 1 to 3600. Defaults to 5.
@@ -40,42 +52,154 @@
 .PARAMETER OutputPath
     Folder that receives the CSV and JSON files. When blank, the machine SUPPORT_PATH variable
     is used, else the user's temp folder (the machine TEMP when running as SYSTEM). Created
-    when it does not exist.
+    when it does not exist. With a remote target it must be a full path on the target, such as
+    D:\Reports.
+
+.PARAMETER ComputerName
+    The computers to change over WinRM, or over SSH with -SSHTransport.
+
+.PARAMETER Credential
+    The account for the WinRM connection. Defaults to the current user.
+
+.PARAMETER Port
+    The port for the WinRM or SSH connection. Defaults to the transport's default port.
+
+.PARAMETER UseSSL
+    Connects over WinRM with HTTPS.
+
+.PARAMETER ConfigurationName
+    The WinRM session configuration (endpoint) on the target. Defaults to PowerShell.7,
+    the endpoint that Enable-PSRemoting creates when it runs in PowerShell 7, because
+    this script needs PowerShell 7 and the WinRM default is Windows PowerShell 5.1.
+
+.PARAMETER HostName
+    The computers to change over SSH. Each may be written user@host.
+
+.PARAMETER SSHTransport
+    With -ComputerName, connects over SSH instead of WinRM.
+
+.PARAMETER UserName
+    The account for the SSH connection. Defaults to the current user.
+
+.PARAMETER KeyFilePath
+    The private key file for the SSH connection.
+
+.PARAMETER Subsystem
+    The SSH subsystem that hosts PowerShell on the target. Defaults to powershell.
+
+.PARAMETER Session
+    Sessions you opened with New-PSSession. They are used as they are and left open.
+
+.PARAMETER ThrottleLimit
+    The most targets to connect to and run on at once. Defaults to 32.
+
+.OUTPUTS
+    PSCustomObject
+
+    One object per report row, with these properties: Time Created, Process ID, Process Name,
+    Operation, WMI Namespace, WMI Query, WMI Operation Start Time, WMI Operation Stop Time,
+    WMI Operation Elapsed Time (ms), Command Line and Parent Process Name. With a remote
+    target, each row also has PSComputerName set to the target.
 
 .EXAMPLE
     .\Find-WMIPigs.ps1
 
     Run from an elevated PowerShell session while the suspected WMI-heavy process is busy.
     Writes the CSV and JSON files under the machine SUPPORT_PATH folder, or the temp folder
-    when that variable is not set.
+    when that variable is not set, and writes the report rows to the pipeline.
 
 .EXAMPLE
     .\Find-WMIPigs.ps1 -DurationSeconds 30 -OutputPath 'D:\Reports'
 
     Records 30 seconds of WMI activity instead of the default 5 seconds, then writes the CSV
-    and JSON files under D:\Reports.
+    and JSON files under D:\Reports and the report rows to the pipeline.
+
+.EXAMPLE
+    .\Find-WMIPigs.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential) -OutputPath 'D:\Reports'
+
+    Captures 5 seconds of WMI activity on PC01 and PC02 over WinRM, on their PowerShell.7
+    endpoint, and writes each report row to the pipeline with PSComputerName set to the
+    target. Each target writes its own CSV and JSON files under D:\Reports on that target.
 
 .NOTES
-    Requires Windows and an elevated session (it writes HKLM, runs auditpol.exe and
-    wevtutil, and reads the Security log). Only WMI calls made during the capture window set by
-    -DurationSeconds are captured, because the trace log is cleared at the start. Process
-    names for WMI calls without a matching Security event come from Get-Process, so a
-    process that has exited shows no name.
+    Requires Windows and an elevated session on each computer it runs on (it writes HKLM, runs
+    auditpol.exe and wevtutil, and reads the Security log). Only WMI calls made during the
+    capture window set by -DurationSeconds are captured, because the trace log is cleared at
+    the start. Process names for WMI calls without a matching Security event come from
+    Get-Process, so a process that has exited shows no name.
+
+    Remote targets need the repository's Modules folder next to Scripts on this computer,
+    and PowerShell 7 on each target. Over WinRM, run Enable-PSRemoting in PowerShell 7 on
+    the target, which registers the PowerShell.7 endpoint, and use an account that is an
+    administrator on the target. SSH needs the powershell SSH subsystem configured on the
+    target.
 .LINK
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Network/Find-WMIPigs/
 #>
 
-[CmdletBinding(SupportsShouldProcess)]
+[CmdletBinding(DefaultParameterSetName = 'Local', SupportsShouldProcess = $true)]
 param (
     [ValidateRange(1, 3600)]
     [int]$DurationSeconds = 5,
 
-    [string]$OutputPath
+    [string]$OutputPath,
+
+    [Parameter(Mandatory, ParameterSetName = 'ComputerName')]
+    [Parameter(Mandatory, ParameterSetName = 'SSHComputerName')]
+    [ValidateNotNullOrEmpty()]
+    [string[]]$ComputerName,
+
+    [Parameter(ParameterSetName = 'ComputerName')]
+    [pscredential]$Credential,
+
+    [Parameter(ParameterSetName = 'ComputerName')]
+    [Parameter(ParameterSetName = 'SSHComputerName')]
+    [Parameter(ParameterSetName = 'HostName')]
+    [ValidateRange(1, 65535)]
+    [int]$Port,
+
+    [Parameter(ParameterSetName = 'ComputerName')]
+    [switch]$UseSSL,
+
+    [Parameter(ParameterSetName = 'ComputerName')]
+    [ValidateNotNullOrEmpty()]
+    [string]$ConfigurationName,
+
+    [Parameter(Mandatory, ParameterSetName = 'HostName')]
+    [ValidateNotNullOrEmpty()]
+    [string[]]$HostName,
+
+    [Parameter(Mandatory, ParameterSetName = 'SSHComputerName')]
+    [switch]$SSHTransport,
+
+    [Parameter(ParameterSetName = 'SSHComputerName')]
+    [Parameter(ParameterSetName = 'HostName')]
+    [ValidateNotNullOrEmpty()]
+    [string]$UserName,
+
+    [Parameter(ParameterSetName = 'SSHComputerName')]
+    [Parameter(ParameterSetName = 'HostName')]
+    [ValidateNotNullOrEmpty()]
+    [string]$KeyFilePath,
+
+    [Parameter(ParameterSetName = 'SSHComputerName')]
+    [Parameter(ParameterSetName = 'HostName')]
+    [ValidateNotNullOrEmpty()]
+    [string]$Subsystem,
+
+    [Parameter(Mandatory, ParameterSetName = 'Session')]
+    [ValidateNotNullOrEmpty()]
+    [System.Management.Automation.Runspaces.PSSession[]]$Session,
+
+    [Parameter(ParameterSetName = 'ComputerName')]
+    [Parameter(ParameterSetName = 'SSHComputerName')]
+    [Parameter(ParameterSetName = 'HostName')]
+    [Parameter(ParameterSetName = 'Session')]
+    [ValidateRange(1, 2147483647)]
+    [int]$ThrottleLimit
 )
 
 Set-StrictMode -Version 3.0
-
-Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/SupportPath/SupportPath.psd1') -ErrorAction Stop
 
 function Start-WmiTrace {
     <#
@@ -98,13 +222,16 @@ function Start-WmiTrace {
     if (-not $proceed) { return }
 
     #Enable WMI Tracing Log
-    wevtutil set-log "$LogName" /enabled:false
+    $traceResult = wevtutil set-log "$LogName" /enabled:false 2>&1
+    Write-Verbose "wevtutil: $($traceResult -join ' ')"
     Write-Output y | wevtutil set-log "$LogName" /enabled:true /quiet:true #Note that this will clear the WMI Tracing Log
 
     #enable audit process tracking in the security event log
     $auditKey = 'hklm:\software\microsoft\windows\currentversion\policies\system\audit'
-    Get-Item -Path $auditKey | New-ItemProperty -Name processcreationincludecmdline_enabled -Value 1 -PropertyType dword -Force
-    auditpol.exe /set /subcategory:"process creation" /success:enable
+    $registryResult = Get-Item -Path $auditKey | New-ItemProperty -Name processcreationincludecmdline_enabled -Value 1 -PropertyType dword -Force
+    Write-Verbose "New-ItemProperty: $registryResult"
+    $auditResult = auditpol.exe /set /subcategory:"process creation" /success:enable 2>&1
+    Write-Verbose "auditpol.exe: $($auditResult -join ' ')"
 }
 
 function Stop-WmiTrace {
@@ -127,8 +254,10 @@ function Stop-WmiTrace {
     }
     if (-not $proceed) { return }
 
-    wevtutil set-log "$LogName" /enabled:false
-    auditpol.exe /set /subcategory:"process creation" /success:disable
+    $traceResult = wevtutil set-log "$LogName" /enabled:false 2>&1
+    Write-Verbose "wevtutil: $($traceResult -join ' ')"
+    $auditResult = auditpol.exe /set /subcategory:"process creation" /success:disable 2>&1
+    Write-Verbose "auditpol.exe: $($auditResult -join ' ')"
 }
 
 function ConvertFrom-WmiActivityEvent {
@@ -332,41 +461,104 @@ function Export-WmiUsageReport {
     $Rows | ConvertTo-Json | Out-File -LiteralPath ([System.IO.Path]::Combine($OutputPath, "$baseName.json")) -WhatIf:$false -Confirm:$false
 }
 
-$startTime = Get-Date
-$logStartTime = Get-Date -Date $startTime -Format 'yyyy-MM-dd_HH-mm'
-$wmiTracingLog = 'Microsoft-Windows-WMI-Activity/Trace'
+function Invoke-WmiActivityCapture {
+    <#
+    .SYNOPSIS
+        Captures WMI activity for -DurationSeconds and writes the report rows to the pipeline and to two files.
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param (
+        [ValidateRange(1, 3600)]
+        [int]$DurationSeconds = 5,
 
-$approved = $false
-try {
-    $approved = $PSCmdlet.ShouldProcess($env:COMPUTERNAME, "Capture $DurationSeconds seconds of WMI activity and write the report")
-} catch {
-    # A non-interactive -Confirm cannot prompt; end the run with an error and change nothing.
-    throw
+        [string]$OutputPath
+    )
+
+    $startTime = Get-Date
+    $logStartTime = Get-Date -Date $startTime -Format 'yyyy-MM-dd_HH-mm'
+    $wmiTracingLog = 'Microsoft-Windows-WMI-Activity/Trace'
+
+    # With several remote targets, the preview and the question have to say which one they mean.
+    $changeTarget = 'this computer'
+    if (Test-Path -LiteralPath 'Variable:PSSenderInfo') { $changeTarget += " on $([Environment]::MachineName)" }
+
+    $approved = $false
+    try {
+        $approved = $PSCmdlet.ShouldProcess($changeTarget, "Capture $DurationSeconds seconds of WMI activity and write the report")
+    } catch {
+        # A non-interactive -Confirm cannot prompt; end the run with an error and change nothing.
+        throw
+    }
+    # Tested after the catch: with -ErrorAction SilentlyContinue, throw does not end this run.
+    if (-not $approved) { return }
+
+    # The folder is chosen and created before the capture starts, so a bad folder fails before the
+    # trace log is cleared and auditing is changed.
+    $outputFolder = Resolve-SupportPath -Kind Support -Path $OutputPath
+    if (-not (Test-Path -LiteralPath $outputFolder -PathType Container)) {
+        $null = New-Item -ItemType Directory -Path $outputFolder -Force -WhatIf:$false -Confirm:$false -ErrorAction Stop
+    }
+
+    # -Confirm was answered above, so the nested calls pass -Confirm:$false. Otherwise each would
+    # prompt again, and declining Stop-WmiTrace would leave the trace log and auditing on.
+    Start-WmiTrace -LogName $wmiTracingLog -Confirm:$false
+
+    Start-Sleep -Seconds $DurationSeconds
+
+    Stop-WmiTrace -LogName $wmiTracingLog -Confirm:$false
+
+    $wmiEventLog = Get-WinEvent -FilterHashtable @{Logname = $wmiTracingLog; StartTime = $startTime.AddHours(-2); ID = 11 } -Oldest
+    $securityEventLog = Get-WinEvent -FilterHashtable @{Logname = 'Security'; StartTime = $startTime.AddHours(-2); ID = 4688 } -Oldest
+
+    $wmiObjects = @($wmiEventLog | ForEach-Object { ConvertFrom-WmiActivityEvent -Entry $_ })
+    $securityObjects = @($securityEventLog | ForEach-Object { ConvertFrom-ProcessAuditEvent -AuditEvent $_ })
+
+    $reportRows = @(ConvertTo-WmiUsageRow -WmiRecords $wmiObjects -SecurityRecords $securityObjects)
+
+    Export-WmiUsageReport -OutputPath $outputFolder -Rows $reportRows -LogStartTime $logStartTime
+
+    # The rows are also written to the pipeline (decision 4). Remote rows carry PSComputerName,
+    # added by Invoke-Command on the way back.
+    $reportRows
 }
-# Tested after the catch: with -ErrorAction SilentlyContinue, throw does not end this run.
-if (-not $approved) { return }
 
-# The folder is chosen and created before the capture starts, so a bad folder fails before the
-# trace log is cleared and auditing is changed.
-$outputFolder = Resolve-SupportPath -Kind Support -Path $OutputPath
-if (-not (Test-Path -LiteralPath $outputFolder -PathType Container)) {
-    $null = New-Item -ItemType Directory -Path $outputFolder -Force -WhatIf:$false -Confirm:$false -ErrorAction Stop
+if ($PSCmdlet.ParameterSetName -eq 'Local') {
+    # The remote path sends SupportPath with -Module instead, so a target needs nothing installed.
+    Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/SupportPath/SupportPath.psd1') -ErrorAction Stop
+    Invoke-WmiActivityCapture @PSBoundParameters
+} else {
+    # On a target, the current location is the connecting user's own folder, so the output folder
+    # must be a full path there. Blank is fine: the target's Resolve-SupportPath fills it in.
+    if ($PSBoundParameters.ContainsKey('OutputPath') -and $PSBoundParameters['OutputPath'] -notmatch '^[A-Za-z]:[\\/]') {
+        throw "With a remote target, -OutputPath must be a full path on the target, such as D:\Reports, not '$($PSBoundParameters['OutputPath'])'."
+    }
+    if ($PSBoundParameters.ContainsKey('ComputerName') -and -not $SSHTransport -and -not $PSBoundParameters.ContainsKey('ConfigurationName')) {
+        # This script requires PowerShell 7, and the default WinRM endpoint is Windows PowerShell 5.1.
+        # The switch value is checked, not the parameter set: -SSHTransport:$false still means WinRM.
+        $PSBoundParameters['ConfigurationName'] = 'PowerShell.7'
+    }
+    # The target receives the functions as text, so it needs nothing that exists only here. The
+    # SupportPath module travels with -Module, so Resolve-SupportPath exists on the target.
+    $probe = [scriptblock]::Create(@"
+param([hashtable]`$Arguments)
+Set-StrictMode -Version 3.0
+function Start-WmiTrace {${function:Start-WmiTrace}}
+function Stop-WmiTrace {${function:Stop-WmiTrace}}
+function ConvertFrom-WmiActivityEvent {${function:ConvertFrom-WmiActivityEvent}}
+function ConvertFrom-ProcessAuditEvent {${function:ConvertFrom-ProcessAuditEvent}}
+function ConvertTo-WmiUsageRow {${function:ConvertTo-WmiUsageRow}}
+function Export-WmiUsageReport {${function:Export-WmiUsageReport}}
+function Invoke-WmiActivityCapture {${function:Invoke-WmiActivityCapture}}
+Invoke-WmiActivityCapture @Arguments
+"@)
+    # The target does not see -WhatIf, -Confirm or the preferences behind them, so the values in
+    # effect here are sent. Like a local run, it asks when $ConfirmPreference is Medium or lower.
+    $arguments = @{ WhatIf = [bool]$WhatIfPreference; Confirm = "$ConfirmPreference" -in 'Low', 'Medium' }
+    foreach ($name in 'DurationSeconds', 'OutputPath') {
+        if ($PSBoundParameters.ContainsKey($name)) { $arguments[$name] = $PSBoundParameters[$name] }
+    }
+    Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/RemoteTarget/RemoteTarget.psd1') -ErrorAction Stop
+    # A module does not see this script's error preference, so it is passed on: an
+    # unreachable target then stops the run only when the caller asked for that.
+    Invoke-ScriptOnTarget -ScriptBlock $probe -ArgumentList $arguments -Module (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/SupportPath/SupportPath.psd1') -BoundParameters $PSBoundParameters -ErrorAction $ErrorActionPreference
 }
-
-# -Confirm was answered above, so the nested calls pass -Confirm:$false. Otherwise each would
-# prompt again, and declining Stop-WmiTrace would leave the trace log and auditing on.
-Start-WmiTrace -LogName $wmiTracingLog -Confirm:$false
-
-Start-Sleep -Seconds $DurationSeconds
-
-Stop-WmiTrace -LogName $wmiTracingLog -Confirm:$false
-
-$wmiEventLog = Get-WinEvent -FilterHashtable @{Logname = $wmiTracingLog; StartTime = $startTime.AddHours(-2); ID = 11 } -Oldest
-$securityEventLog = Get-WinEvent -FilterHashtable @{Logname = 'Security'; StartTime = $startTime.AddHours(-2); ID = 4688 } -Oldest
-
-$wmiObjects = @($wmiEventLog | ForEach-Object { ConvertFrom-WmiActivityEvent -Entry $_ })
-$securityObjects = @($securityEventLog | ForEach-Object { ConvertFrom-ProcessAuditEvent -AuditEvent $_ })
-
-$reportRows = @(ConvertTo-WmiUsageRow -WmiRecords $wmiObjects -SecurityRecords $securityObjects)
-
-Export-WmiUsageReport -OutputPath $outputFolder -Rows $reportRows -LogStartTime $logStartTime

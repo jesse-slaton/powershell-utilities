@@ -34,15 +34,75 @@ AfterAll {
 Describe 'Find-WMIPigs.ps1' {
     BeforeAll {
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
-        $script:TopLevelCommand = @($ast.EndBlock.Statements |
-                Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] } |
-                ForEach-Object { $_.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) } |
-                ForEach-Object { $_.GetCommandName() })
+        $script:Capture = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-WmiActivityCapture' }, $false))[0]
+        $script:Top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
     }
 
     It 'starts the trace, waits, then stops it, in that order, before it reads any event' {
-        $order = @($script:TopLevelCommand | Where-Object { $_ -in 'Start-WmiTrace', 'Start-Sleep', 'Stop-WmiTrace', 'Get-WinEvent', 'Export-WmiUsageReport' })
+        $order = @($script:Capture.Body.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) |
+                ForEach-Object { $_.GetCommandName() } |
+                Where-Object { $_ -in 'Start-WmiTrace', 'Start-Sleep', 'Stop-WmiTrace', 'Get-WinEvent', 'Export-WmiUsageReport' })
         $order | Should -Be @('Start-WmiTrace', 'Start-Sleep', 'Stop-WmiTrace', 'Get-WinEvent', 'Get-WinEvent', 'Export-WmiUsageReport')
+    }
+
+    It 'forwards its bound parameters, including -WhatIf, to Invoke-WmiActivityCapture in a local run' {
+        "$($script:Top[-1].Clauses[0].Item1)" | Should -BeExactly '$PSCmdlet.ParameterSetName -eq ''Local'''
+        "$($script:Top[-1].Clauses[0].Item2.Statements[-1])" | Should -BeExactly 'Invoke-WmiActivityCapture @PSBoundParameters'
+    }
+}
+
+Describe 'Find-WMIPigs.ps1 remote targets' {
+    It 'sends -Module SupportPath to the target' {
+        Mock Import-Module { }
+        $sent = [System.Collections.Generic.List[hashtable]]::new()
+        function Invoke-ScriptOnTarget {
+            param($ScriptBlock, $ArgumentList, $Module, $BoundParameters)
+            $sent.Add(@{ ScriptBlock = $ScriptBlock; ArgumentList = $ArgumentList; Module = $Module; BoundParameters = $BoundParameters })
+        }
+        & $script:ScriptPath -ComputerName 'PC01'
+        $expected = Join-Path -Path (Get-RepoRoot) -ChildPath 'Modules/SupportPath/SupportPath.psd1'
+        [System.IO.Path]::GetFullPath(@($sent[0].Module)[0]) | Should -Be ([System.IO.Path]::GetFullPath($expected))
+    }
+
+    It 'sends <Case> to the target' -ForEach @(
+        @{ Case = '-DurationSeconds and -OutputPath'; Values = @{ DurationSeconds = 30; OutputPath = 'D:\Reports' } }
+        @{ Case = '-DurationSeconds alone'; Values = @{ DurationSeconds = 30 } }
+        @{ Case = '-OutputPath alone'; Values = @{ OutputPath = 'D:\Reports' } }
+    ) {
+        Mock Import-Module { }
+        $sent = [System.Collections.Generic.List[hashtable]]::new()
+        function Invoke-ScriptOnTarget {
+            param($ScriptBlock, $ArgumentList, $Module, $BoundParameters)
+            $null = $ScriptBlock, $Module, $BoundParameters
+            $sent.Add($ArgumentList)
+        }
+        & $script:ScriptPath -ComputerName 'PC01' @Values
+        $sent[0].Count | Should -Be (2 + $Values.Count)
+        foreach ($name in $Values.Keys) { $sent[0][$name] | Should -BeExactly $Values[$name] }
+    }
+
+    It 'refuses -OutputPath "<Value>" for a target before it connects' -ForEach @(
+        @{ Value = 'Reports' }
+        @{ Value = '\Reports' }
+        @{ Value = 'D:Reports' }
+        @{ Value = '.\Reports' }
+        @{ Value = '\\server\share' }
+        @{ Value = '' }
+    ) {
+        Mock Import-Module { throw 'reached the remote run' }
+        { & $script:ScriptPath -ComputerName 'PC01' -OutputPath $Value } | Should -Throw '*-OutputPath must be a full path on the target*'
+    }
+
+    It 'opens no capture on a remote target under -WhatIf' {
+        Mock Import-Module { }
+        Mock Start-WmiTrace { throw 'capture reached' }
+        Mock Start-Sleep { throw 'capture reached' }
+        function Invoke-ScriptOnTarget {
+            param($ScriptBlock, $ArgumentList, $Module, $BoundParameters)
+            $null = $Module, $BoundParameters
+            & $ScriptBlock $ArgumentList
+        }
+        { & $script:ScriptPath -ComputerName 'PC01' -WhatIf *> $null } | Should -Not -Throw
     }
 }
 
@@ -114,6 +174,13 @@ Describe 'Find-WMIPigs.ps1 capture timing' {
         { & $script:ScriptPath -DurationSeconds 0 } | Should -Throw
         { & $script:ScriptPath -DurationSeconds 3601 } | Should -Throw
         Should -Invoke Start-Sleep -Times 0 -Exactly
+    }
+
+    It 'writes the report rows to the pipeline' {
+        Mock ConvertTo-WmiUsageRow { [pscustomobject]@{ 'Process Name' = 'wmi.exe' } }
+        $output = @(& $script:ScriptPath)
+        $output.Count | Should -Be 1
+        $output[0].'Process Name' | Should -BeExactly 'wmi.exe'
     }
 
     It 'starts nothing, reads nothing and writes nothing under -WhatIf' {
@@ -505,6 +572,19 @@ Describe 'Start-WmiTrace and Stop-WmiTrace' {
         (Get-Command -Name Start-WmiTrace).Parameters['LogName'].Attributes |
             Where-Object { $_ -is [System.Management.Automation.ParameterAttribute] } |
             ForEach-Object { $_.Mandatory } | Should -BeTrue
+    }
+
+    It 'keeps the registry and audit output off the pipeline, through Write-Verbose' {
+        Mock New-ItemProperty { 'registry-result' }
+        function global:auditpol.exe {
+            $global:WmiPigCalls.Add('auditpol.exe ' + ($args -join ' '))
+            'audit-status'
+        }
+        @(Start-WmiTrace -LogName $script:Log) | Should -BeNullOrEmpty
+        @(Stop-WmiTrace -LogName $script:Log) | Should -BeNullOrEmpty
+        $verboseStart = Start-WmiTrace -LogName $script:Log -Verbose 4>&1
+        ($verboseStart -join ' ') | Should -Match 'registry-result'
+        ($verboseStart -join ' ') | Should -Match 'audit-status'
     }
 }
 

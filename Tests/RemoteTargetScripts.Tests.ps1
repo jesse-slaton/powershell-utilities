@@ -11,6 +11,7 @@ BeforeDiscovery {
         @{ Script = 'Scripts/Network/DisableNetBIOS.ps1'; Entry = 'Disable-NetBiosOverTcpIp' }
         @{ Script = 'Scripts/Network/EnableNTPClient.ps1'; Entry = 'Enable-NtpClient' }
         @{ Script = 'Scripts/Network/EnableTimeZoneUpdate.ps1'; Entry = 'Enable-TimeZoneUpdate' }
+        @{ Script = 'Scripts/Network/Find-WMIPigs.ps1'; Entry = 'Invoke-WmiActivityCapture'; Modules = @('Modules/SupportPath/SupportPath.psd1') }
         @{ Script = 'Scripts/System/PSWindowsUpdateModule-Package.ps1'; Entry = 'Install-PSWindowsUpdateModule' }
         @{ Script = 'Scripts/System/RemoveWSUSSettings.ps1'; Entry = 'Remove-WSUSSettings' }
         @{ Script = 'Scripts/System/ResetDisplay.ps1'; Entry = 'Reset-Display' }
@@ -18,6 +19,9 @@ BeforeDiscovery {
     foreach ($row in $scripts) {
         # The OwnArgs column is optional: a script without it sends no arguments of its own.
         if (-not $row.ContainsKey('OwnArgs')) { $row.OwnArgs = @{} }
+        # The Modules column is optional: a script without it sends no repo module. With -Module
+        # the helper sends (payload, script text, arguments) and the mock below unwraps it.
+        if (-not $row.ContainsKey('Modules')) { $row.Modules = @() }
     }
 }
 
@@ -48,7 +52,15 @@ Describe '<Script> on targets' -ForEach $scripts {
         Mock Remove-PSSession -ModuleName RemoteTarget {}
         Mock Test-SshRemotingSupport -ModuleName RemoteTarget { $true }
         Mock Invoke-Command -ModuleName RemoteTarget {
-            $sent.Add(@{ Script = $ScriptBlock; Arguments = $ArgumentList[0]; Session = $Session })
+            if ($Modules.Count -gt 0) {
+                # With -Module the helper sends (payload, script text, arguments) and the script
+                # block is the fixed wrapper. Unwrap so the checks below read the caller's script
+                # and arguments as the rows without a module do. The helper wraps the arguments in
+                # an extra single-element array, so read the element out.
+                $sent.Add(@{ Script = [scriptblock]::Create($ArgumentList[1]); Arguments = $ArgumentList[2][0]; Session = $Session })
+            } else {
+                $sent.Add(@{ Script = $ScriptBlock; Arguments = $ArgumentList[0]; Session = $Session })
+            }
             'remote result'
         }
     }
