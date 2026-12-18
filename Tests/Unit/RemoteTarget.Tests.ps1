@@ -33,8 +33,8 @@ BeforeAll {
                 $errors = @($shell.Streams.Error)
             } catch {
                 # An explicit throw in the wrapper surfaces as an Invoke() exception instead of a
-                # stream error; capture its inner error record so a test can assert either.
-                $errors = @($_.Exception.InnerException)
+                # stream error; keep the errors written before it as well, so a test sees them all.
+                $errors = @($shell.Streams.Error) + @($_.Exception.InnerException)
             }
             [pscustomobject]@{
                 Output = $output
@@ -425,6 +425,16 @@ Describe 'Invoke-ScriptOnTarget' {
             $script:SentArgumentList[0][0].Name | Should -Be 'SupportPath'
         }
 
+        It 'uses a directly passed -Module over a Module key inside -BoundParameters' {
+            $bound = @{ ComputerName = @('PC01'); Module = @($script:SupportPathManifest) }
+            Invoke-ScriptOnTarget -ScriptBlock { 1 } -Module $script:FixtureAlphaManifest -BoundParameters $bound | Should -Be 'remote result'
+            @($script:SentArgumentList[0]).Name | Should -Be @('FixtureAlpha')
+        }
+
+        It 'allows $using: inside a nested script block, which the target resolves itself' {
+            Invoke-ScriptOnTarget -ScriptBlock { 1, 2 | ForEach-Object -Parallel { $_ * $using:Factor } } -ComputerName 'PC01' -Module $script:SupportPathManifest | Should -Be 'remote result'
+        }
+
         It 'refuses a script block that uses $using: before opening any session' {
             { Invoke-ScriptOnTarget -ScriptBlock { $using:LocalValue } -ComputerName 'PC01' -Module $script:SupportPathManifest } | Should -Throw '*cannot reach it*'
             Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
@@ -568,6 +578,21 @@ Describe 'Invoke-ScriptOnTarget' {
             $result = Invoke-ModuleWrapperInCleanRunspace -Script $wrapper.ToString() -ArgumentList @($payload, '1', @())
             $result.Error.Count | Should -Be 1
             "$($result.Error[0])" | Should -Match 'needs the Desktop edition'
+            "$($result.Error[0])" | Should -Match 'default Microsoft.PowerShell endpoint'
+            "$($result.Error[0])" | Should -Not -Match 'PowerShell.7'
+        }
+
+        It 'accepts a required module given <Case>' -ForEach @(
+            @{ Case = 'as a hashtable naming a loaded module'; Required = @(@{ ModuleName = 'Microsoft.PowerShell.Utility'; ModuleVersion = '1.0' }) }
+            @{ Case = 'by the name of an installed module that is not loaded'; Required = @('PSReadLine') }
+            @{ Case = 'by the name of a module earlier in the payload'; Required = @('FixtureAlpha') }
+        ) {
+            $payload = InModuleScope RemoteTarget { Get-ScriptOnTargetModulePayload -Path $args } -ArgumentList $script:FixtureAlphaManifest, $script:FixtureBetaManifest
+            $payload[1].RequiredModules = $Required
+            $wrapper = InModuleScope RemoteTarget { Get-ScriptOnTargetModuleWrapper }
+            $result = Invoke-ModuleWrapperInCleanRunspace -Script $wrapper.ToString() -ArgumentList @($payload, 'Get-FixtureBetaValue', @())
+            $result.Error.Count | Should -Be 0
+            @($result.Output) | Should -Be @('beta-alpha-secret')
         }
 
         It 'refuses a module with a required module that is not available' {
@@ -603,6 +628,19 @@ Describe 'Invoke-ScriptOnTarget' {
             $result = Invoke-ModuleWrapperInCleanRunspace -Stub $stub -Script $wrapper.ToString() -ArgumentList @($payload, 'Get-FixtureAlphaValue', @())
             $result.Error.Count | Should -Be 1
             "$($result.Error[0])" | Should -Match 'already has a module with that name'
+        }
+
+        It 'leaves the caller block no variable beyond a plain runspace except reserved isot names' {
+            $payload = InModuleScope RemoteTarget { Get-ScriptOnTargetModulePayload -Path $args } -ArgumentList $script:FixtureAlphaManifest
+            $payload[0].RequiredModules = @('Microsoft.PowerShell.Utility')
+            $wrapper = InModuleScope RemoteTarget { Get-ScriptOnTargetModuleWrapper }
+            $caller = '(Get-Variable).Name'
+            $plain = Invoke-ModuleWrapperInCleanRunspace -Script $caller
+            $result = Invoke-ModuleWrapperInCleanRunspace -Script $wrapper.ToString() -ArgumentList @($payload, $caller, @())
+            $result.Error.Count | Should -Be 0
+            $extra = @($result.Output | Where-Object { $plain.Output -notcontains $_ -and $_ -notmatch '^(args|input|MyInvocation|PSBoundParameters|PSCmdlet|PSScriptRoot|PSCommandPath|_|this|foreach)$' })
+            @($extra | Where-Object { $_ -notlike 'isot*' }) | Should -BeNullOrEmpty
+            @($extra | Sort-Object) | Should -Be @('isotCallerArguments', 'isotCallerBlock', 'isotLoaded')
         }
 
         It 'does not expose the wrapper variables to the caller block' {

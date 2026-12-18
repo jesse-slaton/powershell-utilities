@@ -63,7 +63,7 @@ function Invoke-ScriptOnTarget {
         (README.md, "Module layout standard"). The helper sends the module source into the
         session and builds it in memory there, so nothing is installed on the target, and
         removes it afterward. On the target it checks the manifest's PowerShellVersion,
-        CompatiblePSEditions and RequiredModules against the endpoint and refuses a mismatch
+        CompatiblePSEditions and RequiredModules (by name) against the endpoint and refuses a mismatch
         with a message naming the module, what it needs and the remedy. The paths are also
         validated on the local path, where the calling script imports its modules itself and the
         helper does not. Needs a FullLanguage endpoint: a JEA endpoint refuses the wrapper before
@@ -284,7 +284,15 @@ function Invoke-ScriptOnTarget {
     if ($Module) {
         # $using: cannot survive the text round trip, so refuse it here with a clear message
         # instead of letting it fail on the target.
-        $usingCount = @($ScriptBlock.Ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.UsingExpressionAst] }, $true)).Count
+        # Only a $using: of this script block itself; one inside a nested block, such as
+        # ForEach-Object -Parallel on the target, is resolved there and still works.
+        $usingCount = @($ScriptBlock.Ast.FindAll({
+                    param($node)
+                    if ($node -isnot [System.Management.Automation.Language.UsingExpressionAst]) { return $false }
+                    $parent = $node.Parent
+                    while ($parent -isnot [System.Management.Automation.Language.ScriptBlockAst]) { $parent = $parent.Parent }
+                    $parent -eq $ScriptBlock.Ast
+                }, $true)).Count
         if ($usingCount -gt 0) {
             throw "-Module sends the script block to the target as text, so a `$using: variable cannot reach it. Pass the value with -ArgumentList instead."
         }

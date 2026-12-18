@@ -50,7 +50,9 @@ function Get-ScriptOnTargetModuleWrapper {
         Needs a FullLanguage endpoint. A JEA endpoint (NoLanguage) refuses the wrapper script block
         itself before any check runs; only a ConstrainedLanguage endpoint reaches the friendly
         message that -Module needs FullLanguage. Aliases listed in a manifest's AliasesToExport are
-        exported, matching the real loader. $PSScriptRoot and $MyInvocation are empty inside a
+        exported, also for a module whose own loader exports functions only. RequiredModules are
+        checked by name only, not by version; a module earlier in the payload counts as available.
+        Variables the caller block can still see all start with isot. $PSScriptRoot and $MyInvocation are empty inside a
         delivered module file, because the file text is dot-sourced in memory. Uses only syntax and
         APIs that Windows PowerShell 5.1 also has. Private to RemoteTarget.
     #>
@@ -70,40 +72,43 @@ function Get-ScriptOnTargetModuleWrapper {
         }
 
         # Verify every module can run here, and that none shadows a module the session already has,
-        # before building anything, so a refusal leaves the session untouched.
-        foreach ($moduleEntry in $__iso_ModulePayload) {
-            if (@(Get-Module -Name $moduleEntry.Name).Count -gt 0) {
-                throw "-Module refuses to build '$($moduleEntry.Name)': this session already has a module with that name. Remove it first, or open a fresh session."
+        # before building anything, so a refusal leaves the session untouched. Every local is named
+        # isot* so the caller block, which sees this scope, finds none of its own names here.
+        $isotEarlier = [System.Collections.Generic.List[string]]::new()
+        foreach ($isotEntry in $__iso_ModulePayload) {
+            if (@(Get-Module -Name $isotEntry.Name).Count -gt 0) {
+                throw "-Module refuses to build '$($isotEntry.Name)': this session already has a module with that name. Remove it first, or open a fresh session."
             }
-            if ($moduleEntry.PowerShellVersion) {
-                $requiredVersion = [version]$moduleEntry.PowerShellVersion
-                if ($PSVersionTable.PSVersion -lt $requiredVersion) {
-                    throw "-Module needs PowerShell $requiredVersion or later for '$($moduleEntry.Name)', but this endpoint runs PowerShell $($PSVersionTable.PSVersion) ($($PSVersionTable.PSEdition)). Pass -ConfigurationName PowerShell.7, or use SSH, for this module."
+            $isotRemedy = 'Pass -ConfigurationName PowerShell.7, or use SSH, for this module.'
+            if (@($isotEntry.CompatiblePSEditions) -contains 'Desktop' -and @($isotEntry.CompatiblePSEditions) -notcontains 'Core') {
+                $isotRemedy = 'Connect over WinRM to the default Microsoft.PowerShell endpoint (Windows PowerShell 5.1) for this module; SSH cannot reach it.'
+            }
+            if ($isotEntry.PowerShellVersion -and $PSVersionTable.PSVersion -lt [version]$isotEntry.PowerShellVersion) {
+                throw "-Module needs PowerShell $($isotEntry.PowerShellVersion) or later for '$($isotEntry.Name)', but this endpoint runs PowerShell $($PSVersionTable.PSVersion) ($($PSVersionTable.PSEdition)). $isotRemedy"
+            }
+            if (@($isotEntry.CompatiblePSEditions).Count -gt 0 -and @($isotEntry.CompatiblePSEditions) -notcontains $PSVersionTable.PSEdition) {
+                throw "-Module needs the $(@($isotEntry.CompatiblePSEditions) -join ', ') edition(s) for '$($isotEntry.Name)', but this endpoint is the $($PSVersionTable.PSEdition) edition. $isotRemedy"
+            }
+            foreach ($isotRequired in @($isotEntry.RequiredModules)) {
+                # Checked by name only: a string, or the ModuleName of a hashtable specification.
+                if ($isotRequired -is [System.Collections.IDictionary]) {
+                    $isotRequired = $isotRequired['ModuleName']
                 }
-            }
-            $requiredEditions = @($moduleEntry.CompatiblePSEditions)
-            if ($requiredEditions.Count -gt 0 -and $requiredEditions -notcontains $PSVersionTable.PSEdition) {
-                throw "-Module needs the $($requiredEditions -join ', ') edition(s) for '$($moduleEntry.Name)', but this endpoint is the $($PSVersionTable.PSEdition) edition. Pass -ConfigurationName PowerShell.7, or use SSH, for this module."
-            }
-            foreach ($requiredModule in @($moduleEntry.RequiredModules)) {
-                $requiredName = $requiredModule
-                if ($requiredModule -is [System.Collections.IDictionary]) {
-                    $requiredName = $requiredModule['ModuleName']
-                }
-                if ([string]::IsNullOrWhiteSpace([string]$requiredName)) {
+                if ([string]::IsNullOrWhiteSpace([string]$isotRequired) -or $isotEarlier -contains $isotRequired) {
                     continue
                 }
-                if (@(Get-Module -ListAvailable -Name $requiredName).Count -eq 0 -and @(Get-Module -Name $requiredName).Count -eq 0) {
-                    throw "-Module needs the module '$requiredName' for '$($moduleEntry.Name)', but it is not available in this session ($($PSVersionTable.PSVersion) $($PSVersionTable.PSEdition)). Install it on the target first."
+                if (@(Get-Module -ListAvailable -Name $isotRequired).Count -eq 0 -and @(Get-Module -Name $isotRequired).Count -eq 0) {
+                    throw "-Module needs the module '$isotRequired' for '$($isotEntry.Name)', but it is not available in this session ($($PSVersionTable.PSVersion) $($PSVersionTable.PSEdition)). Install it on the target first."
                 }
             }
+            $isotEarlier.Add($isotEntry.Name)
         }
 
-        $loadedModules = [System.Collections.Generic.List[object]]::new()
+        $isotLoaded = [System.Collections.Generic.List[object]]::new()
         try {
-            foreach ($moduleEntry in $__iso_ModulePayload) {
-                $buildArguments = @($moduleEntry.PrivateFiles), @($moduleEntry.PublicFiles), @($moduleEntry.FunctionsToExport), @($moduleEntry.AliasesToExport)
-                $builtModule = New-Module -Name $moduleEntry.Name -ScriptBlock {
+            foreach ($isotEntry in $__iso_ModulePayload) {
+                $isotBuildArguments = @($isotEntry.PrivateFiles), @($isotEntry.PublicFiles), @($isotEntry.FunctionsToExport), @($isotEntry.AliasesToExport)
+                $isotBuilt = New-Module -Name $isotEntry.Name -ScriptBlock {
                     param($PrivateFiles, $PublicFiles, $FunctionsToExport, $AliasesToExport)
                     Set-StrictMode -Version 3.0
                     foreach ($file in $PrivateFiles) {
@@ -119,21 +124,21 @@ function Get-ScriptOnTargetModuleWrapper {
                     } else {
                         Export-ModuleMember -Function $FunctionsToExport
                     }
-                } -ArgumentList $buildArguments
-                Import-Module -ModuleInfo $builtModule -ErrorAction Stop
-                $loadedModules.Add($builtModule)
+                } -ArgumentList $isotBuildArguments
+                Import-Module -ModuleInfo $isotBuilt -ErrorAction Stop
+                $isotLoaded.Add($isotBuilt)
             }
-            $callerBlock = [scriptblock]::Create($__iso_CallerScript)
-            $callerArguments = $__iso_CallerArgs
+            $isotCallerBlock = [scriptblock]::Create($__iso_CallerScript)
+            $isotCallerArguments = $__iso_CallerArgs
             # The caller block would otherwise resolve the wrapper's variables through dynamic
-            # scoping; clear them so it reads them as $null, as on the path without -Module.
-            Remove-Variable -Name __iso_ModulePayload, __iso_CallerScript, __iso_CallerArgs, moduleEntry, builtModule, buildArguments -ErrorAction Ignore
+            # scoping; clear all but the three still needed, which keep their isot names.
+            Remove-Variable -Name __iso_ModulePayload, __iso_CallerScript, __iso_CallerArgs, isotEntry, isotBuilt, isotBuildArguments, isotEarlier, isotRemedy, isotRequired -ErrorAction Ignore
             # relative-import-ok: the caller script block and its arguments, not a path
-            & $callerBlock @callerArguments
+            & $isotCallerBlock @isotCallerArguments
         } finally {
-            foreach ($builtModule in $loadedModules) {
+            foreach ($isotBuilt in $isotLoaded) {
                 # A failure to remove a module the wrapper loaded must not hide the script block's result.
-                Remove-Module -ModuleInfo $builtModule -Force -ErrorAction SilentlyContinue
+                Remove-Module -ModuleInfo $isotBuilt -Force -ErrorAction SilentlyContinue
             }
         }
     }
