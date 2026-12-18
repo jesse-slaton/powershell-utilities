@@ -14,6 +14,7 @@ BeforeDiscovery {
         @{ Script = 'Scripts/Network/Find-WMIPigs.ps1'; Entry = 'Invoke-WmiActivityCapture'; Modules = @('Modules/SupportPath/SupportPath.psd1'); SentArgs = @{ ErrorAction = { "$ErrorActionPreference" } } }
         @{ Script = 'Scripts/System/Invoke-HardeningKittyAudit.ps1'; Entry = 'Invoke-BaselineAuditCommand'; OwnArgs = @{ Benchmark = 'CIS' }; Modules = @('Modules/BaselineAudit/BaselineAudit.psd1', 'Modules/SupportPath/SupportPath.psd1'); SentArgs = @{ ErrorAction = { "$ErrorActionPreference" } }; ConfirmImpact = 'Low' }
         @{ Script = 'Scripts/System/PSWindowsUpdateModule-Package.ps1'; Entry = 'Install-PSWindowsUpdateModule' }
+        @{ Script = 'Scripts/System/Get-WMIActivityTrace.ps1'; Entry = 'Invoke-WmiActivityTrace'; SentArgs = @{ ErrorAction = { "$ErrorActionPreference" } }; Grouped = $true; Call = 'Invoke-WmiActivityTrace @Arguments -OnTarget' }
         @{ Script = 'Scripts/System/RemoveWSUSSettings.ps1'; Entry = 'Remove-WSUSSettings' }
         @{ Script = 'Scripts/System/ResetDisplay.ps1'; Entry = 'Reset-Display' }
     )
@@ -30,6 +31,12 @@ BeforeDiscovery {
         # The ConfirmImpact column is optional: the script's ConfirmImpact, Medium unless it says
         # otherwise. A local run asks when $ConfirmPreference is at or below it.
         if (-not $row.ContainsKey('ConfirmImpact')) { $row.ConfirmImpact = 'Medium' }
+        # The Grouped column is optional: a script with it groups the remote output on this
+        # computer (Group-Object), so the checks below read the records back out of the groups.
+        if (-not $row.ContainsKey('Grouped')) { $row.Grouped = $false }
+        # The Call column is optional: the last statement of the sent text, by default the entry
+        # point with the sent arguments.
+        if (-not $row.ContainsKey('Call')) { $row.Call = "$($row.Entry) @Arguments" }
     }
 }
 
@@ -56,6 +63,7 @@ Describe '<Script> on targets' -ForEach $scripts {
                     }) -join ';')
             $targetSession
         }
+        $unwrap = if ($Grouped) { { $input | ForEach-Object -MemberName Group } } else { { $input } }
         Mock Get-PSSession -ModuleName RemoteTarget { $targetSession }
         Mock Remove-PSSession -ModuleName RemoteTarget {}
         Mock Test-SshRemotingSupport -ModuleName RemoteTarget { $true }
@@ -80,14 +88,14 @@ Describe '<Script> on targets' -ForEach $scripts {
         @{ Case = '-SSHTransport'; Target = @{ ComputerName = 'srv01'; SSHTransport = $true }; Expected = 'HostName=srv01' }
         @{ Case = '-HostName'; Target = @{ HostName = 'admin@srv01'; KeyFilePath = '/keys/id' }; Expected = 'HostName=admin@srv01;KeyFilePath=/keys/id' }
     ) {
-        & $path @Target @OwnArgs | Should -Be 'remote result'
+        & $path @Target @OwnArgs | & $unwrap | Should -Be 'remote result'
         $opened | Should -Be @($Expected)
         Should -Invoke Remove-PSSession -ModuleName RemoteTarget -Times 1 -Exactly
     }
 
     It 'runs in caller sessions and leaves them open' {
         $callerSession = New-MockObject -Type System.Management.Automation.Runspaces.PSSession
-        & $path -Session $callerSession @OwnArgs | Should -Be 'remote result'
+        & $path -Session $callerSession @OwnArgs | & $unwrap | Should -Be 'remote result'
         [object]::ReferenceEquals($sent[0].Session[0], $callerSession) | Should -BeTrue
         $opened.Count | Should -Be 0
         Should -Invoke Remove-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
@@ -102,7 +110,7 @@ Describe '<Script> on targets' -ForEach $scripts {
 
     It 'passes its error preference on, so an unreachable target stops the run only when asked' {
         Mock New-PSSession -ModuleName RemoteTarget { Write-Error -Message 'cannot connect to PC02' -ErrorAction $PesterBoundParameters['ErrorAction']; $targetSession }
-        & $path -ComputerName 'PC01', 'PC02' -ErrorAction SilentlyContinue @OwnArgs | Should -Be 'remote result' # the error is asserted below
+        & $path -ComputerName 'PC01', 'PC02' -ErrorAction SilentlyContinue @OwnArgs | & $unwrap | Should -Be 'remote result' # the error is asserted below
         { & $path -ComputerName 'PC01', 'PC02' -ErrorAction Stop @OwnArgs } | Should -Throw '*cannot connect to PC02*'
     }
 
@@ -112,7 +120,7 @@ Describe '<Script> on targets' -ForEach $scripts {
         @{ Case = '-Confirm'; Switches = @{ Confirm = $true }; WhatIf = $false; Confirm = $true }
         @{ Case = '-Confirm:$false'; Switches = @{ Confirm = $false }; WhatIf = $false; Confirm = $false }
     ) {
-        & $path -ComputerName 'PC01' @Switches @OwnArgs | Should -Be 'remote result'
+        & $path -ComputerName 'PC01' @Switches @OwnArgs | & $unwrap | Should -Be 'remote result'
         $sent[0].Arguments.Count | Should -Be (2 + $OwnArgs.Count + $SentArgs.Count)
         foreach ($name in $SentArgs.Keys) { $sent[0].Arguments[$name] | Should -BeExactly (& $SentArgs[$name]) }
         $sent[0].Arguments.WhatIf | Should -Be $WhatIf
@@ -131,7 +139,7 @@ Describe '<Script> on targets' -ForEach $scripts {
         $sent[2].Arguments.Confirm | Should -BeFalse
     }
 
-    It 'sends every function it defines, unchanged, and then calls <Entry>' {
+    It 'sends every function it defines, unchanged, and then calls <Call>' {
         $null = & $path -ComputerName 'PC01' @OwnArgs
         $isFunction = { $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }
         $local = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$null, [ref]$null)
@@ -140,7 +148,7 @@ Describe '<Script> on targets' -ForEach $scripts {
         $expected.Count | Should -BeGreaterThan 0
         $actual | Should -BeExactly $expected
         "$($sent[0].Script.Ast.EndBlock.Statements[0])" | Should -BeExactly 'Set-StrictMode -Version 3.0'
-        "$($sent[0].Script.Ast.EndBlock.Statements[-1])" | Should -BeExactly "$Entry @Arguments"
+        "$($sent[0].Script.Ast.EndBlock.Statements[-1])" | Should -BeExactly $Call
     }
 
     It 'names the target in the -WhatIf preview in a remote session, and not in a local run' {
