@@ -1106,6 +1106,10 @@ Describe 'Invoke-StigAudit' {
         ([System.IO.File]::ReadAllText($onePath)) | Should -Match '"Results":\s*\['
     }
     It 'writes ISO 8601 UTC timestamps when the current culture is fi-FI' {
+        if (-not (Test-CultureData -Name 'fi-FI')) {
+            Set-ItResult -Skipped -Because 'this host has no fi-FI culture data (globalization-invariant mode)'
+            return
+        }
         $previousCulture = [System.Threading.Thread]::CurrentThread.CurrentCulture
         try {
             [System.Threading.Thread]::CurrentThread.CurrentCulture = [Globalization.CultureInfo]::GetCultureInfo('fi-FI')
@@ -1150,7 +1154,8 @@ Describe 'Invoke-StigAudit' {
     }
     It 'rejects a ChecklistPath equal to OutputPath, ignoring case, before compiling' {
         $outputPath = Join-Path -Path $TestDrive -ChildPath 'same.ckl'
-        { Invoke-StigAudit -OutputPath $outputPath -ChecklistPath $outputPath.ToUpperInvariant() } | Should -Throw '*must differ from OutputPath*'
+        $checklistPath = Join-Path -Path $TestDrive -ChildPath 'SAME.CKL'
+        { Invoke-StigAudit -OutputPath $outputPath -ChecklistPath $checklistPath } | Should -Throw '*must differ from OutputPath*'
         Should -Invoke Invoke-StigMofCompile -Times 0 -Exactly
     }
     It 'passes the domain and forest of a joined computer to the compile' {

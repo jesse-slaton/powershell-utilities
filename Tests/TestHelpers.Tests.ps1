@@ -211,3 +211,13 @@ Describe 'Get-Utf16ByteOrderMark' {
         if ($Expected) { $result | Should -Be $Expected } else { $result | Should -BeNullOrEmpty }
     }
 }
+
+Describe 'Test-CultureData' {
+    It 'returns $true for the invariant culture, which every host has' {
+        Test-CultureData -Name '' | Should -BeTrue
+    }
+
+    It 'returns $false, without throwing, for a culture this host cannot create' {
+        Test-CultureData -Name 'not a culture!' | Should -BeFalse
+    }
+}
