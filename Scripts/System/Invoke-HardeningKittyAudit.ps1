@@ -161,15 +161,21 @@
 #>
 [CmdletBinding(DefaultParameterSetName = 'Local', SupportsShouldProcess, ConfirmImpact = 'Low')]
 param(
-    [Parameter(Mandatory)]
+    # Positions 0-3 are explicit: before the target parameter sets these four were positional by
+    # declaration order, and existing calls such as .\Invoke-HardeningKittyAudit.ps1 CIS Machine
+    # must keep binding.
+    [Parameter(Mandatory, Position = 0)]
     [ValidateSet('CIS', 'Microsoft')]
     [string]$Benchmark,
 
+    [Parameter(Position = 1)]
     [ValidateSet('Machine', 'User')]
     [string]$Scope = 'Machine',
 
+    [Parameter(Position = 2)]
     [string]$OutputPath,
 
+    [Parameter(Position = 3)]
     [string]$HardeningKittyModulePath,
 
     [Parameter(Mandatory, ParameterSetName = 'ComputerName')]

@@ -883,6 +883,28 @@ Describe 'Invoke-HardeningKittyAudit.ps1 on remote targets' {
         Test-Path -LiteralPath ([System.IO.Path]::ChangeExtension($json[0].FullName, '.html')) | Should -BeTrue
     }
 
+    It 'keeps -Benchmark, -Scope, -OutputPath and -HardeningKittyModulePath at positions 0 to 3 in every parameter set' {
+        $command = Get-Command -Name $script:ScriptPath
+        $expected = [ordered]@{ Benchmark = 0; Scope = 1; OutputPath = 2; HardeningKittyModulePath = 3 }
+        foreach ($set in $command.ParameterSets) {
+            foreach ($name in $expected.Keys) {
+                ($set.Parameters | Where-Object { $_.Name -eq $name }).Position | Should -Be $expected[$name] -Because "$name in the $($set.Name) set"
+            }
+        }
+    }
+
+    It 'binds the four audit parameters by position in a local run' {
+        Mock Resolve-HardeningKittyModule { [pscustomobject]@{ ManifestPath = 'C:\fake\HardeningKitty.psd1'; Version = '0.9.4' } }
+        $output = Join-Path -Path $targetFolder -ChildPath 'positional.json'
+
+        $rows = @(& $script:ScriptPath CIS Machine $output 'C:\fake\HardeningKitty.psd1')
+
+        $rows.Count | Should -Be 6
+        Test-Path -LiteralPath $output | Should -BeTrue
+        Should -Invoke Resolve-HardeningKittyModule -Times 1 -Exactly -ParameterFilter { $ModulePath -eq 'C:\fake\HardeningKitty.psd1' }
+        Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+    }
+
     It 'still audits this computer in this process with no target parameter' {
         Mock Resolve-HardeningKittyModule { [pscustomobject]@{ ManifestPath = 'C:\fake\HardeningKitty.psd1'; Version = '0.9.4' } }
         $output = Join-Path -Path $targetFolder -ChildPath 'local.json'

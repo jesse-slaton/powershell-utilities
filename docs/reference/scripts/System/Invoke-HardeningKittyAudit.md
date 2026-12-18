@@ -21,11 +21,11 @@ With no target parameter it runs on this computer. With -ComputerName, -HostName
 ## Syntax
 
 ```powershell
-Invoke-HardeningKittyAudit.ps1 -Benchmark <string> [-Scope <string>] [-OutputPath <string>] [-HardeningKittyModulePath <string>] [-WhatIf] [-Confirm] [<CommonParameters>]
-Invoke-HardeningKittyAudit.ps1 -Benchmark <string> [-Scope <string>] [-OutputPath <string>] [-HardeningKittyModulePath <string>] -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-Invoke-HardeningKittyAudit.ps1 -Benchmark <string> [-Scope <string>] [-OutputPath <string>] [-HardeningKittyModulePath <string>] [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-Invoke-HardeningKittyAudit.ps1 -Benchmark <string> [-Scope <string>] [-OutputPath <string>] [-HardeningKittyModulePath <string>] -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-Invoke-HardeningKittyAudit.ps1 -Benchmark <string> [-Scope <string>] [-OutputPath <string>] [-HardeningKittyModulePath <string>] -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Invoke-HardeningKittyAudit.ps1 [-Benchmark] <string> [[-Scope] <string>] [[-OutputPath] <string>] [[-HardeningKittyModulePath] <string>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Invoke-HardeningKittyAudit.ps1 [-Benchmark] <string> [[-Scope] <string>] [[-OutputPath] <string>] [[-HardeningKittyModulePath] <string>] -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Invoke-HardeningKittyAudit.ps1 [-Benchmark] <string> [[-Scope] <string>] [[-OutputPath] <string>] [[-HardeningKittyModulePath] <string>] [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Invoke-HardeningKittyAudit.ps1 [-Benchmark] <string> [[-Scope] <string>] [[-OutputPath] <string>] [[-HardeningKittyModulePath] <string>] -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Invoke-HardeningKittyAudit.ps1 [-Benchmark] <string> [[-Scope] <string>] [[-OutputPath] <string>] [[-HardeningKittyModulePath] <string>] -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ## Parameters
@@ -36,7 +36,7 @@ The benchmark family to audit: CIS or Microsoft.
 
 - Type: `string`
 - Mandatory: Yes
-- Position: Named
+- Position: 0
 - Default value: None
 - Pipeline input: No
 - Accepted values: `CIS`, `Microsoft`
@@ -47,7 +47,7 @@ Machine for the machine-wide list (elevated), or User for the current user's lis
 
 - Type: `string`
 - Mandatory: No
-- Position: Named
+- Position: 1
 - Default value: `'Machine'`
 - Pipeline input: No
 - Accepted values: `Machine`, `User`
@@ -58,7 +58,7 @@ Path of the JSON result. It must end in .json. The HTML report is written beside
 
 - Type: `string`
 - Mandatory: No
-- Position: Named
+- Position: 2
 - Default value: None
 - Pipeline input: No
 
@@ -68,7 +68,7 @@ Optional path to the installed HardeningKitty 0.9.4 manifest or module folder. U
 
 - Type: `string`
 - Mandatory: No
-- Position: Named
+- Position: 3
 - Default value: None
 - Pipeline input: No
 
