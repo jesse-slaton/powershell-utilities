@@ -63,7 +63,9 @@ Function Reset-AclInheritance {
     sent together, so every target is reached once. A target that cannot be reached writes
     an error and the others still run.
     An error that would stop a local run is written as an error for that target;
-    -ErrorAction Stop makes it stop the run.
+    -ErrorAction Stop makes it stop the run. A missing path is the one difference: here it is
+    reported and the run goes on, but with a target and -ErrorAction Stop it ends that
+    target's run, and the paths the target has already reset stay reset.
     -WhatIf, -Confirm and -Verbose apply on each target: the preview or question names the
     target.
 
@@ -245,7 +247,7 @@ Function Reset-AclInheritance {
             $processRuns++
             foreach ($targetPath in $Path) {
                 # On a target, a relative path would resolve against the connecting user's own folder.
-                if ($targetPath -notmatch '^(?:[A-Za-z]:[\\/]|HK(?:LM|CU):[\\/]|(?:[\w.]+\\)?\w+::)') {
+                if ($targetPath -notmatch '^(?:[A-Za-z]:[\\/]|HK(?:LM|CU):[\\/]|(?:[\w.]+\\)?(?:FileSystem::[A-Za-z]:[\\/]|Registry::HKEY_\w+(?:[\\/]|$)))') {
                     $message = "With a remote target, -Path must be a full path on the target, such as C:\Data, HKLM:\Software\Example or Registry::HKEY_LOCAL_MACHINE\Software\Example, not '$targetPath'."
                     # Not throw: a plain throw does not end a function run with -ErrorAction SilentlyContinue.
                     $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new(
@@ -263,61 +265,68 @@ Function Reset-AclInheritance {
 
             Write-Verbose -Message "Getting security descriptor for item at '$targetPath'"
             $security_descriptor = Get-Acl -LiteralPath $targetPath
-            $changed = $false
+            # Get-Acl has already written why it could not read the item; go on to its children.
+            if ($null -ne $security_descriptor) {
+                $changed = $false
 
-            if ($security_descriptor.AreAccessRulesProtected) {
-                Write-Verbose -Message "Object at '$targetPath' has disabled inheritance, re-enabling it"
-                $security_descriptor.SetAccessRuleProtection($false, $false)
-                $changed = $true
-            }
-
-            $acls = @($security_descriptor.GetAccessRules($true, $false, [System.Security.Principal.NTAccount]))
-            foreach ($ace in $acls) {
-                $rights = if ($null -ne $ace.PSObject.Properties['FileSystemRights']) {
-                    $ace.FileSystemRights
-                } elseif ($null -ne $ace.PSObject.Properties['RegistryRights']) {
-                    $ace.RegistryRights
-                } else {
-                    $ace.AccessMask
+                if ($security_descriptor.AreAccessRulesProtected) {
+                    Write-Verbose -Message "Object at '$targetPath' has disabled inheritance, re-enabling it"
+                    $security_descriptor.SetAccessRuleProtection($false, $false)
+                    $changed = $true
                 }
-                $ace_string = "$($ace.IdentityReference.Value): $($ace.AccessControlType.ToString()) ($($rights.ToString()))"
-                Write-Verbose -Message "Removing non-inherited ACE at '$targetPath' - $ace_string"
-                $security_descriptor.RemoveAccessRuleSpecific($ace)
-            }
 
-            $remainingAcls = @($security_descriptor.GetAccessRules($true, $false, [System.Security.Principal.NTAccount]))
-            foreach ($ace in $remainingAcls) {
-                $rights = if ($null -ne $ace.PSObject.Properties['FileSystemRights']) {
-                    $ace.FileSystemRights
-                } elseif ($null -ne $ace.PSObject.Properties['RegistryRights']) {
-                    $ace.RegistryRights
-                } else {
-                    $ace.AccessMask
-                }
-                $aceString = "$($ace.IdentityReference.Value): $($ace.AccessControlType.ToString()) ($($rights.ToString()))"
-                Write-Error -ErrorAction Continue -Message "Failed to remove non-inherited ACE at '$targetPath' - $aceString"
-            }
-            if ($acls.Count -gt $remainingAcls.Count) {
-                $changed = $true
-            }
-
-            if ($changed) {
-                # With several remote targets, the preview and the question have to say which one they mean.
-                $changeTarget = $targetPath
-                if (Test-Path -LiteralPath 'Variable:PSSenderInfo') { $changeTarget += " on $([Environment]::MachineName)" }
-                try {
-                    if ($PSCmdlet.ShouldProcess($changeTarget, "Persisting new security descriptor that has been reset")) {
-                        Write-Verbose -Message "Setting new security descriptor for item at '$targetPath'"
-                        Write-SecurityDescriptor -Path $targetPath -AclObject $security_descriptor
+                $acls = @($security_descriptor.GetAccessRules($true, $false, [System.Security.Principal.NTAccount]))
+                foreach ($ace in $acls) {
+                    $rights = if ($null -ne $ace.PSObject.Properties['FileSystemRights']) {
+                        $ace.FileSystemRights
+                    } elseif ($null -ne $ace.PSObject.Properties['RegistryRights']) {
+                        $ace.RegistryRights
                     } else {
-                        Write-Verbose -Message "What if: Setting new security descriptor for item at '$targetPath'"
+                        $ace.AccessMask
                     }
-                } catch {
-                    # A non-interactive -Confirm cannot prompt; end the run with an error and change nothing.
-                    throw
+                    $ace_string = "$($ace.IdentityReference.Value): $($ace.AccessControlType.ToString()) ($($rights.ToString()))"
+                    Write-Verbose -Message "Removing non-inherited ACE at '$targetPath' - $ace_string"
+                    $security_descriptor.RemoveAccessRuleSpecific($ace)
                 }
-            } else {
-                Write-Verbose -Message "No changes required to the security descriptor for item at '$targetPath'"
+
+                $remainingAcls = @($security_descriptor.GetAccessRules($true, $false, [System.Security.Principal.NTAccount]))
+                foreach ($ace in $remainingAcls) {
+                    $rights = if ($null -ne $ace.PSObject.Properties['FileSystemRights']) {
+                        $ace.FileSystemRights
+                    } elseif ($null -ne $ace.PSObject.Properties['RegistryRights']) {
+                        $ace.RegistryRights
+                    } else {
+                        $ace.AccessMask
+                    }
+                    $aceString = "$($ace.IdentityReference.Value): $($ace.AccessControlType.ToString()) ($($rights.ToString()))"
+                    Write-Error -ErrorAction Continue -Message "Failed to remove non-inherited ACE at '$targetPath' - $aceString"
+                }
+                if ($acls.Count -gt $remainingAcls.Count) {
+                    $changed = $true
+                }
+
+                if ($changed) {
+                    # With several remote targets, the preview and the question have to say which one they mean.
+                    $changeTarget = $targetPath
+                    if (Test-Path -LiteralPath 'Variable:PSSenderInfo') { $changeTarget += " on $([Environment]::MachineName)" }
+                    try {
+                        if ($PSCmdlet.ShouldProcess($changeTarget, "Persisting new security descriptor that has been reset")) {
+                            Write-Verbose -Message "Setting new security descriptor for item at '$targetPath'"
+                            Write-SecurityDescriptor -Path $targetPath -AclObject $security_descriptor
+                        } else {
+                            Write-Verbose -Message "What if: Setting new security descriptor for item at '$targetPath'"
+                        }
+                    } catch {
+                        # A non-interactive -Confirm cannot ask, so ShouldProcess throws. The write sits inside the
+                        # if, so nothing changes either way. With -ErrorAction SilentlyContinue or Ignore this throw
+                        # is skipped and the walk goes on, still writing nothing (Tests/ConfirmCannotAsk.Tests.ps1).
+                        # Not the $approved and return form: return would end the walk at this item, and -WhatIf
+                        # would no longer preview the children.
+                        throw
+                    }
+                } else {
+                    Write-Verbose -Message "No changes required to the security descriptor for item at '$targetPath'"
+                }
             }
 
             if (Test-Path -LiteralPath $targetPath -PathType Container) {

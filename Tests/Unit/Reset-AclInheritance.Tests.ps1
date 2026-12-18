@@ -321,6 +321,49 @@ Describe 'Reset-AclInheritance' {
 
         Should -Invoke Write-SecurityDescriptor -Times 0 -Exactly
     }
+    It 'previews every path and child under -WhatIf' {
+        $ace = [pscustomobject]@{
+            IdentityReference = [pscustomobject]@{ Value = 'Everyone' }
+            AccessControlType = [System.Security.AccessControl.AccessControlType]::Allow
+            FileSystemRights  = [System.Security.AccessControl.FileSystemRights]::FullControl
+        }
+        Mock Get-Acl { New-TestDescriptor -Protected $true -Aces @($ace) }
+        Mock Test-Path {
+            if ($PathType -eq 'Container') { return $LiteralPath -eq 'C:\Data' }
+            return $LiteralPath -in 'C:\Data', 'C:\Data\child.txt', 'C:\Other'
+        }
+        Mock Get-ChildItem { [pscustomobject]@{ FullName = 'C:\Data\child.txt' } } -ParameterFilter { $LiteralPath -eq 'C:\Data' }
+
+        Reset-AclInheritance -Path 'C:\Data', 'C:\Other' -WhatIf
+
+        # A return after a declined ShouldProcess would end the walk at C:\Data.
+        foreach ($expected in 'C:\Data', 'C:\Data\child.txt', 'C:\Other') {
+            Should -Invoke Write-Verbose -Times 1 -Exactly -ParameterFilter { $Message -eq "What if: Setting new security descriptor for item at '$expected'" }
+        }
+        Should -Invoke Write-SecurityDescriptor -Times 0 -Exactly
+    }
+
+    It 'goes on to the children when an item cannot be read' {
+        $ace = [pscustomobject]@{
+            IdentityReference = [pscustomobject]@{ Value = 'Everyone' }
+            AccessControlType = [System.Security.AccessControl.AccessControlType]::Allow
+            FileSystemRights  = [System.Security.AccessControl.FileSystemRights]::FullControl
+        }
+        # Get-Acl writes its own error and returns nothing for an item it cannot read.
+        Mock Get-Acl { } -ParameterFilter { $LiteralPath -eq 'C:\temp' }
+        Mock Get-Acl { New-TestDescriptor -Protected $true -Aces @($ace) } -ParameterFilter { $LiteralPath -eq 'C:\temp\child.txt' }
+        Mock Test-Path {
+            if ($PathType -eq 'Container') { return $LiteralPath -eq 'C:\temp' }
+            return $true
+        }
+        Mock Get-ChildItem { [pscustomobject]@{ FullName = 'C:\temp\child.txt' } } -ParameterFilter { $LiteralPath -eq 'C:\temp' }
+
+        # SilentlyContinue keeps a Stop-mode run going; the errors are still collected and checked.
+        Reset-AclInheritance -Path 'C:\temp' -ErrorAction SilentlyContinue -ErrorVariable failures
+
+        $failures | Should -HaveCount 0
+        Should -Invoke Write-SecurityDescriptor -Times 1 -Exactly -ParameterFilter { $Path -eq 'C:\temp\child.txt' }
+    }
 }
 
 Describe 'Reset-AclInheritance on a real Windows folder' -Skip:(-not $script:OnWindows) {
@@ -473,6 +516,8 @@ Describe 'Reset-AclInheritance with a target' {
         @{ Value = '\\server\share\Data' }
         @{ Value = '~\Data' }
         @{ Value = 'HKLM:Software' }
+        @{ Value = 'FileSystem::Data' }
+        @{ Value = 'Registry::Software' }
     ) {
         { Reset-AclInheritance -Path $Value -ComputerName 'PC01' } | Should -Throw -ExpectedMessage "*must be a full path on the target*not '$Value'*"
         try {

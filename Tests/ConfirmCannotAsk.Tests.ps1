@@ -69,6 +69,19 @@ function New-Object { param($TypeName) if ($TypeName -eq 'System.Xml.XmlDocument
         @{ Script = 'Scripts/System/PSWindowsUpdateModule-Package.ps1'; Site = 'Install-PSWindowsUpdateModule'; Call = 'Install-PSWindowsUpdateModule'
             Changes = @('Install-PSResource'); Setup = "function Get-Module { }; function Get-ModuleInstaller { 'Install-PSResource' }"
         }
+        @{ Script = 'Scripts/System/Reset-AclInheritance.ps1'; Site = 'Reset-AclInheritance'; Call = "Reset-AclInheritance -Path 'C:\Data'"
+            Changes = @('Write-SecurityDescriptor')
+            Setup = @'
+function Test-Path { param($LiteralPath, $PathType) -not $PathType }
+function Get-ChildItem { }
+function Get-Acl {
+    $descriptor = [pscustomobject]@{ AreAccessRulesProtected = $true }
+    $descriptor | Add-Member -MemberType ScriptMethod -Name SetAccessRuleProtection -Value { }
+    $descriptor | Add-Member -MemberType ScriptMethod -Name GetAccessRules -Value { , @() }
+    $descriptor
+}
+'@
+        }
         @{ Script = 'Scripts/System/RemoveWSUSSettings.ps1'; Site = 'Remove-WSUSSettings'; Call = 'Remove-WSUSSettings'
             Changes = @('Stop-Service', 'Remove-ItemProperty', 'Remove-Item', 'Set-Service', 'Start-Service'); Setup = ''
         }
