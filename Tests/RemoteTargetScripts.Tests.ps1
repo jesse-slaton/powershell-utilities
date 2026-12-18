@@ -11,7 +11,7 @@ BeforeDiscovery {
         @{ Script = 'Scripts/Network/DisableNetBIOS.ps1'; Entry = 'Disable-NetBiosOverTcpIp' }
         @{ Script = 'Scripts/Network/EnableNTPClient.ps1'; Entry = 'Enable-NtpClient' }
         @{ Script = 'Scripts/Network/EnableTimeZoneUpdate.ps1'; Entry = 'Enable-TimeZoneUpdate' }
-        @{ Script = 'Scripts/Network/Find-WMIPigs.ps1'; Entry = 'Invoke-WmiActivityCapture'; Modules = @('Modules/SupportPath/SupportPath.psd1') }
+        @{ Script = 'Scripts/Network/Find-WMIPigs.ps1'; Entry = 'Invoke-WmiActivityCapture'; Modules = @('Modules/SupportPath/SupportPath.psd1'); SentArgs = @{ ErrorAction = 'Continue' } }
         @{ Script = 'Scripts/System/PSWindowsUpdateModule-Package.ps1'; Entry = 'Install-PSWindowsUpdateModule' }
         @{ Script = 'Scripts/System/RemoveWSUSSettings.ps1'; Entry = 'Remove-WSUSSettings' }
         @{ Script = 'Scripts/System/ResetDisplay.ps1'; Entry = 'Reset-Display' }
@@ -22,6 +22,9 @@ BeforeDiscovery {
         # The Modules column is optional: a script without it sends no repo module. With -Module
         # the helper sends (payload, script text, arguments) and the mock below unwraps it.
         if (-not $row.ContainsKey('Modules')) { $row.Modules = @() }
+        # The SentArgs column is optional: arguments a script always sends besides WhatIf and
+        # Confirm, with the values a call without switches sends.
+        if (-not $row.ContainsKey('SentArgs')) { $row.SentArgs = @{} }
     }
 }
 
@@ -105,7 +108,8 @@ Describe '<Script> on targets' -ForEach $scripts {
         @{ Case = '-Confirm:$false'; Switches = @{ Confirm = $false }; WhatIf = $false; Confirm = $false }
     ) {
         & $path -ComputerName 'PC01' @Switches @OwnArgs | Should -Be 'remote result'
-        $sent[0].Arguments.Count | Should -Be (2 + $OwnArgs.Count)
+        $sent[0].Arguments.Count | Should -Be (2 + $OwnArgs.Count + $SentArgs.Count)
+        foreach ($name in $SentArgs.Keys) { $sent[0].Arguments[$name] | Should -BeExactly $SentArgs[$name] }
         $sent[0].Arguments.WhatIf | Should -Be $WhatIf
         $sent[0].Arguments.Confirm | Should -Be $Confirm
         foreach ($name in $OwnArgs.Keys) { $sent[0].Arguments[$name] | Should -BeExactly $OwnArgs[$name] }

@@ -213,11 +213,17 @@ function Start-WmiTrace {
     <#
     .SYNOPSIS
         Clears and enables the WMI trace log and turns on process creation auditing.
+
+    .PARAMETER Changed
+        A hashtable that receives a TraceLog and an Auditing key, each set just before that change
+        is made, so the cleanup undoes only what this run started.
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param (
         [Parameter(Mandatory)]
-        [string]$LogName
+        [string]$LogName,
+
+        [hashtable]$Changed = @{}
     )
 
     # A non-interactive -Confirm makes ShouldProcess throw; end the run with an error instead of tracing anyway.
@@ -234,6 +240,7 @@ function Start-WmiTrace {
     Write-Verbose "wevtutil: $($traceResult -join ' ')"
     if ($LASTEXITCODE -ne 0) { Write-Error "wevtutil set-log failed ($LASTEXITCODE): $($traceResult -join ' ')" }
 
+    $Changed['TraceLog'] = $true
     $traceResult = Write-Output y | wevtutil set-log "$LogName" /enabled:true /quiet:true 2>&1 #Note that this will clear the WMI Tracing Log
     Write-Verbose "wevtutil: $($traceResult -join ' ')"
     if ($LASTEXITCODE -ne 0) { Write-Error "wevtutil set-log failed ($LASTEXITCODE): $($traceResult -join ' ')" }
@@ -242,6 +249,7 @@ function Start-WmiTrace {
     $auditKey = 'hklm:\software\microsoft\windows\currentversion\policies\system\audit'
     $registryResult = Get-Item -Path $auditKey | New-ItemProperty -Name processcreationincludecmdline_enabled -Value 1 -PropertyType dword -Force
     Write-Verbose "New-ItemProperty: $registryResult"
+    $Changed['Auditing'] = $true
     $auditResult = auditpol.exe /set /subcategory:"process creation" /success:enable 2>&1
     Write-Verbose "auditpol.exe: $($auditResult -join ' ')"
     if ($LASTEXITCODE -ne 0) { Write-Error "auditpol.exe failed ($LASTEXITCODE): $($auditResult -join ' ')" }
@@ -251,11 +259,17 @@ function Stop-WmiTrace {
     <#
     .SYNOPSIS
         Disables the WMI trace log and turns off process creation auditing.
+
+    .PARAMETER Undo
+        The changes to undo: TraceLog, Auditing or both (the default).
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param (
         [Parameter(Mandatory)]
-        [string]$LogName
+        [string]$LogName,
+
+        [ValidateSet('TraceLog', 'Auditing')]
+        [string[]]$Undo = @('TraceLog', 'Auditing')
     )
 
     # A non-interactive -Confirm makes ShouldProcess throw; end the run with an error instead of leaving auditing on.
@@ -267,13 +281,21 @@ function Stop-WmiTrace {
     }
     if (-not $proceed) { return }
 
-    $traceResult = wevtutil set-log "$LogName" /enabled:false 2>&1
-    Write-Verbose "wevtutil: $($traceResult -join ' ')"
-    if ($LASTEXITCODE -ne 0) { Write-Error "wevtutil set-log failed ($LASTEXITCODE): $($traceResult -join ' ')" }
-
-    $auditResult = auditpol.exe /set /subcategory:"process creation" /success:disable 2>&1
-    Write-Verbose "auditpol.exe: $($auditResult -join ' ')"
-    if ($LASTEXITCODE -ne 0) { Write-Error "auditpol.exe failed ($LASTEXITCODE): $($auditResult -join ' ')" }
+    # Auditing is turned off in a finally: under -ErrorAction Stop a failed trace-log command
+    # throws, and auditing must still be turned off before that error ends the run.
+    try {
+        if ($Undo -contains 'TraceLog') {
+            $traceResult = wevtutil set-log "$LogName" /enabled:false 2>&1
+            Write-Verbose "wevtutil: $($traceResult -join ' ')"
+            if ($LASTEXITCODE -ne 0) { Write-Error "wevtutil set-log failed ($LASTEXITCODE): $($traceResult -join ' ')" }
+        }
+    } finally {
+        if ($Undo -contains 'Auditing') {
+            $auditResult = auditpol.exe /set /subcategory:"process creation" /success:disable 2>&1
+            Write-Verbose "auditpol.exe: $($auditResult -join ' ')"
+            if ($LASTEXITCODE -ne 0) { Write-Error "auditpol.exe failed ($LASTEXITCODE): $($auditResult -join ' ')" }
+        }
+    }
 }
 
 function ConvertFrom-WmiActivityEvent {
@@ -518,14 +540,18 @@ function Invoke-WmiActivityCapture {
         $null = New-Item -ItemType Directory -Path $outputFolder -Force -WhatIf:$false -Confirm:$false -ErrorAction Stop
     }
 
-    # -Confirm was answered above, so the nested calls pass -Confirm:$false. Once the trace is
-    # started, Stop-WmiTrace runs in a finally so the log and auditing are turned off even when
-    # the capture fails or is stopped.
+    # -Confirm was answered above, so the nested calls pass -Confirm:$false. Stop-WmiTrace runs in
+    # a finally so the log and auditing are turned off even when the capture fails or is stopped,
+    # and it undoes only the changes Start-WmiTrace reached: auditing that an administrator had
+    # already turned on stays on when this run failed before turning it on.
+    $changed = @{}
     try {
-        Start-WmiTrace -LogName $wmiTracingLog -Confirm:$false
+        Start-WmiTrace -LogName $wmiTracingLog -Changed $changed -Confirm:$false
         Start-Sleep -Seconds $DurationSeconds
     } finally {
-        Stop-WmiTrace -LogName $wmiTracingLog -Confirm:$false
+        if ($changed.Count -gt 0) {
+            Stop-WmiTrace -LogName $wmiTracingLog -Undo @($changed.Keys) -Confirm:$false
+        }
     }
 
     # An empty capture is not an error: Get-WinEvent reports "no events" with
@@ -596,9 +622,10 @@ function Export-WmiUsageReport {${function:Export-WmiUsageReport}}
 function Invoke-WmiActivityCapture {${function:Invoke-WmiActivityCapture}}
 Invoke-WmiActivityCapture @Arguments
 "@)
-    # The target does not see -WhatIf, -Confirm or the preferences behind them, so the values in
-    # effect here are sent. Like a local run, it asks when $ConfirmPreference is Medium or lower.
-    $arguments = @{ WhatIf = [bool]$WhatIfPreference; Confirm = "$ConfirmPreference" -in 'Low', 'Medium' }
+    # The target does not see -WhatIf, -Confirm, -ErrorAction or the preferences behind them, so
+    # the values in effect here are sent. Like a local run, it asks when $ConfirmPreference is
+    # Medium or lower, and a failed trace or audit command stops it under -ErrorAction Stop.
+    $arguments = @{ WhatIf = [bool]$WhatIfPreference; Confirm = "$ConfirmPreference" -in 'Low', 'Medium'; ErrorAction = "$ErrorActionPreference" }
     foreach ($name in 'DurationSeconds', 'OutputPath') {
         if ($PSBoundParameters.ContainsKey($name)) { $arguments[$name] = $PSBoundParameters[$name] }
     }

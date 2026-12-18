@@ -103,8 +103,23 @@ Describe 'Find-WMIPigs.ps1 remote targets' {
             $sent.Add($ArgumentList)
         }
         & $script:ScriptPath -ComputerName 'PC01' @Values
-        $sent[0].Count | Should -Be (2 + $Values.Count)
+        $sent[0].Count | Should -Be (3 + $Values.Count)
         foreach ($name in $Values.Keys) { $sent[0][$name] | Should -BeExactly $Values[$name] }
+    }
+
+    It 'sends the caller error preference <Preference> to the target capture' -ForEach @(
+        @{ Preference = 'Stop' }
+        @{ Preference = 'Continue' }
+    ) {
+        Mock Import-Module { }
+        $sent = [System.Collections.Generic.List[hashtable]]::new()
+        function Invoke-ScriptOnTarget {
+            param($ScriptBlock, $ArgumentList, $Module, $BoundParameters)
+            $null = $ScriptBlock, $Module, $BoundParameters
+            $sent.Add($ArgumentList)
+        }
+        & $script:ScriptPath -ComputerName 'PC01' -ErrorAction $Preference
+        $sent[0]['ErrorAction'] | Should -BeExactly $Preference
     }
 
     It 'refuses -OutputPath "<Value>" for a target before it connects' -ForEach @(
@@ -174,7 +189,7 @@ Describe 'Find-WMIPigs.ps1 capture timing' {
     }
 
     BeforeEach {
-        Mock Start-WmiTrace { }
+        Mock Start-WmiTrace { $Changed['TraceLog'] = $true; $Changed['Auditing'] = $true }
         Mock Stop-WmiTrace { }
         Mock Start-Sleep { }
         Mock Get-WinEvent { @() }
@@ -272,10 +287,21 @@ Describe 'Find-WMIPigs.ps1 capture timing' {
         Should -Invoke Stop-WmiTrace -Times 1 -Exactly
     }
 
-    It 'runs Stop-WmiTrace once when Start-WmiTrace throws' {
+    It 'undoes only the trace log when Start-WmiTrace throws before it turns on auditing' {
+        Mock Start-WmiTrace { $Changed['TraceLog'] = $true; throw 'trace failed' }
+        { & $script:ScriptPath } | Should -Throw '*trace failed*'
+        Should -Invoke Stop-WmiTrace -Times 1 -Exactly -ParameterFilter { @($Undo) -join ',' -eq 'TraceLog' }
+    }
+
+    It 'runs no cleanup when Start-WmiTrace throws before it changes anything' {
         Mock Start-WmiTrace { throw 'trace failed' }
         { & $script:ScriptPath } | Should -Throw '*trace failed*'
-        Should -Invoke Stop-WmiTrace -Times 1 -Exactly
+        Should -Invoke Stop-WmiTrace -Times 0 -Exactly
+    }
+
+    It 'undoes both changes after a full capture' {
+        & $script:ScriptPath
+        Should -Invoke Stop-WmiTrace -Times 1 -Exactly -ParameterFilter { (@($Undo) | Sort-Object) -join ',' -eq 'Auditing,TraceLog' }
     }
 
     It 'treats an empty capture as zero events, writes the files, and warns' {
@@ -660,6 +686,47 @@ Describe 'Start-WmiTrace and Stop-WmiTrace' {
         Start-WmiTrace -LogName $script:Log
         $global:WmiPigCalls | Should -Contain 'auditpol.exe /set /subcategory:process creation /success:enable'
         $global:WmiPigCalls.Count | Should -Be 3
+    }
+
+    It 'Start-WmiTrace records the trace log and auditing changes it made' {
+        $changed = @{}
+        Start-WmiTrace -LogName $script:Log -Changed $changed
+        $changed['TraceLog'] | Should -BeTrue
+        $changed['Auditing'] | Should -BeTrue
+    }
+
+    It 'Start-WmiTrace does not record auditing when the registry step fails before auditing is turned on' {
+        Mock Get-Item { throw 'no audit key' }
+        $changed = @{}
+        { Start-WmiTrace -LogName $script:Log -Changed $changed -ErrorAction Stop } | Should -Throw '*no audit key*'
+        $changed['TraceLog'] | Should -BeTrue
+        $changed.ContainsKey('Auditing') | Should -BeFalse
+        $global:WmiPigCalls | Should -Not -Contain 'auditpol.exe /set /subcategory:process creation /success:enable'
+    }
+
+    It 'Stop-WmiTrace -Undo <Undo> runs only <Expected>' -ForEach @(
+        @{ Undo = 'TraceLog'; Expected = 'wevtutil' }
+        @{ Undo = 'Auditing'; Expected = 'auditpol.exe' }
+    ) {
+        Stop-WmiTrace -LogName $script:Log -Undo $Undo
+        @($global:WmiPigCalls).Count | Should -Be 1
+        $global:WmiPigCalls[0] | Should -BeLike "$Expected *"
+    }
+
+    It 'Stop-WmiTrace still turns off auditing when the trace-log command fails under -ErrorAction Stop' {
+        function global:wevtutil {
+            $global:WmiPigCalls.Add(('wevtutil ' + ($args -join ' ') + ' | input=' + (@($input) -join ',')))
+            $global:LASTEXITCODE = 5
+        }
+        try {
+            { Stop-WmiTrace -LogName $script:Log -ErrorAction Stop } | Should -Throw '*wevtutil set-log failed (5)*'
+            $global:WmiPigCalls | Should -Contain 'auditpol.exe /set /subcategory:process creation /success:disable'
+        } finally {
+            function global:wevtutil {
+                $global:WmiPigCalls.Add(('wevtutil ' + ($args -join ' ') + ' | input=' + (@($input) -join ',')))
+                $global:LASTEXITCODE = 0
+            }
+        }
     }
 
     It 'Stop-WmiTrace disables the log and process creation success auditing, and nothing else' {
