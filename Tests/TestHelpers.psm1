@@ -724,9 +724,11 @@ function Test-CultureData {
     .DESCRIPTION
         A host in globalization-invariant mode (for example a Linux container without ICU) has
         only the invariant culture, and creating any other culture throws
-        CultureNotFoundException. A test that switches to a named culture calls this first and
-        skips with Set-ItResult when it returns $false. CI runners have ICU, so the tests still
-        run there.
+        CultureNotFoundException. With DOTNET_SYSTEM_GLOBALIZATION_PREDEFINED_CULTURES_ONLY=0 a
+        named culture can be created there but has no data of its own (tr-TR uppercases i as
+        I), so invariant mode itself is checked first. A test that switches to a named culture
+        calls this first and skips with Set-ItResult when it returns $false. CI runners have
+        ICU, so the tests still run there.
 
     .PARAMETER Name
         The culture name, for example 'fi-FI'.
@@ -736,6 +738,13 @@ function Test-CultureData {
     param(
         [Parameter(Mandatory = $true)][AllowEmptyString()][string]$Name
     )
+    if ($Name -ne '') {
+        # .NET has no public flag for invariant mode; the internal one is read, and a runtime
+        # without it falls through to the construction check below.
+        $mode = [System.Globalization.CultureInfo].Assembly.GetType('System.Globalization.GlobalizationMode')
+        $invariant = if ($mode) { $mode.GetProperty('Invariant', [System.Reflection.BindingFlags]'NonPublic, Static') }
+        if ($invariant -and $invariant.GetValue($null)) { return $false }
+    }
     try {
         $null = [System.Globalization.CultureInfo]::GetCultureInfo($Name)
         $true
