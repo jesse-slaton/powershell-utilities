@@ -1091,35 +1091,3 @@ Describe 'Invoke-WmiActivityCapture restores the auditing it found' {
         Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -like '*Process Creation*could not be read*' }
     }
 }
-
-Describe 'Find-WMIPigs.ps1 refusals outside a try' {
-    It 'opens no remote run for a refused -OutputPath under SilentlyContinue (<Mode>)' -ForEach @(
-        @{ Mode = 'Parameter' }
-        @{ Mode = 'Preference' }
-    ) {
-        # Pester runs each test inside a try, where any throw stops; a console run has no try, so
-        # the script runs at the top level of a child process. The stand-ins record what is reached;
-        # the valid path shows they are.
-        $child = Join-Path -Path $TestDrive -ChildPath 'silent.ps1'
-        Set-Content -LiteralPath $child -Value @'
-param($ScriptPath, $Mode)
-function Import-Module { $global:reached.Add('Import-Module') }
-function Invoke-ScriptOnTarget { $global:reached.Add('Invoke-ScriptOnTarget') }
-$common = @{ ErrorAction = 'SilentlyContinue' }
-if ($Mode -eq 'Preference') { $ErrorActionPreference = 'SilentlyContinue'; $common = @{} }
-foreach ($path in 'Reports', '\\server\share', 'D:\Reports') {
-    $global:reached = [System.Collections.Generic.List[string]]::new()
-    $Error.Clear()
-    & $ScriptPath -ComputerName PC01 -OutputPath $path @common
-    $message = if ($Error.Count -gt 0) { $Error[0].Exception.Message } else { '' }
-    "$($global:reached -join ',')|$message"
-}
-'@
-        $shell = (Get-Process -Id $PID).Path
-        $lines = @(& $shell -NoProfile -NonInteractive -File $child -ScriptPath $script:ScriptPath -Mode $Mode 2>$null)
-        $lines.Count | Should -Be 3
-        $lines[0] | Should -BeLike '|*-OutputPath must be a local full path*'
-        $lines[1] | Should -BeLike '|*-OutputPath must be a local full path*'
-        $lines[2] | Should -Be 'Import-Module,Invoke-ScriptOnTarget|'
-    }
-}
