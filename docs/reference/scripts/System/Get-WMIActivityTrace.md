@@ -16,15 +16,16 @@ compiles a small C# helper for process I/O priority. Then:
   and re-enabling it clears it).
 - Sets ProcessCreationIncludeCmdLine_Enabled = 1 under
   HKLM:\Software\Microsoft\Windows\CurrentVersion\Policies\System\Audit and enables
-  success auditing for the Process Creation and Process Termination subcategories.
+  success auditing for the Process Creation and Process Termination subcategories,
+  each only when it is not already on.
 - Waits 180 seconds.
-- Disables the trace log and both audit subcategories. The command-line registry
-  value is left set.
+- Disables the trace log, and success auditing for each subcategory this run turned
+  on. The command-line registry value is left set.
 ```
 
 It then reads event ID 11 from the trace log and events 4688/4689 from the Security log (from two hours before the start), maps process IDs to names using the running processes and the 4688 events, and joins each WMI operation to the security events by process ID with Join-Object. The process list is taken before and after the trace, so a process that exited in between is still named; when a process ID is in both lists, the later one wins. Output is the joined records grouped by Operation (Group-Object), with Computer Name, Time Created, Process ID, ProcessName, Operation, WMI Namespace, WMI Query, operation start/stop/elapsed time, Command Line and Parent Process Name. Namespace and query are filled only for ExecQuery operations.
 
-Audit policy for process creation and termination is set to disabled at the end even if it was enabled before the script ran. Once the trace starts, the trace log and auditing are turned off again even when the run fails or is stopped during the wait; a run that failed before turning auditing on leaves auditing as it was. A wevtutil or auditpol.exe command that exits nonzero writes an error naming the command. A capture with no WMI activity writes one warning and returns nothing.
+Audit policy for process creation and termination is restored to what the script found: a subcategory whose success auditing was already on stays on. The settings are read before the trace log is touched, from an auditpol.exe /backup file (its numeric setting value and subcategory GUID, which do not change with the display language); the temporary file is deleted afterwards. A subcategory whose setting cannot be read is left as it is, with a warning naming it, so the report may lack its Security-log details. Once the trace starts, the trace log and the auditing this run turned on are turned off again even when the run fails or is stopped during the wait; a run that failed before turning auditing on leaves auditing as it was. A wevtutil or auditpol.exe command that exits nonzero writes an error naming the command. A capture with no WMI activity writes one warning and returns nothing.
 
 Supports -WhatIf and -Confirm: the whole trace is one confirmed operation, and nothing runs when it is skipped.
 
