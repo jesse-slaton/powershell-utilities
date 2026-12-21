@@ -132,8 +132,9 @@ function Get-GPProcessingTime {
 .NOTES
     Requires Windows and read access to the Microsoft-Windows-GroupPolicy/Operational event log
     on each target (local admin or Event Log Readers on remote computers).
-    The current thread culture is set to en-US while events are read and is not restored; on
-    a remote target that is the session's thread, so a session passed with -Session keeps it.
+    The current thread culture is set to en-US while events are read and is not restored.
+    On a remote target it changes the session's thread culture, so a session passed with
+    -Session keeps it.
 
     Remote targets need the repository's Modules folder next to Scripts on this computer,
     and PowerShell 7 on each target. Over WinRM, run Enable-PSRemoting in PowerShell 7 on
