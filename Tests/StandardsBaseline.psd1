@@ -297,13 +297,8 @@
         'SilentPreference' = 2
     }
     'Scripts/ActiveDirectory/Get-GPProcessingTime.ps1' = @{
-        'KeywordCase' = 12
-        'LocalCasing' = 9
         'MissingParamBlock' = 1
         'MissingStrictMode' = 1
-        'PositionalArgument' = 1
-        'PSAvoidUsingCmdletAliases' = 7
-        'SilentPreference' = 12
     }
     'Scripts/ActiveDirectory/GetLastComputerPolicyRefresh.ps1' = @{
         'FileName' = 1
