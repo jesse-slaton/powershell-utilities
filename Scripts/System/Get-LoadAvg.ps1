@@ -218,7 +218,7 @@ function Get-LoadAverageSample {
 
     $loadAccumulator = 0.0
     for ($sample = 0; $sample -lt 10; $sample++) {
-        $loadAccumulator += (Get-CimInstance -Namespace Root\Cimv2 -ClassName win32_processor |
+        $loadAccumulator += (Get-CimInstance -Namespace Root\Cimv2 -ClassName win32_processor -ErrorAction Stop |
                 Measure-Object -Property LoadPercentage -Average).Average
         Start-Sleep -Seconds 10
     }

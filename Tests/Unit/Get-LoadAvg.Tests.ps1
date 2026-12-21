@@ -33,6 +33,20 @@ Describe 'Get-LoadAverageSample' {
             $ClassName -eq 'win32_processor' -and -not $PesterBoundParameters.ContainsKey('ComputerName')
         }
     }
+
+    It 'stops on a CIM read error instead of counting the sample as zero' {
+        Mock Get-CimInstance { Write-Error 'Access is denied.' }
+        { $ErrorActionPreference = 'Continue'; Get-LoadAverageSample } | Should -Throw
+        Should -Invoke Get-CimInstance -Times 1 -Exactly
+        Should -Invoke Start-Sleep -Times 0 -Exactly
+    }
+
+    It 'asks Get-CimInstance to stop on an error' {
+        Get-LoadAverageSample | Out-Null
+        Should -Invoke Get-CimInstance -Times 10 -Exactly -ParameterFilter {
+            $ErrorAction -eq 'Stop'
+        }
+    }
 }
 
 Describe 'Test-ComputerReachable' {
