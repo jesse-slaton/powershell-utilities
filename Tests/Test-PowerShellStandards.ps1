@@ -119,7 +119,7 @@ function Get-LayoutViolation {
             'Run Tests/Test-PowerShellStandards.ps1 in a fresh process.') -f $loaded.Version
     }
 
-    $settings = Join-Path $RepositoryRoot 'PSScriptAnalyzerSettings.psd1'
+    $settings = Join-Path -Path $RepositoryRoot -ChildPath 'PSScriptAnalyzerSettings.psd1'
 
     # The analyzer walks the directory, so filter its findings to the tracked files: an untracked
     # scratch script must not fail the gate, and a tracked one must not escape it.
@@ -361,7 +361,7 @@ function Get-AstViolation {
         # Not loaded in this session: a script-local function is Verb-Noun with an approved verb,
         # while git-lfs and similar native tools are not.
         if ($CommandName -match '^([^-]+)-') {
-            return [bool](Get-Verb -Verb $Matches[1] -ErrorAction SilentlyContinue)
+            return [bool](Get-Verb -Verb $Matches[1] -ErrorAction SilentlyContinue) # an unapproved verb returns nothing, which is the answer
         }
         $false
     }
@@ -1099,6 +1099,76 @@ function Test-InvokeExpressionJustified {
     $false
 }
 
+function Test-TopLevelStrictMode {
+    <#
+    .SYNOPSIS
+        Returns $true when a parsed file calls Set-StrictMode -Version 3.0 at its top level.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)]
+        [System.Management.Automation.Language.ScriptBlockAst] $Ast
+    )
+
+    if (-not $Ast.EndBlock) {
+        return $false
+    }
+    $strict = @($Ast.EndBlock.Statements | Where-Object {
+            $_ -is [System.Management.Automation.Language.PipelineAst] -and
+            @($_.PipelineElements | Where-Object {
+                    $_ -is [System.Management.Automation.Language.CommandAst] -and
+                    $_.GetCommandName() -eq 'Set-StrictMode' -and
+                    $_.Extent.Text -match '-Version\s+3\.0'
+                }).Count -gt 0
+        })
+    $strict.Count -gt 0
+}
+
+function Test-IsModuleFunctionFile {
+    <#
+    .SYNOPSIS
+        Returns $true when a normalized path names a module function file: a .ps1 directly in a
+        module's Public/ or Private/ folder, which the module's loader dot-sources (#262).
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)]
+        [string] $NormalizedPath
+    )
+
+    $NormalizedPath -match '^Modules/[^/]+/(Public|Private)/[^/]+\.ps1$'
+}
+
+function Test-ModuleLoaderStrictMode {
+    <#
+    .SYNOPSIS
+        Returns $true when the loader of the module holding a function file sets strict mode 3.0.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)]
+        [string] $RepositoryRoot,
+
+        [Parameter(Mandatory)]
+        [string] $NormalizedPath
+    )
+
+    if ($NormalizedPath -notmatch '^Modules/([^/]+)/(?:Public|Private)/[^/]+\.ps1$') {
+        return $false
+    }
+    $loaderPath = Join-Path -Path $RepositoryRoot -ChildPath ("Modules/$($Matches[1])/$($Matches[1]).psm1")
+    if (-not (Test-Path -LiteralPath $loaderPath -PathType Leaf)) {
+        return $false
+    }
+    $tokens = $null
+    $errors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($loaderPath, [ref]$tokens, [ref]$errors)
+    Test-TopLevelStrictMode -Ast $ast
+}
+
 function Get-NamingViolation {
     <#
     .SYNOPSIS
@@ -1160,19 +1230,15 @@ function Get-NamingViolation {
             }
         }
 
-        # Rule 9: a top-level Set-StrictMode -Version 3.0.
-        $strict = @()
-        if ($ast.EndBlock) {
-            $strict = $ast.EndBlock.Statements | Where-Object {
-                $_ -is [System.Management.Automation.Language.PipelineAst] -and
-                @($_.PipelineElements | Where-Object {
-                        $_ -is [System.Management.Automation.Language.CommandAst] -and
-                        $_.GetCommandName() -eq 'Set-StrictMode' -and
-                        $_.Extent.Text -match '-Version\s+3\.0'
-                    }).Count -gt 0
-            }
-        }
-        if (-not $strict) {
+        # Rule 9: a top-level Set-StrictMode -Version 3.0. A Pester test file is exempt: Pester
+        # runs BeforeAll and It in its own scopes, which a top-level line does not reach (#281).
+        # A module function file is exempt only when its loader sets strict mode for the module
+        # scope it dot-sources the file into (#262); otherwise its finding stays until the loader
+        # is fixed in a later #262 part.
+        $isFunctionFile = Test-IsModuleFunctionFile -NormalizedPath $normalized
+        $strictExempt = $normalized -like '*.Tests.ps1' -or
+            ($isFunctionFile -and (Test-ModuleLoaderStrictMode -RepositoryRoot $RepositoryRoot -NormalizedPath $normalized))
+        if (-not $strictExempt -and -not (Test-TopLevelStrictMode -Ast $ast)) {
             [pscustomobject]@{
                 Path    = $normalized
                 Line    = 1
@@ -1401,7 +1467,8 @@ function Get-HeaderViolation {
     <#
     .SYNOPSIS
         Reports the header rules (STANDARDS.md rule 8) that a parser can see: a #Requires
-        line, [CmdletBinding()] and a param() block on every script.
+        line, [CmdletBinding()] and a param() block on every script. A module function file
+        needs no param() block and no #Requires line (#262).
     #>
     [CmdletBinding()]
     param(
@@ -1414,13 +1481,12 @@ function Get-HeaderViolation {
     # need only 5.1, because the manifest sets the edition and PowerShell 7 tests import it.
     $desktopOnlyScripts = @('Scripts/System/Invoke-PowerStigAudit.ps1', 'Scripts/System/Set-DisaStigSettings.ps1')
     $windowsPowerShell51Helpers = @('Tests/TestHelpers.psm1')
-    $windowsPowerShell51Modules = @('Modules/DisaStig/', 'Modules/RemoteTarget/')
 
     foreach ($relative in Get-TrackedPowerShellFile -RepositoryRoot $RepositoryRoot) {
         $normalized = $relative -replace '\\', '/'
         $isDesktopOnly = $desktopOnlyScripts -contains $normalized
         $isHelper = $windowsPowerShell51Helpers -contains $normalized
-        $isModule51 = @($windowsPowerShell51Modules | Where-Object { $normalized.StartsWith($_, [System.StringComparison]::Ordinal) }).Count -gt 0
+        $isFunctionFile = Test-IsModuleFunctionFile -NormalizedPath $normalized
         if ($normalized -like 'Tests/*') {
             if (-not $isHelper) { continue }  # Tests/** exempt except the recorded helper.
         } elseif ($relative -notmatch '\.ps1$') { continue }
@@ -1453,10 +1519,13 @@ function Get-HeaderViolation {
             $desktopInHeader = $requiresDesktop.Count -gt 0 -and ($null -eq $firstStatement -or $requiresDesktop[0].Extent.StartLineNumber -lt $firstStatement)
             $requiresInHeader = $requires51InHeader -and $desktopInHeader
             $requiresMessage = 'no #Requires -Version 5.1 and #Requires -PSEdition Desktop lines'
-        } elseif ($isModule51) {
-            $requiresInHeader = $requires51InHeader
-            $requiresMessage = 'no #Requires -Version 5.1 line'
         } else { $requiresMessage = 'no #Requires -Version 7.0 line' }
+
+        # A module function file carries no file-level header: its loader dot-sources it into the
+        # module scope, and the module's version requirement is the manifest's (rule 8, #262).
+        if ($isFunctionFile) {
+            $requiresInHeader = $true
+        }
         if (-not $requiresInHeader) { [pscustomobject]@{ Path = $normalized; Line = 1; Rule = 'MissingRequires'; Message = $requiresMessage } }
 
         $hasCmdletBinding = $false
@@ -1466,11 +1535,13 @@ function Get-HeaderViolation {
         }
 
         if (-not $ast.ParamBlock) {
-            [pscustomobject]@{
-                Path    = $normalized
-                Line    = 1
-                Rule    = 'MissingParamBlock'
-                Message = 'no param() block'
+            if (-not $isFunctionFile) {
+                [pscustomobject]@{
+                    Path    = $normalized
+                    Line    = 1
+                    Rule    = 'MissingParamBlock'
+                    Message = 'no param() block'
+                }
             }
         } elseif (-not $hasCmdletBinding) {
             [pscustomobject]@{

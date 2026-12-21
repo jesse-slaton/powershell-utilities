@@ -296,13 +296,19 @@ and `Scripts/System/Set-DisaStigSettings.ps1` are Windows PowerShell 5.1 only be
 and checks the edition and version in code with an error naming Windows PowerShell 5.1 (Desktop
 edition). The allowances are listed in `Tests/Test-PowerShellStandards.ps1`. `Tests/TestHelpers.psm1`
 is allowed `#Requires -Version 5.1` with no edition line so the Windows PowerShell 5.1 CI job can
-load the shared test helpers. The .ps1 files of the `Modules/DisaStig` module, which holds the
-PowerSTIG helpers those scripts use (#257), start with `#Requires -Version 5.1` with no edition
-line: its manifest declares `PowerShellVersion = '5.1'` and
-`CompatiblePSEditions = @('Desktop')`, and an edition line would stop the PowerShell 7 tests from
-importing it. The .ps1 files of `Modules/RemoteTarget` (#304) start with `#Requires -Version 5.1`
-with no edition line for the same reason: its manifest declares both editions. No other file has an
-exception.
+load the shared test helpers. The existing `.ps1` files of the `Modules/DisaStig` module (#257) and
+`Modules/RemoteTarget` (#304) carry `#Requires -Version 5.1` with no edition line, matching their
+manifests (`PowerShellVersion = '5.1'` for DisaStig with `CompatiblePSEditions = @('Desktop')`, and
+both editions for RemoteTarget); an edition line would stop the PowerShell 7 tests from importing
+either module. Those headers are allowed but not required under the module function file rule below.
+No other file has an exception.
+
+Module function files (#262): a file in a module's `Public/` or `Private/` folder that only defines
+functions is dot-sourced by the module's loader (`Modules/<Name>/<Name>.psm1`), so the loader carries
+the header for it. Such a file needs no file-level `param()` block, because the function's own
+`[CmdletBinding()]` and `param()` are what count, and needs no `#Requires` line, because the module's
+version requirement is the manifest's (`PowerShellVersion` in `Modules/<Name>/<Name>.psd1`). A new
+file should omit the file-level header; existing files that carry one are allowed to keep it.
 
 ```powershell
 #Requires -Version 7.0
@@ -353,8 +359,21 @@ Why: strict mode turns use of an unset variable and reads of a missing property 
 catches typos that would otherwise return `$null`. `Latest` changes meaning with each PowerShell
 release, so a new release could break a script that did not change.
 
+Two kinds of file are exempt:
+
+- Pester test files (`*.Tests.ps1`) are not strict (#281). Pester runs `BeforeAll`, `It` and the
+  functions defined in them in its own scopes, which a top-level `Set-StrictMode` line does not
+  reach, so an unset variable read inside a test still returns `$null`. A top-level line in a test
+  file has no effect; the existing ones are harmless and need not be added to new test files.
+- A module function file (`Modules/<Name>/Public/*.ps1` or `Private/*.ps1`) (#262). The loader
+  dot-sources the file into the module scope, where the loader's top-level `Set-StrictMode -Version
+  3.0` covers its functions. A new file needs no top-level `Set-StrictMode` line (and no `param()`
+  or `#Requires` line); existing files that already carry that header are allowed to keep it. The
+  strict-mode exemption applies only once the module loader itself sets strict mode; until then the
+  function files keep their `MissingStrictMode` finding in the baseline (#262).
+
 How it is checked: a custom AST check in `Tests/Test-PowerShellStandards.ps1` for a top-level
-`Set-StrictMode -Version 3.0` (#155).
+`Set-StrictMode -Version 3.0` (#155), with the two exemptions above.
 
 ## 10. Braces and whitespace
 
