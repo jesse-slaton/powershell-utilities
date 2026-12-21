@@ -919,7 +919,6 @@ Describe 'PowerShell standards: test files and module function files' {
 
         $script:FunctionBody = "function Get-Probe {`n    [CmdletBinding()]`n    param()`n    'probe'`n}`n"
         $script:StrictLoader = "#Requires -Version 7.0`n`nSet-StrictMode -Version 3.0`n"
-        $script:LooseLoader = "#Requires -Version 7.0`n"
     }
 
     # A top-level Set-StrictMode in a Pester file does not reach BeforeAll or It (#281).
@@ -946,7 +945,7 @@ Describe 'PowerShell standards: test files and module function files' {
     }
 
     It 'keeps MissingStrictMode on a function file when its loader <Case>' -ForEach @(
-        @{ Case = 'does not set strict mode'; Loader = $script:LooseLoader }
+        @{ Case = 'does not set strict mode'; Loader = "#Requires -Version 7.0`n" }
         @{ Case = 'is missing'; Loader = $null }
     ) {
         $files = @{ 'Modules/Probe/Public/Get-Probe.ps1' = $script:FunctionBody }
