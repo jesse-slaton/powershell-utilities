@@ -6,13 +6,19 @@ why. This is the decision for
 [nsacyber/Windows-Secure-Host-Baseline](https://github.com/nsacyber/Windows-Secure-Host-Baseline),
 which has no successor.
 
-No script in this repository uses a baseline tool yet, so nothing here is a dependency. The scripts
-are planned in four issues:
+The repository now uses both chosen tools. Neither is a dependency of anything else: each script
+checks for its tool and says how to install it.
 
 | Tool | Audit and report | Apply settings |
 | --- | --- | --- |
-| HardeningKitty | [#254](https://github.com/jesse-slaton/powershell-utilities/issues/254) | [#255](https://github.com/jesse-slaton/powershell-utilities/issues/255) |
-| PowerSTIG | [#256](https://github.com/jesse-slaton/powershell-utilities/issues/256) | [#257](https://github.com/jesse-slaton/powershell-utilities/issues/257) |
+| HardeningKitty | `Scripts/System/Invoke-HardeningKittyAudit.ps1` ([#254](https://github.com/jesse-slaton/powershell-utilities/issues/254)) | Planned in [#255](https://github.com/jesse-slaton/powershell-utilities/issues/255) |
+| PowerSTIG | `Scripts/System/Invoke-PowerStigAudit.ps1` ([#256](https://github.com/jesse-slaton/powershell-utilities/issues/256)) | `Scripts/System/Set-DisaStigSettings.ps1` ([#257](https://github.com/jesse-slaton/powershell-utilities/issues/257)); so far it compiles and lists the chosen settings, and applies nothing |
+
+Both audits write the same result file, which the `BaselineAudit` module reads, summarizes and
+turns into an HTML report. The `DisaStig` module holds the PowerSTIG host checks, STIG selection
+and compile steps. How to run each script, the data flow and the result format are in the
+[Baseline audits guide](https://jesse-slaton.github.io/powershell-utilities/guides/baseline-audit/).
+This document keeps the tool decision and the rules for the scripts.
 
 Versions were checked on 2026-12-14. Check them again before you rely on them.
 
@@ -127,8 +133,9 @@ PowerSTIG:
   needs. Test that check.
 - An audit script calls `Test-DscConfiguration -ReferenceConfiguration`. Only a script that applies
   settings may call `Start-DscConfiguration`.
-- The first such script also has to record the exception to the 7.0 rule in STANDARDS.md, check that its
-  syntax parses on 5.1 (the `ps51-syntax` rule is off here), and run its tests on 5.1. The `pester-ps51` CI job runs them on Windows PowerShell 5.1.
+- A 5.1 script is an exception to the 7.0 rule, recorded in STANDARDS.md. Check that its syntax
+  parses on 5.1 (the `ps51-syntax` rule is off here) and run its tests on 5.1; the `pester-ps51` CI
+  job runs them on Windows PowerShell 5.1.
 
 Both:
 
