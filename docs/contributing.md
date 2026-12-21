@@ -18,6 +18,23 @@ python3 -m venv .venv-docs
 file changes. On Windows, use `.venv-docs\Scripts` in place of `.venv-docs/bin`. The `.venv-docs`
 folder and the `site/` output folder are ignored by git.
 
+## Pinned tools
+
+Every tool the site and the test suite use is pinned, so local and CI runs use the same versions:
+
+| Tool | Version | Pinned in |
+| --- | --- | --- |
+| Zensical | 0.1.6 | `requirements-docs.txt` |
+| Zensical UI | 0.0.45 | `requirements-docs.txt` |
+| Mermaid | 12.4.1 | `zensical.toml` |
+| Pester | 5.6.1 | `Tests/Install-TestDependencies.ps1` |
+| PSScriptAnalyzer | 1.23.0 | `Tests/Install-TestDependencies.ps1` |
+| InvokeBuild | 5.14.23 | `Tests/Install-TestDependencies.ps1` |
+| typos | 1.53.0 | `.lint-tools.toml` |
+| markdownlint-cli2 | 0.24.2 | `.lint-tools.toml` |
+
+`InvokeBuild` runs the `Invoke-Build` tasks of the build entry point.
+
 ## Regenerate the reference pages
 
 Every page under `docs/reference/`, and the Reference entry of the nav between the

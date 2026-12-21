@@ -91,10 +91,34 @@ To import it by name, copy its folder into a folder on `$env:PSModulePath`, then
 `Import-Module MsiTools`. Some commands also answer to an older name through an alias, for
 example `Colorize-MsiLog`. `Get-Command -Module <Name>` lists them.
 
+## Output folders
+
+A script writes its output where its help says. When a script takes a `-Path` or `-OutputPath`
+parameter, that folder wins:
+
+```powershell
+./Scripts/System/Invoke-HardeningKittyAudit.ps1 -Benchmark CIS -OutputPath C:\Audit\cis.json
+```
+
+Otherwise the folder comes from the machine `SUPPORT_PATH` (or `SUPPORT_LOGS_PATH` for logs), which
+[CreateSupportPath](../reference/scripts/General/CreateSupportPath.md) sets:
+
+```powershell
+./Scripts/General/CreateSupportPath.ps1 -Path D:\Support
+```
+
+When neither a parameter nor the machine variable names a folder, the script falls back to the
+TEMP folder: the machine TEMP when it runs as SYSTEM, otherwise the user TEMP. The
+[SupportPath](../reference/modules/SupportPath/index.md) module's `Resolve-SupportPath` implements
+this order, so a script never hardcodes an output folder.
+
 ## Find help
 
 - In the shell, run `Get-Help <path> -Full` for a script, or `Get-Help <Command> -Full` for a
   module command after you import the module.
+- `Get-Help <name> -Online` opens the command's reference page in your browser: the first `.LINK`
+  of every script and exported function is its page URL. It works for a module command after you
+  import the module, for a dot-sourced function, and for a script run by path.
 - On this site, the [reference](../reference/index.md) has one page per script and per exported
   module command. It is generated from the same comment-based help.
 - Scripts that were removed are listed in
