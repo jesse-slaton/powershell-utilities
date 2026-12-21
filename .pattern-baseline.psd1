@@ -46,9 +46,6 @@
     'Modules/StorageHealth/StorageHealth.psm1' = @{
         'silentlycontinue-comment' = 2
     }
-    'Scripts/ActiveDirectory/Get-GPProcessingTime.ps1' = @{
-        'silentlycontinue-comment' = 10
-    }
     'Scripts/General/Get-COMObject.ps1' = @{
         'literal-path' = 1
         'silentlycontinue-comment' = 1
