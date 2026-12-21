@@ -38,16 +38,18 @@ jobs:
       - name: Install documentation tools
         run: python3 -m pip install --require-hashes -r requirements-docs.txt
 
-      - name: Test the nav check
-        run: python3 -m unittest Tools/Docs/check_docs_nav.py
+      # The checks run through the Invoke-Build tasks in .build.ps1 (#319), as they do locally.
+      # ubuntu-latest ships pwsh 7; the installer adds the pinned InvokeBuild.
+      - name: Install pinned Pester, PSScriptAnalyzer and InvokeBuild
+        shell: pwsh
+        run: ./Tests/Install-TestDependencies.ps1
 
-      - name: Check that every nav page exists
-        run: python3 Tools/Docs/check_docs_nav.py
-
-      # The reference pages and their nav are generated from comment-based help (#293); this
-      # fails when a committed page no longer matches the help. ubuntu-latest ships pwsh 7.
-      - name: Check that the reference pages are current
-        run: pwsh -NoProfile -File Tools/Docs/Build-ReferenceDocs.ps1 -Check
+      # DocsNav runs the nav check's unit tests, then checks that every nav page exists.
+      # ReferenceDocs fails when a committed reference page no longer matches the comment-based
+      # help it is generated from (#293).
+      - name: Check the nav and that the reference pages are current
+        shell: pwsh
+        run: Invoke-Build DocsNav, ReferenceDocs -RequireTools
 
       # Zensical reads no environment variables in zensical.toml, so site_url goes into a copy of
       # the config, built from the repository name. Without it the sitemap is empty and no page has

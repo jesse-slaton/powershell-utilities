@@ -1,31 +1,25 @@
-# Local pre-push gate for the orchestrate gate-runner (scripts/gate-runner.py).
-# Runs the Pester suite as CI does (it includes the smoke parse + analyzer checks), but
-# only under the local pwsh: no Windows PowerShell 5.1 leg and no coverage. Also runs
-# actionlint over the workflows, which CI does not. The typos step (spelling, .typos.toml) and
-# the markdownlint step (Markdown structure, .markdownlint-cli2.jsonc) run over the whole tree
-# (the Markdown glob matches the extension in any case) and skip when the tool is not installed;
-# CI always runs them at the versions in .lint-tools.toml. The markdownlint step runs the locked
-# copy from `npm ci --prefix Tools/Lint`, as CI does, and skips when that is not installed; a
-# global markdownlint-cli2 is not used, because it bypasses the lock file. The grammar check
-# (prose-tooling) is hook-only and not part of this gate. See Tests/README.md.
+# Local pre-push gate for the orchestrate gate-runner (scripts/gate-runner.py). Static checks
+# only (#319): the Pester suite is not part of the push gate, CI runs it on every pull request,
+# and `Invoke-Build Test` (or `Invoke-Build Full`, which adds these checks) runs it locally the
+# way CI does; see .build.ps1. The steps here are the Lint task of .build.ps1: the pattern gate,
+# the typos step (spelling, .typos.toml), the markdownlint step (Markdown structure,
+# .markdownlint-cli2.jsonc, over the whole tree; the glob matches the extension in any case), the
+# reference page drift check (#293), the docs nav check and its unit tests, and actionlint over
+# the workflows. A step whose tool is not installed is skipped; CI always runs the spelling and
+# Markdown checks at the versions in .lint-tools.toml. The markdownlint step runs the locked copy
+# from `npm ci --prefix Tools/Lint`, as CI does, and skips when that is not installed; a global
+# markdownlint-cli2 is not used, because it bypasses the lock file. The grammar check
+# (prose-tooling) is hook-only and not part of this gate. The strict site build is CI only: it
+# needs the hashed docs venv. See Tests/README.md.
 # weight: the machine cost units this gate takes when the gate pool is on
 # (~/.claude/gate-queue/config.toml); without it the gate would take the whole budget and run
-# alone. Measured 2026-12-15 on the 10-core dev Mac under its usual background load: the
-# steps run one at a time, Pester peaks at 2.81 cores (average 1.30, 95th percentile 1.59)
-# and no other step passes 2, so 3 covers the peak. Measure again if the suite changes shape.
-# The docs-nav step (the docs nav check and its unit tests) was measured 2026-12-15 on the same
-# Mac: 0.14 s wall, 0.10 s CPU, one single-threaded Python process (about 0.7 cores at most), so
-# the weight stays 3. The strict site build is CI only: it needs the hashed docs venv.
-# The reference-docs step (the generated reference page drift check, #293) was measured
-# 2026-12-15 on the same Mac: 1.6 to 2.0 s wall, 2.4 to 2.8 s CPU, one pwsh process peaking at
-# about 1.6 cores, so the weight stays 3.
-# The pester step is not marked pure: Pester also picks up gitignored *.Tests.ps1 files
-# and the result depends on the installed pwsh, so a tree-keyed cached pass could be stale.
+# alone. Measured 2026-12-15 on the 10-core dev Mac: with Pester gone, no step passes 2 cores
+# (the reference-docs step peaks at about 1.6, docs-nav at about 0.7), so the weight is 2.
+# Every step is pure: the result depends only on the tracked tree.
 
 [prep_pr]
-weight = 3
+weight = 2
 steps = [
-  { name = "pester", run = '''pwsh -NoProfile -c '. ./Tests/Install-TestDependencies.ps1 *> $null; $c = New-PesterConfiguration; $c.Run.Path = "./Tests"; $c.Run.Exit = $true; $c.Output.Verbosity = "Normal"; Invoke-Pester -Configuration $c' ''', skip_if_absent = "pwsh" },
   { name = "patterns", run = '''pwsh -NoProfile -File ./Tools/Test-ScriptPatterns.ps1''', skip_if_absent = "pwsh", pure = true },
   { name = "typos", run = "typos --config .typos.toml --format brief", skip_if_absent = "typos", pure = true },
   { name = "markdownlint", run = "Tools/Lint/node_modules/.bin/markdownlint-cli2 \"**/*.[mM][dD]\"", skip_if = "Tools/Lint/node_modules/.bin/markdownlint-cli2", pure = true },
