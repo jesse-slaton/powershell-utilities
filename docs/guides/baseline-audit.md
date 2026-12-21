@@ -68,6 +68,58 @@ Get-BaselineAuditSummary -Path C:\Temp\stig-audit.json
 Export-BaselineAuditHtml -Path C:\Temp\stig-audit.json -OutputPath C:\Temp\stig-audit.html
 ```
 
+## Result format
+
+Both audit scripts write the same file: one UTF-8 JSON object without a byte order mark.
+`Read-BaselineAuditResult` refuses invalid JSON, a missing required field, or a wrong type or
+disallowed value, and names the field. The audit scripts also guarantee that the fields agree
+with each other (for example, a row's `Tool` matches the document's) and that an unread setting is
+never `Passed`; the reader does not cross-check every such combination.
+
+| Field | Value |
+| --- | --- |
+| `SchemaVersion` | The integer `1`. Any other version is refused. |
+| `Tool` | `HardeningKitty` or `PowerSTIG`, with that exact case. |
+| `ToolVersion`, `Benchmark`, `BenchmarkVersion` | The tool version and the baseline it used, such as `CIS Microsoft Windows 11 Enterprise` and `4.0.0`. |
+| `ComputerName`, `OSCaption`, `OSVersion` | The audited computer. |
+| `OSBuild` | The Windows build as a whole number, such as `26100`. |
+| `StartedUtc`, `FinishedUtc` | UTC times in the form `2026-12-14T21:00:00Z`, with no fraction and no offset. |
+| `Results` | One row per setting. |
+
+Each row in `Results` has these fields:
+
+| Field | Value |
+| --- | --- |
+| `Id`, `Name` | The rule ID and the setting name from the finding list or the STIG. |
+| `CurrentValue` | The value read from the computer, or `null` when nothing was read. |
+| `RecommendedValue` | The value the baseline asks for. It can be empty: some user rights recommend that no account holds them. |
+| `Operator` | Optional. How `CurrentValue` is compared with `RecommendedValue`; see below. |
+| `Result` | `Passed`, `Failed`, `NotRead` or `Manual`. The audit scripts never write `Passed` for a setting that was not read. |
+| `Severity` | `High`, `Medium`, `Low` or `Unknown`. |
+| `Tool`, `Benchmark`, `BenchmarkVersion` | The same values as the document, so a row can be read on its own. |
+
+`Operator` is one of the operators the HardeningKitty 0.9.4 CIS and Microsoft finding lists use.
+A row without it is compared for equality, so a result saved before the field existed still reads.
+The HardeningKitty audit copies it from the finding list, and stops before HardeningKitty runs if
+a list row uses any other operator. The PowerSTIG audit writes none, because it reports the value
+PowerSTIG asks for. The HTML report shows each operator in words:
+
+| Operator | Meaning | Shown as |
+| --- | --- | --- |
+| `=`, or none | Equal to the value | `1` |
+| `!=` | Anything but the value | `anything except Administrator` |
+| `>=` | At least the value | `24 or more` |
+| `<=` | At most the value | `5 or less` |
+| `<=!0` | At most the value, and not 0 | `365 or less, but not 0` |
+| `contains` | Contains the value | `contains BUILTIN\Administrators` |
+| `notcontains` | Does not contain the value | `does not contain TLS_RSA_` |
+
+The `=|0` operator means equal to the value or not set, and is shown as `1, or not set`. It is
+described apart from the table because its name contains a pipe, which a Markdown table reads as a
+column separator.
+
+The tool still decides `Passed` and `Failed`; the operator only explains the recommended value.
+
 ## Prepare STIG settings
 
 `Set-DisaStigSettings.ps1` takes a PowerSTIG result and the rule IDs to set. It checks that the
