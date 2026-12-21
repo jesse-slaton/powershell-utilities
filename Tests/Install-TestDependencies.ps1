@@ -1,11 +1,12 @@
 <#
 .SYNOPSIS
-    Installs the pinned Pester and PSScriptAnalyzer versions used by this test suite.
+    Installs the pinned Pester, PSScriptAnalyzer and InvokeBuild versions used by this test suite.
 
 .DESCRIPTION
-    Installs Pester and PSScriptAnalyzer for the current user from the PowerShell Gallery
-    unless the pinned versions are already present. CI runs this before Invoke-Pester so
-    local and CI runs use the same versions.
+    Installs Pester, PSScriptAnalyzer and InvokeBuild for the current user from the PowerShell
+    Gallery unless the pinned versions are already present. CI runs this before it calls the
+    Invoke-Build tasks in .build.ps1, so local and CI runs use the same versions. The build file
+    reads the Pester and PSScriptAnalyzer pins from the parameter defaults below.
 
     Installs with Install-PSResource (PSResourceGet), which ships with PowerShell 7.4 and
     later. A host without it stops with an error naming the module; there is no
@@ -16,6 +17,9 @@
 
 .PARAMETER ScriptAnalyzerVersion
     PSScriptAnalyzer version to install.
+
+.PARAMETER InvokeBuildVersion
+    InvokeBuild version to install. It runs the tasks in .build.ps1.
 
 .EXAMPLE
     ./Tests/Install-TestDependencies.ps1
@@ -35,7 +39,8 @@
 [CmdletBinding()]
 param(
     [version]$PesterVersion = '5.6.1',
-    [version]$ScriptAnalyzerVersion = '1.23.0'
+    [version]$ScriptAnalyzerVersion = '1.23.0',
+    [version]$InvokeBuildVersion = '5.14.23'
 )
 
 # No session-wide $ErrorActionPreference: the script is also dot-sourced, and a Stop set
@@ -57,6 +62,7 @@ $TestDependencyInstaller = $null
 foreach ($module in @(
         @{ Name = 'Pester'; Version = $PesterVersion }
         @{ Name = 'PSScriptAnalyzer'; Version = $ScriptAnalyzerVersion }
+        @{ Name = 'InvokeBuild'; Version = $InvokeBuildVersion }
     )) {
     if (Get-Module -ListAvailable -Name $module.Name | Where-Object Version -EQ $module.Version) {
         Write-Host "$($module.Name) $($module.Version) already installed"
@@ -73,10 +79,11 @@ foreach ($module in @(
 }
 
 # Load the pinned versions into this session so a dot-sourced run (. ./Tests/Install-TestDependencies.ps1)
-# uses them instead of whichever version autoloads first. CI imports them again in its own test step.
+# uses them instead of whichever version autoloads first. The Test task in .build.ps1 imports them again.
 foreach ($module in @(
         @{ Name = 'Pester'; Version = $PesterVersion }
         @{ Name = 'PSScriptAnalyzer'; Version = $ScriptAnalyzerVersion }
+        @{ Name = 'InvokeBuild'; Version = $InvokeBuildVersion }
     )) {
     Get-Module -Name $module.Name | Where-Object Version -NE $module.Version | Remove-Module -Force -ErrorAction Stop
     Import-Module -Name $module.Name -RequiredVersion $module.Version -Force -Global -ErrorAction Stop

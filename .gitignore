@@ -40,6 +40,7 @@ $RECYCLE.BIN/
 
 # Test results
 TestResults.xml
+test-results.xml
 coverage.xml
 
 # Module cache

@@ -4,6 +4,11 @@
 # are not required: a summary job keeps the required check name `Pester (PowerShell 7)` and
 # fails unless every shard succeeded. The separate Windows PowerShell 5.1 job runs only the
 # PowerSTIG audit tests (#145) and stays unsharded.
+#
+# The PowerShell jobs call the Invoke-Build tasks in .build.ps1 (#319), the same tasks a
+# contributor runs locally, so the two cannot drift. Each job first runs
+# Tests/Install-TestDependencies.ps1, which installs the pinned InvokeBuild with Pester and
+# PSScriptAnalyzer. -RequireTools makes a missing lint tool fail instead of being skipped.
 
 name: Test
 
@@ -43,44 +48,19 @@ jobs:
       - name: Show PowerShell version
         run: $PSVersionTable
 
-      - name: Install pinned Pester and PSScriptAnalyzer
+      - name: Install pinned Pester, PSScriptAnalyzer and InvokeBuild
         run: ./Tests/Install-TestDependencies.ps1
 
+      # The Test task reads the shard's paths from Tests/shards.psd1, adds Tests/Shards.Tests.ps1,
+      # and writes JUnit results. Line coverage of Scripts/ and Modules/ as JaCoCo, in the rest
+      # shard only: the git-hooks and standards tests run fixture repositories, never that code,
+      # so their coverage would be empty and only slow the longest shard. Informational: the
+      # coverage percentage never fails the build (no target is set). An error while writing
+      # coverage.xml still fails this step.
       - name: Run Pester shard
         env:
           PESTER_SHARD: ${{ matrix.shard }}
-        run: |
-          Import-Module Pester -RequiredVersion 5.6.1
-          Import-Module PSScriptAnalyzer -RequiredVersion 1.23.0
-          $shardData = Import-PowerShellDataFile -Path './Tests/shards.psd1'
-          $shard = @($shardData.Shards | Where-Object { $_.Name -eq $env:PESTER_SHARD })
-          if ($shard.Count -ne 1) {
-              throw "Expected one shard named '$env:PESTER_SHARD' in Tests/shards.psd1, found $($shard.Count)."
-          }
-          $paths = @($shard[0].Paths)
-          $missing = @($paths | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) })
-          if ($missing.Count -gt 0) {
-              throw "Tests/shards.psd1 lists test files that do not exist: $($missing -join ', ')"
-          }
-          # Tests/Shards.Tests.ps1 runs in every shard, so it cannot fall out of CI by being
-          # left out of Tests/shards.psd1 (it must not be listed there).
-          $config = New-PesterConfiguration
-          $config.Run.Path = @('./Tests/Shards.Tests.ps1') + $paths
-          $config.Run.Exit = $true
-          $config.Output.Verbosity = 'Detailed'
-          $config.TestResult.Enabled = $true
-          $config.TestResult.OutputFormat = 'JUnitXml'
-          $config.TestResult.OutputPath = 'test-results.xml'
-          # Line coverage of Scripts/ and Modules/ as JaCoCo, in the rest shard only: the
-          # git-hooks and standards tests run fixture repositories, never that code, so their
-          # coverage would be empty and only slow the longest shard. Informational: the
-          # coverage percentage never fails the build (no target is set). An error
-          # while writing coverage.xml still fails this step.
-          $config.CodeCoverage.Enabled = $env:PESTER_SHARD -eq 'rest'
-          $config.CodeCoverage.Path = @('./Scripts', './Modules')
-          $config.CodeCoverage.OutputFormat = 'JaCoCo'
-          $config.CodeCoverage.OutputPath = 'coverage.xml'
-          Invoke-Pester -Configuration $config
+        run: Invoke-Build Test -Shard $env:PESTER_SHARD -TestResult -Coverage:($env:PESTER_SHARD -eq 'rest')
 
       - name: Help coverage report (informational)
         # The same report in every shard, so it runs once, with the coverage.
@@ -132,7 +112,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install pinned Pester and PSScriptAnalyzer with PowerShell 7
+      - name: Install pinned Pester, PSScriptAnalyzer and InvokeBuild with PowerShell 7
         shell: pwsh
         run: ./Tests/Install-TestDependencies.ps1
 
@@ -140,24 +120,11 @@ jobs:
         shell: powershell
         run: $PSVersionTable
 
+      # -Edition Desktop runs Pester in Windows PowerShell 5.1 (powershell.exe), with the modules
+      # PowerShell 7 installed, and fails when either file runs no tests.
       - name: Run the PowerSTIG script tests on Windows PowerShell 5.1
-        shell: powershell
-        run: |
-          $pwshModules = Join-Path -Path ([Environment]::GetFolderPath('MyDocuments')) -ChildPath 'PowerShell\Modules'
-          $env:PSModulePath = "$pwshModules;$env:PSModulePath"
-          Import-Module Pester -RequiredVersion 5.6.1
-          $config = New-PesterConfiguration
-          $paths = @('./Tests/Unit/Invoke-PowerStigAudit.Tests.ps1', './Tests/Unit/Set-DisaStigSettings.Tests.ps1')
-          $config.Run.Path = $paths
-          $config.Run.Exit = $false
-          $config.Run.PassThru = $true
-          $config.Output.Verbosity = 'Detailed'
-          $result = Invoke-Pester -Configuration $config
-          foreach ($path in $paths) {
-            $container = @($result.Containers | Where-Object { $_.Item.FullName -like ('*' + (Split-Path -Leaf $path)) })
-            if ($container.Count -eq 0 -or $container[0].TotalCount -eq 0) { throw "No tests ran in $path." }
-          }
-          if ($result.Result -ne 'Passed') { exit 1 }
+        shell: pwsh
+        run: Invoke-Build Test -Edition Desktop
 
   # Informational only: never fails the build and is not a required check. A job of its own so
   # the required Pester jobs do not wait for it, and run once, on PowerShell 7, because the
@@ -178,38 +145,17 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install pinned Pester and PSScriptAnalyzer
+      - name: Install pinned Pester, PSScriptAnalyzer and InvokeBuild
         run: ./Tests/Install-TestDependencies.ps1
-
-      - name: PSScriptAnalyzer warnings (informational)
-        continue-on-error: true
-        run: |
-          Import-Module PSScriptAnalyzer -RequiredVersion 1.23.0
-          $findings = @('./Scripts', './Modules' |
-              ForEach-Object { Invoke-ScriptAnalyzer -Path $_ -Recurse -Severity Warning })
-          "$($findings.Count) warnings"
-          $findings |
-            Sort-Object ScriptName, Line |
-            Format-Table -AutoSize ScriptName, Line, RuleName, Message |
-            Out-String -Width 400
 
       - name: PowerShell standards (layout rules)
         # Failing on purpose: the same script runs in the Pester suite, which is the required
         # check, and here so a layout violation names its file and rule in the analyzer job too.
-        run: ./Tests/Test-PowerShellStandards.ps1
+        run: Invoke-Build Standards
 
-      - name: PSScriptAnalyzer compatibility (informational)
+      - name: PSScriptAnalyzer warnings and compatibility (informational)
         continue-on-error: true
-        run: |
-          Import-Module PSScriptAnalyzer -RequiredVersion 1.23.0
-          $rules = 'PSUseCompatibleSyntax', 'PSUseCompatibleCommands', 'PSUseCompatibleTypes'
-          $findings = @('./Scripts', './Modules' |
-              ForEach-Object { Invoke-ScriptAnalyzer -Path $_ -Recurse -Settings ./PSScriptAnalyzerSettings.psd1 -IncludeRule $rules })
-          "$($findings.Count) compatibility findings"
-          $findings |
-            Sort-Object ScriptName, Line |
-            Format-Table -AutoSize ScriptName, Line, RuleName, Message |
-            Out-String -Width 400
+        run: Invoke-Build Analyze
 
   # Fails on the code patterns that keep reaching review (#218, adopted from
   # tanium-powershell#176): Move-Item -Force as a file replacement, a variable path where
@@ -237,10 +183,14 @@ jobs:
         if: github.event_name == 'pull_request'
         run: git fetch --no-tags --depth=1 origin ${{ github.event.pull_request.base.sha }}
 
+      - name: Install pinned Pester, PSScriptAnalyzer and InvokeBuild
+        run: ./Tests/Install-TestDependencies.ps1
+
+      # Empty on a push to main: the task then reads the baseline from the working tree only.
       - name: Check tracked PowerShell for rejected patterns
-        run: |
-          $base = '${{ github.event.pull_request.base.sha }}'
-          if ($base) { ./Tools/Test-ScriptPatterns.ps1 -BaselineBase $base } else { ./Tools/Test-ScriptPatterns.ps1 }
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: Invoke-Build Patterns -BaselineBase $env:BASE_SHA
 
   # Its own job so it can become a required check: the scan covers every tracked file, so it
   # does not belong behind a path filter, and it does not need PSScriptAnalyzer or coverage.
@@ -258,17 +208,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install pinned Pester
+      - name: Install pinned Pester, PSScriptAnalyzer and InvokeBuild
         run: ./Tests/Install-TestDependencies.ps1
 
       - name: Reject emoji and search-hostile characters
-        run: |
-          Import-Module Pester -RequiredVersion 5.6.1
-          $config = New-PesterConfiguration
-          $config.Run.Path = './Tests/TextCharacters.Tests.ps1'
-          $config.Run.Exit = $true
-          $config.Output.Verbosity = 'Detailed'
-          Invoke-Pester -Configuration $config
+        run: Invoke-Build Test -TestPath ./Tests/TextCharacters.Tests.ps1
 
   # Spelling (typos) and Markdown structure (markdownlint-cli2) over every tracked file, with the
   # same configs (.typos.toml, .markdownlint-cli2.jsonc) and the same versions (.lint-tools.toml)
@@ -324,10 +268,13 @@ jobs:
           "$dir/typos" --version
           Tools/Lint/node_modules/.bin/markdownlint-cli2 --version
 
-      - name: typos
-        run: |
-          "$RUNNER_TEMP/text-check/typos" --config .typos.toml --format brief
+          # The Typos task finds typos on PATH.
+          echo "$dir" >> "$GITHUB_PATH"
 
-      - name: markdownlint-cli2
-        run: |
-          Tools/Lint/node_modules/.bin/markdownlint-cli2 "**/*.[mM][dD]"
+      - name: Install pinned Pester, PSScriptAnalyzer and InvokeBuild
+        shell: pwsh
+        run: ./Tests/Install-TestDependencies.ps1
+
+      - name: typos and markdownlint-cli2
+        shell: pwsh
+        run: Invoke-Build Typos, Markdown -RequireTools
