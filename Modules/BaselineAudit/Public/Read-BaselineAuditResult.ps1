@@ -32,6 +32,12 @@ function Read-BaselineAuditResult {
         holds the right, and the finding list stores that as an empty value. The reader never
         invents a value and never turns a missing value into an empty one.
 
+        A row may carry an optional Operator: how the current value is compared with
+        RecommendedValue. It must be one of =, !=, <=, >=, <=!0, =|0, contains or notcontains
+        (the operators the HardeningKitty 0.9.4 CIS and Microsoft finding lists use). A row
+        without one is compared for equality, so results saved before the field existed, and
+        PowerSTIG results, still read.
+
     .PARAMETER Path
         Path of the baseline audit result JSON file to read. Accepts pipeline input, by value
         or by the FullName or PSPath property (for example Get-ChildItem output), and reads each
@@ -153,6 +159,8 @@ function Read-BaselineAuditResult {
             $rows = @($document.Results)
             $allowedResults = @('Passed', 'Failed', 'NotRead', 'Manual')
             $allowedSeverities = @('High', 'Medium', 'Low', 'Unknown')
+            # Keep in step with the list check in Scripts/System/Invoke-HardeningKittyAudit.ps1.
+            $allowedOperators = @('=', '!=', '<=', '>=', '<=!0', '=|0', 'contains', 'notcontains')
             $index = 0
             foreach ($row in $rows) {
                 $index++
@@ -190,6 +198,14 @@ function Read-BaselineAuditResult {
                 $rowTool = [string]$row.Tool
                 if ($rowTool -cnotin @('HardeningKitty', 'PowerSTIG')) {
                     throw "The baseline audit result file '$resolvedPath' has Results[$index] ('$($row.Id)') with Tool '$rowTool'. Expected HardeningKitty or PowerSTIG."
+                }
+                if ($null -ne $row.PSObject.Properties['Operator']) {
+                    if ($row.Operator -isnot [string]) {
+                        throw "The baseline audit result file '$resolvedPath' has Results[$index] ('$($row.Id)') with an Operator that is not a string. Expected one of $($allowedOperators -join ' '), or no Operator for equality."
+                    }
+                    if ([string]$row.Operator -cnotin $allowedOperators) {
+                        throw "The baseline audit result file '$resolvedPath' has Results[$index] ('$($row.Id)') with Operator '$($row.Operator)'. Expected one of $($allowedOperators -join ' '), or no Operator for equality."
+                    }
                 }
             }
 

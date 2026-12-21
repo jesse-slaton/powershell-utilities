@@ -16,15 +16,20 @@ Changes system state when run. In order, the script:
   HKLM:\Software\Microsoft\Windows\CurrentVersion\Policies\System\Audit, so process
   creation events record the command line (only if the Audit key already exists). This
   value is left in place.
-- Enables success auditing for the "Process Creation" subcategory with auditpol.exe.
+- Enables success auditing for the "Process Creation" subcategory with auditpol.exe, unless
+  it is already on. The setting is read first, before the trace log is touched, from an
+  auditpol.exe /backup file (its numeric setting value and subcategory GUID, which do not
+  change with the display language); the temporary file is deleted afterwards. When the
+  setting cannot be read, the script writes a warning naming the subcategory and leaves it
+  as it is, so the report may lack Security-log details.
 - Waits the number of seconds given by -DurationSeconds (5 by default), then disables the
-  WMI trace log and disables success auditing for that subcategory. The earlier setting is
-  not restored: auditing ends up disabled even if it was enabled before the script ran.
+  WMI trace log and, only when this run turned it on, success auditing for that
+  subcategory. Auditing that was already on before the run stays on.
 ```
 
 It then reads WMI-Activity event 11 and Security event 4688 from the last two hours, matches them on process ID (case-insensitively) and reports the time, process, WMI namespace and query, operation start, stop and elapsed time, command line and parent process. Every WMI operation is kept, with Security-log details where a match exists; a WMI operation that matches more than one Security event produces one row per match. The same rows are written to two files with the same base name: &lt;output folder&gt;\\WMIUsage-&lt;COMPUTERNAME&gt;\_&lt;yyyy-MM-dd\_HH-mm&gt;.csv and &lt;output folder&gt;\\WMIUsage-&lt;COMPUTERNAME&gt;\_&lt;yyyy-MM-dd\_HH-mm&gt;.json. The output folder is -OutputPath, else the machine SUPPORT\_PATH variable, else the user's temp folder (the machine TEMP when running as SYSTEM); it is created when it does not exist. The rows are also written to the pipeline, one object per row. The incidental output that used to leak (the New-ItemProperty result and the status lines printed by wevtutil and auditpol.exe) is kept off the pipeline and written through Write-Verbose instead.
 
-Supports -WhatIf and -Confirm: the whole capture is one confirmed operation. Under -WhatIf, or when the prompt is declined, nothing is changed, read or written. Once the trace starts, the trace log and process creation auditing are turned off again even when the capture fails or is stopped. A capture window with no WMI activity is not an error: it writes one warning, writes empty CSV and JSON files, and returns no rows.
+Supports -WhatIf and -Confirm: the whole capture is one confirmed operation. Under -WhatIf, or when the prompt is declined, nothing is changed, read or written. Once the trace starts, the trace log, and process creation auditing when this run turned it on, are turned off again even when the capture fails or is stopped. A capture window with no WMI activity is not an error: it writes one warning, writes empty CSV and JSON files, and returns no rows.
 
 With no target parameter it runs on this computer. With -ComputerName, -HostName or -Session it runs the same functions on each target through Invoke-ScriptOnTarget (Modules/RemoteTarget), which sends the SupportPath module into the session so Resolve-SupportPath exists there. Each target blocks for -DurationSeconds while it captures, and -ThrottleLimit caps how many targets run at once; targets beyond the limit run in later waves, each capturing its own window, so the run takes about ceil(targets / ThrottleLimit) x DurationSeconds. A target that cannot be reached writes an error and the others still run. An error that would stop a local run is written as an error for that target; -ErrorAction Stop makes it stop the run. -WhatIf and -Confirm apply to each target: the preview or question names the target. The report rows are also written to the pipeline from a remote target, and each remote row carries PSComputerName set to the target.
 

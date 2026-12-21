@@ -21,7 +21,9 @@
     The result follows the shared baseline audit contract also written by the PowerSTIG audit
     (#256): one UTF-8 JSON file without a byte order mark, with one row per setting. An HTML report
     is written beside it with the same base name and the .html extension. The command also returns
-    one object per setting.
+    one object per setting. Each row carries the finding list's comparison Operator (=, !=, <=,
+    >=, <=!0, =|0, contains or notcontains), so a rule such as "not named Administrator" does not
+    read as its opposite. A list row that uses any other operator stops the audit before HardeningKitty runs.
 
     Machine settings need an elevated PowerShell 7 session. User lists audit the signed-in user's
     settings, so run that scope as the user, not elevated.
@@ -460,6 +462,17 @@ function Assert-BaselineAuditListPresent {
         throw "The finding list '$($List.ListFile)' is missing from '$listsFolder'. HardeningKitty 0.9.4 is installed, but its lists folder is incomplete or has no list for this scope. Copy the whole lists folder from the 0.9.4 release archive into '$ModuleBase'."
     }
 
+    # The result format knows only these operators (Read-BaselineAuditResult refuses any other), so
+    # an unknown one stops here, before HardeningKitty runs, not after a long audit.
+    $knownOperators = @('=', '!=', '<=', '>=', '<=!0', '=|0', 'contains', 'notcontains')
+    foreach ($listRow in @(Import-Csv -LiteralPath $listPath -ErrorAction Stop)) {
+        if ($null -eq $listRow.PSObject.Properties['Operator']) { break }
+        $operator = ([string]$listRow.Operator).Trim()
+        if ($operator -ne '' -and $operator -cnotin $knownOperators) {
+            throw "The finding list '$($List.ListFile)' gives setting '$($listRow.ID)' ($($listRow.Name)) the operator '$operator', which the baseline audit result format does not know ($($knownOperators -join ' ')). Use the unchanged HardeningKitty 0.9.4 lists."
+        }
+    }
+
     $listPath
 }
 
@@ -577,6 +590,11 @@ function ConvertFrom-HardeningKittyReport {
         }
         $severity = if ($severitySource -in @('High', 'Medium', 'Low')) { $severitySource } else { 'Unknown' }
 
+        # Assert-BaselineAuditListPresent has checked the operators. A blank one, or a list with
+        # no Operator column, is written as no Operator, which the reader treats as equality.
+        $operator = ''
+        if ($null -ne $listRow.PSObject.Properties['Operator']) { $operator = ([string]$listRow.Operator).Trim() }
+
         $currentValue = $null
         $recommendedValue = [string]$listRow.RecommendedValue
         if ($null -eq $reportRow) {
@@ -604,17 +622,19 @@ function ConvertFrom-HardeningKittyReport {
             }
         }
 
-        $results.Add([pscustomobject][ordered]@{
-                Id               = $id
-                Name             = $name
-                CurrentValue     = $currentValue
-                RecommendedValue = $recommendedValue
-                Result           = $result
-                Severity         = $severity
-                Tool             = 'HardeningKitty'
-                Benchmark        = $Benchmark
-                BenchmarkVersion = $BenchmarkVersion
-            })
+        $row = [ordered]@{
+            Id               = $id
+            Name             = $name
+            CurrentValue     = $currentValue
+            RecommendedValue = $recommendedValue
+            Result           = $result
+            Severity         = $severity
+            Tool             = 'HardeningKitty'
+            Benchmark        = $Benchmark
+            BenchmarkVersion = $BenchmarkVersion
+        }
+        if ($operator -ne '') { $row.Insert(4, 'Operator', $operator) }
+        $results.Add([pscustomobject]$row)
     }
 
     if ($matched -lt $reportRows.Count) {
@@ -798,7 +818,13 @@ if ($PSCmdlet.ParameterSetName -eq 'Local') {
     if ($PSBoundParameters.ContainsKey('Confirm')) {
         $confirmParameter['Confirm'] = [bool]$PSBoundParameters['Confirm']
     }
-    Invoke-BaselineAuditCommand -Benchmark $Benchmark -Scope $Scope -OutputPath $OutputPath -HardeningKittyModulePath $HardeningKittyModulePath -WhatIf:$WhatIfPreference @confirmParameter
+    # A refusal thrown inside the function does not stop a run with -ErrorAction SilentlyContinue:
+    # the function and the script carry on past it. ThrowTerminatingError stops it (#346).
+    try {
+        Invoke-BaselineAuditCommand -Benchmark $Benchmark -Scope $Scope -OutputPath $OutputPath -HardeningKittyModulePath $HardeningKittyModulePath -WhatIf:$WhatIfPreference @confirmParameter
+    } catch {
+        $PSCmdlet.ThrowTerminatingError($_)
+    }
 } else {
     # Checked before any session opens, and raised with ThrowTerminatingError: a plain throw outside
     # a try does not stop a script run with -ErrorAction SilentlyContinue, which would then open the
