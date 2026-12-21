@@ -11,6 +11,8 @@ BeforeDiscovery {
     # LocalCommands names the commands the local path calls, with the parameters their stubs
     # need, so a local run is mocked out. Own names the parameter that takes pipeline input,
     # Piped holds values to pipe, and Read returns them from what was sent; the three are optional.
+    # A function whose pipeline input is the target itself (Get-GPProcessingTime) has no Own: its
+    # own test file covers piped targets. Setup, also optional, runs before each test.
     $functions = @(
         @{ Script = 'Scripts/General/Test-VPNConnection.ps1'; Function = 'Test-VPNConnection'; OwnArgs = @{ LikeAdapterDNSDomain = '*.contoso.com' }; Call = 'Test-VPNConnection @Arguments'; Changes = $false; Ran = '(?m)^True$'; LocalCommands = @{ 'Get-CimInstance' = @('ClassName') } }
         @{ Script = 'Scripts/System/Reset-AclInheritance.ps1'; Function = 'Reset-AclInheritance'; OwnArgs = @{ Path = 'C:\Data' }; Call = 'Reset-AclInheritance @Arguments'; Changes = $true; Ran = 'What if: .*Persisting new security descriptor'; LocalCommands = @{ 'Test-Path' = @('LiteralPath') }
@@ -19,9 +21,14 @@ BeforeDiscovery {
         @{ Script = 'Scripts/System/UpdatePSModules.ps1'; Function = 'Update-Modules'; OwnArgs = @{ AllowPrerelease = $true }; Call = '$Name | Update-Modules @Arguments'; Changes = $true; Ran = 'What if: .*Update to version 2\.0\.0'; LocalCommands = @{ 'Test-IsAdministrator' = @() }
             Own = 'Name'; Piped = @('Pester', 'PSScriptAnalyzer'); Read = { $args[0].All[1] }
         }
+        @{ Script = 'Scripts/ActiveDirectory/Get-GPProcessingTime.ps1'; Function = 'Get-GPProcessingTime'; OwnArgs = @{ ShowDetails = $true }; Call = 'Get-GPProcessingTime @Arguments'; Changes = $false; Ran = 'Cmp_ID\s+:'; LocalCommands = @{ 'Get-WinEvent' = @('FilterHashTable', 'FilterXml') }
+            # A host in globalization-invariant mode cannot create the en-US culture the local path switches to.
+            Setup = { if (-not (Test-CultureData -Name 'en-US')) { Mock New-Object { [System.Globalization.CultureInfo]::InvariantCulture } -ParameterFilter { $TypeName -eq 'System.Globalization.CultureInfo' } } }
+        }
     )
     foreach ($row in $functions) {
         if (-not $row.ContainsKey('Own')) { $row.Own = $null; $row.Piped = @(); $row.Read = $null }
+        if (-not $row.ContainsKey('Setup')) { $row.Setup = $null }
     }
 }
 
@@ -46,6 +53,7 @@ Describe '<Function> on targets' -ForEach $functions {
     }
 
     BeforeEach {
+        if ($Setup) { . $Setup }
         # Unqualified on purpose: in a mock called from the function under test, $script: is
         # not this file's scope.
         $targetSession = New-MockObject -Type System.Management.Automation.Runspaces.PSSession
@@ -199,6 +207,7 @@ function Test-Path {
     $true
 }
 function Get-ChildItem { }
+function Get-WinEvent { }
 function Get-InstalledModule { [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' } }
 function Find-Module { [pscustomobject]@{ Name = 'Foo'; Version = [version]'2.0.0' } }
 # Never the real ones, even if a change lets the run past its question.
