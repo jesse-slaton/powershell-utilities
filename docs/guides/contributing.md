@@ -8,15 +8,19 @@ see [Contributing to the documentation](../contributing.md).
 
 ## Set up
 
-Install the pinned test modules, Pester 5.6.1 and PSScriptAnalyzer 1.23.0, from the repository
-root in PowerShell 7:
+Install the pinned PowerShell modules, Pester 5.6.1, PSScriptAnalyzer 1.23.0 and InvokeBuild
+5.14.23, from the repository root in PowerShell 7. Then let the `Deps` task add the locked
+Markdown linter:
 
 ```powershell
-. ./Tests/Install-TestDependencies.ps1
+./Tests/Install-TestDependencies.ps1
+Invoke-Build Deps
 ```
 
 The installer uses `Install-PSResource`, which ships with PowerShell 7.4. On 7.0 to 7.3, install
-the `Microsoft.PowerShell.PSResourceGet` module first.
+the `Microsoft.PowerShell.PSResourceGet` module first. `Invoke-Build Deps` runs the installer again
+and `npm ci --prefix Tools/Lint`, which needs Node.js 22 or later; without npm it skips the Markdown
+linter with a warning.
 
 An optional pre-commit hook checks staged files before each commit. Install it once per clone:
 
@@ -63,29 +67,45 @@ flowchart LR
 
 ## Run the checks locally
 
-`.gates.toml` lists the local gate. Run these from the repository root before you push. A step
-whose tool is not installed is skipped by the gate. CI runs every check below except
-`actionlint`, which runs locally only, so run it whenever you change a workflow.
+`.build.ps1` at the repository root holds the [Invoke-Build](https://github.com/nightroman/Invoke-Build)
+tasks. CI calls the same tasks, so a local run checks what CI checks. Run them from anywhere in
+the repository:
 
-| Step | Command | What it checks |
-| --- | --- | --- |
-| Pester | `Invoke-Pester ./Tests` after the installer above | The whole suite, including the parse, analyzer, standards, encoding and help checks |
-| Pattern gate | `pwsh -NoProfile -File ./Tools/Test-ScriptPatterns.ps1` | The AST rules in `.pattern-gate.toml` |
-| Spelling | `typos --config .typos.toml --format brief` | Spelling in every text file |
-| Markdown | `Tools/Lint/node_modules/.bin/markdownlint-cli2 "**/*.[mM][dD]"` | Markdown structure, with `.markdownlint-cli2.jsonc` |
-| Reference pages | `pwsh -NoProfile -File ./Tools/Docs/Build-ReferenceDocs.ps1 -Check` | The reference pages match the help |
-| Docs nav | `python3 -m unittest Tools/Docs/check_docs_nav.py && python3 Tools/Docs/check_docs_nav.py` | Every nav entry has a page |
-| Workflows | `actionlint` | The GitHub Actions workflow files (local only; CI does not run it) |
+| Command | What it runs |
+| --- | --- |
+| `Invoke-Build Deps` | Installs the pinned modules and the locked Markdown linter |
+| `Invoke-Build Lint` | The static checks below, the same steps as the push gate |
+| `Invoke-Build Test` | The whole Pester suite in a fresh PowerShell 7, as CI runs it |
+| `Invoke-Build Full` | `Lint`, then `Test`. Also what a bare `Invoke-Build` runs |
+| `Invoke-Build Docs` | Regenerates the reference pages from the help |
 
-Install the pinned Markdown linter with `npm ci --prefix Tools/Lint`, which needs Node.js 22 or
-later. The versions of `typos` and `markdownlint-cli2` are pinned in `.lint-tools.toml`. The
-strict site build runs in CI only. To run it locally, see
-[Contributing to the documentation](../contributing.md#check-your-changes).
+`Invoke-Build Test -Shard rest` runs one CI shard, and `-TestPath ./Tests/Unit/Foo.Tests.ps1` runs
+chosen files. `Invoke-Build ?` lists every task.
+
+The push gate in `.gates.toml` runs the static checks only, so a push does not wait for the Pester
+suite; CI runs the suite on every pull request. Run `Invoke-Build Test` before you push a change to
+code or tests. A static check whose tool is not installed is skipped with a warning.
+
+| Lint task | What it checks |
+| --- | --- |
+| `Patterns` | The AST rules in `.pattern-gate.toml` (`Tools/Test-ScriptPatterns.ps1`) |
+| `Typos` | Spelling in every text file, with `.typos.toml` |
+| `Markdown` | Markdown structure, with `.markdownlint-cli2.jsonc` |
+| `ReferenceDocs` | The reference pages match the help |
+| `DocsNav` | Every nav entry has a page and every root document is linked from a page |
+| `Actionlint` | The GitHub Actions workflow files (local only; CI does not run it) |
+
+The versions of `typos` and `markdownlint-cli2` are pinned in `.lint-tools.toml`; install `typos`
+and `actionlint` yourself. `Invoke-Build Full` runs every pwsh check that CI runs except the
+informational analyzer report (`Invoke-Build Analyze`) and the Windows PowerShell 5.1 job
+(`Invoke-Build Test -Edition Desktop`, Windows only). The strict site build runs in CI only. To run
+it locally, see [Contributing to the documentation](../contributing.md#check-your-changes).
 
 ## Pull request checks
 
 Every pull request runs the workflows below. Three checks are required before a merge to `main`:
 **Pester (PowerShell 7)**, **gitleaks** and **Build site**. They are drawn with a thick border.
+The Test and Docs workflows run their checks through the Invoke-Build tasks above.
 
 ```mermaid
 flowchart LR

@@ -5,9 +5,24 @@ Pester 5 suite. Running it never executes a script under test.
 ## Running
 
 ```powershell
-. ./Tests/Install-TestDependencies.ps1   # installs and imports pinned Pester 5.6.1 and PSScriptAnalyzer 1.23.0
-Invoke-Pester ./Tests
+./Tests/Install-TestDependencies.ps1   # installs pinned Pester 5.6.1, PSScriptAnalyzer 1.23.0 and InvokeBuild 5.14.23
+Invoke-Build Test                      # the whole suite, as CI runs it
 ```
+
+The tasks live in `.build.ps1` at the repository root, and CI calls the same tasks:
+
+| Task | What it runs |
+| --- | --- |
+| `Invoke-Build Deps` | The installer above, then `npm ci --prefix Tools/Lint` for the locked Markdown linter (skipped without npm) |
+| `Invoke-Build Test` | Pester in a fresh `pwsh` with the pinned modules under the default Continue error preference, as CI runs it. `-Shard <name>` runs one CI shard plus `Shards.Tests.ps1`, `-TestPath` runs chosen files, `-TestResult` writes `test-results.xml`, `-Coverage` writes `coverage.xml`, and `-Edition Desktop` runs the PowerSTIG tests in Windows PowerShell 5.1 |
+| `Invoke-Build Lint` | The static checks of the pre-push gate (below) |
+| `Invoke-Build Full` | `Lint`, then `Test` (the default task) |
+| `Invoke-Build Docs` | Regenerates the reference pages |
+| `Invoke-Build Standards`, `Invoke-Build Analyze` | The layout gate, and the informational analyzer report, of the CI analyzer job |
+
+The Pester pins are read from the parameter defaults of `Install-TestDependencies.ps1`, so they live
+in one place. Dot-sourcing the installer (`. ./Tests/Install-TestDependencies.ps1`) also imports the
+pinned modules into your session, for a plain `Invoke-Pester`.
 
 The installer uses `Install-PSResource` (PSResourceGet, built into PowerShell 7.4 and later).
 PowerShell 7.0 to 7.3 need the `Microsoft.PowerShell.PSResourceGet` module installed first; there is
@@ -18,7 +33,7 @@ no `Install-Module` fallback (#145).
 The suite runs under PowerShell 7 (`pwsh`) off Windows too. From the repository root:
 
 ```sh
-pwsh -NoProfile -c '. ./Tests/Install-TestDependencies.ps1; Invoke-Pester ./Tests -Output Detailed'
+pwsh -NoProfile -c './Tests/Install-TestDependencies.ps1; Invoke-Build Test'
 ```
 
 Windows-only commands (`Get-CimInstance`, `Get-WinEvent`, the BitLocker and ActiveDirectory
@@ -28,11 +43,13 @@ with `-Skip:(-not $script:onWindows)`, set in `BeforeDiscovery` as described in 
 
 ### Pre-push gate
 
-`.gates.toml` at the repository root defines the local gate for the orchestrate gate-runner:
-the whole Pester suite (exits non-zero on any failed test), `typos` over the whole tree
-(`.typos.toml`), `markdownlint-cli2` over all Markdown (`**/*.[mM][dD]`, `.markdownlint-cli2.jsonc`),
-and `actionlint` over the workflows. The `pwsh`, `typos` and `actionlint` steps are skipped when
-their tool is not on `PATH`. The Markdown step runs the locked copy that
+`.gates.toml` at the repository root defines the local gate for the orchestrate gate-runner. It
+runs static checks only, the same steps as `Invoke-Build Lint`: the pattern gate, `typos` over the
+whole tree (`.typos.toml`), `markdownlint-cli2` over all Markdown (`**/*.[mM][dD]`,
+`.markdownlint-cli2.jsonc`), the reference page drift check, the docs nav check, and `actionlint`
+over the workflows. The Pester suite is not in the gate (#319): CI runs it on every pull request,
+and `Invoke-Build Test` runs it locally. The `pwsh`, `typos`, `python3` and `actionlint` steps are
+skipped when their tool is not on `PATH`. The Markdown step runs the locked copy that
 `npm ci --prefix Tools/Lint` installs in `Tools/Lint/node_modules/.bin`, as CI does, and is skipped
 when that copy is missing; a global `markdownlint-cli2` is not used. CI always runs the spelling
 and Markdown checks at the versions in `.lint-tools.toml`.
@@ -44,13 +61,7 @@ CI writes JaCoCo line coverage of `Scripts/` and `Modules/` to `coverage.xml` in
 and `standards` tests run fixture repositories, never that code. To get the same locally:
 
 ```powershell
-$config = New-PesterConfiguration
-$config.Run.Path = './Tests'
-$config.CodeCoverage.Enabled = $true
-$config.CodeCoverage.Path = @('./Scripts', './Modules')
-$config.CodeCoverage.OutputFormat = 'JaCoCo'
-$config.CodeCoverage.OutputPath = 'coverage.xml'
-Invoke-Pester -Configuration $config
+Invoke-Build Test -Coverage
 ```
 
 Functions loaded with `Get-ScriptFunctionDefinition` keep the script's path and line numbers,
@@ -85,8 +96,8 @@ top of the settings file shows the local command.
 | `EmojiData.psd1` | Unicode emoji ranges vendored from `emoji-data.txt` 17.0, with the source URL and version. Data only. |
 | `ReferenceDocs.Tests.ps1` | Tests for the reference page generator in `Tools/Docs/` against fixture repositories in `$TestDrive` that are only parsed: page output, escaping, syntax lines, the nav block, the drift check and its exit codes, and the first-`.LINK` check and its `-FixLinks` fix. Also checks that every `.EXAMPLE` in this repository passes only parameters its command declares. |
 | `Analyze-HelpCoverage.Tests.ps1` | Tests for the root `Analyze-HelpCoverage.ps1` help-coverage report, against fixture scripts written to `$TestDrive` and only parsed. |
-| `Install-TestDependencies.ps1` | Installs and imports the pinned Pester and PSScriptAnalyzer versions (see Running). |
-| `Install-TestDependencies.Tests.ps1` | Tests for the installer, with the install commands mocked. |
+| `Install-TestDependencies.ps1` | Installs and imports the pinned Pester, PSScriptAnalyzer and InvokeBuild versions (see Running). |
+| `Install-TestDependencies.Tests.ps1` | Tests for the installer, with the install commands mocked, and for the pins and test paths `.build.ps1` reads. |
 | `GitHooks.Tests.ps1` | Tests for the pre-commit hook, its installer and the shared hook helpers, in throwaway repositories under `$TestDrive`. |
 | `LintTools.Tests.ps1` | Checks that `.lint-tools.toml`, the CI `text-check` job and `Tools/Lint/package.json` plus `package-lock.json` pin the same typos and markdownlint-cli2 versions. |
 | `TestHelpers.psm1` | Shared helpers: `Resolve-ScriptUnderTest`, `Get-ScriptFunctionDefinition`, `Register-CommandStub`, `Remove-CommandStub`, `Get-TrackedScript`, `Get-PowerShellEncodingProblem`, `Get-RejectedTextCharacter`. |
