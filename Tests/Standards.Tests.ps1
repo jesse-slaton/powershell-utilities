@@ -918,6 +918,8 @@ Describe 'PowerShell standards: test files and module function files' {
         }
 
         $script:FunctionBody = "function Get-Probe {`n    [CmdletBinding()]`n    param()`n    'probe'`n}`n"
+        $script:StrictLoader = "#Requires -Version 7.0`n`nSet-StrictMode -Version 3.0`n"
+        $script:LooseLoader = "#Requires -Version 7.0`n"
     }
 
     # A top-level Set-StrictMode in a Pester file does not reach BeforeAll or It (#281).
@@ -932,14 +934,25 @@ Describe 'PowerShell standards: test files and module function files' {
         $found | Should -Contain 'Tests/Install-Helper.ps1|MissingStrictMode'
     }
 
-    It 'exempts a module function file from the header and strict-mode rules' {
+    It 'exempts a module function file from the header and strict-mode rules when its loader sets strict mode' {
         $files = @{
+            'Modules/Probe/Probe.psm1'                   = $script:StrictLoader
             'Modules/Probe/Public/Get-Probe.ps1'         = $script:FunctionBody
             'Modules/Probe/Private/Get-ProbeHelper.ps1'  = $script:FunctionBody
         }
         $found = @(Get-ExemptionRule -Name 'function-header' -Check 'Get-HeaderViolation' -File $files)
         $found += @(Get-ExemptionRule -Name 'function-naming' -Check 'Get-NamingViolation' -File $files)
         $found | Where-Object { $_ -match '\|(MissingRequires|MissingParamBlock|MissingStrictMode)$' } | Should -BeNullOrEmpty
+    }
+
+    It 'keeps MissingStrictMode on a function file when its loader <Case>' -ForEach @(
+        @{ Case = 'does not set strict mode'; Loader = $script:LooseLoader }
+        @{ Case = 'is missing'; Loader = $null }
+    ) {
+        $files = @{ 'Modules/Probe/Public/Get-Probe.ps1' = $script:FunctionBody }
+        if ($null -ne $Loader) { $files['Modules/Probe/Probe.psm1'] = $Loader }
+        $found = Get-ExemptionRule -Name ('function-strict-' + [guid]::NewGuid()) -Check 'Get-NamingViolation' -File $files
+        $found | Should -Contain 'Modules/Probe/Public/Get-Probe.ps1|MissingStrictMode'
     }
 
     It 'still checks a module file that is not a direct Public or Private function file' -ForEach @(

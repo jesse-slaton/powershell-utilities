@@ -1141,6 +1141,34 @@ function Test-IsModuleFunctionFile {
     $NormalizedPath -match '^Modules/[^/]+/(Public|Private)/[^/]+\.ps1$'
 }
 
+function Test-ModuleLoaderStrictMode {
+    <#
+    .SYNOPSIS
+        Returns $true when the loader of the module holding a function file sets strict mode 3.0.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)]
+        [string] $RepositoryRoot,
+
+        [Parameter(Mandatory)]
+        [string] $NormalizedPath
+    )
+
+    if ($NormalizedPath -notmatch '^Modules/([^/]+)/(?:Public|Private)/[^/]+\.ps1$') {
+        return $false
+    }
+    $loaderPath = Join-Path -Path $RepositoryRoot -ChildPath ("Modules/$($Matches[1])/$($Matches[1]).psm1")
+    if (-not (Test-Path -LiteralPath $loaderPath -PathType Leaf)) {
+        return $false
+    }
+    $tokens = $null
+    $errors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($loaderPath, [ref]$tokens, [ref]$errors)
+    Test-TopLevelStrictMode -Ast $ast
+}
+
 function Get-NamingViolation {
     <#
     .SYNOPSIS
@@ -1204,9 +1232,12 @@ function Get-NamingViolation {
 
         # Rule 9: a top-level Set-StrictMode -Version 3.0. A Pester test file is exempt: Pester
         # runs BeforeAll and It in its own scopes, which a top-level line does not reach (#281).
-        # A module function file is exempt: its loader sets strict mode for the module scope it
-        # dot-sources the file into (#262).
-        $strictExempt = $normalized -like '*.Tests.ps1' -or (Test-IsModuleFunctionFile -NormalizedPath $normalized)
+        # A module function file is exempt only when its loader sets strict mode for the module
+        # scope it dot-sources the file into (#262); otherwise its finding stays until the loader
+        # is fixed in a later #262 part.
+        $isFunctionFile = Test-IsModuleFunctionFile -NormalizedPath $normalized
+        $strictExempt = $normalized -like '*.Tests.ps1' -or
+            ($isFunctionFile -and (Test-ModuleLoaderStrictMode -RepositoryRoot $RepositoryRoot -NormalizedPath $normalized))
         if (-not $strictExempt -and -not (Test-TopLevelStrictMode -Ast $ast)) {
             [pscustomobject]@{
                 Path    = $normalized

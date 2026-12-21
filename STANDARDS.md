@@ -368,7 +368,9 @@ Two kinds of file are exempt:
 - A module function file (`Modules/<Name>/Public/*.ps1` or `Private/*.ps1`) (#262). The loader
   dot-sources the file into the module scope, where the loader's top-level `Set-StrictMode -Version
   3.0` covers its functions. A new file needs no top-level `Set-StrictMode` line (and no `param()`
-  or `#Requires` line); existing files that already carry that header are allowed to keep it.
+  or `#Requires` line); existing files that already carry that header are allowed to keep it. The
+  strict-mode exemption applies only once the module loader itself sets strict mode; until then the
+  function files keep their `MissingStrictMode` finding in the baseline (#262).
 
 How it is checked: a custom AST check in `Tests/Test-PowerShellStandards.ps1` for a top-level
 `Set-StrictMode -Version 3.0` (#155), with the two exemptions above.

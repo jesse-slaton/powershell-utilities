@@ -23,32 +23,39 @@
         'SilentPreference' = 2
     }
     'Modules/ChromeProfile/Private/ChromeBackupZip.ps1' = @{
+        'MissingStrictMode' = 1
         'FileName' = 1
         'PSUseShouldProcessForStateChangingFunctions' = 1
     }
     'Modules/ChromeProfile/Private/ChromePaths.ps1' = @{
+        'MissingStrictMode' = 1
         'FileName' = 1
         'PositionalArgument' = 1
     }
     'Modules/ChromeProfile/Public/Backup-ChromeBookmark.ps1' = @{
+        'MissingStrictMode' = 1
         'LocalCasing' = 1
         'PositionalArgument' = 2
     }
     'Modules/ChromeProfile/Public/Backup-ChromeProfile.ps1' = @{
+        'MissingStrictMode' = 1
         'LocalCasing' = 4
         'PositionalArgument' = 2
         'SilentPreference' = 1
     }
     'Modules/ChromeProfile/Public/Get-ChromeExtension.ps1' = @{
+        'MissingStrictMode' = 1
         'LocalCasing' = 1
         'PositionalArgument' = 2
         'SilentPreference' = 2
     }
     'Modules/ChromeProfile/Public/Restore-ChromeBookmark.ps1' = @{
+        'MissingStrictMode' = 1
         'LocalCasing' = 1
         'PositionalArgument' = 2
     }
     'Modules/ChromeProfile/Public/Restore-ChromeProfile.ps1' = @{
+        'MissingStrictMode' = 1
         'LocalCasing' = 5
         'PositionalArgument' = 1
     }
@@ -58,14 +65,17 @@
         'SilentPreference' = 2
     }
     'Modules/MsiTools/Private/MsiComHelpers.ps1' = @{
+        'MissingStrictMode' = 1
         'FileName' = 1
     }
     'Modules/MsiTools/Public/Format-MsiLog.ps1' = @{
+        'MissingStrictMode' = 1
         'KeywordCase' = 3
         'LocalCasing' = 1
         'PSAvoidUsingWriteHost' = 3
     }
     'Modules/MsiTools/Public/Get-MsiFileInfo.ps1' = @{
+        'MissingStrictMode' = 1
         'KeywordCase' = 3
         'LocalCasing' = 26
     }
@@ -75,10 +85,27 @@
         'SilentPreference' = 2
     }
     'Modules/OfficeC2R/Private/OfficeC2RRegistry.ps1' = @{
+        'MissingStrictMode' = 1
         'FileName' = 1
     }
     'Modules/OfficeC2R/Private/ProcessInfo.ps1' = @{
+        'MissingStrictMode' = 1
         'FileName' = 1
+    }
+    'Modules/OfficeC2R/Public/Get-Bitness.ps1' = @{
+        'MissingStrictMode' = 1
+    }
+    'Modules/OfficeC2R/Public/Get-OfficeC2RBitness.ps1' = @{
+        'MissingStrictMode' = 1
+    }
+    'Modules/OfficeC2R/Public/Get-OfficeC2RChannel.ps1' = @{
+        'MissingStrictMode' = 1
+    }
+    'Modules/OfficeC2R/Public/Get-OfficeC2RVersion.ps1' = @{
+        'MissingStrictMode' = 1
+    }
+    'Modules/OfficeC2R/Public/Set-OfficeC2RChannel.ps1' = @{
+        'MissingStrictMode' = 1
     }
     'Modules/PathRepair/PathRepair.psm1' = @{
         'MissingStrictMode' = 1
@@ -86,23 +113,43 @@
         'SilentPreference' = 2
     }
     'Modules/PathRepair/Private/PathHelpers.ps1' = @{
+        'MissingStrictMode' = 1
         'FileName' = 1
         'LocalCasing' = 3
     }
     'Modules/PathRepair/Private/PathRepairCore.ps1' = @{
+        'MissingStrictMode' = 1
         'FileName' = 1
     }
+    'Modules/PathRepair/Public/Get-MalformedPathEntry.ps1' = @{
+        'MissingStrictMode' = 1
+    }
     'Modules/PathRepair/Public/Repair-PathEntry.ps1' = @{
+        'MissingStrictMode' = 1
         'LocalCasing' = 1
+    }
+    'Modules/PathRepair/Public/Restore-PathFromBackup.ps1' = @{
+        'MissingStrictMode' = 1
     }
     'Modules/SearchableLog/Private/LogState.ps1' = @{
         'FileName' = 1
     }
     'Modules/SecurityPosture/Private/BitLockerHelpers.ps1' = @{
+        'MissingStrictMode' = 1
         'FileName' = 1
     }
     'Modules/SecurityPosture/Private/DeviceGuardHelpers.ps1' = @{
+        'MissingStrictMode' = 1
         'FileName' = 1
+    }
+    'Modules/SecurityPosture/Public/Get-BitLockerVolumeStatus.ps1' = @{
+        'MissingStrictMode' = 1
+    }
+    'Modules/SecurityPosture/Public/Get-DeviceGuardSecurityProperty.ps1' = @{
+        'MissingStrictMode' = 1
+    }
+    'Modules/SecurityPosture/Public/Get-DeviceGuardStatus.ps1' = @{
+        'MissingStrictMode' = 1
     }
     'Modules/SecurityPosture/SecurityPosture.psm1' = @{
         'MissingStrictMode' = 1
@@ -110,17 +157,39 @@
         'SilentPreference' = 2
     }
     'Modules/StorageHealth/Private/ShadowCim.ps1' = @{
+        'MissingStrictMode' = 1
         'FileName' = 1
         'SilentPreference' = 1
     }
     'Modules/StorageHealth/Private/SsdNativeMethods.ps1' = @{
+        'MissingStrictMode' = 1
         'FileName' = 1
     }
     'Modules/StorageHealth/Private/StorageHealthHelpers.ps1' = @{
+        'MissingStrictMode' = 1
         'FileName' = 1
     }
+    'Modules/StorageHealth/Public/Enable-SystemDriveRestore.ps1' = @{
+        'MissingStrictMode' = 1
+    }
     'Modules/StorageHealth/Public/Get-DriveHealth.ps1' = @{
+        'MissingStrictMode' = 1
         'SilentPreference' = 2
+    }
+    'Modules/StorageHealth/Public/Get-LastShadowCopyDate.ps1' = @{
+        'MissingStrictMode' = 1
+    }
+    'Modules/StorageHealth/Public/Get-ShadowStorageMaxSize.ps1' = @{
+        'MissingStrictMode' = 1
+    }
+    'Modules/StorageHealth/Public/Get-SmartAttribute.ps1' = @{
+        'MissingStrictMode' = 1
+    }
+    'Modules/StorageHealth/Public/Test-SSD.ps1' = @{
+        'MissingStrictMode' = 1
+    }
+    'Modules/StorageHealth/Public/Test-ShadowCopy.ps1' = @{
+        'MissingStrictMode' = 1
     }
     'Modules/StorageHealth/StorageHealth.psm1' = @{
         'MissingStrictMode' = 1
