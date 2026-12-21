@@ -277,7 +277,11 @@ function global:netsh { [Console]::Out.WriteLine('CARRIED-ON') }
         $refusal = 'Check that dot3svc is running\.'
         $root = Join-Path -Path $TestDrive -ChildPath ([guid]::NewGuid())
         $null = New-Item -ItemType Directory -Path $root
-        $scriptPath = $script:ScriptPath -replace "'", "''"
+        # A copy with a marker line after the script's last statement: reaching it means the guard
+        # did not stop the script (without the guard the function's throw leaves the caller running).
+        $copy = Join-Path -Path $root -ChildPath 'Get-WiredLANProfile.ps1'
+        [System.IO.File]::WriteAllText($copy, ([System.IO.File]::ReadAllText($script:ScriptPath) + "`n[Console]::Out.WriteLine('CARRIED-ON')`n"))
+        $scriptPath = $copy -replace "'", "''"
         $call = if ($mode -eq 'Parameter') {
             "& '$scriptPath' $arguments -ErrorAction SilentlyContinue"
         } else {
