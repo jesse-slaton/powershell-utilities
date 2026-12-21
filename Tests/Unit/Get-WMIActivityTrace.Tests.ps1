@@ -810,6 +810,13 @@ Describe 'Get-AuditSuccessSetting' {
         $settings[$script:ProcessTermination] | Should -BeTrue
     }
 
+    It 'leaves out a subcategory with no row in the backup' {
+        $global:AuditBackupCsv = @($script:Header, ",System,Process Termination,$script:ProcessTermination,Success,,3")
+        $settings = Get-AuditSuccessSetting -SubcategoryGuid $script:ProcessCreation, $script:ProcessTermination
+        $settings.ContainsKey($script:ProcessCreation) | Should -BeFalse
+        $settings[$script:ProcessTermination] | Should -BeTrue
+    }
+
     It 'leaves both out and deletes the file when auditpol.exe exits nonzero, under -ErrorAction <Preference>' -ForEach @(
         @{ Preference = 'Stop' }
         @{ Preference = 'Continue' }

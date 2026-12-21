@@ -222,8 +222,8 @@ function Get-AuditSuccessSetting {
     .DESCRIPTION
         Returns a hashtable keyed by GUID: $true when success auditing is on, $false when off, and
         no key when the setting cannot be read. It goes by the GUID and the numeric Setting Value
-        (0 none, 1 success, 2 failure, 3 both), which no display language translates. A valid
-        backup without the subcategory means no auditing. The temporary file is deleted in a finally.
+        (0 none, 1 success, 2 failure, 3 both), which no display language translates. A subcategory
+        with no row in the backup cannot be read, and gets no key. The temporary file is deleted in a finally.
 
     .PARAMETER SubcategoryGuid
         The audit subcategory GUIDs to read, with braces.
@@ -252,10 +252,6 @@ function Get-AuditSuccessSetting {
         }
         foreach ($guid in $SubcategoryGuid) {
             $values = @($rows | Where-Object { $_.'Subcategory GUID' -eq $guid } | ForEach-Object { "$($_.'Setting Value')".Trim() } | Select-Object -Unique)
-            if ($values.Count -eq 0) {
-                $settings[$guid] = $false
-                continue
-            }
             $value = 0
             if ($values.Count -eq 1 -and [int]::TryParse($values[0], [System.Globalization.NumberStyles]::None, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$value) -and $value -le 3) {
                 $settings[$guid] = ($value -band 1) -eq 1

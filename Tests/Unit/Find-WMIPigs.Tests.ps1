@@ -888,11 +888,10 @@ Describe 'Get-AuditSuccessSetting' {
         Test-Path -LiteralPath $global:AuditBackupFile | Should -BeFalse
     }
 
-    It 'reads a valid backup without the subcategory as auditing off' {
+    It 'leaves the subcategory out when the backup has no row for it' {
         $global:AuditBackupCsv = @($script:Header, ',System,Process Termination,{0CCE922C-69AE-11D9-BED3-505054503030},Success,,1')
         $settings = Get-AuditSuccessSetting -SubcategoryGuid $script:ProcessCreation
-        $settings.ContainsKey($script:ProcessCreation) | Should -BeTrue
-        $settings[$script:ProcessCreation] | Should -BeFalse
+        $settings.ContainsKey($script:ProcessCreation) | Should -BeFalse
     }
 
     It 'leaves the subcategory out when <Case>, under -ErrorAction <Preference>' -ForEach @(
