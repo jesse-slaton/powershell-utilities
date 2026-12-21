@@ -71,9 +71,6 @@
     'Tests/Standards.Tests.ps1' = @{
         'literal-path' = 1
     }
-    'Tests/Test-PowerShellStandards.ps1' = @{
-        'silentlycontinue-comment' = 1
-    }
     'Tests/TestHelpers.psm1' = @{
         'silentlycontinue-comment' = 3
     }

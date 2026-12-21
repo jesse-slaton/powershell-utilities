@@ -14,8 +14,8 @@ Set-StrictMode -Version 3.0
 
 BeforeAll {
     $script:RepositoryRoot = Split-Path -Parent $PSScriptRoot
-    $script:FixturePath = Join-Path $PSScriptRoot 'Fixtures/Standards'
-    . (Join-Path $PSScriptRoot 'Test-PowerShellStandards.ps1')
+    $script:FixturePath = Join-Path -Path $PSScriptRoot -ChildPath 'Fixtures/Standards'
+    . (Join-Path -Path $PSScriptRoot -ChildPath 'Test-PowerShellStandards.ps1')
 
     $script:HostExecutable = (Get-Process -Id $PID).Path
 
@@ -25,7 +25,7 @@ BeforeAll {
             [string] $Repository
         )
 
-        $script = Join-Path $script:RepositoryRoot 'Tests/Test-PowerShellStandards.ps1'
+        $script = Join-Path -Path $script:RepositoryRoot -ChildPath 'Tests/Test-PowerShellStandards.ps1'
 
         # Windows PowerShell 5.1 turns a native command's merged stderr into an ErrorRecord, and
         # Pester runs tests with ErrorActionPreference Stop, so the child's own Write-Error would
@@ -57,7 +57,7 @@ BeforeAll {
         # LF explicitly: Set-Content uses the platform newline, and on a Windows runner that is
         # CRLF, which the gate reports as a violation and would fail these tests for the wrong
         # reason.
-        [System.IO.File]::WriteAllText($Path, $Text, (New-Object System.Text.UTF8Encoding($false)))
+        [System.IO.File]::WriteAllText($Path, $Text, ([System.Text.UTF8Encoding]::new($false)))
     }
 
     function New-StandardsRepository {
@@ -72,11 +72,11 @@ BeforeAll {
         )
 
         $repository = Join-Path -Path $TestDrive -ChildPath $Name
-        New-Item -ItemType Directory -Path $repository, (Join-Path $repository 'Tests') -Force | Out-Null
+        New-Item -ItemType Directory -Path $repository, (Join-Path -Path $repository -ChildPath 'Tests') -Force | Out-Null
         Copy-Item -LiteralPath (Join-Path -Path $script:RepositoryRoot -ChildPath 'PSScriptAnalyzerSettings.psd1') -Destination $repository
         Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Tests/StandardsBaseline.psd1') -Text ($Baseline + "`n")
         foreach ($file in $Files) {
-            Write-LfFile -Path (Join-Path $repository $file) -Text "function Test-Probe {`n  `$probe = 1`n}"
+            Write-LfFile -Path (Join-Path -Path $repository -ChildPath $file) -Text "function Test-Probe {`n  `$probe = 1`n}"
         }
         & git -C $repository init --quiet
         & git -C $repository add --all
@@ -193,7 +193,7 @@ Describe 'PowerShell standards: fixtures are flagged' {
     It 'flags a blank-line run in <File>' -ForEach @(
         @{ File = 'BlankLineRun.Bad.ps1' }
     ) {
-        $repository = Join-Path $TestDrive 'blank-run'
+        $repository = Join-Path -Path $TestDrive -ChildPath 'blank-run'
         New-Item -ItemType Directory -Path $repository -Force | Out-Null
         Copy-Item -LiteralPath (Join-Path -Path $script:FixturePath -ChildPath $File) -Destination $repository
         & git -C $repository init --quiet
@@ -222,7 +222,7 @@ Describe 'PowerShell standards: clean fixtures are not flagged' {
     It 'accepts <File>' -ForEach @(
         @{ File = 'BlankLineRun.Good.ps1' }
     ) {
-        $repository = Join-Path $TestDrive 'blank-run-good'
+        $repository = Join-Path -Path $TestDrive -ChildPath 'blank-run-good'
         New-Item -ItemType Directory -Path $repository -Force | Out-Null
         Copy-Item -LiteralPath (Join-Path -Path $script:FixturePath -ChildPath $File) -Destination $repository
         & git -C $repository init --quiet
@@ -234,9 +234,9 @@ Describe 'PowerShell standards: clean fixtures are not flagged' {
 
 Describe 'PowerShell standards: line endings and final newline' {
     It 'rejects CRLF and a missing final newline' {
-        $repository = Join-Path $TestDrive 'endings'
+        $repository = Join-Path -Path $TestDrive -ChildPath 'endings'
         New-Item -ItemType Directory -Path $repository -Force | Out-Null
-        $bad = Join-Path $repository 'Bad.ps1'
+        $bad = Join-Path -Path $repository -ChildPath 'Bad.ps1'
         [System.IO.File]::WriteAllText($bad, "`$value = 1`r`n`$value")
         & git -C $repository init --quiet
         & git -C $repository add --all
@@ -247,9 +247,9 @@ Describe 'PowerShell standards: line endings and final newline' {
     }
 
     It 'accepts LF with a final newline' {
-        $repository = Join-Path $TestDrive 'endings-good'
+        $repository = Join-Path -Path $TestDrive -ChildPath 'endings-good'
         New-Item -ItemType Directory -Path $repository -Force | Out-Null
-        [System.IO.File]::WriteAllText((Join-Path $repository 'Good.ps1'), "`$value = 1`n")
+        [System.IO.File]::WriteAllText((Join-Path -Path $repository -ChildPath 'Good.ps1'), "`$value = 1`n")
         & git -C $repository init --quiet
         & git -C $repository add --all
 
@@ -294,7 +294,7 @@ Describe 'PowerShell standards: the entry point fails and says why' {
 Describe 'PowerShell standards: the checks leave no escape route' {
     It 'tracks a PowerShell file whose extension case differs' {
         $repository = New-StandardsRepository -Name 'upper-extension' -Baseline '@{ }' -Files @()
-        Write-LfFile -Path (Join-Path $repository 'Probe.PS1') -Text "function Test-Probe {`n  `$probe = 1`n}"
+        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Probe.PS1') -Text "function Test-Probe {`n  `$probe = 1`n}"
         & git -C $repository add --all
 
         $run = Invoke-StandardsEntryPoint -Repository $repository
@@ -304,9 +304,9 @@ Describe 'PowerShell standards: the checks leave no escape route' {
     }
 
     It 'checks line endings inside a fixture, which rule 12 still applies to' {
-        $repository = Join-Path $TestDrive 'fixture-endings'
-        New-Item -ItemType Directory -Path (Join-Path $repository 'Tests/Fixtures') -Force | Out-Null
-        [System.IO.File]::WriteAllText((Join-Path $repository 'Tests/Fixtures/Sample.ps1'), "`$value = 1`r`n")
+        $repository = Join-Path -Path $TestDrive -ChildPath 'fixture-endings'
+        New-Item -ItemType Directory -Path (Join-Path -Path $repository -ChildPath 'Tests/Fixtures') -Force | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path -Path $repository -ChildPath 'Tests/Fixtures/Sample.ps1'), "`$value = 1`r`n")
         & git -C $repository init --quiet
         & git -C $repository add --all
 
@@ -314,7 +314,7 @@ Describe 'PowerShell standards: the checks leave no escape route' {
     }
 
     It 'does not mistake a comment ending in a here-string opener for a here-string' {
-        $repository = Join-Path $TestDrive 'comment-opener'
+        $repository = Join-Path -Path $TestDrive -ChildPath 'comment-opener'
         New-Item -ItemType Directory -Path $repository -Force | Out-Null
         Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Comment.ps1') -Text "# sample @'`n`n`n`$value = 1`n"
         & git -C $repository init --quiet
@@ -325,10 +325,10 @@ Describe 'PowerShell standards: the checks leave no escape route' {
     }
 
     It 'does not end a single-quoted here-string at a content line that looks like a delimiter' {
-        $repository = Join-Path $TestDrive 'here-string-lookalike'
+        $repository = Join-Path -Path $TestDrive -ChildPath 'here-string-lookalike'
         New-Item -ItemType Directory -Path $repository -Force | Out-Null
         $body = "`$text = @'`nline`n`"@`n`n`nline two`n'@`n`n`$text`n"
-        Write-LfFile -Path (Join-Path $repository 'Lookalike.ps1') -Text $body
+        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Lookalike.ps1') -Text $body
         & git -C $repository init --quiet
         & git -C $repository add --all
 
@@ -337,10 +337,10 @@ Describe 'PowerShell standards: the checks leave no escape route' {
     }
 
     It 'accepts blank lines inside a here-string, which are content rather than layout' {
-        $repository = Join-Path $TestDrive 'here-string'
+        $repository = Join-Path -Path $TestDrive -ChildPath 'here-string'
         New-Item -ItemType Directory -Path $repository -Force | Out-Null
         $body = "`$text = @'`nline one`n`n`nline two`n'@`n`n`$text`n"
-        Write-LfFile -Path (Join-Path $repository 'Here.ps1') -Text $body
+        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Here.ps1') -Text $body
         & git -C $repository init --quiet
         & git -C $repository add --all
 
@@ -522,9 +522,9 @@ Describe 'PowerShell standards: output, aliases, errors and headers' {
     }
 
     It 'exempts Tests/ from the header rules' {
-        $repository = Join-Path $TestDrive 'tests-exempt'
-        New-Item -ItemType Directory -Path (Join-Path $repository 'Tests') -Force | Out-Null
-        Write-LfFile -Path (Join-Path $repository 'Tests/Sample.Tests.ps1') -Text "'x'`n"
+        $repository = Join-Path -Path $TestDrive -ChildPath 'tests-exempt'
+        New-Item -ItemType Directory -Path (Join-Path -Path $repository -ChildPath 'Tests') -Force | Out-Null
+        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Tests/Sample.Tests.ps1') -Text "'x'`n"
         & git -C $repository init --quiet
         & git -C $repository add --all
 
@@ -650,9 +650,9 @@ Describe 'PowerShell standards: output, aliases, errors and headers' {
     }
 
     It 'exempts Tests/ from the ShouldProcess check' {
-        $repository = Join-Path $TestDrive 'tests-shouldprocess'
-        New-Item -ItemType Directory -Path (Join-Path $repository 'Tests') -Force | Out-Null
-        Write-LfFile -Path (Join-Path $repository 'Tests/Sample.Tests.ps1') -Text "Remove-Item -LiteralPath 'x'`n"
+        $repository = Join-Path -Path $TestDrive -ChildPath 'tests-shouldprocess'
+        New-Item -ItemType Directory -Path (Join-Path -Path $repository -ChildPath 'Tests') -Force | Out-Null
+        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Tests/Sample.Tests.ps1') -Text "Remove-Item -LiteralPath 'x'`n"
         & git -C $repository init --quiet
         & git -C $repository add --all
 
@@ -660,10 +660,10 @@ Describe 'PowerShell standards: output, aliases, errors and headers' {
     }
 
     It 'does not carry a switch from one file into another' {
-        $repository = Join-Path $TestDrive 'switch-cache'
+        $repository = Join-Path -Path $TestDrive -ChildPath 'switch-cache'
         New-Item -ItemType Directory -Path $repository -Force | Out-Null
-        Write-LfFile -Path (Join-Path $repository 'A.ps1') -Text "function Copy-Probe {`n    param([switch] `$Force)`n}`n"
-        Write-LfFile -Path (Join-Path $repository 'B.ps1') -Text "Copy-Probe -Force 'a' 'b'`n"
+        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'A.ps1') -Text "function Copy-Probe {`n    param([switch] `$Force)`n}`n"
+        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'B.ps1') -Text "Copy-Probe -Force 'a' 'b'`n"
         & git -C $repository init --quiet
         & git -C $repository add --all
 
@@ -891,7 +891,6 @@ Describe 'PowerShell standards: header allowances' {
     It 'accepts <Name> with its recorded header' -ForEach @(
         @{ Name = 'ps51-desktop'; RelativePath = 'Scripts/System/Invoke-PowerStigAudit.ps1'; Header = "#Requires -Version 5.1`n#Requires -PSEdition Desktop"; Body = "[CmdletBinding()]`nparam()`n" }
         @{ Name = 'helper-51'; RelativePath = 'Tests/TestHelpers.psm1'; Header = '#Requires -Version 5.1'; Body = "`$script:Probe = 1`n" }
-        @{ Name = 'module-51'; RelativePath = 'Modules/DisaStig/Public/Get-Probe.ps1'; Header = '#Requires -Version 5.1'; Body = "[CmdletBinding()]`nparam()`n" }
     ) {
         Get-HeaderAllowanceViolation -Name $Name -RelativePath $RelativePath -Header $Header -Body $Body | Should -BeNullOrEmpty
     }
@@ -899,11 +898,59 @@ Describe 'PowerShell standards: header allowances' {
         @{ Name = 'ps51-half'; RelativePath = 'Scripts/System/Invoke-PowerStigAudit.ps1'; Header = '#Requires -Version 5.1'; Body = "[CmdletBinding()]`nparam()`n"; Pattern = 'PSEdition Desktop' }
         @{ Name = 'helper-7'; RelativePath = 'Tests/TestHelpers.psm1'; Header = '#Requires -Version 7.0'; Body = "`$script:Probe = 1`n"; Pattern = '5\.1' }
         @{ Name = 'other-51'; RelativePath = 'Scripts/System/Get-Other.ps1'; Header = "#Requires -Version 5.1`n#Requires -PSEdition Desktop"; Body = "[CmdletBinding()]`nparam()`n"; Pattern = '7\.0' }
-        @{ Name = 'module-7'; RelativePath = 'Modules/DisaStig/Public/Get-Probe.ps1'; Header = '#Requires -Version 7.0'; Body = "[CmdletBinding()]`nparam()`n"; Pattern = '5\.1' }
-        @{ Name = 'prefix-module-51'; RelativePath = 'Modules/DisaStigX/Public/Get-Probe.ps1'; Header = '#Requires -Version 5.1'; Body = "[CmdletBinding()]`nparam()`n"; Pattern = '7\.0' }
-        @{ Name = 'other-module-51'; RelativePath = 'Modules/Other/Public/Get-Probe.ps1'; Header = '#Requires -Version 5.1'; Body = "[CmdletBinding()]`nparam()`n"; Pattern = '7\.0' }
     ) {
         Get-HeaderAllowanceViolation -Name $Name -RelativePath $RelativePath -Header $Header -Body $Body | Should -Match $Pattern
+    }
+}
+
+Describe 'PowerShell standards: test files and module function files' {
+    BeforeAll {
+        function Get-ExemptionRule {
+            param([string] $Name, [hashtable] $File, [string] $Check)
+            $repository = New-StandardsRepository -Name $Name -Baseline '@{ }' -Files @()
+            foreach ($relative in $File.Keys) {
+                $target = Join-Path -Path $repository -ChildPath $relative
+                New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
+                Write-LfFile -Path $target -Text $File[$relative]
+            }
+            & git -C $repository add --all
+            @(& $Check -RepositoryRoot $repository | ForEach-Object { '{0}|{1}' -f $_.Path, $_.Rule })
+        }
+
+        $script:FunctionBody = "function Get-Probe {`n    [CmdletBinding()]`n    param()`n    'probe'`n}`n"
+    }
+
+    # A top-level Set-StrictMode in a Pester file does not reach BeforeAll or It (#281).
+    It 'does not flag a Pester test file without strict mode' {
+        $found = Get-ExemptionRule -Name 'pester-strict' -Check 'Get-NamingViolation' -File @{
+            'Tests/Sample.Tests.ps1'       = "Describe 'x' {`n    It 'y' { 1 | Should -Be 1 }`n}`n"
+            'Tests/Unit/Nested.Tests.ps1'  = "Describe 'x' { }`n"
+            'Tests/Install-Helper.ps1'     = "'helper'`n"
+        }
+        $found | Should -Not -Contain 'Tests/Sample.Tests.ps1|MissingStrictMode'
+        $found | Should -Not -Contain 'Tests/Unit/Nested.Tests.ps1|MissingStrictMode'
+        $found | Should -Contain 'Tests/Install-Helper.ps1|MissingStrictMode'
+    }
+
+    It 'exempts a module function file from the header and strict-mode rules' {
+        $files = @{
+            'Modules/Probe/Public/Get-Probe.ps1'         = $script:FunctionBody
+            'Modules/Probe/Private/Get-ProbeHelper.ps1'  = $script:FunctionBody
+        }
+        $found = @(Get-ExemptionRule -Name 'function-header' -Check 'Get-HeaderViolation' -File $files)
+        $found += @(Get-ExemptionRule -Name 'function-naming' -Check 'Get-NamingViolation' -File $files)
+        $found | Where-Object { $_ -match '\|(MissingRequires|MissingParamBlock|MissingStrictMode)$' } | Should -BeNullOrEmpty
+    }
+
+    It 'still checks a module file that is not a direct Public or Private function file' -ForEach @(
+        @{ Path = 'Modules/Probe/Other/Get-Probe.ps1' }
+        @{ Path = 'Modules/Probe/Public/Sub/Get-Probe.ps1' }
+    ) {
+        $found = Get-ExemptionRule -Name ('non-function-' + [guid]::NewGuid()) -Check 'Get-HeaderViolation' -File @{
+            $Path = $script:FunctionBody
+        }
+        $found | Should -Contain "$Path|MissingRequires"
+        $found | Should -Contain "$Path|MissingParamBlock"
     }
 }
 

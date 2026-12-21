@@ -304,6 +304,12 @@ importing it. The .ps1 files of `Modules/RemoteTarget` (#304) start with `#Requi
 with no edition line for the same reason: its manifest declares both editions. No other file has an
 exception.
 
+Module function files (#262): a file in a module's `Public/` or `Private/` folder that only defines
+functions is dot-sourced by the module's loader (`Modules/<Name>/<Name>.psm1`), so the loader carries
+the header for it. Such a file needs no file-level `param()` block, because the function's own
+`[CmdletBinding()]` and `param()` are what count. It needs no `#Requires` line, because the module's
+version requirement is the manifest's (`PowerShellVersion` in `Modules/<Name>/<Name>.psd1`).
+
 ```powershell
 #Requires -Version 7.0
 
@@ -353,8 +359,20 @@ Why: strict mode turns use of an unset variable and reads of a missing property 
 catches typos that would otherwise return `$null`. `Latest` changes meaning with each PowerShell
 release, so a new release could break a script that did not change.
 
+Two kinds of file are exempt:
+
+- Pester test files (`*.Tests.ps1`) are not strict (#281). Pester runs `BeforeAll`, `It` and the
+  functions defined in them in its own scopes, which a top-level `Set-StrictMode` line does not
+  reach, so an unset variable read inside a test still returns `$null`. A top-level line in a test
+  file has no effect; the existing ones are harmless and need not be added to new test files.
+- A module function file (`Modules/<Name>/Public/*.ps1` or `Private/*.ps1`) (#262). The loader
+  dot-sources the file into the module scope, where the loader's top-level `Set-StrictMode -Version
+  3.0` covers its functions. A top-level `Set-StrictMode` line in the file itself would instead
+  turn strict mode on for the loader, which is not wanted, so the file has none. Loaders that do
+  not yet set strict mode are tracked in the baseline and adopt it in a later PR (#262).
+
 How it is checked: a custom AST check in `Tests/Test-PowerShellStandards.ps1` for a top-level
-`Set-StrictMode -Version 3.0` (#155).
+`Set-StrictMode -Version 3.0` (#155), with the two exemptions above.
 
 ## 10. Braces and whitespace
 

@@ -24,53 +24,32 @@
     }
     'Modules/ChromeProfile/Private/ChromeBackupZip.ps1' = @{
         'FileName' = 1
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
         'PSUseShouldProcessForStateChangingFunctions' = 1
     }
     'Modules/ChromeProfile/Private/ChromePaths.ps1' = @{
         'FileName' = 1
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
         'PositionalArgument' = 1
     }
     'Modules/ChromeProfile/Public/Backup-ChromeBookmark.ps1' = @{
         'LocalCasing' = 1
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
         'PositionalArgument' = 2
     }
     'Modules/ChromeProfile/Public/Backup-ChromeProfile.ps1' = @{
         'LocalCasing' = 4
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
         'PositionalArgument' = 2
         'SilentPreference' = 1
     }
     'Modules/ChromeProfile/Public/Get-ChromeExtension.ps1' = @{
         'LocalCasing' = 1
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
         'PositionalArgument' = 2
         'SilentPreference' = 2
     }
     'Modules/ChromeProfile/Public/Restore-ChromeBookmark.ps1' = @{
         'LocalCasing' = 1
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
         'PositionalArgument' = 2
     }
     'Modules/ChromeProfile/Public/Restore-ChromeProfile.ps1' = @{
         'LocalCasing' = 5
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
         'PositionalArgument' = 1
     }
     'Modules/MsiTools/MsiTools.psm1' = @{
@@ -80,24 +59,15 @@
     }
     'Modules/MsiTools/Private/MsiComHelpers.ps1' = @{
         'FileName' = 1
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
     }
     'Modules/MsiTools/Public/Format-MsiLog.ps1' = @{
         'KeywordCase' = 3
         'LocalCasing' = 1
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
         'PSAvoidUsingWriteHost' = 3
     }
     'Modules/MsiTools/Public/Get-MsiFileInfo.ps1' = @{
         'KeywordCase' = 3
         'LocalCasing' = 26
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
     }
     'Modules/OfficeC2R/OfficeC2R.psm1' = @{
         'MissingStrictMode' = 1
@@ -106,40 +76,9 @@
     }
     'Modules/OfficeC2R/Private/OfficeC2RRegistry.ps1' = @{
         'FileName' = 1
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
     }
     'Modules/OfficeC2R/Private/ProcessInfo.ps1' = @{
         'FileName' = 1
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-    }
-    'Modules/OfficeC2R/Public/Get-Bitness.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-    }
-    'Modules/OfficeC2R/Public/Get-OfficeC2RBitness.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-    }
-    'Modules/OfficeC2R/Public/Get-OfficeC2RChannel.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-    }
-    'Modules/OfficeC2R/Public/Get-OfficeC2RVersion.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-    }
-    'Modules/OfficeC2R/Public/Set-OfficeC2RChannel.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
     }
     'Modules/PathRepair/PathRepair.psm1' = @{
         'MissingStrictMode' = 1
@@ -149,83 +88,21 @@
     'Modules/PathRepair/Private/PathHelpers.ps1' = @{
         'FileName' = 1
         'LocalCasing' = 3
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
     }
     'Modules/PathRepair/Private/PathRepairCore.ps1' = @{
         'FileName' = 1
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-    }
-    'Modules/PathRepair/Public/Get-MalformedPathEntry.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
     }
     'Modules/PathRepair/Public/Repair-PathEntry.ps1' = @{
         'LocalCasing' = 1
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-    }
-    'Modules/PathRepair/Public/Restore-PathFromBackup.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
     }
     'Modules/SearchableLog/Private/LogState.ps1' = @{
         'FileName' = 1
-        'MissingParamBlock' = 1
-        'MissingStrictMode' = 1
-    }
-    'Modules/SearchableLog/Public/Close-LogSession.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingStrictMode' = 1
-    }
-    'Modules/SearchableLog/Public/Format-LogText.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingStrictMode' = 1
-    }
-    'Modules/SearchableLog/Public/Format-StatusMark.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingStrictMode' = 1
-    }
-    'Modules/SearchableLog/Public/Initialize-LogSession.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingStrictMode' = 1
-    }
-    'Modules/SearchableLog/Public/Write-Log.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingStrictMode' = 1
     }
     'Modules/SecurityPosture/Private/BitLockerHelpers.ps1' = @{
         'FileName' = 1
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
     }
     'Modules/SecurityPosture/Private/DeviceGuardHelpers.ps1' = @{
         'FileName' = 1
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-    }
-    'Modules/SecurityPosture/Public/Get-BitLockerVolumeStatus.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-    }
-    'Modules/SecurityPosture/Public/Get-DeviceGuardSecurityProperty.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-    }
-    'Modules/SecurityPosture/Public/Get-DeviceGuardStatus.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
     }
     'Modules/SecurityPosture/SecurityPosture.psm1' = @{
         'MissingStrictMode' = 1
@@ -234,58 +111,16 @@
     }
     'Modules/StorageHealth/Private/ShadowCim.ps1' = @{
         'FileName' = 1
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
         'SilentPreference' = 1
     }
     'Modules/StorageHealth/Private/SsdNativeMethods.ps1' = @{
         'FileName' = 1
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
     }
     'Modules/StorageHealth/Private/StorageHealthHelpers.ps1' = @{
         'FileName' = 1
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-    }
-    'Modules/StorageHealth/Public/Enable-SystemDriveRestore.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
     }
     'Modules/StorageHealth/Public/Get-DriveHealth.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
         'SilentPreference' = 2
-    }
-    'Modules/StorageHealth/Public/Get-LastShadowCopyDate.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-    }
-    'Modules/StorageHealth/Public/Get-ShadowStorageMaxSize.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-    }
-    'Modules/StorageHealth/Public/Get-SmartAttribute.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-    }
-    'Modules/StorageHealth/Public/Test-ShadowCopy.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-    }
-    'Modules/StorageHealth/Public/Test-SSD.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
     }
     'Modules/StorageHealth/StorageHealth.psm1' = @{
         'MissingStrictMode' = 1
@@ -460,12 +295,10 @@
     }
     'Tests/Analyze-HelpCoverage.Tests.ps1' = @{
         'LocalCasing' = 5
-        'MissingStrictMode' = 1
         'PositionalArgument' = 16
     }
     'Tests/Encoding.Tests.ps1' = @{
         'LocalCasing' = 2
-        'MissingStrictMode' = 1
         'PositionalArgument' = 2
     }
     'Tests/Install-TestDependencies.ps1' = @{
@@ -476,33 +309,22 @@
         'SilentPreference' = 1
     }
     'Tests/Install-TestDependencies.Tests.ps1' = @{
-        'MissingStrictMode' = 1
         'PositionalArgument' = 1
         'SwitchNoDefault' = 2
     }
     'Tests/Modules.Tests.ps1' = @{
         'LocalCasing' = 1
-        'MissingStrictMode' = 1
         'PositionalArgument' = 11
         'SilentPreference' = 6
     }
     'Tests/Repository.Tests.ps1' = @{
         'LocalCasing' = 33
-        'MissingStrictMode' = 1
         'PositionalArgument' = 12
         'SilentPreference' = 2
     }
     'Tests/Smoke.Tests.ps1' = @{
         'LocalCasing' = 2
-        'MissingStrictMode' = 1
         'PositionalArgument' = 1
-    }
-    'Tests/Standards.Tests.ps1' = @{
-        'PositionalArgument' = 30
-    }
-    'Tests/Test-PowerShellStandards.ps1' = @{
-        'PositionalArgument' = 1
-        'SilentPreference' = 1
     }
     'Tests/TestHelpers.psm1' = @{
         'LocalCasing' = 1
@@ -512,49 +334,41 @@
     }
     'Tests/TestHelpers.Tests.ps1' = @{
         'LocalCasing' = 1
-        'MissingStrictMode' = 1
         'PositionalArgument' = 10
         'SilentPreference' = 2
     }
     'Tests/Unit/ChromeProfile.Tests.ps1' = @{
         'LocalCasing' = 2
-        'MissingStrictMode' = 1
         'PositionalArgument' = 145
         'SilentPreference' = 27
     }
     'Tests/Unit/GetLocation.Tests.ps1' = @{
         'LocalCasing' = 19
-        'MissingStrictMode' = 1
     }
     'Tests/Unit/MsiTools.Tests.ps1' = @{
         'LocalCasing' = 2
-        'MissingStrictMode' = 1
         'PositionalArgument' = 19
         'PSAvoidUsingPositionalParameters' = 3
         'SilentPreference' = 4
     }
     'Tests/Unit/OfficeC2R.Tests.ps1' = @{
         'LocalCasing' = 1
-        'MissingStrictMode' = 1
         'PositionalArgument' = 2
         'SilentPreference' = 14
     }
     'Tests/Unit/PathRepair.Tests.ps1' = @{
         'LocalCasing' = 23
-        'MissingStrictMode' = 1
         'PositionalArgument' = 15
         'SilentPreference' = 23
     }
     'Tests/Unit/SecurityPosture.Tests.ps1' = @{
         'LocalCasing' = 4
-        'MissingStrictMode' = 1
         'PositionalArgument' = 4
         'PSUseConsistentIndentation' = 99
         'SilentPreference' = 11
     }
     'Tests/Unit/StorageHealth.Tests.ps1' = @{
         'LocalCasing' = 1
-        'MissingStrictMode' = 1
         'PositionalArgument' = 5
         'SilentPreference' = 6
     }
