@@ -71,7 +71,10 @@ Export-BaselineAuditHtml -Path C:\Temp\stig-audit.json -OutputPath C:\Temp\stig-
 ## Result format
 
 Both audit scripts write the same file: one UTF-8 JSON object without a byte order mark.
-`Read-BaselineAuditResult` refuses a file that breaks any rule below and names the field.
+`Read-BaselineAuditResult` refuses invalid JSON, a missing required field, or a wrong type or
+disallowed value, and names the field. The audit scripts also guarantee that the fields agree
+with each other (for example, a row's `Tool` matches the document's) and that an unread setting is
+never `Passed`; the reader does not cross-check every such combination.
 
 | Field | Value |
 | --- | --- |
@@ -91,7 +94,7 @@ Each row in `Results` has these fields:
 | `CurrentValue` | The value read from the computer, or `null` when nothing was read. |
 | `RecommendedValue` | The value the baseline asks for. It can be empty: some user rights recommend that no account holds them. |
 | `Operator` | Optional. How `CurrentValue` is compared with `RecommendedValue`; see below. |
-| `Result` | `Passed`, `Failed`, `NotRead` or `Manual`. A setting that was not read is never `Passed`. |
+| `Result` | `Passed`, `Failed`, `NotRead` or `Manual`. The audit scripts never write `Passed` for a setting that was not read. |
 | `Severity` | `High`, `Medium`, `Low` or `Unknown`. |
 | `Tool`, `Benchmark`, `BenchmarkVersion` | The same values as the document, so a row can be read on its own. |
 
