@@ -90,7 +90,8 @@ Set-StrictMode -Version 3.0
 
 # The PowerShell 7 that runs this build. The checks run in child processes of it, so a script
 # that ends with exit cannot end the build, and the Pester run starts from a clean session.
-$pwshPath = [System.Environment]::ProcessPath
+# Resolve from $PSHOME so PowerShell 7.0 and 7.1 work too (Environment.ProcessPath needs .NET 6).
+$pwshPath = Join-Path -Path $PSHOME -ChildPath $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' })
 
 # The Windows PowerShell 5.1 job runs only these files (#145); the rest of the suite is
 # PowerShell 7 only.
@@ -166,7 +167,7 @@ function Invoke-PesterProcess {
         param([string]$SettingsPath)
         # Default Continue, not Stop: CI runs the suite this way, and Stop breaks the
         # Microsoft.PowerShell.Archive import under the invariant-globalization container.
-        $settings = Get-Content -LiteralPath $SettingsPath -Raw | ConvertFrom-Json
+        $settings = Get-Content -LiteralPath $SettingsPath -Raw -Encoding UTF8 | ConvertFrom-Json
         if ($settings.ModulePath) {
             $env:PSModulePath = $settings.ModulePath + [System.IO.Path]::PathSeparator + $env:PSModulePath
         }
