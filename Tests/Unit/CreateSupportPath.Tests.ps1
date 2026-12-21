@@ -238,7 +238,7 @@ Describe 'CreateSupportPath.ps1' {
 
     It 'forwards its bound parameters, including -WhatIf, to Initialize-SupportPath in a local run' {
         "$($script:Top[-1].Clauses[0].Item1)" | Should -BeExactly '$PSCmdlet.ParameterSetName -eq ''Local'''
-        "$($script:Top[-1].Clauses[0].Item2.Statements)" | Should -BeExactly 'Initialize-SupportPath @PSBoundParameters'
+        "$($script:Top[-1].Clauses[0].Item2.Statements)" | Should -BeExactly 'try { Initialize-SupportPath @PSBoundParameters } catch { $PSCmdlet.ThrowTerminatingError($_) }'
     }
 
     It 'sends <Case> to the target' -ForEach @(
@@ -277,5 +277,66 @@ Describe 'CreateSupportPath.ps1' {
 
     It 'has no C:\Support default left in it' {
         Get-Content -LiteralPath $script:ScriptPath -Raw | Should -Not -Match "(?i)'C:\\Support'"
+    }
+}
+
+Describe 'A refusal stops the whole script under SilentlyContinue (#346)' {
+    BeforeDiscovery {
+        $rows = @(
+            @{ Name = 'a local run that is not elevated or has a blank -Path'
+                # -WhatIf keeps even a run that carries on from changing anything.
+                Arguments = "-Path '' -WhatIf"
+                Setup = @'
+function global:Test-Path {
+    param([string]$LiteralPath, [string]$Path)
+    if ($LiteralPath -eq 'Variable:PSSenderInfo') { [Console]::Out.WriteLine('CARRIED-ON'); return $false }
+    Microsoft.PowerShell.Management\Test-Path @PSBoundParameters
+}
+'@
+                # The elevation refusal, or on an elevated Windows session the blank -Path.
+                Refusal = 'needs an elevated Windows session|empty string'
+            }
+            @{ Name = 'a remote target with a relative -Path'
+                Arguments = "-ComputerName 'target.invalid' -Path 'Support'"
+                Setup = "function global:Import-Module { [Console]::Out.WriteLine('CARRIED-ON') }"
+                Refusal = 'With a remote target, -Path must be a full path on the target'
+            }
+        )
+    }
+
+    BeforeAll {
+        # A throw outside a try does not stop a script under -ErrorAction SilentlyContinue, so a
+        # Pester test (which runs inside a try) cannot prove the guard. Run the whole script at the
+        # top level of a non-interactive child process; stand-ins make the refusal happen on any
+        # platform and print a marker when the code after the refusal runs.
+        $script:Shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+    }
+
+    Context '<Name>' -ForEach $rows {
+        It 'stops at the refusal and reports it (SilentlyContinue by <_>)' -ForEach @('Parameter', 'Preference') {
+            $mode = $_
+            $root = Join-Path -Path $TestDrive -ChildPath ([guid]::NewGuid())
+            $null = New-Item -ItemType Directory -Path $root
+            $scriptPath = $script:ScriptPath -replace "'", "''"
+            $call = if ($mode -eq 'Parameter') {
+                "& '$scriptPath' $Arguments -ErrorAction SilentlyContinue"
+            } else {
+                "`$ErrorActionPreference = 'SilentlyContinue'`n& '$scriptPath' $Arguments"
+            }
+            # No try around the call: inside one, a throw would always stop and the test would prove nothing.
+            $child = Join-Path -Path $root -ChildPath 'child.ps1'
+            Set-Content -LiteralPath $child -Value @"
+$Setup
+`$Error.Clear()
+$call
+[Console]::Out.WriteLine("ERROR:`$(`$Error[0])")
+"@
+            $ErrorActionPreference = 'Continue'
+            $output = @(& $script:Shell -NoProfile -NonInteractive -File $child 2>&1) -join "`n"
+
+            $output | Should -Not -Match 'CARRIED-ON'
+            # The refusal is the last error: nothing ran after it to add another.
+            $output | Should -Match "(?m)^ERROR:.*($Refusal)"
+        }
     }
 }

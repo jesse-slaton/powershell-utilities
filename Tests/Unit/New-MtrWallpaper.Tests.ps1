@@ -203,7 +203,7 @@ Describe 'New-MtrWallpaper.ps1' {
         $if = @($script:Top | Where-Object { $_ -is [System.Management.Automation.Language.IfStatementAst] })
         $if.Count | Should -Be 1
         "$($if[0].Clauses[0].Item1)" | Should -BeExactly '$PSCmdlet.ParameterSetName -eq ''Local'''
-        "$($if[0].Clauses[0].Item2.Statements)" | Should -BeExactly 'New-MtrWallpaper'
+        "$($if[0].Clauses[0].Item2.Statements)" | Should -BeExactly 'try { New-MtrWallpaper } catch { $PSCmdlet.ThrowTerminatingError($_) }'
     }
 
     It 'has no script-level -ThisRoot: a target uses the default folder on the target' {
@@ -237,5 +237,51 @@ New-MtrWallpaper -ThisRoot 'C:\Mtr\LocalState' -Confirm -ErrorAction $Action
         Test-Path -LiteralPath $marker | Should -BeFalse
         $LASTEXITCODE -ne 0 | Should -Be $Reported
         $output -match 'NonInteractive' | Should -Be $Reported
+    }
+}
+
+Describe 'A refusal stops the whole script under SilentlyContinue (#346)' {
+    BeforeAll {
+        # A throw outside a try does not stop a script under -ErrorAction SilentlyContinue, so a
+        # Pester test (which runs inside a try) cannot prove the guard. Run the whole script at the
+        # top level of a non-interactive child process; stand-ins make the refusal happen on any
+        # platform and print a marker when the code after the refusal runs.
+        $script:Shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+    }
+
+    It 'stops at the refusal and reports it (SilentlyContinue by <_>)' -ForEach @('Parameter', 'Preference') {
+        $mode = $_
+        $arguments = '-Confirm:$false'
+        # The script has no -ThisRoot, so the folder reads are stand-ins too. The settings file is
+        # the change that must not happen when the copy failed.
+        $setup = @'
+function global:Get-Item { }
+function global:Get-ChildItem { [pscustomobject]@{ Name = 'one.jpg' } }
+function global:Copy-Item { throw 'Stand-in: the copy failed.' }
+function global:New-Object { [Console]::Out.WriteLine('CARRIED-ON'); throw 'Stand-in: no settings file is written.' }
+'@
+        $refusal = 'Stand-in: the copy failed'
+        $root = Join-Path -Path $TestDrive -ChildPath ([guid]::NewGuid())
+        $null = New-Item -ItemType Directory -Path $root
+        $scriptPath = $script:ScriptPath -replace "'", "''"
+        $call = if ($mode -eq 'Parameter') {
+            "& '$scriptPath' $arguments -ErrorAction SilentlyContinue"
+        } else {
+            "`$ErrorActionPreference = 'SilentlyContinue'`n& '$scriptPath' $arguments"
+        }
+        # No try around the call: inside one, a throw would always stop and the test would prove nothing.
+        $child = Join-Path -Path $root -ChildPath 'child.ps1'
+        Set-Content -LiteralPath $child -Value @"
+$setup
+`$Error.Clear()
+$call
+[Console]::Out.WriteLine("ERROR:`$(`$Error[0])")
+"@
+        $ErrorActionPreference = 'Continue'
+        $output = @(& $script:Shell -NoProfile -NonInteractive -File $child 2>&1) -join "`n"
+
+        $output | Should -Not -Match 'CARRIED-ON'
+        # The refusal is the last error: nothing ran after it to add another.
+        $output | Should -Match "(?m)^ERROR:.*($refusal)"
     }
 }
