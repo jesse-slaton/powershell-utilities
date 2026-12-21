@@ -12,7 +12,7 @@ Runs Invoke-HardeningKitty in Audit mode only and never changes a setting. The s
 
 The script selects the one HardeningKitty finding list that matches the installed Windows product, release, edition and, for Microsoft server baselines, the server role. When no list matches exactly, it stops with an error that names the supported releases; it never falls back to the nearest list. Windows 11 is detected by build number (22000 or later), because a Windows 11 registry still reports a Windows 10 ProductName. The CIS Server 2022 entry always selects the newest published benchmark (4.0.0): every Server 2022 build reports release 21H2, while that benchmark is labeled 22H2, so the older 1.0.0 list is never selected.
 
-The result follows the shared baseline audit contract also written by the PowerSTIG audit (\#256): one UTF-8 JSON file without a byte order mark, with one row per setting. An HTML report is written beside it with the same base name and the .html extension. The command also returns one object per setting.
+The result follows the shared baseline audit contract also written by the PowerSTIG audit (\#256): one UTF-8 JSON file without a byte order mark, with one row per setting. An HTML report is written beside it with the same base name and the .html extension. The command also returns one object per setting. Each row carries the finding list's comparison Operator (\=, !\=, &lt;\=, &gt;\=, &lt;\=!0, \=\|0, contains or notcontains), so a rule such as "not named Administrator" does not read as its opposite. A list row that uses any other operator stops the audit before HardeningKitty runs.
 
 Machine settings need an elevated PowerShell 7 session. User lists audit the signed-in user's settings, so run that scope as the user, not elevated.
 
