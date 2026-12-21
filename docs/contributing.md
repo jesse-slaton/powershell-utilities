@@ -72,7 +72,8 @@ The `-Check` run fails when a reference page or the nav no longer matches the he
 `.LINK` is not the page URL.
 
 `zensical build --strict` fails on a broken link or anchor, but it does not fail on a nav entry
-whose page is missing. `check_docs_nav.py` covers that case.
+whose page is missing. `check_docs_nav.py` covers that case and root documents that no page
+links to.
 
 The site is published to GitHub Pages from `main` after each merge. A local build leaves out
 `site_url`, which the workflow sets from the repository name, so the local sitemap is empty.

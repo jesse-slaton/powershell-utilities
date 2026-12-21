@@ -117,7 +117,8 @@ this order, so a script never hardcodes an output folder.
 - In the shell, run `Get-Help <path> -Full` for a script, or `Get-Help <Command> -Full` for a
   module command after you import the module.
 - `Get-Help <name> -Online` opens the command's reference page in your browser: the first `.LINK`
-  of every script and exported function is its page URL. It works for a module command after you
+  of every script and exported function is its page URL. For example,
+  `Get-Help ./Scripts/System/Get-LoadAvg.ps1 -Online`. It works for a module command after you
   import the module, for a dot-sourced function, and for a script run by path.
 - On this site, the [reference](../reference/index.md) has one page per script and per exported
   module command. It is generated from the same comment-based help.
