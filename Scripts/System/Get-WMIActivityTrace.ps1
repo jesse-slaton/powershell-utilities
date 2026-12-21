@@ -12,10 +12,11 @@
       and re-enabling it clears it).
     - Sets ProcessCreationIncludeCmdLine_Enabled = 1 under
       HKLM:\Software\Microsoft\Windows\CurrentVersion\Policies\System\Audit and enables
-      success auditing for the Process Creation and Process Termination subcategories.
+      success auditing for the Process Creation and Process Termination subcategories,
+      each only when it is not already on.
     - Waits 180 seconds.
-    - Disables the trace log and both audit subcategories. The command-line registry
-      value is left set.
+    - Disables the trace log, and success auditing for each subcategory this run turned
+      on. The command-line registry value is left set.
 
     It then reads event ID 11 from the trace log and events 4688/4689 from the Security
     log (from two hours before the start), maps process IDs to names using the running
@@ -28,9 +29,14 @@
     and Parent Process Name. Namespace and query are filled only for ExecQuery
     operations.
 
-    Audit policy for process creation and termination is set to disabled at the end
-    even if it was enabled before the script ran. Once the trace starts, the trace log
-    and auditing are turned off again even when the run fails or is stopped during the
+    Audit policy for process creation and termination is restored to what the script
+    found: a subcategory whose success auditing was already on stays on. The settings
+    are read before the trace log is touched, from an auditpol.exe /backup file (its
+    numeric setting value and subcategory GUID, which do not change with the display
+    language); the temporary file is deleted afterwards. A subcategory whose setting
+    cannot be read is left as it is, with a warning naming it, so the report may lack
+    its Security-log details. Once the trace starts, the trace log and the auditing this
+    run turned on are turned off again even when the run fails or is stopped during the
     wait; a run that failed before turning auditing on leaves auditing as it was. A
     wevtutil or auditpol.exe command that exits nonzero writes an error naming the
     command. A capture with no WMI activity writes one warning and returns nothing.
@@ -352,6 +358,65 @@ function ConvertFrom-WmiActivityEvent {
     }
 }
 
+function Get-AuditSuccessSetting {
+    <#
+    .SYNOPSIS
+        Reads whether success auditing is on for each audit subcategory GUID, from an auditpol.exe backup.
+
+    .DESCRIPTION
+        Returns a hashtable keyed by GUID: $true when success auditing is on, $false when off, and
+        no key when the setting cannot be read. It goes by the GUID and the numeric Setting Value
+        (0 none, 1 success, 2 failure, 3 both), which no display language translates. A subcategory
+        with no row in the backup cannot be read, and gets no key. The temporary file is deleted in a finally.
+
+    .PARAMETER SubcategoryGuid
+        The audit subcategory GUIDs to read, with braces.
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param (
+        [Parameter(Mandatory)]
+        [string[]]$SubcategoryGuid
+    )
+
+    $settings = @{}
+    $backupFile = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath "auditpol-$([guid]::NewGuid().ToString('N')).csv"
+    try {
+        $backupResult = auditpol.exe /backup /file:"$backupFile" 2>&1
+        Write-Verbose "auditpol.exe: $($backupResult -join ' ')"
+        if ($LASTEXITCODE -ne 0) {
+            Write-Verbose "auditpol.exe /backup failed ($LASTEXITCODE)."
+            return $settings
+        }
+        $rows = @(Import-Csv -LiteralPath $backupFile -ErrorAction Stop)
+        $columns = @(if ($rows.Count -gt 0) { $rows[0].PSObject.Properties.Name })
+        if ($columns -notcontains 'Subcategory GUID' -or $columns -notcontains 'Setting Value') {
+            Write-Verbose 'The auditpol.exe backup has no Subcategory GUID and Setting Value columns.'
+            return $settings
+        }
+        foreach ($guid in $SubcategoryGuid) {
+            $values = @($rows | Where-Object { $_.'Subcategory GUID' -eq $guid } | ForEach-Object { "$($_.'Setting Value')".Trim() } | Select-Object -Unique)
+            $value = 0
+            if ($values.Count -eq 1 -and [int]::TryParse($values[0], [System.Globalization.NumberStyles]::None, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$value) -and $value -le 3) {
+                $settings[$guid] = ($value -band 1) -eq 1
+            } else {
+                Write-Verbose "The auditpol.exe backup has an unreadable setting for $guid`: $($values -join ', ')"
+            }
+        }
+    } catch {
+        Write-Verbose "The auditpol.exe backup could not be read: $($_.Exception.Message)"
+    } finally {
+        if (Test-Path -LiteralPath $backupFile) {
+            try {
+                Remove-Item -LiteralPath $backupFile -Force -WhatIf:$false -Confirm:$false -ErrorAction Stop
+            } catch {
+                Write-Warning "The temporary audit policy backup '$backupFile' could not be deleted: $($_.Exception.Message)"
+            }
+        }
+    }
+    $settings
+}
+
 function Enable-WmiActivityTrace {
     <#
     .SYNOPSIS
@@ -361,8 +426,10 @@ function Enable-WmiActivityTrace {
         Name of the WMI trace log to clear and enable.
 
     .PARAMETER Changed
-        A hashtable that receives a TraceLog and an Auditing key, each set just before that change
-        is made, so the cleanup undoes only what this run started.
+        A hashtable that receives a TraceLog, a ProcessCreation and a ProcessTermination key, each
+        set just before that change is made, so the cleanup undoes only what this run started. An
+        audit subcategory whose success auditing was already on, or whose setting could not be
+        read, is not turned on and gets no key.
 
     .PARAMETER SkipJoinObjectInstall
         Does not install Join-Object. A remote target must already have it.
@@ -426,6 +493,26 @@ namespace Utility
 }
 "@
 
+    # The audit settings are read before any trace change. A subcategory whose success auditing is
+    # already on is left on, and one whose setting cannot be read is neither turned on now nor
+    # turned off at the end. The GUIDs name the subcategories in every display language.
+    $subcategories = [ordered]@{
+        ProcessCreation    = @{ Guid = '{0CCE922B-69AE-11D9-BED3-505054503030}'; Name = 'Process Creation' }
+        ProcessTermination = @{ Guid = '{0CCE922C-69AE-11D9-BED3-505054503030}'; Name = 'Process Termination' }
+    }
+    $auditSettings = Get-AuditSuccessSetting -SubcategoryGuid @($subcategories.Values | ForEach-Object { $_.Guid })
+    $toEnable = [System.Collections.Generic.List[string]]::new()
+    foreach ($key in $subcategories.Keys) {
+        $subcategory = $subcategories[$key]
+        if (-not $auditSettings.ContainsKey($subcategory.Guid)) {
+            Write-Warning "The $($subcategory.Name) audit setting could not be read, so it is left as it is. The report has no Security-log details from it unless that auditing is already on."
+        } elseif ($auditSettings[$subcategory.Guid]) {
+            Write-Verbose "$($subcategory.Name) success auditing is already on; it is left on."
+        } else {
+            $toEnable.Add($key)
+        }
+    }
+
     # Each native command's output goes to Write-Verbose; a nonzero exit code is a
     # non-terminating error naming the command, which -ErrorAction Stop turns into a stop.
     $result = wevtutil set-log "$LogName" /enabled:false 2>&1
@@ -438,9 +525,9 @@ namespace Utility
 
     $auditKey = 'hklm:\software\microsoft\windows\currentversion\policies\system\audit'
     Get-Item $auditKey | New-ItemProperty -Name processcreationincludecmdline_enabled -Value 1 -PropertyType dword -Force -Confirm:$false | Out-Null
-    $Changed['Auditing'] = $true
-    foreach ($subcategory in 'process creation', 'process termination') {
-        $result = auditpol.exe /set /subcategory:"$subcategory" /success:enable 2>&1
+    foreach ($key in $toEnable) {
+        $Changed[$key] = $true
+        $result = auditpol.exe /set /subcategory:"$($subcategories[$key].Guid)" /success:enable 2>&1
         Write-Verbose "auditpol.exe: $($result -join ' ')"
         if ($LASTEXITCODE -ne 0) { Write-Error "auditpol.exe failed ($LASTEXITCODE): $($result -join ' ')" }
     }
@@ -455,15 +542,17 @@ function Disable-WmiActivityTrace {
         Name of the WMI trace log to disable.
 
     .PARAMETER Undo
-        The changes to undo: TraceLog, Auditing or both (the default).
+        The changes to undo: TraceLog, ProcessCreation, ProcessTermination, or all three (the
+        default). ProcessCreation and ProcessTermination turn off success auditing for that
+        subcategory.
     #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
         [string]$LogName,
 
-        [ValidateSet('TraceLog', 'Auditing')]
-        [string[]]$Undo = @('TraceLog', 'Auditing')
+        [ValidateSet('TraceLog', 'ProcessCreation', 'ProcessTermination')]
+        [string[]]$Undo = @('TraceLog', 'ProcessCreation', 'ProcessTermination')
     )
 
     # Every cleanup command runs before any failure is reported: a nonzero exit code and an
@@ -480,16 +569,11 @@ function Disable-WmiActivityTrace {
             $failures.Add("wevtutil set-log failed: $($_.Exception.Message)")
         }
     }
-    if ($Undo -contains 'Auditing') {
+    $subcategoryGuids = [ordered]@{ ProcessCreation = '{0CCE922B-69AE-11D9-BED3-505054503030}'; ProcessTermination = '{0CCE922C-69AE-11D9-BED3-505054503030}' }
+    foreach ($key in $subcategoryGuids.Keys) {
+        if ($Undo -notcontains $key) { continue }
         try {
-            $result = auditpol.exe /set /subcategory:"process creation" /success:disable 2>&1
-            Write-Verbose "auditpol.exe: $($result -join ' ')"
-            if ($LASTEXITCODE -ne 0) { $failures.Add("auditpol.exe failed ($LASTEXITCODE): $($result -join ' ')") }
-        } catch {
-            $failures.Add("auditpol.exe failed: $($_.Exception.Message)")
-        }
-        try {
-            $result = auditpol.exe /set /subcategory:"process termination" /success:disable 2>&1
+            $result = auditpol.exe /set /subcategory:"$($subcategoryGuids[$key])" /success:disable 2>&1
             Write-Verbose "auditpol.exe: $($result -join ' ')"
             if ($LASTEXITCODE -ne 0) { $failures.Add("auditpol.exe failed ($LASTEXITCODE): $($result -join ' ')") }
         } catch {
@@ -691,6 +775,7 @@ function Get-ProcessFileName {${function:Get-ProcessFileName}}
 function Get-ProcessNameTable {${function:Get-ProcessNameTable}}
 function ConvertFrom-ProcessAuditEvent {${function:ConvertFrom-ProcessAuditEvent}}
 function ConvertFrom-WmiActivityEvent {${function:ConvertFrom-WmiActivityEvent}}
+function Get-AuditSuccessSetting {${function:Get-AuditSuccessSetting}}
 function Enable-WmiActivityTrace {${function:Enable-WmiActivityTrace}}
 function Disable-WmiActivityTrace {${function:Disable-WmiActivityTrace}}
 function Test-JoinObjectAvailable {${function:Test-JoinObjectAvailable}}
