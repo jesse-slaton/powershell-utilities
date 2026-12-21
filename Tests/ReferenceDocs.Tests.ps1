@@ -566,3 +566,86 @@ Describe 'Help link check and fix' {
         @(Get-ReferenceDocLinkFinding -Model (Get-ReferenceDocModel -Config $config) -Config $config | ForEach-Object { "$($_.Path): $($_.Name)" }) | Should -BeNullOrEmpty
     }
 }
+
+Describe 'Reference overview table order and markers' {
+    BeforeAll {
+        function New-OverviewFixture {
+            # Scripts in two categories and two modules, with names chosen so a global name sort
+            # would put Beta/Get-Apple before Alpha/Get-Zebra, and a command-first module sort
+            # would put Xyz/Get-Abc before Abc/Get-Zed. Category-then-name (and module-then-name)
+            # ordering keeps each of those later, so the assertions distinguish the two orders.
+            $root = Join-Path -Path $TestDrive -ChildPath 'overview'
+            $script = @'
+#Requires -Version 7.0
+
+<#
+.SYNOPSIS
+    Does it.
+#>
+param()
+'@
+            $files = @{
+                '.reference-docs.psd1'           = "@{ ScriptRoot = 'Scripts'; ModuleRoot = 'Modules'; DocsDir = 'docs'; ReferenceDir = 'reference'; NavFile = 'site.toml' }"
+                'site.toml'                      = "nav = [`n  # reference-nav:begin`n  # reference-nav:end`n]`n"
+                'Scripts/Alpha/Get-Zebra.ps1'    = $script
+                'Scripts/Alpha/Get-Apple.ps1'    = $script
+                'Scripts/Beta/Get-Apple.ps1'     = $script
+                'Modules/Abc/Abc.psd1'           = "@{ RootModule = 'Abc.psm1'; ModuleVersion = '1.0.0'; Description = 'Abc.'; FunctionsToExport = @('Get-Zed', 'Get-Abc') }"
+                'Modules/Abc/Abc.psm1'           = ''
+                'Modules/Abc/Public/Get-Zed.ps1' = @'
+function Get-Zed {
+    <#
+    .SYNOPSIS
+        Zed.
+    #>
+    param()
+}
+'@
+                'Modules/Abc/Public/Get-Abc.ps1' = @'
+function Get-Abc {
+    <#
+    .SYNOPSIS
+        Abc.
+    #>
+    param()
+}
+'@
+                'Modules/Xyz/Xyz.psd1'           = "@{ RootModule = 'Xyz.psm1'; ModuleVersion = '1.0.0'; Description = 'Xyz.'; FunctionsToExport = @('Get-Abc') }"
+                'Modules/Xyz/Xyz.psm1'           = ''
+                'Modules/Xyz/Public/Get-Abc.ps1' = @'
+function Get-Abc {
+    <#
+    .SYNOPSIS
+        Abc.
+    #>
+    param()
+}
+'@
+            }
+            foreach ($relative in $files.Keys) {
+                $path = Join-Path -Path $root -ChildPath $relative
+                $null = New-Item -ItemType Directory -Path (Split-Path -Path $path -Parent) -Force
+                Set-Content -LiteralPath $path -Value $files[$relative] -NoNewline
+            }
+            Read-ReferenceDocConfig -Path (Join-Path -Path $root -ChildPath '.reference-docs.psd1')
+        }
+    }
+
+    It 'orders scripts category-then-name and marks the Category filter column' {
+        $index = (Get-FixtureOutput -Config (New-OverviewFixture)).Pages['docs/reference/index.md']
+        $index | Should -Match ([regex]::Escape('| Script | Category {: data-filter-column="Category" } | Synopsis |'))
+        $pages = [regex]::Matches($index, '\[[^\]]+\]\((scripts/[^)]+\.md)\)') | ForEach-Object { $_.Groups[1].Value }
+        $pages | Should -Be @('scripts/Alpha/Get-Apple.md', 'scripts/Alpha/Get-Zebra.md', 'scripts/Beta/Get-Apple.md')
+    }
+
+    It 'orders module commands module-then-name and marks only the Module filter column' {
+        $output = Get-FixtureOutput -Config (New-OverviewFixture)
+        $index = $output.Pages['docs/reference/index.md']
+        $index | Should -Match ([regex]::Escape('| Command | Module {: data-filter-column="Module" } | Synopsis |'))
+        $pages = @([regex]::Matches($index, '\[[^\]]+\]\((modules/[^)]+\.md)\)') | ForEach-Object { $_.Groups[1].Value } |
+                Where-Object { $_ -notmatch '/index\.md$' })
+        $pages | Should -Be @('modules/Abc/Get-Abc.md', 'modules/Abc/Get-Zed.md', 'modules/Xyz/Get-Abc.md')
+        # A module's own Commands table stays plain: it carries no filter-column marker.
+        $output.Pages['docs/reference/modules/Abc/index.md'] | Should -Not -Match 'data-filter-column'
+    }
+}
