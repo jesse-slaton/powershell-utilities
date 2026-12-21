@@ -27,7 +27,9 @@ function Export-BaselineAuditHtml {
         system, start and finish time), a summary with counts by result and by severity, the
         failed settings, the settings that could not be read, and every setting in a collapsible
         table. Every value is HTML encoded, so a setting name or a registry value cannot inject
-        markup.
+        markup. A recommended value is shown with its comparison operator in words, so a rule
+        such as "the account is not named Administrator" reads "anything except Administrator"
+        instead of "Administrator". A row with no Operator is shown as the value alone.
 
         The output is deterministic: the same input file and source name produce the same bytes,
         so two runs can be compared. Viewing a saved result needs neither HardeningKitty nor
@@ -96,6 +98,27 @@ function Export-BaselineAuditHtml {
         if ([System.Linq.Enumerable]::SequenceEqual($outputBytes, $sourceBytes)) {
             throw "The -OutputPath '$outputFullPath' holds the same bytes as the audit result file, so it is the result or a copy of it. Pass a different path so the result is not overwritten."
         }
+    }
+
+    # The words for each Read-BaselineAuditResult operator; a row without one is equality.
+    $formatRecommended = {
+        param([pscustomobject]$Row)
+        $value = [string]$Row.RecommendedValue
+        $operator = '='
+        if ($null -ne $Row.PSObject.Properties['Operator']) { $operator = [string]$Row.Operator }
+        $shown = $value
+        if ($operator -cne '=' -and $value -eq '') { $shown = '(empty)' }
+        $text = switch -CaseSensitive ($operator) {
+            '!=' { 'anything except {0}' -f $shown }
+            '>=' { '{0} or more' -f $shown }
+            '<=' { '{0} or less' -f $shown }
+            '<=!0' { '{0} or less, but not 0' -f $shown }
+            '=|0' { '{0}, or not set' -f $shown }
+            'contains' { 'contains {0}' -f $shown }
+            'notcontains' { 'does not contain {0}' -f $shown }
+            default { $value }
+        }
+        [System.Net.WebUtility]::HtmlEncode($text)
     }
 
     $html = New-Object System.Text.StringBuilder
@@ -187,7 +210,7 @@ function Export-BaselineAuditHtml {
             } else {
                 [System.Net.WebUtility]::HtmlEncode([string]$row.CurrentValue)
             }
-            $recommended = [System.Net.WebUtility]::HtmlEncode([string]$row.RecommendedValue)
+            $recommended = & $formatRecommended $row
             $severity = [System.Net.WebUtility]::HtmlEncode([string]$row.Severity)
             $null = $html.AppendLine(('            <tr><td>{0}</td><td>{1}</td><td>{2}</td><td>{3}</td><td>{4}</td></tr>' -f $id, $name, $current, $recommended, $severity))
         }
@@ -206,7 +229,7 @@ function Export-BaselineAuditHtml {
         foreach ($row in $summary.NotRead) {
             $id = [System.Net.WebUtility]::HtmlEncode([string]$row.Id)
             $name = [System.Net.WebUtility]::HtmlEncode([string]$row.Name)
-            $recommended = [System.Net.WebUtility]::HtmlEncode([string]$row.RecommendedValue)
+            $recommended = & $formatRecommended $row
             $severity = [System.Net.WebUtility]::HtmlEncode([string]$row.Severity)
             $null = $html.AppendLine(('            <tr><td>{0}</td><td>{1}</td><td>{2}</td><td>{3}</td></tr>' -f $id, $name, $recommended, $severity))
         }

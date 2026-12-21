@@ -8,7 +8,7 @@ Module: [BaselineAudit](index.md). Source: [`Modules/BaselineAudit/Public/Export
 
 ## Description
 
-Reads a saved baseline audit result and writes one HTML file that opens in any browser without a network connection, a script, a style sheet or an image. The report shows the audit metadata (tool, tool version, benchmark, benchmark version, computer, operating system, start and finish time), a summary with counts by result and by severity, the failed settings, the settings that could not be read, and every setting in a collapsible table. Every value is HTML encoded, so a setting name or a registry value cannot inject markup.
+Reads a saved baseline audit result and writes one HTML file that opens in any browser without a network connection, a script, a style sheet or an image. The report shows the audit metadata (tool, tool version, benchmark, benchmark version, computer, operating system, start and finish time), a summary with counts by result and by severity, the failed settings, the settings that could not be read, and every setting in a collapsible table. Every value is HTML encoded, so a setting name or a registry value cannot inject markup. A recommended value is shown with its comparison operator in words, so a rule such as "the account is not named Administrator" reads "anything except Administrator" instead of "Administrator". A row with no Operator is shown as the value alone.
 
 The output is deterministic: the same input file and source name produce the same bytes, so two runs can be compared. Viewing a saved result needs neither HardeningKitty nor PowerSTIG. Read-only: the source file is not changed.
 
