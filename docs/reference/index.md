@@ -72,6 +72,7 @@ One page per script and per exported module function, generated from the comment
 | [Get-StigDefinition](modules/DisaStig/Get-StigDefinition.md) | [DisaStig](modules/DisaStig/index.md) | Reads the PowerSTIG processed STIG data and XCCDF benchmark for one target. |
 | [Get-StigMissingPrerequisite](modules/DisaStig/Get-StigMissingPrerequisite.md) | [DisaStig](modules/DisaStig/index.md) | Lists every missing prerequisite of the PowerSTIG audit. |
 | [Get-StigPowerStigModuleBase](modules/DisaStig/Get-StigPowerStigModuleBase.md) | [DisaStig](modules/DisaStig/index.md) | Returns the folder of the PowerSTIG 4.30.0 copy under the machine module folder. |
+| [Install-StigPrerequisite](modules/DisaStig/Install-StigPrerequisite.md) | [DisaStig](modules/DisaStig/index.md) | Installs PowerSTIG 4.30.0 and its required modules into the machine module folder. |
 | [Invoke-StigMofCompile](modules/DisaStig/Invoke-StigMofCompile.md) | [DisaStig](modules/DisaStig/index.md) | Compiles the PowerSTIG baseline to a MOF file in a new temp folder. |
 | [Resolve-StigAuditDomain](modules/DisaStig/Resolve-StigAuditDomain.md) | [DisaStig](modules/DisaStig/index.md) | Returns the domain and forest names to pass to PowerSTIG. |
 | [Resolve-StigAuditTarget](modules/DisaStig/Resolve-StigAuditTarget.md) | [DisaStig](modules/DisaStig/index.md) | Maps operating system facts to the PowerSTIG technology, version and role. |
