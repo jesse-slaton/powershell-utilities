@@ -414,6 +414,13 @@ try { $null = Set-StigSetting -AuditPath 'x' -RuleId 'V-100' -Confirm } catch { 
             Should -Invoke Remove-DscConfigurationDocument -Times 0 -Exactly
             Test-Path -LiteralPath $script:BackupPath -PathType Leaf | Should -BeFalse
         }
+        It 'stops before applying when the written backup cannot be read back' {
+            Mock Test-DscConfiguration { [pscustomobject]@{ ResourcesInDesiredState = @([pscustomobject]@{ ResourceId = '[Registry][V-100][high][SRG-OS-1]::[WindowsClient]Baseline' }); ResourcesNotInDesiredState = @() } }
+            Mock Get-Content -ParameterFilter { "$LiteralPath" -eq "$($script:BackupPath)" } { throw 'backup read-back failed' }
+
+            { Set-StigSetting -AuditPath $script:AuditPath -RuleId 'V-100' -Apply -BackupPath $script:BackupPath -Confirm:$false } | Should -Throw '*could not be read back*'
+            Should -Invoke Start-DscConfiguration -Times 0 -Exactly
+        }
         It 'refuses an existing DSC configuration unless -ReplaceExistingDscConfiguration is given' {
             Mock Get-DscConfigurationStatus { @([pscustomobject]@{ Status = 'Success' }) }
             Mock Test-DscConfiguration { [pscustomobject]@{ ResourcesInDesiredState = @([pscustomobject]@{ ResourceId = '[Registry][V-100][high][SRG-OS-1]::[WindowsClient]Baseline' }); ResourcesNotInDesiredState = @() } }
