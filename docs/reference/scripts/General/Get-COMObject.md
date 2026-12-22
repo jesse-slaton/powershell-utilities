@@ -38,4 +38,4 @@ Dot-sources the script, then lists the ProgIDs that start with "WScript.".
 
 ## Notes
 
-Windows only. No admin rights needed (HKLM:\\Software\\Classes is readable by all users). Works in Windows PowerShell 5.1 and PowerShell 7.
+Windows only. No admin rights needed (HKLM:\\Software\\Classes is readable by all users). Works in PowerShell 7. Dot-sourcing the script sets strict mode -Version 3.0 in the caller's session.

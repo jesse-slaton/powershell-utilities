@@ -46,14 +46,6 @@ Describe 'Update-Modules' {
         Should -Invoke Uninstall-PSResource -Times 0 -Exactly
     }
 
-    It 'stops and names the module when PSResourceGet is not available, even with -ErrorAction SilentlyContinue' {
-        Mock Get-Command { } -ParameterFilter { $Name -eq 'Find-PSResource' }
-
-        # The refusal must still stop the run when the caller asked for silent errors.
-        { Update-Modules -ErrorAction SilentlyContinue } | Should -Throw -ExpectedMessage '*Microsoft.PowerShell.PSResourceGet*'
-        Should -Invoke Get-InstalledPSResource -Times 0 -Exactly
-    }
-
     It 'reports no modules and stops when nothing is installed' {
         Update-Modules
 
@@ -112,7 +104,7 @@ Describe 'Update-Modules' {
         }
         Mock Find-PSResource { [pscustomobject]@{ Name = $Name; Version = [version]'2.0.0' } }
 
-        Update-Modules
+        Update-Modules -Name 'Foo'
 
         Should -Invoke Update-PSResource -Times 0 -Exactly
     }
@@ -237,12 +229,12 @@ Describe 'Update-Modules' {
 Describe 'UpdatePSModules.ps1' {
     It 'only defines its functions, and runs nothing else' {
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
-        $top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] -and "$_" -ne 'Set-StrictMode -Version 3.0' })
+        $top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
         $top.Count | Should -Be 0
         & $script:ScriptPath | Should -BeNullOrEmpty
     }
 
-    It 'sets strict mode in the scope that dot-sources it, and the function sets it too' {
+    It 'leaves strict mode off in the scope that dot-sources it, and turns it on in the function' {
         # A child process, because this test file itself runs under strict mode. The stand-in
         # for Test-IsAdministrator runs in the function's scope, so it sees its strict mode.
         $child = Join-Path -Path $TestDrive -ChildPath 'dotsource.ps1'
@@ -252,11 +244,10 @@ param($Path)
 function Test-IsAdministrator { try { $null = $neverSet; $script:inside = 'off' } catch { $script:inside = 'on' }; $false }
 $script:inside = 'not run'
 Update-Modules -WarningAction SilentlyContinue # the elevation warning is not under test
-try { $null = $neverSet; $caller = 'off' } catch { $caller = 'on' }
-"caller $caller, function $script:inside"
+if ($neverSet) { 'set' } else { "caller off, function $script:inside" }
 '@
         $output = & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File $child -Path $script:ScriptPath
-        "$output" | Should -BeExactly 'caller on, function on'
+        "$output" | Should -BeExactly 'caller off, function on'
     }
 }
 
@@ -391,5 +382,46 @@ Describe 'Update-Modules with a target' {
         $all = $calls[1].ArgumentList
         $null = & $calls[1].Probe @all
         Should -Invoke Update-PSResource -Times 1 -Exactly -ParameterFilter { $Name -eq '*' }
+    }
+}
+
+Describe 'A missing PSResourceGet stops the whole run under SilentlyContinue (#346)' {
+    BeforeAll {
+        # A throw outside a try does not stop a function under -ErrorAction SilentlyContinue, so a
+        # Pester test cannot prove the guard. Run the function at the top level of a non-interactive
+        # child process with a stand-in Get-Command that hides PSResourceGet and a marker if the
+        # code after the refusal runs.
+        $script:Shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+    }
+
+    It 'stops at the refusal under <Mode>' -ForEach @(
+        @{ Mode = 'Parameter' }
+        @{ Mode = 'Preference' }
+    ) {
+        $root = Join-Path -Path $TestDrive -ChildPath ([guid]::NewGuid())
+        $null = New-Item -ItemType Directory -Path $root
+        $scriptPath = $script:ScriptPath -replace "'", "''"
+        $call = if ($Mode -eq 'Parameter') {
+            'Update-Modules -ErrorAction SilentlyContinue'
+        } else {
+            "`$ErrorActionPreference = 'SilentlyContinue'`nUpdate-Modules"
+        }
+        # No try around the call: inside one, a throw would always stop and the test would prove nothing.
+        $child = Join-Path -Path $root -ChildPath 'child.ps1'
+        Set-Content -LiteralPath $child -Value @"
+. '$scriptPath'
+function Get-Command { param([string]`$Name, `$ErrorAction) }
+function Test-IsAdministrator { `$true }
+function Write-ColoredInformation { param(`$Message, `$ForegroundColor) [Console]::Out.WriteLine('CARRIED-ON') }
+$call
+"@
+        $ErrorActionPreference = 'Continue'
+        $output = @(& $script:Shell -NoProfile -NonInteractive -File $child 2>&1) -join "`n"
+
+        $output | Should -Not -Match 'CARRIED-ON'
+        $output | Should -Not -Match 'Retrieving all installed modules'
+        if ($Mode -eq 'Parameter') {
+            $output | Should -Match 'Microsoft\.PowerShell\.PSResourceGet'
+        }
     }
 }

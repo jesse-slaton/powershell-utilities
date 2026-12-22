@@ -38,6 +38,7 @@
     Purpose: XML file validation
     Returns: Boolean ($true for valid XML, $false for invalid)
     Dependencies: Read-XmlFile function
+    Dot-sourcing the script sets strict mode -Version 3.0 in the caller's session.
 
 .LINK
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/FileSystem/Test-XmlFile/
@@ -53,6 +54,40 @@ param ()
 Set-StrictMode -Version 3.0
 
 function Test-XmlFile {
+    <#
+    .SYNOPSIS
+        Tests whether a file contains valid XML content.
+
+    .DESCRIPTION
+        Tests whether a file contains well-formed XML by using the Read-XmlFile function to
+        parse its contents. Returns $true if the file is valid XML, $false otherwise. Supports
+        pipeline input by value and by property name (FullName or PSPath) for multiple files.
+
+    .PARAMETER Path
+        The path to the XML file(s) to test. Supports multiple paths and pipeline input by value
+        and by property name. Accepts both direct path strings and file objects, which bind through
+        FullName or PSPath.
+
+    .INPUTS
+        System.String
+        System.IO.FileInfo
+        Paths, or objects with FullName or PSPath properties, such as Get-ChildItem output.
+
+    .EXAMPLE
+        Test-XmlFile -Path "C:\config.xml"
+
+        Tests if config.xml contains valid XML content.
+
+    .EXAMPLE
+        Get-ChildItem "C:\configs\*.xml" | Test-XmlFile
+
+        Tests all XML files in the configs directory using pipeline input.
+
+    .NOTES
+        None.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/scripts/FileSystem/Test-XmlFile/
+    #>
     [cmdletbinding()]
     param (
         [alias('FullName', 'PSPath')]

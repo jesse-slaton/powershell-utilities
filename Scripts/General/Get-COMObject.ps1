@@ -24,7 +24,8 @@
 
 .NOTES
     Windows only. No admin rights needed (HKLM:\Software\Classes is readable by all
-    users). Works in Windows PowerShell 5.1 and PowerShell 7.
+    users). Works in PowerShell 7. Dot-sourcing the script sets strict mode -Version 3.0
+    in the caller's session.
 .LINK
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/General/Get-COMObject/
 #>

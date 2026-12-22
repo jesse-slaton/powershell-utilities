@@ -26,7 +26,8 @@
 
 .NOTES
     None. Making the SOAP request that produces the response needs network access to
-    the service.
+    the service. Dot-sourcing the script sets strict mode -Version 3.0 in the caller's
+    session.
 .LINK
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Office/Test-SoapData/
 #>

@@ -7,7 +7,8 @@
 .DESCRIPTION
     Running the script only defines the Update-Modules function (and the helpers it
     uses); dot-source it (. .\UpdatePSModules.ps1) to make the function available, then
-    call it. Dot-sourcing sets strict mode -Version 3.0 in the caller's session.
+    call it. Dot-sourcing changes nothing else in the calling scope: strict mode is set
+    inside the function.
 
     Update-Modules returns with a warning unless the session is elevated. It lists the
     modules installed with PSResourceGet (Get-InstalledPSResource) that match -Name. For
@@ -54,11 +55,6 @@
 .LINK
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/UpdatePSModules/
 #>
-
-[CmdletBinding()]
-param ()
-
-Set-StrictMode -Version 3.0
 
 # The comment-based help above describes this script, not the function below.
 function Test-IsAdministrator {

@@ -51,4 +51,71 @@ Lists indexed .ps1 files under both folders.
 
 ## Notes
 
-Windows only. Requires the Windows Search service to be running, and only finds files in indexed locations. Uses the ADODB COM objects. No admin rights needed.
+Windows only. Requires the Windows Search service to be running, and only finds files in indexed locations. Uses the ADODB COM objects. No admin rights needed. Dot-sourcing the script sets strict mode -Version 3.0 in the caller's session.
+
+## Function Search-WindowsIndex
+
+Searches the Windows Search index for files by name under a folder.
+
+### Description (Search-WindowsIndex)
+
+Opens an ADODB connection to the Windows Search provider (Search.CollatorDSO) and queries SYSTEMINDEX for items whose System.FileName matches Pattern and whose System.ItemPathDisplay is under Path. Outputs the full path of each match as a string. Only indexed locations return results. Accepts folders from the pipeline by value and by property name (FullName or PSPath). Read-only.
+
+### Syntax (Search-WindowsIndex)
+
+```powershell
+Search-WindowsIndex [[-Path] <string[]>] [-Pattern] <string> [<CommonParameters>]
+```
+
+### Parameters (Search-WindowsIndex)
+
+#### -Path (Search-WindowsIndex)
+
+One or more folders to search under, including their subfolders. Defaults to the current location when omitted or empty. Accepts pipeline input by value and by property name; objects such as Get-ChildItem output bind through FullName or PSPath.
+
+- Type: `string[]`
+- Mandatory: No
+- Position: 0
+- Default value: None
+- Pipeline input: ByValue, ByPropertyName
+- Aliases: `FullName`, `PSPath`
+
+#### -Pattern (Search-WindowsIndex)
+
+File name pattern. Each \* is turned into the SQL LIKE wildcard %, so '\*.log' matches names ending in .log. A single quote is doubled before the query is built, so a name such as o'brien stays inside the SQL string literal.
+
+- Type: `string`
+- Mandatory: Yes
+- Position: 1
+- Default value: None
+- Pipeline input: No
+
+### Inputs (Search-WindowsIndex)
+
+System.String System.IO.FileInfo Folder paths, or objects with FullName or PSPath properties, such as Get-ChildItem output.
+
+### Examples (Search-WindowsIndex)
+
+#### Example 1 (Search-WindowsIndex)
+
+```powershell
+Search-WindowsIndex -Pattern '*.pdf'
+```
+
+Lists indexed PDF files under the current folder.
+
+#### Example 2 (Search-WindowsIndex)
+
+```powershell
+Search-WindowsIndex -Path 'C:\Users\Public\Documents' -Pattern 'report*'
+```
+
+Lists indexed files whose names start with "report" under that folder.
+
+#### Example 3 (Search-WindowsIndex)
+
+```powershell
+'C:\Users\Public\Documents', 'C:\Users\Public\Downloads' | Search-WindowsIndex -Pattern '*.pdf'
+```
+
+Lists indexed PDF files under both folders.

@@ -119,15 +119,44 @@ function Test-Synopsis {
 }
 
 function Read-ParsedFile {
-    param([string]$Path, [string]$Relative, [List[string]]$Problem)
-    $tokens = $null
+    param([string]$Path, [string]$Relative, [List[string]]$Problem, [ref]$Tokens)
+    $parsedTokens = $null
     $parseErrors = $null
-    $ast = [Parser]::ParseFile($Path, [ref]$tokens, [ref]$parseErrors)
+    $ast = [Parser]::ParseFile($Path, [ref]$parsedTokens, [ref]$parseErrors)
     if ($parseErrors) {
         $Problem.Add("${Relative}: parse error: $($parseErrors[0].Message)")
         return $null
     }
+    if ($Tokens) { $Tokens.Value = $parsedTokens }
     $ast
+}
+
+function Test-IsFunctionLibrary {
+    <#
+    .SYNOPSIS
+        Returns $true when a script only defines functions, or has the standard header and only functions.
+    #>
+    param([ScriptBlockAst]$Ast, [object[]]$Tokens)
+
+    if ($Ast.BeginBlock -or $Ast.ProcessBlock -or $Ast.DynamicParamBlock) { return $false }
+    $statements = @(if ($Ast.EndBlock) { $Ast.EndBlock.Statements })
+    if ($statements.Count -eq 0) { return $false }
+    $nonFunctions = @($statements | Where-Object { $_ -isnot [FunctionDefinitionAst] })
+    if ($nonFunctions.Count -eq 0) { return -not $Ast.ParamBlock }
+    # A header-only library: #Requires -Version 7.0, an empty param() block, top-level
+    # Set-StrictMode -Version 3.0, and nothing else but function definitions.
+    if ($nonFunctions.Count -ne 1 -or $nonFunctions[0] -isnot [PipelineAst]) { return $false }
+    $strict = @($nonFunctions[0].PipelineElements | Where-Object {
+            $_ -is [CommandAst] -and $_.GetCommandName() -eq 'Set-StrictMode' -and
+            $_.Extent.Text -match '-Version\s+3\.0'
+        })
+    if ($strict.Count -eq 0) { return $false }
+    if (-not $Ast.ParamBlock -or @($Ast.ParamBlock.Parameters).Count -gt 0) { return $false }
+    $firstLine = $statements[0].Extent.StartLineNumber
+    @($Tokens | Where-Object {
+            $_.Kind.ToString() -eq 'Comment' -and $_.Text -match '^#Requires\s+-Version\s+7\.0(\s|$)' -and
+            $_.Extent.StartLineNumber -lt $firstLine
+        }).Count -gt 0
 }
 
 function Get-TopLevelFunction {
@@ -196,15 +225,16 @@ function Get-ReferenceDocModel {
     if ($Config.ScriptRoot -and (Test-Path -LiteralPath $scriptRoot)) {
         foreach ($file in Get-ChildItem -LiteralPath $scriptRoot -Recurse -File -Filter '*.ps1') {
             $relative = [IO.Path]::GetRelativePath($Config.Root, $file.FullName) -replace '\\', '/'
-            $ast = Read-ParsedFile -Path $file.FullName -Relative $relative -Problem $problems
+            $tokens = $null
+            $ast = Read-ParsedFile -Path $file.FullName -Relative $relative -Problem $problems -Tokens ([ref]$tokens)
             if (-not $ast) { continue }
             $category = [IO.Path]::GetRelativePath($scriptRoot, $file.DirectoryName) -replace '\\', '/' -replace '^\.$', ''
             $command = Get-CommandModel -Name $file.Name -Kind 'Script' -Ast $ast
             $fileFunctions = @(Get-TopLevelFunction -Ast $ast)
             $statements = @(if ($ast.EndBlock) { $ast.EndBlock.Statements })
-            # A function library (only function definitions at top level) documents its functions.
-            $isLibrary = -not ($ast.ParamBlock -or $ast.BeginBlock -or $ast.ProcessBlock -or $ast.DynamicParamBlock) -and
-            $statements.Count -gt 0 -and @($statements | Where-Object { $_ -isnot [FunctionDefinitionAst] }).Count -eq 0
+            # A function library (only function definitions, or the standard header then only
+            # function definitions) documents its functions.
+            $isLibrary = Test-IsFunctionLibrary -Ast $ast -Tokens $tokens
             $functions = @()
             if ($isLibrary) {
                 $functions = @($fileFunctions | Where-Object { Test-Synopsis -Help $_.Help })

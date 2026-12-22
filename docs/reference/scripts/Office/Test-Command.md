@@ -40,4 +40,52 @@ Uses the result to decide whether a command can be called.
 
 ## Notes
 
+Dot-sourcing the script sets strict mode -Version 3.0 in the caller's session.
+
+## Function Test-Command
+
+Reports whether a command is available in the session.
+
+### Description (Test-Command)
+
+Runs Get-Command -Name &lt;Name&gt; -ErrorAction Stop and outputs \$true when it returns a command. When Get-Command throws, writes the warning "Unable to find command &lt;Name&gt;" and outputs \$false.
+
+### Syntax (Test-Command)
+
+```powershell
+Test-Command [[-Name] <string>] [<CommonParameters>]
+```
+
+### Parameters (Test-Command)
+
+#### -Name (Test-Command)
+
+Name of the command (cmdlet, function, alias or application) to look for.
+
+- Type: `string`
+- Mandatory: No
+- Position: 0
+- Default value: None
+- Pipeline input: No
+
+### Examples (Test-Command)
+
+#### Example 1 (Test-Command)
+
+```powershell
+Test-Command -Name 'Get-CimInstance'
+```
+
+True
+
+#### Example 2 (Test-Command)
+
+```powershell
+if (-not (Test-Command -Name 'Get-BitLockerVolume')) { 'BitLocker module not available' }
+```
+
+Uses the result to decide whether a command can be called.
+
+### Notes (Test-Command)
+
 None.

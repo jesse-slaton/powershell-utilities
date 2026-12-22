@@ -285,7 +285,7 @@ Describe 'Test-VPNConnection' {
 Describe 'Test-VPNConnection.ps1' {
     BeforeAll {
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
-        $script:Top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] -and "$_" -ne 'Set-StrictMode -Version 3.0' })
+        $script:Top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
     }
 
     It 'only defines its functions, and runs nothing else' {
@@ -293,16 +293,17 @@ Describe 'Test-VPNConnection.ps1' {
         & $script:ScriptPath | Should -BeNullOrEmpty
     }
 
-    It 'sets strict mode in the scope that dot-sources it' {
+    It 'leaves strict mode off in the scope that dot-sources it' {
         # A child process, because this test file itself runs under strict mode.
         $child = Join-Path -Path $TestDrive -ChildPath 'dotsource.ps1'
         Set-Content -LiteralPath $child -Value @'
 param($Path)
 . $Path
-try { $null = $neverSet; 'strict mode off' } catch { 'strict mode on' }
+if ($neverSet) { 'set' } else { 'strict mode off' }
 '@
+        $ErrorActionPreference = 'Continue'
         $output = & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File $child -Path $script:ScriptPath 2>&1
-        "$output" | Should -BeExactly 'strict mode on'
+        "$output" | Should -BeExactly 'strict mode off'
     }
 }
 

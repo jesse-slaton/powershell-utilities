@@ -38,6 +38,7 @@
 .NOTES
     Windows only. Requires the Windows Search service to be running, and only finds
     files in indexed locations. Uses the ADODB COM objects. No admin rights needed.
+    Dot-sourcing the script sets strict mode -Version 3.0 in the caller's session.
 .LINK
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/General/Search-WindowsIndex/
 #>

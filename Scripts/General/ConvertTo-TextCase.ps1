@@ -24,7 +24,8 @@
 
 .NOTES
     Replaces the Microsoft.VisualBasic StrConv call that Set-ProperCase used. No admin
-    rights or network access needed.
+    rights or network access needed. Dot-sourcing the script sets strict mode -Version 3.0
+    in the caller's session.
 .LINK
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/General/ConvertTo-TextCase/
 #>

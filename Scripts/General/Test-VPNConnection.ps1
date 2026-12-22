@@ -7,7 +7,8 @@
 .DESCRIPTION
     Running the script only defines the Test-VPNConnection function (and the helper it
     uses); dot-source it (. .\Test-VPNConnection.ps1) to make the function available, then
-    call it. Dot-sourcing sets strict mode -Version 3.0 in the caller's session.
+    call it. Dot-sourcing changes nothing else in the calling scope: strict mode is set inside
+    the function.
 
     Test-VPNConnection returns $true when an IP-enabled, non-physical network adapter
     matches its criteria, and $false otherwise, also when the CIM query fails. The criteria
@@ -42,11 +43,6 @@
 .LINK
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/General/Test-VPNConnection/
 #>
-
-[CmdletBinding()]
-param ()
-
-Set-StrictMode -Version 3.0
 
 # The comment-based help above describes this script, not the function below.
 function Write-ColoredInformation {

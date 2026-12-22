@@ -29,7 +29,7 @@
     Defines the function, then outputs one XmlDocument for each XML file in C:\Temp.
 
 .NOTES
-    None.
+    Dot-sourcing the script sets strict mode -Version 3.0 in the caller's session.
 .LINK
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/FileSystem/Read-XmlFile/
 #>

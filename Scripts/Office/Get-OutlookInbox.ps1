@@ -48,6 +48,8 @@ function Invoke-WindowsSearchQuery {
         Runs a Windows Search SQL query through the Search.CollatorDSO OLE DB provider.
     .PARAMETER Query
         Windows Search SQL query to run.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Office/Get-OutlookInbox/
     #>
     [CmdletBinding()]
     param(
@@ -100,6 +102,8 @@ function Search-Office2016 {
     .NOTES
         Requires the Windows Search service with Outlook items indexed. Uses
         System.Data.OleDb, which ships with PowerShell 7 on Windows.
+    .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Office/Get-OutlookInbox/
     #>
     [CmdletBinding()]
     param(

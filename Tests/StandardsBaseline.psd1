@@ -251,6 +251,10 @@
         'KeywordCase' = 3
         'LocalCasing' = 1
     }
+    'Scripts/General/Test-VPNConnection.ps1' = @{
+        'MissingParamBlock' = 1
+        'MissingStrictMode' = 1
+    }
     'Scripts/Network/CheckDomainTrust.ps1' = @{
         'FileName' = 1
         'MissingRequires' = 1
@@ -311,6 +315,8 @@
     }
     'Scripts/System/UpdatePSModules.ps1' = @{
         'FileName' = 1
+        'MissingParamBlock' = 1
+        'MissingStrictMode' = 1
     }
     'Scripts/Utilities/GPOAudit.ps1' = @{
         'FileName' = 1
