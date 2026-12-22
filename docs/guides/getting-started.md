@@ -97,20 +97,25 @@ A script writes its output where its help says. When a script takes a `-Path` or
 parameter, that folder wins:
 
 ```powershell
+New-Item -ItemType Directory -Path C:\Audit -Force
 ./Scripts/System/Invoke-HardeningKittyAudit.ps1 -Benchmark CIS -OutputPath C:\Audit\cis.json
 ```
 
-Otherwise the folder comes from the machine `SUPPORT_PATH` (or `SUPPORT_LOGS_PATH` for logs), which
+The output folder must exist before the script runs.
+
+For scripts that use the [SupportPath](../reference/modules/SupportPath/index.md) module's
+`Resolve-SupportPath`, when no parameter names a folder the folder comes from the machine
+`SUPPORT_PATH` (or `SUPPORT_LOGS_PATH` for logs), which
 [CreateSupportPath](../reference/scripts/General/CreateSupportPath.md) sets:
 
 ```powershell
 ./Scripts/General/CreateSupportPath.ps1 -Path D:\Support
 ```
 
-When neither a parameter nor the machine variable names a folder, the script falls back to the
-TEMP folder: the machine TEMP when it runs as SYSTEM, otherwise the user TEMP. The
-[SupportPath](../reference/modules/SupportPath/index.md) module's `Resolve-SupportPath` implements
-this order, so a script never hardcodes an output folder.
+When neither a parameter nor the machine variable names a folder, those scripts fall back to the
+TEMP folder: the machine TEMP when it runs as SYSTEM, otherwise the user TEMP. Other scripts may
+write elsewhere; for example `ChangeOLP.ps1` writes `configure.xml` in the current directory.
+Check each script's help for its output location.
 
 ## Find help
 

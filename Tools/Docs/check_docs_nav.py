@@ -65,19 +65,103 @@ def missing_pages(config_path):
     return problems
 
 
+_FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+_REF_DEF_RE = re.compile(
+    r"""^[ ]{0,3}\[([^\]]+)\]:[ \t]*(?:<([^>\n]*)>|(\S+))(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?[ \t]*$""",
+    re.MULTILINE,
+)
+_INLINE_LINK_RE = re.compile(
+    r"""(?<!!)\[[^\]]*\]\(\s*(?:<([^>\n]*)>|((?:[^()\s\\]|\\.|\([^()]*\))+))(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?\s*\)"""
+)
+_REF_LINK_RE = re.compile(r"(?<!!)\[([^\]]+)\]\[([^\]]*)\]")
+_SHORTCUT_REF_RE = re.compile(r"(?<!!)\[([^\]]+)\](?!\s*[\(\[])")
+_HTML_LINK_RE = re.compile(r"""<a\b[^>]*\bhref=["']([^"']+)["']""", re.IGNORECASE)
+
+
+def _strip_inline_code(text):
+    """Remove backtick code spans so link-shaped code is not counted."""
+    out = []
+    index = 0
+    length = len(text)
+    while index < length:
+        if text[index] == "`":
+            end = index
+            while end < length and text[end] == "`":
+                end += 1
+            ticks = text[index:end]
+            close = text.find(ticks, end)
+            if close != -1:
+                index = close + len(ticks)
+                continue
+            out.append(ticks)
+            index = end
+        else:
+            out.append(text[index])
+            index += 1
+    return "".join(out)
+
+
+def _rendered_text(text):
+    """Return page text with fenced code, HTML comments and inline code removed."""
+    lines = []
+    fence = None
+    for line in text.splitlines(keepends=True):
+        if fence:
+            closing = re.match(r"^ {0,3}" + re.escape(fence[0]) + "{" + str(len(fence)) + r",}[ \t]*(?:\r?\n)?$", line)
+            if closing:
+                fence = None
+            lines.append("\n" if line.endswith("\n") else "")
+            continue
+        opening = _FENCE_RE.match(line)
+        if opening:
+            fence = opening.group(1)
+            lines.append("\n" if line.endswith("\n") else "")
+            continue
+        lines.append(line)
+    rendered = _HTML_COMMENT_RE.sub("", "".join(lines))
+    return _strip_inline_code(rendered)
+
+
+def _reference_label(label):
+    return " ".join(label.split()).casefold()
+
+
 def page_link_targets(text):
-    """Return the set of link targets in a Markdown page's text."""
+    """Return the set of rendered link targets in a Markdown page's text."""
+    rendered = _rendered_text(text)
+    references = {}
+    for match in _REF_DEF_RE.finditer(rendered):
+        label = _reference_label(match.group(1))
+        target = match.group(2) if match.group(2) is not None else match.group(3)
+        references.setdefault(label, target)
+    rendered = _REF_DEF_RE.sub("", rendered)
     targets = set()
-    targets.update(match.group(1) for match in re.finditer(r"\]\(([^)\s]+)\)", text))
-    targets.update(match.group(1) for match in re.finditer(r"^\s*\[[^\]]*\]:\s*(\S+)", text, re.MULTILINE))
-    targets.update(match.group(1) for match in re.finditer(r"""<a\b[^>]*\bhref=["']([^"']+)["']""", text))
+    for match in _INLINE_LINK_RE.finditer(rendered):
+        targets.add(match.group(1) if match.group(1) is not None else match.group(2))
+    for match in _REF_LINK_RE.finditer(rendered):
+        label = _reference_label(match.group(2) or match.group(1))
+        if label in references:
+            targets.add(references[label])
+    for match in _SHORTCUT_REF_RE.finditer(rendered):
+        label = _reference_label(match.group(1))
+        if label in references:
+            targets.add(references[label])
+    targets.update(match.group(1) for match in _HTML_LINK_RE.finditer(rendered))
     return targets
 
 
-def _references_root_document(target, name):
-    """Return True when a link target names the root document as a path segment."""
+def _references_root_document(target, name, repo_url, page_path=None):
+    """Return True when a link target names this repository's root document."""
     path = target.split("#", 1)[0].split("?", 1)[0]
-    return path == name or path.endswith("/" + name)
+    if path == name:
+        return True
+    if path and "://" not in path and not path.startswith(("/", "mailto:")) and page_path:
+        base = posixpath.dirname(page_path)
+        if posixpath.normpath(posixpath.join(base, path)) == name:
+            return True
+    repo = (repo_url or "").rstrip("/")
+    return bool(repo) and path.startswith(repo + "/blob/") and path.endswith("/" + name)
 
 
 def unlinked_root_documents(config_path):
@@ -85,16 +169,20 @@ def unlinked_root_documents(config_path):
     config_path = Path(config_path)
     project = tomllib.loads(config_path.read_text(encoding="utf-8"))["project"]
     docs_dir = config_path.parent / project.get("docs_dir", "docs")
-    targets = set()
+    repo_url = project.get("repo_url", "")
+    root_docs = [name for name in ROOT_DOCUMENTS if (config_path.parent / name).is_file()]
+    linked = {name: False for name in root_docs}
     for page in docs_dir.rglob("*.md"):
-        targets |= page_link_targets(page.read_text(encoding="utf-8"))
-    problems = []
-    for name in ROOT_DOCUMENTS:
-        if not (config_path.parent / name).is_file():
-            continue
-        if not any(_references_root_document(target, name) for target in targets):
-            problems.append(f"{config_path}: root document '{name}' is not linked from any page in {docs_dir}")
-    return problems
+        page_path = page.relative_to(config_path.parent).as_posix()
+        targets = page_link_targets(page.read_text(encoding="utf-8"))
+        for name in root_docs:
+            if not linked[name] and any(_references_root_document(target, name, repo_url, page_path) for target in targets):
+                linked[name] = True
+    return [
+        f"{config_path}: root document '{name}' is not linked from any page in {docs_dir}"
+        for name in root_docs
+        if not linked[name]
+    ]
 
 
 def main(argv):
@@ -110,12 +198,16 @@ def main(argv):
 
 
 class CheckDocsNavTests(unittest.TestCase):
-    def run_main(self, toml, pages=()):
+    def run_main(self, toml, pages=(), page_text=None, root_files=None):
         with tempfile.TemporaryDirectory() as root:
+            page_text = page_text or {}
             for page in pages:
                 path = Path(root, "docs", page)
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text("# Page\n", encoding="utf-8")
+                path.write_text(page_text.get(page, "# Page\n"), encoding="utf-8")
+            for name, text in (root_files or {}).items():
+                Path(root, name).parent.mkdir(parents=True, exist_ok=True)
+                Path(root, name).write_text(text, encoding="utf-8")
             Path(root, "zensical.toml").write_text(toml, encoding="utf-8")
             stderr = io.StringIO()
             with contextlib.redirect_stderr(stderr):
@@ -176,16 +268,71 @@ class CheckDocsNavTests(unittest.TestCase):
         self.assertIn("'STANDARDS.md' is not linked", stderr.getvalue())
 
     def test_root_document_linked_from_a_page_passes(self):
-        toml = '[project]\nnav = ["index.md"]\n'
-        with tempfile.TemporaryDirectory() as root:
-            Path(root, "docs").mkdir()
-            Path(root, "docs", "index.md").write_text(
-                "# Home\n\n[standard](https://github.com/o/r/blob/main/STANDARDS.md)\n",
-                encoding="utf-8",
-            )
-            Path(root, "STANDARDS.md").write_text("# Standards\n", encoding="utf-8")
-            Path(root, "zensical.toml").write_text(toml, encoding="utf-8")
-            self.assertEqual(main([str(Path(root, "zensical.toml"))]), 0)
+        toml = '[project]\nrepo_url = "https://github.com/o/r"\nnav = ["index.md"]\n'
+        root_files = {"STANDARDS.md": "# Standards\n"}
+        code, stderr = self.run_main(
+            toml, pages=["index.md"],
+            page_text={"index.md": '# Home\n\n[standard](https://github.com/o/r/blob/main/STANDARDS.md "Standards")\n'},
+            root_files=root_files,
+        )
+        self.assertEqual((code, stderr), (0, ""))
+
+    def test_root_document_link_requires_this_repositories_blob_url(self):
+        toml = '[project]\nrepo_url = "https://github.com/o/r"\nnav = ["index.md"]\n'
+        code, stderr = self.run_main(
+            toml, pages=["index.md"],
+            page_text={"index.md": "# Home\n\n[standard](https://github.com/other/r/blob/main/STANDARDS.md)\n"},
+            root_files={"STANDARDS.md": "# Standards\n"},
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("'STANDARDS.md' is not linked", stderr)
+
+    def test_root_document_markdown_destination_forms_pass(self):
+        toml = '[project]\nrepo_url = "https://github.com/o/r"\nnav = ["guides/index.md"]\n'
+        link_forms = [
+            '[s](https://github.com/o/r/blob/main/STANDARDS.md "Standards")',
+            "[s](<https://github.com/o/r/blob/main/STANDARDS.md>)",
+            '[s](<../../STANDARDS.md> "Standards")',
+            '[s][ref]\n\n[ref]: <https://github.com/o/r/blob/main/STANDARDS.md> "Standards"',
+            "[s][ref]\n\n[ref]: ../../STANDARDS.md 'Standards'",
+            "[ref][]\n\n[ref]: https://github.com/o/r/blob/main/STANDARDS.md",
+        ]
+        root_files = {"STANDARDS.md": "# Standards\n"}
+        for link in link_forms:
+            with self.subTest(link=link):
+                code, stderr = self.run_main(
+                    toml, pages=["guides/index.md"],
+                    page_text={"guides/index.md": f"# Guides\n\n{link}\n"},
+                    root_files=root_files,
+                )
+                self.assertEqual((code, stderr), (0, ""))
+
+    def test_unrendered_markdown_does_not_count_as_a_link(self):
+        toml = '[project]\nrepo_url = "https://github.com/o/r"\nnav = ["index.md"]\n'
+        bodies = [
+            "# Home\n\n```markdown\n[standard](https://github.com/o/r/blob/main/STANDARDS.md)\n```\n",
+            "# Home\n\n~~~\n[standard](https://github.com/o/r/blob/main/STANDARDS.md)\n~~~\n",
+            "# Home\n\n<!-- [standard](https://github.com/o/r/blob/main/STANDARDS.md) -->\n",
+            "# Home\n\n`[standard](https://github.com/o/r/blob/main/STANDARDS.md)`\n",
+            "# Home\n\n[standard]: https://github.com/o/r/blob/main/STANDARDS.md\n",
+        ]
+        for body in bodies:
+            with self.subTest(body=body):
+                code, stderr = self.run_main(
+                    toml, pages=["index.md"], page_text={"index.md": body},
+                    root_files={"STANDARDS.md": "# Standards\n"},
+                )
+                self.assertEqual(code, 1)
+                self.assertIn("'STANDARDS.md' is not linked", stderr)
+
+    def test_used_reference_definition_counts_as_a_link(self):
+        toml = '[project]\nrepo_url = "https://github.com/o/r"\nnav = ["index.md"]\n'
+        code, stderr = self.run_main(
+            toml, pages=["index.md"],
+            page_text={"index.md": "# Home\n\n[the standard][standard]\n\n[standard]: https://github.com/o/r/blob/main/STANDARDS.md\n"},
+            root_files={"STANDARDS.md": "# Standards\n"},
+        )
+        self.assertEqual((code, stderr), (0, ""))
 
     def test_relative_link_to_a_txt_root_document_resolves(self):
         toml = '[project]\nnav = ["index.md", { "Guides" = "guides/index.md" }]\n'
