@@ -10,7 +10,7 @@ Aliases: `Colorize-MsiLog`.
 
 ## Description
 
-Splits each input string on line breaks (LF or CRLF) and writes every line with Write-Host. A line whose first word (letters, digits or underscore, followed by whitespace) is Verbose, Debug, Info, Warning or Error is written in Gray, DarkGray, White, Yellow or Red respectively; any other line is written in the default color. Writes to the host only and outputs nothing to the pipeline.
+Splits each input string on line breaks (LF or CRLF) and writes every line to the information stream, which the console shows as it shows Write-Host output. A line whose first word (letters, digits or underscore, followed by whitespace) is Verbose, Debug, Info, Warning or Error is written in Gray, DarkGray, White, Yellow or Red respectively; any other line is written in the console's current color. Outputs nothing to the pipeline.
 
 Standard Windows Installer log lines start with text such as "MSI (s)" or "Action", not with these level words, so most lines of a normal MSI log are written uncolored.
 
