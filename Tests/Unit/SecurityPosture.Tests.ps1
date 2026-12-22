@@ -427,6 +427,19 @@ Describe 'Get-BitLockerAdRecoveryInfo' {
         $result[1].BackupDate | Should -Be ([DateTimeOffset]'2026-02-02T03:04:05-08:00').LocalDateTime
     }
 
+    It 'returns null fields when an entry lacks name or msfve-volumeguid under strict mode' {
+        $script:Fake.Entries = @(
+            @{ distinguishedname = @('CN=c,CN=PC01'); name = @('2026-01-02T03:04:05-08:00{CCCC}') }
+            @{ distinguishedname = @('CN=d,CN=PC01'); 'msfve-volumeguid' = @(, ([guid]'0a0b0c0d-1111-2222-3333-444455556666').ToByteArray()) }
+        )
+        $result = @(InModuleScope SecurityPosture { Get-BitLockerAdRecoveryInfo -ComputerName 'PC01' })
+        $result | Should -HaveCount 2
+        $result[0].VolumeId | Should -BeNullOrEmpty
+        $result[0].BackupDate | Should -Be ([DateTimeOffset]'2026-01-02T03:04:05-08:00').LocalDateTime
+        $result[1].VolumeId | Should -Be ([guid]'0a0b0c0d-1111-2222-3333-444455556666')
+        $result[1].BackupDate | Should -BeNullOrEmpty
+    }
+
     It 'names a non-empty list of non-confidential attributes before every search' {
         $null = InModuleScope SecurityPosture { Get-BitLockerAdRecoveryInfo -ComputerName 'PC01' }
         @($script:Fake.Calls.Method) | Should -Be @('FindOne', 'FindAll')

@@ -27,7 +27,7 @@ function Write-MsiLogLine {
         Writes the line in the console's current color.
 
     .NOTES
-        Windows and non-Windows; the console shows the record the host writes it. Private to MsiTools.
+        Windows and non-Windows. The console shows the record as the host writes it. Private to MsiTools.
     #>
     [CmdletBinding()]
     param(
@@ -45,5 +45,7 @@ function Write-MsiLogLine {
         # Without a background the record is drawn on black. Copy the console's, as Write-Host does.
         $data.BackgroundColor = $Host.UI.RawUI.BackgroundColor
     }
-    Write-Information -MessageData $data -InformationAction Continue
+    # Write-Host shows under SilentlyContinue, but -InformationAction Stop must still stop.
+    $informationAction = if ($InformationPreference -in 'Stop', 'Inquire') { $InformationPreference } else { 'Continue' }
+    Write-Information -MessageData $data -InformationAction $informationAction
 }

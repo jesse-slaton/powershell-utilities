@@ -129,8 +129,11 @@ function Get-BitLockerAdRecoveryInfo {
         $found = $searcher.FindAll()
         try {
             foreach ($result in $found) {
-                ConvertFrom-BitLockerRecoveryEntry -Name ([string]$result.Properties['name'][0]) `
-                    -VolumeGuid ([byte[]]$result.Properties['msfve-volumeguid'][0])
+                $nameValues = @($result.Properties['name'])
+                $guidValues = @($result.Properties['msfve-volumeguid'])
+                $name = if ($nameValues.Count -gt 0 -and $null -ne $nameValues[0]) { [string]$nameValues[0] } else { '' }
+                $volumeGuid = if ($guidValues.Count -gt 0 -and $null -ne $guidValues[0]) { [byte[]]$guidValues[0] } else { $null }
+                ConvertFrom-BitLockerRecoveryEntry -Name $name -VolumeGuid $volumeGuid
             }
         } finally { $found.Dispose() }
     } finally {

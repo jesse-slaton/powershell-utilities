@@ -94,6 +94,15 @@ Describe 'Format-MsiLog' {
         $records.Count | Should -Be 1
         $records[0].MessageData.ForegroundColor | Should -Be ([System.ConsoleColor]::Red)
     }
+
+    It 'writes nothing with -InformationAction Ignore' {
+        $records = @('Error boom' | Format-MsiLog -InformationAction Ignore 6>&1)
+        $records.Count | Should -Be 0
+    }
+
+    It 'stops on a line under -InformationAction Stop' {
+        { 'Error boom' | Format-MsiLog -InformationAction Stop } | Should -Throw
+    }
 }
 
 Describe 'Write-MsiLogLine' {
@@ -381,7 +390,7 @@ Describe 'Invoke-MsiComMember' {
 Describe 'Close-MsiComObject' {
     # Not mocked: only the guard runs, because no input here is a COM object.
     It 'ignores $null' {
-        # The error is collected in $err and asserted below.
+        # Nothing is written for $null, so $err stays empty.
         $out = InModuleScope MsiTools { Close-MsiComObject -InputObject $null -ErrorVariable err -ErrorAction SilentlyContinue; @($err).Count }
         $out | Should -Be 0
     }
