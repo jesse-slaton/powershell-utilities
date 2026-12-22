@@ -38,7 +38,7 @@ Looks up two exit codes from the pipeline.
 
 ## Notes
 
-Needs network access to gist.githubusercontent.com unless -Path is used. The old names -LocalJSONFilePath and -GithubJSONUrl still work as aliases. Works in Windows PowerShell 5.1 and PowerShell 7. No admin rights needed.
+Requires PowerShell 7.0. Needs network access to gist.githubusercontent.com unless -Path is used. The old names -LocalJSONFilePath and -GithubJSONUrl still work as aliases. No admin rights needed.
 
 ## Function Get-WindowsErrorCodeInfo
 

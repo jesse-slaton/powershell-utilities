@@ -7,45 +7,24 @@
 # without the base branch; pass -BaselineBase in that case. The rules and their defaults live in
 # Tools/Test-ScriptPatterns.ps1.
 @{
-    'Analyze-HelpCoverage.ps1' = @{
-        'literal-path' = 2
-    }
     'Modules/MsiTools/MsiTools.psm1' = @{
         'silentlycontinue-comment' = 2
     }
     'Modules/OfficeC2R/OfficeC2R.psm1' = @{
         'silentlycontinue-comment' = 2
     }
-    'Modules/PathRepair/PathRepair.psm1' = @{
-        'silentlycontinue-comment' = 2
-    }
     'Modules/SecurityPosture/SecurityPosture.psm1' = @{
         'silentlycontinue-comment' = 2
-    }
-    'Modules/StorageHealth/Private/ShadowCim.ps1' = @{
-        'silentlycontinue-comment' = 1
     }
     'Modules/StorageHealth/Public/Enable-SystemDriveRestore.ps1' = @{
         'shouldprocess-try' = 1
     }
-    'Modules/StorageHealth/Public/Get-DriveHealth.ps1' = @{
-        'silentlycontinue-comment' = 2
-    }
     'Modules/StorageHealth/Public/Test-SSD.ps1' = @{
         'shouldprocess-try' = 2
-    }
-    'Modules/StorageHealth/StorageHealth.psm1' = @{
-        'silentlycontinue-comment' = 2
     }
     'Scripts/General/Get-COMObject.ps1' = @{
         'literal-path' = 1
         'silentlycontinue-comment' = 1
-    }
-    'Scripts/Network/GetLocation.ps1' = @{
-        'web-timeout' = 2
-    }
-    'Tests/Analyze-HelpCoverage.Tests.ps1' = @{
-        'literal-path' = 1
     }
     'Tests/Standards.Tests.ps1' = @{
         'literal-path' = 1
@@ -59,12 +38,8 @@
     }
     'Tests/Unit/PathRepair.Tests.ps1' = @{
         'literal-path' = 1
-        'silentlycontinue-comment' = 9
     }
     'Tests/Unit/SecurityPosture.Tests.ps1' = @{
         'silentlycontinue-comment' = 9
-    }
-    'Tests/Unit/StorageHealth.Tests.ps1' = @{
-        'silentlycontinue-comment' = 6
     }
 }

@@ -10,16 +10,11 @@
 # part are the backtick pipelines in two legacy scripts and SecurityPosture.Tests.ps1,
 # where reformatting mis-nests a pipeline.
 @{
-    # Not a legacy violation: Invoke-Build finds its task file only by the name *.build.ps1 (#319).
     '.build.ps1' = @{
         'FileName' = 1
     }
     'Analyze-HelpCoverage.ps1' = @{
         'FileName' = 1
-        'LocalCasing' = 1
-        'PositionalArgument' = 3
-        'PSAvoidUsingWriteHost' = 8
-        'ScriptShouldProcess' = 1
     }
     'Modules/ChromeProfile/Private/ChromeBackupZip.ps1' = @{
         'FileName' = 1
@@ -33,19 +28,19 @@
         'SilentPreference' = 2
     }
     'Modules/MsiTools/Private/MsiComHelpers.ps1' = @{
-        'MissingStrictMode' = 1
         'FileName' = 1
+        'MissingStrictMode' = 1
     }
     'Modules/MsiTools/Public/Format-MsiLog.ps1' = @{
-        'MissingStrictMode' = 1
         'KeywordCase' = 3
         'LocalCasing' = 1
+        'MissingStrictMode' = 1
         'PSAvoidUsingWriteHost' = 3
     }
     'Modules/MsiTools/Public/Get-MsiFileInfo.ps1' = @{
-        'MissingStrictMode' = 1
         'KeywordCase' = 3
         'LocalCasing' = 26
+        'MissingStrictMode' = 1
     }
     'Modules/OfficeC2R/OfficeC2R.psm1' = @{
         'MissingStrictMode' = 1
@@ -53,12 +48,12 @@
         'SilentPreference' = 2
     }
     'Modules/OfficeC2R/Private/OfficeC2RRegistry.ps1' = @{
-        'MissingStrictMode' = 1
         'FileName' = 1
+        'MissingStrictMode' = 1
     }
     'Modules/OfficeC2R/Private/ProcessInfo.ps1' = @{
-        'MissingStrictMode' = 1
         'FileName' = 1
+        'MissingStrictMode' = 1
     }
     'Modules/OfficeC2R/Public/Get-Bitness.ps1' = @{
         'MissingStrictMode' = 1
@@ -75,40 +70,22 @@
     'Modules/OfficeC2R/Public/Set-OfficeC2RChannel.ps1' = @{
         'MissingStrictMode' = 1
     }
-    'Modules/PathRepair/PathRepair.psm1' = @{
-        'MissingStrictMode' = 1
-        'PositionalArgument' = 2
-        'SilentPreference' = 2
-    }
     'Modules/PathRepair/Private/PathHelpers.ps1' = @{
-        'MissingStrictMode' = 1
         'FileName' = 1
-        'LocalCasing' = 3
     }
     'Modules/PathRepair/Private/PathRepairCore.ps1' = @{
-        'MissingStrictMode' = 1
         'FileName' = 1
-    }
-    'Modules/PathRepair/Public/Get-MalformedPathEntry.ps1' = @{
-        'MissingStrictMode' = 1
-    }
-    'Modules/PathRepair/Public/Repair-PathEntry.ps1' = @{
-        'MissingStrictMode' = 1
-        'LocalCasing' = 1
-    }
-    'Modules/PathRepair/Public/Restore-PathFromBackup.ps1' = @{
-        'MissingStrictMode' = 1
     }
     'Modules/SearchableLog/Private/LogState.ps1' = @{
         'FileName' = 1
     }
     'Modules/SecurityPosture/Private/BitLockerHelpers.ps1' = @{
-        'MissingStrictMode' = 1
         'FileName' = 1
+        'MissingStrictMode' = 1
     }
     'Modules/SecurityPosture/Private/DeviceGuardHelpers.ps1' = @{
-        'MissingStrictMode' = 1
         'FileName' = 1
+        'MissingStrictMode' = 1
     }
     'Modules/SecurityPosture/Public/Get-BitLockerVolumeStatus.ps1' = @{
         'MissingStrictMode' = 1
@@ -125,44 +102,13 @@
         'SilentPreference' = 2
     }
     'Modules/StorageHealth/Private/ShadowCim.ps1' = @{
-        'MissingStrictMode' = 1
         'FileName' = 1
-        'SilentPreference' = 1
     }
     'Modules/StorageHealth/Private/SsdNativeMethods.ps1' = @{
-        'MissingStrictMode' = 1
         'FileName' = 1
     }
     'Modules/StorageHealth/Private/StorageHealthHelpers.ps1' = @{
-        'MissingStrictMode' = 1
         'FileName' = 1
-    }
-    'Modules/StorageHealth/Public/Enable-SystemDriveRestore.ps1' = @{
-        'MissingStrictMode' = 1
-    }
-    'Modules/StorageHealth/Public/Get-DriveHealth.ps1' = @{
-        'MissingStrictMode' = 1
-        'SilentPreference' = 2
-    }
-    'Modules/StorageHealth/Public/Get-LastShadowCopyDate.ps1' = @{
-        'MissingStrictMode' = 1
-    }
-    'Modules/StorageHealth/Public/Get-ShadowStorageMaxSize.ps1' = @{
-        'MissingStrictMode' = 1
-    }
-    'Modules/StorageHealth/Public/Get-SmartAttribute.ps1' = @{
-        'MissingStrictMode' = 1
-    }
-    'Modules/StorageHealth/Public/Test-SSD.ps1' = @{
-        'MissingStrictMode' = 1
-    }
-    'Modules/StorageHealth/Public/Test-ShadowCopy.ps1' = @{
-        'MissingStrictMode' = 1
-    }
-    'Modules/StorageHealth/StorageHealth.psm1' = @{
-        'MissingStrictMode' = 1
-        'PositionalArgument' = 2
-        'SilentPreference' = 2
     }
     'Scripts/ActiveDirectory/Get-GPProcessingTime.ps1' = @{
         'MissingParamBlock' = 1
@@ -170,7 +116,6 @@
     }
     'Scripts/ActiveDirectory/GetLastComputerPolicyRefresh.ps1' = @{
         'FileName' = 1
-        'MissingRequires' = 1
     }
     'Scripts/Application/RemoveTableauDesktop.ps1' = @{
         'FileName' = 1
@@ -184,6 +129,12 @@
         'MissingParamBlock' = 1
         'MissingRequires' = 1
         'MissingStrictMode' = 1
+    }
+    'Scripts/General/ConvertTo-TextCase.ps1' = @{
+        'MissingParamBlock' = 1
+        'MissingRequires' = 1
+        'MissingStrictMode' = 1
+        'PSUseShouldProcessForStateChangingFunctions' = 1
     }
     'Scripts/General/CreateSupportPath.ps1' = @{
         'FileName' = 1
@@ -199,44 +150,20 @@
         'SilentPreference' = 1
     }
     'Scripts/General/Get-IndexedItem.ps1' = @{
-        'KeywordCase' = 3
-        'LocalCasing' = 26
         'MissingParamBlock' = 1
-        'MissingRequires' = 1
         'MissingStrictMode' = 1
-        'ParameterShadow' = 1
     }
     'Scripts/General/Get-ServiceNowUserList.ps1' = @{
-        'LocalCasing' = 4
-        'MissingCmdletBinding' = 1
-        'MissingRequires' = 1
+        'LocalCasing' = 1
         'MissingStrictMode' = 1
-        'PositionalArgument' = 3
     }
     'Scripts/General/Get-Weather.ps1' = @{
-        'KeywordCase' = 3
-        'LocalCasing' = 5
         'MissingParamBlock' = 1
-        'MissingRequires' = 1
         'MissingStrictMode' = 1
     }
     'Scripts/General/Get-WindowsErrorCodeInfo.ps1' = @{
-        'KeywordCase' = 11
-        'LocalCasing' = 3
         'MissingParamBlock' = 1
-        'MissingRequires' = 1
         'MissingStrictMode' = 1
-        'PSAvoidUsingCmdletAliases' = 1
-    }
-    'Scripts/General/ConvertTo-TextCase.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-        'PSUseShouldProcessForStateChangingFunctions' = 1
-    }
-    'Scripts/General/Restart-DLO.ps1' = @{
-        'KeywordCase' = 3
-        'LocalCasing' = 1
     }
     'Scripts/General/Search-WindowsIndex.ps1' = @{
         'MissingParamBlock' = 1
@@ -249,7 +176,6 @@
     }
     'Scripts/Network/CheckDomainTrust.ps1' = @{
         'FileName' = 1
-        'MissingRequires' = 1
     }
     'Scripts/Network/DisableNetBIOS.ps1' = @{
         'FileName' = 1
@@ -261,15 +187,11 @@
         'FileName' = 1
     }
     'Scripts/Network/Get-CrestronAPIData.ps1' = @{
-        'LocalCasing' = 5
-        'MissingRequires' = 1
+        'LocalCasing' = 4
         'MissingStrictMode' = 1
     }
     'Scripts/Network/GetLocation.ps1' = @{
         'FileName' = 1
-        'LocalCasing' = 14
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
     }
     'Scripts/Network/GetTZConfiguration.ps1' = @{
         'FileName' = 1
@@ -281,11 +203,8 @@
         'FileName' = 1
     }
     'Scripts/Office/Get-PowerShellType.ps1' = @{
-        'LocalCasing' = 5
         'MissingParamBlock' = 1
-        'MissingRequires' = 1
         'MissingStrictMode' = 1
-        'SwitchNoDefault' = 1
     }
     'Scripts/Office/Test-Command.ps1' = @{
         'LocalCasing' = 1
@@ -298,9 +217,6 @@
         'MissingRequires' = 1
         'MissingStrictMode' = 1
     }
-    'Scripts/System/Get-OSArchitecture.ps1' = @{
-        'MissingRequires' = 1
-    }
     'Scripts/System/PSWindowsUpdateModule-Package.ps1' = @{
         'FileName' = 1
     }
@@ -308,8 +224,6 @@
         'FileName' = 1
     }
     'Scripts/System/Reset-AclInheritance.ps1' = @{
-        'KeywordCase' = 1
-        'LocalCasing' = 2
         'MissingParamBlock' = 1
         'MissingStrictMode' = 1
     }
@@ -325,13 +239,6 @@
     'Scripts/Utilities/GPOAudit.ps1' = @{
         'FileName' = 1
     }
-    'Tests/Analyze-HelpCoverage.Tests.ps1' = @{
-        'LocalCasing' = 5
-        'PositionalArgument' = 16
-    }
-    'Tests/Unit/GetLocation.Tests.ps1' = @{
-        'LocalCasing' = 19
-    }
     'Tests/Unit/MsiTools.Tests.ps1' = @{
         'LocalCasing' = 2
         'PositionalArgument' = 19
@@ -343,20 +250,10 @@
         'PositionalArgument' = 2
         'SilentPreference' = 14
     }
-    'Tests/Unit/PathRepair.Tests.ps1' = @{
-        'LocalCasing' = 23
-        'PositionalArgument' = 15
-        'SilentPreference' = 23
-    }
     'Tests/Unit/SecurityPosture.Tests.ps1' = @{
         'LocalCasing' = 4
         'PositionalArgument' = 4
         'PSUseConsistentIndentation' = 99
         'SilentPreference' = 11
-    }
-    'Tests/Unit/StorageHealth.Tests.ps1' = @{
-        'LocalCasing' = 1
-        'PositionalArgument' = 5
-        'SilentPreference' = 6
     }
 }

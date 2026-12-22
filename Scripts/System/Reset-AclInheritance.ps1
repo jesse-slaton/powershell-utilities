@@ -41,7 +41,7 @@
 #>
 
 # The comment-based help above describes this script, not the function below.
-Function Reset-AclInheritance {
+function Reset-AclInheritance {
     <#
     .SYNOPSIS
     Resets all non-inherited ACEs and re-enables inheritance on an object's ACL.
@@ -268,18 +268,18 @@ Function Reset-AclInheritance {
             }
 
             Write-Verbose -Message "Getting security descriptor for item at '$targetPath'"
-            $security_descriptor = Get-Acl -LiteralPath $targetPath
+            $securityDescriptor = Get-Acl -LiteralPath $targetPath
             # Get-Acl has already written why it could not read the item; go on to its children.
-            if ($null -ne $security_descriptor) {
+            if ($null -ne $securityDescriptor) {
                 $changed = $false
 
-                if ($security_descriptor.AreAccessRulesProtected) {
+                if ($securityDescriptor.AreAccessRulesProtected) {
                     Write-Verbose -Message "Object at '$targetPath' has disabled inheritance, re-enabling it"
-                    $security_descriptor.SetAccessRuleProtection($false, $false)
+                    $securityDescriptor.SetAccessRuleProtection($false, $false)
                     $changed = $true
                 }
 
-                $acls = @($security_descriptor.GetAccessRules($true, $false, [System.Security.Principal.NTAccount]))
+                $acls = @($securityDescriptor.GetAccessRules($true, $false, [System.Security.Principal.NTAccount]))
                 foreach ($ace in $acls) {
                     $rights = if ($null -ne $ace.PSObject.Properties['FileSystemRights']) {
                         $ace.FileSystemRights
@@ -288,12 +288,12 @@ Function Reset-AclInheritance {
                     } else {
                         $ace.AccessMask
                     }
-                    $ace_string = "$($ace.IdentityReference.Value): $($ace.AccessControlType.ToString()) ($($rights.ToString()))"
-                    Write-Verbose -Message "Removing non-inherited ACE at '$targetPath' - $ace_string"
-                    $security_descriptor.RemoveAccessRuleSpecific($ace)
+                    $aceString = "$($ace.IdentityReference.Value): $($ace.AccessControlType.ToString()) ($($rights.ToString()))"
+                    Write-Verbose -Message "Removing non-inherited ACE at '$targetPath' - $aceString"
+                    $securityDescriptor.RemoveAccessRuleSpecific($ace)
                 }
 
-                $remainingAcls = @($security_descriptor.GetAccessRules($true, $false, [System.Security.Principal.NTAccount]))
+                $remainingAcls = @($securityDescriptor.GetAccessRules($true, $false, [System.Security.Principal.NTAccount]))
                 foreach ($ace in $remainingAcls) {
                     $rights = if ($null -ne $ace.PSObject.Properties['FileSystemRights']) {
                         $ace.FileSystemRights
@@ -316,7 +316,7 @@ Function Reset-AclInheritance {
                     try {
                         if ($PSCmdlet.ShouldProcess($changeTarget, "Persisting new security descriptor that has been reset")) {
                             Write-Verbose -Message "Setting new security descriptor for item at '$targetPath'"
-                            Write-SecurityDescriptor -Path $targetPath -AclObject $security_descriptor
+                            Write-SecurityDescriptor -Path $targetPath -AclObject $securityDescriptor
                         } else {
                             Write-Verbose -Message "What if: Setting new security descriptor for item at '$targetPath'"
                         }

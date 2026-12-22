@@ -1,3 +1,5 @@
+#Requires -Version 7.0
+
 <#
 .SYNOPSIS
     Defines Get-Weather, which returns the current weather for a postal code from OpenWeatherMap.
@@ -17,15 +19,15 @@
     Dot-sources the script, sets the API key for the session, and gets the weather.
 
 .NOTES
-    Needs network access to api.openweathermap.org and an OpenWeatherMap API key in
-    the WEATHER_API_TOKEN environment variable. Works in Windows PowerShell 5.1 and
-    PowerShell 7. No admin rights needed.
+    Requires PowerShell 7.0. Needs network access to api.openweathermap.org and an
+    OpenWeatherMap API key in the WEATHER_API_TOKEN environment variable. No admin
+    rights needed.
 .LINK
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/General/Get-Weather/
 #>
 
 # The comment-based help above describes this script, not the function below.
-Function Get-Weather {
+function Get-Weather {
     <#
     .SYNOPSIS
         Returns the current weather for a postal code from the OpenWeatherMap API.
@@ -69,37 +71,42 @@ Function Get-Weather {
         , [Parameter(Mandatory = $false)] [ValidateSet('metric', 'imperial')] [string] $Units = 'imperial'
     )
 
-    $Country = $country.ToLower()
-    $ApiToken = "$env:WEATHER_API_TOKEN"
-    $Direction = "N", "NE", "E", "SE", "S", "SW", "W", "NW", "N"
-    $url = "https://api.openweathermap.org/data/2.5/weather?zip=$($ZipCode),$($Country)&appid=$($ApiToken)&units=$($Units)"
+    Set-StrictMode -Version 3.0
 
-    Try {
-        $Webrequest = Invoke-WebRequest -Uri $url -Method Get -TimeoutSec 60 -ErrorAction Stop
+    $countryCode = $country.ToLower()
+    $apiToken = "$env:WEATHER_API_TOKEN"
+    $direction = "N", "NE", "E", "SE", "S", "SW", "W", "NW", "N"
+    $url = "https://api.openweathermap.org/data/2.5/weather?zip=$($ZipCode),$($countryCode)&appid=$($apiToken)&units=$($Units)"
 
-        if ($Webrequest.StatusCode -eq 200) {
+    try {
+        $webRequest = Invoke-WebRequest -Uri $url -Method Get -TimeoutSec 60 -ErrorAction Stop
 
-            $json = ConvertFrom-Json -InputObject $($Webrequest.Content)
+        if ($webRequest.StatusCode -eq 200) {
+
+            $json = ConvertFrom-Json -InputObject $($webRequest.Content)
 
             $date = Get-Date "1/1/1970"
             $date = $date.AddSeconds($($json.timezone))
 
-            $Weatherobject = [PSCustomObject]@{
+            $wind = if ($null -ne $json.PSObject.Properties['wind']) { $json.wind } else { $null }
+            $windSpeed = if ($null -ne $wind -and $null -ne $wind.PSObject.Properties['speed']) { $wind.speed } else { $null }
+            $windDeg = if ($null -ne $wind -and $null -ne $wind.PSObject.Properties['deg']) { $wind.deg } else { $null }
+            $weatherObject = [PSCustomObject]@{
                 City      = "$($json.name)"
                 Sunrise   = [System.DateTimeOffset]::FromUnixTimeSeconds($json.sys.sunrise + $json.timezone).DateTime
                 Sunset    = [System.DateTimeOffset]::FromUnixTimeSeconds($json.sys.sunset + $json.timezone).DateTime
                 Temp      = [math]::Round($json.main.temp)
                 Condition = "$($json.weather.main) ($($json.weather.description))"
-                WindSpeed = $json.wind.speed
-                WindDirection = $Direction[[Math]::Round($json.wind.deg / 45)]
+                WindSpeed = $windSpeed
+                WindDirection = $direction[[Math]::Round($windDeg / 45)]
             }
 
-            return $Weatherobject
+            return $weatherObject
         } else {
-            Write-Verbose "HTTP CODE : $($Webrequest.StatusCode)"
+            Write-Verbose "HTTP CODE : $($webRequest.StatusCode)"
             return $Null
         }
-    } Catch {
+    } catch {
         Write-Verbose "ERROR: $($_)"
         return $NULL
     }
