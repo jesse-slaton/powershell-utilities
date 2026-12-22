@@ -1333,7 +1333,7 @@ Describe 'Invoke-StigMofCompile' {
             ) }
 
         InModuleScope DisaStig -Parameters @{ MofPath = $path; Definition = $definition } {
-            Remove-StigManualRuleResource -MofPath $MofPath -Definition $Definition
+            Remove-StigManualRuleResource -MofPath $MofPath -Definition $Definition -Confirm:$false -WhatIf:$false
         }
 
         $bytes = [System.IO.File]::ReadAllBytes($path)

@@ -37,6 +37,7 @@ function Remove-StigManualRuleResource {
     .PARAMETER Definition
         Definition from Get-StigDefinition with rule IsManual flags.
     #>
+    [CmdletBinding(SupportsShouldProcess = $true)]
     param([string]$MofPath, $Definition)
     if ($null -eq $Definition -or -not (Test-Path -LiteralPath $MofPath -PathType Leaf)) { return }
     $manualIds = New-Object -TypeName System.Collections.Generic.HashSet[string] -ArgumentList ([System.StringComparer]::OrdinalIgnoreCase)
@@ -66,7 +67,13 @@ function Remove-StigManualRuleResource {
     }
     if (-not $changed) { return }
     [void]$builder.Append($text.Substring($position))
-    [System.IO.File]::WriteAllText($MofPath, $builder.ToString(), $encoding)
+    $proceed = $false
+    try {
+        $proceed = $PSCmdlet.ShouldProcess($MofPath, 'Remove compiled resources for manual rules')
+    } catch {
+        throw "The compiled MOF cleanup did not run because the confirmation prompt failed: $($_.Exception.Message)"
+    }
+    if ($proceed) { [System.IO.File]::WriteAllText($MofPath, $builder.ToString(), $encoding) }
 }
 
 function Invoke-StigMofCompile {
@@ -139,7 +146,7 @@ function Invoke-StigMofCompile {
         $null = StigAuditConfiguration -OutputPath $tempDirectory
         $mofPath = Join-Path -Path $tempDirectory -ChildPath 'localhost.mof'
         if (-not (Test-Path -LiteralPath $mofPath -PathType Leaf)) { throw "PowerSTIG configuration did not produce $mofPath." }
-        if ($null -ne $Definition) { Remove-StigManualRuleResource -MofPath $mofPath -Definition $Definition }
+        if ($null -ne $Definition) { Remove-StigManualRuleResource -MofPath $mofPath -Definition $Definition -Confirm:$false -WhatIf:$false }
         return [pscustomobject]@{ MofPath = $mofPath; TempDirectory = $tempDirectory }
     } catch {
         if (Test-Path -LiteralPath $tempDirectory) { Remove-Item -LiteralPath $tempDirectory -Recurse -Force -ErrorAction SilentlyContinue -WhatIf:$false -Confirm:$false }  # keep the original compile error
