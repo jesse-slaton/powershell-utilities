@@ -10,15 +10,6 @@
     'Analyze-HelpCoverage.ps1' = @{
         'literal-path' = 2
     }
-    'Modules/ChromeProfile/ChromeProfile.psm1' = @{
-        'silentlycontinue-comment' = 2
-    }
-    'Modules/ChromeProfile/Public/Backup-ChromeProfile.ps1' = @{
-        'silentlycontinue-comment' = 1
-    }
-    'Modules/ChromeProfile/Public/Get-ChromeExtension.ps1' = @{
-        'silentlycontinue-comment' = 2
-    }
     'Modules/MsiTools/MsiTools.psm1' = @{
         'silentlycontinue-comment' = 2
     }
@@ -73,9 +64,6 @@
     }
     'Tests/TestHelpers.Tests.ps1' = @{
         'silentlycontinue-comment' = 2
-    }
-    'Tests/Unit/ChromeProfile.Tests.ps1' = @{
-        'silentlycontinue-comment' = 25
     }
     'Tests/Unit/MsiTools.Tests.ps1' = @{
         'literal-path' = 8

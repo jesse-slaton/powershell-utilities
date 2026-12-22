@@ -85,7 +85,7 @@ function New-ChromeBackupZip {
     .NOTES
         Internal to the ChromeProfile module; not exported.
     #>
-    [CmdletBinding()]
+    [CmdletBinding(SupportsShouldProcess = $true)]
     param(
         [Parameter(Mandatory)]
         [string]$SourcePath,

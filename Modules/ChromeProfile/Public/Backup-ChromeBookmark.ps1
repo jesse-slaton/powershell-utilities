@@ -52,15 +52,15 @@ function Backup-ChromeBookmark {
         [string]$ProfilePath
     )
 
-    if (-not $ProfilePath) { $ProfilePath = Get-ChromeDefaultProfilePath }
+    $profileFolder = if ($ProfilePath) { $ProfilePath } else { Get-ChromeDefaultProfilePath }
 
-    $bookmarks = Join-Path $ProfilePath 'Bookmarks'
+    $bookmarks = Join-Path -Path $profileFolder -ChildPath 'Bookmarks'
     if (-not (Test-Path -LiteralPath $bookmarks -PathType Leaf)) {
         Write-Error -Message "Chrome bookmarks file not found: $bookmarks" -Category ObjectNotFound -TargetObject $bookmarks
         return
     }
 
-    $copy = Join-Path $Destination 'Chrome-Bookmarks'
+    $copy = Join-Path -Path $Destination -ChildPath 'Chrome-Bookmarks'
     try {
         $null = New-Item -ItemType Directory -Path $Destination -Force -ErrorAction Stop
         Copy-Item -LiteralPath $bookmarks -Destination $copy -Force -PassThru -ErrorAction Stop

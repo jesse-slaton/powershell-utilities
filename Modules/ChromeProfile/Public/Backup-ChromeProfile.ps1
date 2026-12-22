@@ -62,39 +62,39 @@ function Backup-ChromeProfile {
         [string]$ProfilePath
     )
 
-    if (-not $Destination) { $Destination = Get-ChromeDefaultBackupFolder }
-    if (-not $ProfilePath) { $ProfilePath = Get-ChromeDefaultProfilePath }
+    $backupFolder = if ($Destination) { $Destination } else { Get-ChromeDefaultBackupFolder }
+    $profileFolder = if ($ProfilePath) { $ProfilePath } else { Get-ChromeDefaultProfilePath }
 
     # Resolve to literal file-system paths: '[' and ']' in a folder name must never be read as a
     # wildcard pattern that matches a different folder, and .NET must get absolute paths. A path
     # on another provider (Variable:\) is refused: .NET would resolve it against the process directory.
     try {
-        $Destination = Resolve-ChromeFileSystemPath -Path $Destination -Cmdlet $PSCmdlet
-        $ProfilePath = Resolve-ChromeFileSystemPath -Path $ProfilePath -Cmdlet $PSCmdlet
+        $backupFolder = Resolve-ChromeFileSystemPath -Path $backupFolder -Cmdlet $PSCmdlet
+        $profileFolder = Resolve-ChromeFileSystemPath -Path $profileFolder -Cmdlet $PSCmdlet
     } catch {
         Write-Error -Message "Error backing up Chrome profile: $($_.Exception.Message)" -Category InvalidArgument
         return
     }
 
-    if (-not (Test-Path -LiteralPath $ProfilePath -PathType Container)) {
-        Write-Error -Message "Chrome profile folder not found: $ProfilePath" -Category ObjectNotFound -TargetObject $ProfilePath
+    if (-not (Test-Path -LiteralPath $profileFolder -PathType Container)) {
+        Write-Error -Message "Chrome profile folder not found: $profileFolder" -Category ObjectNotFound -TargetObject $profileFolder
         return
     }
 
-    $zipFile = Join-Path $Destination 'ChromeProfileBackup.zip'
+    $zipFile = Join-Path -Path $backupFolder -ChildPath 'ChromeProfileBackup.zip'
     # Write a temp zip with a name of this run's own and swap it in only on success, so a failed
     # backup never destroys the previous good one and two backups to the same folder never
     # publish each other's zip.
-    $tempZip = Join-Path $Destination ('ChromeProfileBackup.partial-{0}.zip' -f [guid]::NewGuid().ToString('N'))
+    $tempZip = Join-Path -Path $backupFolder -ChildPath ('ChromeProfileBackup.partial-{0}.zip' -f [guid]::NewGuid().ToString('N'))
     try {
         if (Test-Path -LiteralPath $zipFile -PathType Container) {
             throw "a folder named ChromeProfileBackup.zip is in the way; remove or rename it"
         }
         # New-Item has no -LiteralPath; the .NET call takes the path as it is.
-        $null = [System.IO.Directory]::CreateDirectory($Destination)
+        $null = [System.IO.Directory]::CreateDirectory($backupFolder)
         # Zip root is the profile's contents (not a folder named after it); hidden and empty
         # entries are included.
-        New-ChromeBackupZip -SourcePath $ProfilePath -ZipPath $tempZip
+        New-ChromeBackupZip -SourcePath $profileFolder -ZipPath $tempZip
         # Restore-ChromeProfile refuses a zip whose every entry is under a ChromeProfileBackup folder
         # (the old script's layout). Check the zip as written, so it never replaces a good backup
         # with one that cannot be restored. A real Chrome profile always has files at its root.
@@ -108,7 +108,7 @@ function Backup-ChromeProfile {
         Move-Item -LiteralPath $tempZip -Destination $zipFile -Force -ErrorAction Stop
         Get-Item -LiteralPath $zipFile
     } catch {
-        if (Test-Path -LiteralPath $tempZip) { Remove-Item -LiteralPath $tempZip -Force -ErrorAction SilentlyContinue }
-        Write-Error -Message ("Error backing up Chrome profile {0} to {1}: {2}" -f $ProfilePath, $zipFile, $_.Exception.Message) -TargetObject $ProfilePath
+        if (Test-Path -LiteralPath $tempZip) { Remove-Item -LiteralPath $tempZip -Force -ErrorAction SilentlyContinue } # this run's own partial zip, dropped so a re-run can retry
+        Write-Error -Message ("Error backing up Chrome profile {0} to {1}: {2}" -f $profileFolder, $zipFile, $_.Exception.Message) -TargetObject $profileFolder
     }
 }
