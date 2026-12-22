@@ -591,7 +591,7 @@ begin {
         $compile = $null
         try {
             $domain = Resolve-StigAuditDomain -PartOfDomain $hostInfo.PartOfDomain -DomainName $hostInfo.Domain -WarningAction $WarningPreference
-            $compile = Invoke-StigMofCompile -Target $target -StigVersion $stigVersion -DomainName $domain.DomainName -ForestName $domain.ForestName -SkipRule (Get-StigSkipRule -Definition $definition -SelectedRuleId $selectedIds)
+            $compile = Invoke-StigMofCompile -Target $target -StigVersion $stigVersion -DomainName $domain.DomainName -ForestName $domain.ForestName -SkipRule (Get-StigSkipRule -Definition $definition -SelectedRuleId $selectedIds) -Definition $definition
             $reduced = Get-StigReducedMof -Text ([System.IO.File]::ReadAllText($compile.MofPath)) -Changes $changes -SelectedRuleId $selectedIds
             $result.Compiled = $true; $result.MofText = $reduced.Text; $result.KeptResourceIds = $reduced.Kept; $result.DroppedResourceIds = $reduced.Dropped
             if (-not $Apply) { return $result }
@@ -616,7 +616,7 @@ begin {
             $afterRows = $null; $applySucceeded = $false; $rebootRequested = $false
             $applyFailure = $null; $cleanupFailure = $null
             try {
-                Start-DscConfiguration -Wait -Path $compile.TempDirectory -Confirm:$false -WhatIf:$false -ErrorAction Stop
+                Start-DscConfiguration -Wait -Path $compile.TempDirectory -ErrorAction Stop
                 $rebootRequested = [bool](Get-StigObjectValue -InputObject (Get-DscConfigurationStatus -ErrorAction Stop | Select-Object -First 1) -Name 'RebootRequested')
                 $afterRows = @(Get-StigSettingState -MofPath $compile.MofPath -Changes $changes)
                 $applySucceeded = $true
@@ -671,6 +671,7 @@ begin {
         # Maps a DSC result entry's ResourceId to its sub-rule ID (V-253291 or V-253291.a). Returns
         # an empty string for the configuration document and RefreshRegistryPolicy, which no rule owns.
         param($Resource)
+        if ($null -eq $Resource) { return '' }
         $property = $Resource.PSObject.Properties | Where-Object { $_.Name -ieq 'ResourceId' } | Select-Object -First 1
         if ($null -eq $property) { return '' }
         $match = [regex]::Match([string]$property.Value, '\[(V-\d+(?:\.[a-z])?)\]')
@@ -745,10 +746,12 @@ begin {
         $dscResult = Test-DscConfiguration -ReferenceConfiguration $MofPath -ErrorAction Stop
         $states = @{}
         foreach ($resource in @($dscResult.ResourcesInDesiredState)) {
+            if ($null -eq $resource) { continue }
             $id = Get-StigResourceRuleId -Resource $resource
             if ($id -and -not $states.ContainsKey($id)) { $states[$id] = 'Passed' }
         }
         foreach ($resource in @($dscResult.ResourcesNotInDesiredState)) {
+            if ($null -eq $resource) { continue }
             $id = Get-StigResourceRuleId -Resource $resource
             if ($id) { $states[$id] = 'Failed' }
         }

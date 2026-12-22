@@ -20,6 +20,7 @@ BeforeAll {
     Register-CommandStub -Name Install-Module -Parameter Name, RequiredVersion, Scope, Repository -Switch Force
     Register-CommandStub -Name Get-PackageProvider -Parameter Name -Switch ListAvailable
     Register-CommandStub -Name Get-PSRepository -Parameter Name
+    Register-CommandStub -Name Get-WindowsFeature -Parameter Name
     $script:ScriptPath = Resolve-ScriptUnderTest -Name $PSCommandPath
     $script:ModuleFolder = Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/DisaStig'
     Import-Module -Name (Join-Path -Path $script:ModuleFolder -ChildPath 'DisaStig.psd1') -Force
@@ -28,7 +29,7 @@ BeforeAll {
 AfterAll {
     # The module may already be gone; cleanup must not fail the run.
     Remove-Module -Name DisaStig -Force -ErrorAction SilentlyContinue
-    Remove-CommandStub -Name Get-CimInstance, Get-DscResource, Get-ExecutionPolicy, Get-Service, Get-Stig, Invoke-DscResource, New-StigCheckList, Test-DscConfiguration, Start-DscConfiguration, Install-PSResource, Install-Module, Get-PackageProvider, Get-PSRepository
+    Remove-CommandStub -Name Get-CimInstance, Get-DscResource, Get-ExecutionPolicy, Get-Service, Get-Stig, Invoke-DscResource, New-StigCheckList, Test-DscConfiguration, Start-DscConfiguration, Install-PSResource, Install-Module, Get-PackageProvider, Get-PSRepository, Get-WindowsFeature
 }
 
 Describe 'Invoke-PowerStigAudit source' {
@@ -706,9 +707,9 @@ Describe 'Get-StigDefinition' {
         $archiveDir = Join-Path -Path (Join-Path -Path (Join-Path -Path $script:ModuleBase -ChildPath 'StigData') -ChildPath 'Archive') -ChildPath 'Windows.Client'
         $null = New-Item -ItemType Directory -Path $processedDir, $archiveDir -Force
         $utf8 = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false
-        $processed = '<DISASTIG fullversion="2.7" releaseinfo="Release: 7 Benchmark Date: 01 Apr 2026 3.5.2 1.10.0" title="Microsoft Windows 11 Security Technical Implementation Guide" filename="U_MS_Windows_11_STIG_V2R7_Manual-xccdf.xml"><RegistryRule><Rule id="V-100.a" severity="high" dscresource="RegistryPolicyFile"><Ensure>Present</Ensure><Key>HKLM\Software\Test</Key><ValueData>1</ValueData><ValueName>TestValue</ValueName><ValueType>Dword</ValueType><LegacyId>V-93001</LegacyId><IsNullOrEmpty>False</IsNullOrEmpty><OrganizationValueRequired>False</OrganizationValueRequired><DuplicateOf /></Rule><Rule id="V-100.b" severity="high" dscresource="RegistryPolicyFile"><Ensure>Present</Ensure><Key>HKLM\Software\Test</Key><ValueData>2</ValueData><ValueName>SecondValue</ValueName><ValueType>Dword</ValueType><OrganizationValueRequired>False</OrganizationValueRequired><DuplicateOf /></Rule></RegistryRule><AccountPolicyRule><Rule id="V-300" severity="medium" dscresource="AccountPolicy"><PolicyName>Lockout</PolicyName><PolicyValue></PolicyValue><OrganizationValueRequired>True</OrganizationValueRequired><DuplicateOf /></Rule></AccountPolicyRule><RootCertificateRule><Rule id="V-301.a" severity="medium" dscresource="RootCertificate"><Location></Location><Thumbprint>AAAA</Thumbprint><OrganizationValueRequired>True</OrganizationValueRequired><DuplicateOf /></Rule><Rule id="V-301.b" severity="medium" dscresource="RootCertificate"><Location>Cert:\LocalMachine\Root</Location><Thumbprint>BBBB</Thumbprint><OrganizationValueRequired>False</OrganizationValueRequired><DuplicateOf /></Rule></RootCertificateRule><WindowsFeatureRule><Rule id="V-500" severity="medium" dscresource="WindowsFeature"><Name>SimpleTCP</Name><Ensure>Absent</Ensure><OrganizationValueRequired>False</OrganizationValueRequired><DuplicateOf /></Rule></WindowsFeatureRule><ManualRule><Rule id="V-200" severity="medium" dscresource="None"><DuplicateOf /></Rule></ManualRule><DocumentRule><Rule id="V-201" severity="low" dscresource="None"><DuplicateOf /></Rule></DocumentRule></DISASTIG>'
+        $processed = '<DISASTIG fullversion="2.7" releaseinfo="Release: 7 Benchmark Date: 01 Apr 2026 3.5.2 1.10.0" title="Microsoft Windows 11 Security Technical Implementation Guide" filename="U_MS_Windows_11_STIG_V2R7_Manual-xccdf.xml"><RegistryRule><Rule id="V-100.a" severity="high" dscresource="RegistryPolicyFile"><Ensure>Present</Ensure><Key>HKLM\Software\Test</Key><ValueData>1</ValueData><ValueName>TestValue</ValueName><ValueType>Dword</ValueType><LegacyId>V-93001</LegacyId><IsNullOrEmpty>False</IsNullOrEmpty><OrganizationValueRequired>False</OrganizationValueRequired><DuplicateOf /></Rule><Rule id="V-100.b" severity="high" dscresource="RegistryPolicyFile"><Ensure>Present</Ensure><Key>HKLM\Software\Test</Key><ValueData>2</ValueData><ValueName>SecondValue</ValueName><ValueType>Dword</ValueType><OrganizationValueRequired>False</OrganizationValueRequired><DuplicateOf /></Rule></RegistryRule><AccountPolicyRule><Rule id="V-300" severity="medium" dscresource="AccountPolicy"><PolicyName>Lockout</PolicyName><PolicyValue></PolicyValue><OrganizationValueRequired>True</OrganizationValueRequired><DuplicateOf /></Rule></AccountPolicyRule><RootCertificateRule><Rule id="V-301.a" severity="medium" dscresource="RootCertificate"><Location></Location><Thumbprint>AAAA</Thumbprint><OrganizationValueRequired>True</OrganizationValueRequired><DuplicateOf /></Rule><Rule id="V-301.b" severity="medium" dscresource="RootCertificate"><Location>Cert:\LocalMachine\Root</Location><Thumbprint>BBBB</Thumbprint><OrganizationValueRequired>False</OrganizationValueRequired><DuplicateOf /></Rule></RootCertificateRule><WindowsFeatureRule><Rule id="V-500" severity="medium" dscresource="WindowsFeature"><Name>SimpleTCP</Name><Ensure>Absent</Ensure><OrganizationValueRequired>False</OrganizationValueRequired><DuplicateOf /></Rule></WindowsFeatureRule><ManualRule><Rule id="V-200" severity="medium" dscresource="None"><DuplicateOf /></Rule></ManualRule><DocumentRule><Rule id="V-201" severity="low" dscresource="None"><DuplicateOf /></Rule></DocumentRule><PermissionRule><Rule id="V-302" severity="medium" dscresource="RegistryAccessEntry"><Path>HKLM:\SYSTEM</Path><AccessControlEntry><Entry><Type></Type><Principal>SYSTEM</Principal></Entry><Entry><Type></Type><Principal>Server Operators</Principal></Entry></AccessControlEntry><OrganizationValueRequired>False</OrganizationValueRequired><DuplicateOf /></Rule></PermissionRule></DISASTIG>'
         $orgDefault = '<OrganizationalSettings fullversion="2.7"><OrganizationalSetting id="V-300" PolicyValue="15" /><OrganizationalSetting id="V-301.a" Location="" /></OrganizationalSettings>'
-        $xccdf = '<Benchmark xmlns="http://checklists.nist.gov/xccdf/1.1" id="Microsoft_Windows_11_STIG"><Group id="V-100"><title>SRG-OS-1</title><Rule id="SV-100r1_rule" severity="high"><title>Automated rule one</title></Rule></Group><Group id="V-200"><title>SRG-OS-2</title><Rule id="SV-200r1_rule" severity="medium"><title>Manual rule two</title></Rule></Group><Group id="V-201"><title>SRG-OS-3</title><Rule id="SV-201r1_rule" severity="low"><title>Document rule three</title></Rule></Group><Group id="V-300"><title>SRG-OS-4</title><Rule id="SV-300r1_rule" severity="medium"><title>Organizational rule four</title></Rule></Group><Group id="V-301"><title>SRG-OS-5</title><Rule id="SV-301r1_rule" severity="medium"><title>Root certificate rule five</title></Rule></Group><Group id="V-500"><title>SRG-OS-6</title><Rule id="SV-500r1_rule" severity="medium"><title>Feature rule six</title></Rule></Group></Benchmark>'
+        $xccdf = '<Benchmark xmlns="http://checklists.nist.gov/xccdf/1.1" id="Microsoft_Windows_11_STIG"><Group id="V-100"><title>SRG-OS-1</title><Rule id="SV-100r1_rule" severity="high"><title>Automated rule one</title></Rule></Group><Group id="V-200"><title>SRG-OS-2</title><Rule id="SV-200r1_rule" severity="medium"><title>Manual rule two</title></Rule></Group><Group id="V-201"><title>SRG-OS-3</title><Rule id="SV-201r1_rule" severity="low"><title>Document rule three</title></Rule></Group><Group id="V-300"><title>SRG-OS-4</title><Rule id="SV-300r1_rule" severity="medium"><title>Organizational rule four</title></Rule></Group><Group id="V-301"><title>SRG-OS-5</title><Rule id="SV-301r1_rule" severity="medium"><title>Root certificate rule five</title></Rule></Group><Group id="V-500"><title>SRG-OS-6</title><Rule id="SV-500r1_rule" severity="medium"><title>Feature rule six</title></Rule></Group><Group id="V-302"><title>SRG-OS-7</title><Rule id="SV-302r1_rule" severity="medium"><title>ACL rule seven</title></Rule></Group></Benchmark>'
         [System.IO.File]::WriteAllText((Join-Path -Path $processedDir -ChildPath 'WindowsClient-11-2.7.xml'), $processed, $utf8)
         [System.IO.File]::WriteAllText((Join-Path -Path $processedDir -ChildPath 'WindowsClient-11-2.7.org.default.xml'), $orgDefault, $utf8)
         [System.IO.File]::WriteAllText((Join-Path -Path $archiveDir -ChildPath 'U_MS_Windows_11_STIG_V2R7_Manual-xccdf.xml'), $xccdf, $utf8)
@@ -723,7 +724,7 @@ Describe 'Get-StigDefinition' {
     }
     It 'reads human names, severity, manual rules, sub-rules and recommended values' {
         $rules = @($script:Definition.Rules)
-        $rules.Count | Should -Be 6
+        $rules.Count | Should -Be 7
         $split = $rules | Where-Object { $_.Id -eq 'V-100' }
         $split.Name | Should -Be 'Automated rule one'
         $split.Severity | Should -Be 'High'
@@ -734,6 +735,7 @@ Describe 'Get-StigDefinition' {
         ($rules | Where-Object { $_.Id -eq 'V-200' }).RecommendedValue | Should -Be ''
         ($rules | Where-Object { $_.Id -eq 'V-201' }).IsManual | Should -BeTrue
         ($rules | Where-Object { $_.Id -eq 'V-201' }).Severity | Should -Be 'Low'
+        @(($rules | Where-Object { $_.Id -eq 'V-302' }).SubRules[0].AccessControlPrincipals) | Should -Be @('SYSTEM', 'Server Operators')
     }
     It 'marks a sub-rule whose required organizational value is empty as skipped, and only that one' {
         $rules = @($script:Definition.Rules)
@@ -788,6 +790,27 @@ Describe 'Get-StigDefinition' {
         [System.IO.File]::WriteAllText((Join-Path -Path $partialProcessedDir -ChildPath 'WindowsClient-11-2.8.xml'), $partialProcessed, $utf8)
         [System.IO.File]::WriteAllText((Join-Path -Path $partialArchiveDir -ChildPath 'U_MS_Windows_11_STIG_V2R8_Manual-xccdf.xml'), $partialXccdf, $utf8)
         { Get-StigDefinition -ModuleBase $partialBase -Target $script:Target -StigVersion '2.8' } | Should -Throw '*V-401*V-400*WindowsClient-11-2.8.xml*'
+    }
+}
+
+Describe 'Get-StigCompatibilitySkipRule' {
+    It 'skips unavailable Windows features and ACL subrules with unresolvable principals' {
+        Mock Get-WindowsFeature { param($Name) if ($Name -eq 'Missing-Feature') { $null } else { [pscustomobject]@{ Name = $Name } } }
+        Mock Test-StigIdentityResolvable { param($Identity) $Identity -ne 'Server Operators' }
+        $definition = [pscustomobject]@{ Rules = @(
+                [pscustomobject]@{ Id = 'V-1'; IsManual = $false; DuplicateOf = ''; SubRules = @(
+                        [pscustomobject]@{ Id = 'V-1'; ResourceName = 'WindowsFeature'; Properties = @{ Name = 'Missing-Feature' }; AccessControlPrincipals = @() }
+                        [pscustomobject]@{ Id = 'V-2'; ResourceName = 'WindowsFeature'; Properties = @{ Name = 'Available-Feature' }; AccessControlPrincipals = @() }
+                        [pscustomobject]@{ Id = 'V-3'; ResourceName = 'RegistryAccessEntry'; Properties = @{}; AccessControlPrincipals = @('SYSTEM', 'Server Operators') }
+                        [pscustomobject]@{ Id = 'V-4'; ResourceName = 'NTFSAccessEntry'; Properties = @{}; AccessControlPrincipals = @('SYSTEM', 'NT SERVICE\TrustedInstaller') }
+                    ) }
+                [pscustomobject]@{ Id = 'V-5'; IsManual = $true; DuplicateOf = ''; SubRules = @() }
+                [pscustomobject]@{ Id = 'V-6'; IsManual = $false; DuplicateOf = 'V-1'; SubRules = @() }
+            ) }
+
+        @(Get-StigCompatibilitySkipRule -Definition $definition) | Should -Be @('V-1', 'V-3')
+        Should -Invoke Get-WindowsFeature -Times 2 -Exactly
+        Should -Invoke Test-StigIdentityResolvable -Times 4 -Exactly
     }
 }
 
@@ -913,6 +936,20 @@ Describe 'ConvertFrom-StigDscResult' {
         ($results | Where-Object { $_.Id -eq 'V-301' }).Result | Should -Be 'NotRead'
         ($results | Where-Object { $_.Id -eq 'V-302' }).Result | Should -Be 'NotRead'
         ($results | Where-Object { $_.Id -eq 'V-303' }).Result | Should -Be 'Failed'
+    }
+    It 'does not treat a PowerSTIG skip placeholder as a passed result when the definition does not mark it skipped' {
+        $definition = [pscustomobject]@{
+            Benchmark = 'Windows 11 STIG'; BenchmarkVersion = 'V2R7'
+            Rules = @(
+                [pscustomobject]@{ Id = 'V-304'; Name = 'Compatibility skipped'; Severity = 'Medium'; IsManual = $false; SubRuleIds = @('V-304'); SkippedSubRuleIds = @(); DuplicateOf = ''; RecommendedValue = '' }
+            )
+        }
+        $dscResult = [pscustomobject]@{
+            ResourcesInDesiredState = @([pscustomobject]@{ ResourceId = '[Script][V-304][medium][[Skip] SRG-OS-000095-GPOS-00049]::[WindowsServer]Baseline' })
+            ResourcesNotInDesiredState = @()
+        }
+        $results = @(ConvertFrom-StigDscResult -DscResult $dscResult -Definition $definition)
+        $results[0].Result | Should -Be 'NotRead'
     }
     It 'makes a duplicate rule inherit the original rule result, Failed and Passed' {
         $definition = [pscustomobject]@{
@@ -1286,6 +1323,27 @@ Describe 'Invoke-StigMofCompile' {
         }
     }
 
+    It 'removes resources for manual rules and preserves the MOF encoding' {
+        $path = Join-Path -Path $TestDrive -ChildPath ('manual-' + [guid]::NewGuid().ToString('N') + '.mof')
+        $content = "/* header */`r`ninstance of MSFT_RegistryResource as `$MSFT_RegistryResource1ref`r`n{`r`nResourceID = `"[Registry][V-2][medium][SRG]::[WindowsServer]Baseline`";`r`n ValueName = `"Enabled`";`r`n};`r`ninstance of DSC_CertificateImport as `$DSC_CertificateImport1ref`r`n{`r`nResourceID = `"[CertificateImport][V-1][medium][SRG]::[WindowsServer]Baseline`";`r`n Thumbprint = NULL;`r`n};`r`n"
+        [System.IO.File]::WriteAllText($path, $content, [System.Text.Encoding]::Unicode)
+        $definition = [pscustomobject]@{ Rules = @(
+                [pscustomobject]@{ Id = 'V-1'; IsManual = $true }
+                [pscustomobject]@{ Id = 'V-2'; IsManual = $false }
+            ) }
+
+        InModuleScope DisaStig -Parameters @{ MofPath = $path; Definition = $definition } {
+            Remove-StigManualRuleResource -MofPath $MofPath -Definition $Definition
+        }
+
+        $bytes = [System.IO.File]::ReadAllBytes($path)
+        $bytes[0] | Should -Be 0xFF
+        $bytes[1] | Should -Be 0xFE
+        $text = [System.IO.File]::ReadAllText($path)
+        $text | Should -Match 'V-2'
+        $text | Should -Not -Match 'V-1'
+        $text | Should -Match '/\* header \*/'
+    }
     It 'creates and cleans up its temp folder without a second confirmation when ConfirmPreference is Low' {
         # Set-DisaStigSettings asks once for the whole run; the compile's own file operations must
         # not prompt again (a declined prompt left no folder and WriteAllText failed).
@@ -1378,6 +1436,11 @@ Describe 'Invoke-StigAudit' {
         $report.Benchmark | Should -Be 'Windows 11 STIG'
         $report.BenchmarkVersion | Should -Be 'V2R7'
         Test-Path -LiteralPath $script:TempDirectory | Should -BeFalse
+    }
+    It 'passes compatibility skips and the definition to the compile' {
+        Mock Get-StigCompatibilitySkipRule { @('V-200') }
+        $null = Invoke-StigAudit -OutputPath (Join-Path -Path $TestDrive -ChildPath 'report-skip.json')
+        Should -Invoke Invoke-StigMofCompile -Times 1 -Exactly -ParameterFilter { ($SkipRule -join ',') -eq 'V-200' -and $null -ne $Definition }
     }
     It 'writes UTF-8 JSON without a BOM, keeps manual rules Manual and keeps Results an array' {
         $outputPath = Join-Path -Path $TestDrive -ChildPath 'report.json'

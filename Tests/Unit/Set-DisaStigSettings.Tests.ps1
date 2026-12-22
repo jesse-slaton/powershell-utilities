@@ -72,7 +72,8 @@ Describe 'Set-DisaStigSettings source' {
         $text = [System.IO.File]::ReadAllText($script:ScriptPath)
         $text | Should -Match '\[Microsoft\.Win32\.RegistryValueOptions\]::DoNotExpandEnvironmentNames'
         $text | Should -Not -Match '\[Microsoft\.Win32\.RegistryValueOptions\]::None'
-        $text | Should -Match 'Start-DscConfiguration -Wait -Path \$compile\.TempDirectory -Confirm:\$false -WhatIf:\$false -ErrorAction Stop'
+        $text | Should -Match 'Start-DscConfiguration -Wait -Path \$compile\.TempDirectory -ErrorAction Stop'
+        $text | Should -Not -Match 'Start-DscConfiguration[^\r\n]*-Confirm'
         $text | Should -Match 'New-DscChecksum -Path \$compile\.MofPath -Force -Confirm:\$false -WhatIf:\$false -ErrorAction Stop'
         $text | Should -Match 'Get-DscConfigurationStatus -ErrorAction Stop'
         $text | Should -Match 'Remove-DscConfigurationDocument -Stage Current, Pending, Previous -Confirm:\$false -WhatIf:\$false -ErrorAction Stop'
@@ -431,6 +432,24 @@ try { $null = Set-StigSetting -AuditPath 'x' -RuleId 'V-100' -Confirm } catch { 
             $result.AppliedChanges[0].Before | Should -Be 'Passed'
             $result.AppliedChanges[0].After | Should -Be 'Passed'
             $result.Changed | Should -Be @()
+        }
+        It 'handles null DSC result resource lists before and after applying' {
+            $script:DscNullCalls = 0
+            Mock Test-DscConfiguration {
+                $script:DscNullCalls++
+                if ($script:DscNullCalls -eq 1) {
+                    [pscustomobject]@{ ResourcesInDesiredState = $null; ResourcesNotInDesiredState = @([pscustomobject]@{ ResourceId = '[Registry][V-100][high][SRG-OS-1]::[WindowsClient]Baseline' }) }
+                } else {
+                    [pscustomobject]@{ ResourcesInDesiredState = @([pscustomobject]@{ ResourceId = '[Registry][V-100][high][SRG-OS-1]::[WindowsClient]Baseline' }); ResourcesNotInDesiredState = $null }
+                }
+            }
+
+            $result = Set-StigSetting -AuditPath $script:AuditPath -RuleId 'V-100' -Apply -BackupPath $script:BackupPath -Confirm:$false
+
+            $result.Applied | Should -BeTrue
+            $result.AppliedChanges[0].Before | Should -Be 'Failed'
+            $result.AppliedChanges[0].After | Should -Be 'Passed'
+            $result.Changed | Should -Be @('V-100')
         }
         It 'reports a cleanup failure with the backup path instead of returning success' {
             Mock Remove-DscConfigurationDocument { throw 'cleanup boom' }

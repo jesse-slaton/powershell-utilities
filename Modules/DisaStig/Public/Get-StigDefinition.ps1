@@ -151,7 +151,12 @@ function Get-StigDefinition {
                 # PowerSTIG's WindowsClient composite applies WindowsFeatureRule entries with
                 # WindowsOptionalFeature (WindowsFeature is the server-only resource).
                 if ($Target.Technology -eq 'WindowsClient' -and $resourceName -eq 'WindowsFeature') { $resourceName = 'WindowsOptionalFeature' }
-                $subRules += [pscustomobject]@{ Id = $entry.RuleId; ResourceName = $resourceName; Properties = $properties; Skipped = [bool]$entry.IsSkipped }
+                $principals = @()
+                foreach ($principalNode in @($entry.RuleNode.SelectNodes('AccessControlEntry/Entry/Principal'))) {
+                    $principal = ([string]$principalNode.InnerText).Trim()
+                    if ($principal) { $principals += $principal }
+                }
+                $subRules += [pscustomobject]@{ Id = $entry.RuleId; ResourceName = $resourceName; Properties = $properties; Skipped = [bool]$entry.IsSkipped; AccessControlPrincipals = @($principals) }
             }
         }
         $recommended = ''

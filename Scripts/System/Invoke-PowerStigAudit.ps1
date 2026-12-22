@@ -21,7 +21,9 @@
     Passed. A rule PowerSTIG skips because its organizational value is empty is NotRead. On a
     domain-joined computer the domain and forest names are passed to PowerSTIG so user-rights rules
     include the domain groups. Supports Windows 10, Windows 11, and Server 2016 through 2025;
-    refuses others.
+    refuses others. Rules whose Windows feature is unavailable on this host, and ACL rules whose
+    principal cannot be resolved on this host, are skipped during compilation and reported NotRead
+    instead of stopping the whole audit; manual rules are also left out of the compiled MOF.
 
     With no target parameter it runs on this computer and returns the report object, as before.
     -WhatIf runs every check and then stops before compiling or writing anything; -Confirm asks
@@ -198,11 +200,73 @@ param(
     [string]$PrerequisiteSource
 )
 Set-StrictMode -Version 3.0
+function Test-StigWindowsFeatureNameAvailable {
+    param([string]$Name)
+    if ([string]::IsNullOrWhiteSpace($Name)) { return $false }
+    if ($null -eq (Get-Command -Name 'Get-WindowsFeature' -ErrorAction SilentlyContinue)) { return $true }
+    try {
+        $feature = Get-WindowsFeature -Name $Name -ErrorAction Stop
+        return ($null -ne $feature)
+    } catch {
+        return $false
+    }
+}
+function Test-StigIdentityResolvable {
+    param([string]$Identity)
+    try {
+        if ($Identity -match '^S-\d-(\d+-){1,14}\d+$') {
+            if ($Identity.StartsWith('S-1-15-3-')) { return $true }
+            $sid = [System.Security.Principal.SecurityIdentifier]$Identity
+        } else {
+            $sid = ([System.Security.Principal.NTAccount]$Identity).Translate([System.Security.Principal.SecurityIdentifier])
+        }
+        $null = $sid.Translate([System.Security.Principal.NTAccount])
+        return $true
+    } catch {
+        try {
+            $sid = ([System.Security.Principal.NTAccount]('NT Service\' + $Identity)).Translate([System.Security.Principal.SecurityIdentifier])
+            $null = $sid.Translate([System.Security.Principal.NTAccount])
+            return $true
+        } catch {
+            return $false
+        }
+    }
+}
+function Get-StigCompatibilitySkipRule {
+    param($Definition)
+    $skip = New-Object -TypeName System.Collections.Generic.List[string]
+    foreach ($rule in @($Definition.Rules)) {
+        $manualProperty = $rule.PSObject.Properties['IsManual']
+        $duplicateProperty = $rule.PSObject.Properties['DuplicateOf']
+        if (($null -ne $manualProperty -and [bool]$manualProperty.Value) -or ($null -ne $duplicateProperty -and [string]$duplicateProperty.Value)) { continue }
+        $subRules = @()
+        if ($null -ne $rule.PSObject.Properties['SubRules']) { $subRules = @($rule.SubRules) }
+        foreach ($subRule in $subRules) {
+            $resourceName = ''
+            if ($null -ne $subRule.PSObject.Properties['ResourceName']) { $resourceName = [string]$subRule.ResourceName }
+            if ($resourceName -eq 'WindowsFeature') {
+                $featureName = ''
+                if ($null -ne $subRule.PSObject.Properties['Properties'] -and $null -ne $subRule.Properties -and $subRule.Properties.ContainsKey('Name')) { $featureName = [string]$subRule.Properties['Name'] }
+                if ($featureName -and -not (Test-StigWindowsFeatureNameAvailable -Name $featureName)) { $skip.Add([string]$subRule.Id) }
+            } elseif (@('RegistryAccessEntry', 'NTFSAccessEntry') -contains $resourceName) {
+                $principals = @()
+                if ($null -ne $subRule.PSObject.Properties['AccessControlPrincipals']) { $principals = @($subRule.AccessControlPrincipals) }
+                foreach ($principal in $principals) {
+                    if ([string]::IsNullOrWhiteSpace([string]$principal)) { continue }
+                    if (-not (Test-StigIdentityResolvable -Identity ([string]$principal))) { $skip.Add([string]$subRule.Id); break }
+                }
+            }
+        }
+    }
+    return @($skip | Select-Object -Unique)
+}
 function Get-StigResultRuleId {
     param($Resource)
     $property = $Resource.PSObject.Properties | Where-Object { $_.Name -ieq 'ResourceId' } | Select-Object -First 1
     if ($null -eq $property) { return '' }
-    $match = [regex]::Match([string]$property.Value, '\[(V-\d+(?:\.[a-z])?)\]')
+    $resourceId = [string]$property.Value
+    if ($resourceId -match '\[\[Skip\]') { return '' }
+    $match = [regex]::Match($resourceId, '\[(V-\d+(?:\.[a-z])?)\]')
     if ($match.Success) { return $match.Groups[1].Value }
     return ''
 }
@@ -500,7 +564,8 @@ function Invoke-StigAudit {
     $definition = Get-StigDefinition -ModuleBase $moduleBase -Target $target -StigVersion $stigVersion
     $startedUtc = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
     $domain = Resolve-StigAuditDomain -PartOfDomain $hostInfo.PartOfDomain -DomainName $hostInfo.Domain -WarningAction $WarningPreference
-    $compile = Invoke-StigMofCompile -Target $target -StigVersion $stigVersion -DomainName $domain.DomainName -ForestName $domain.ForestName
+    $compatibilitySkip = @(Get-StigCompatibilitySkipRule -Definition $definition)
+    $compile = Invoke-StigMofCompile -Target $target -StigVersion $stigVersion -DomainName $domain.DomainName -ForestName $domain.ForestName -SkipRule $compatibilitySkip -Definition $definition
     try {
         $dscResult = Test-DscConfiguration -ReferenceConfiguration $compile.MofPath -ErrorAction Stop
         $results = @(ConvertFrom-StigDscResult -DscResult $dscResult -Definition $definition)
@@ -584,6 +649,9 @@ if ($PSCmdlet.ParameterSetName -eq 'Local') {
     $probe = [scriptblock]::Create(@"
 param([hashtable]`$Arguments)
 Set-StrictMode -Version 3.0
+function Test-StigWindowsFeatureNameAvailable {${function:Test-StigWindowsFeatureNameAvailable}}
+function Test-StigIdentityResolvable {${function:Test-StigIdentityResolvable}}
+function Get-StigCompatibilitySkipRule {${function:Get-StigCompatibilitySkipRule}}
 function Get-StigResultRuleId {${function:Get-StigResultRuleId}}
 function ConvertTo-StigCurrentValueText {${function:ConvertTo-StigCurrentValueText}}
 function Get-StigResourceCurrentValue {${function:Get-StigResourceCurrentValue}}
