@@ -1577,7 +1577,8 @@ function global:Import-Module { [Console]::Out.WriteLine('CALL:import') }
         $ErrorActionPreference = 'Continue'
         $shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
         $output = @(& $shell -NoProfile -NonInteractive -File $child $script:ApplyHarness 2>&1) -join "`n"
-        $output | Should -Match 'needs -BackupPath'
+        # Windows PowerShell wraps the error at the console width, anywhere in the text.
+        ($output -replace '\s+', ' ') | Should -Match 'needs -BackupPath'
         $output | Should -Not -Match 'CALL:import'
     }
 }
@@ -1585,17 +1586,21 @@ function global:Import-Module { [Console]::Out.WriteLine('CALL:import') }
 Describe 'Set-DisaStigSettings.ps1 -Apply with a policy file it would damage' {
     It 'stops with a visible error at the top level under -ErrorAction SilentlyContinue: <Mode>' -ForEach @(@{ Mode = 'Apply' }, @{ Mode = 'WhatIf' }) {
         $harness = Join-Path -Path $TestDrive -ChildPath 'Set-DisaStigSettings-policy.ps1'
-        [System.IO.File]::WriteAllText($harness, ([System.IO.File]::ReadAllText($script:ScriptPath) -replace '(?m)^#Requires[^\r\n]*\r?\n', ''))
-        $root = Join-Path -Path $TestDrive -ChildPath 'windows'
-        $folder = New-Item -ItemType Directory -Force -Path (Join-Path -Path $root -ChildPath 'System32/GroupPolicy/Machine')
-        [System.IO.File]::WriteAllBytes((Join-Path -Path $folder.FullName -ChildPath 'registry.pol'), (New-TestPolicyFile -Entry (, (New-TestPolicyEntry -Key 'SOFTWARE\Certs' -Name 'Blob' -Type 3 -Data 1, 2))))
+        $policyFile = Join-Path -Path $TestDrive -ChildPath 'policy-registry.pol'
+        # The copy gets the path itself: with a changed $env:SystemRoot, .NET Framework cannot load
+        # its own assemblies in the child process.
+        $text = [System.IO.File]::ReadAllText($script:ScriptPath) -replace '(?m)^#Requires[^\r\n]*\r?\n', ''
+        $realPath = "(Join-Path -Path `$env:SystemRoot -ChildPath 'System32\GroupPolicy\Machine\registry.pol')"
+        $text.Contains($realPath) | Should -BeTrue
+        [System.IO.File]::WriteAllText($harness, $text.Replace($realPath, "'$($policyFile -replace "'", "''")'"))
+        [System.IO.File]::WriteAllBytes($policyFile, (New-TestPolicyFile -Entry (, (New-TestPolicyEntry -Key 'SOFTWARE\Certs' -Name 'Blob' -Type 3 -Data 1, 2))))
         $audit = Join-Path -Path $TestDrive -ChildPath 'policy-audit.json'
         [System.IO.File]::WriteAllText($audit, (ConvertTo-Json -InputObject (New-TestReport) -Depth 5))
         $definition = Join-Path -Path $TestDrive -ChildPath 'policy-definition.xml'
         New-TestDefinition | Export-Clixml -LiteralPath $definition -Depth 6
         $child = Join-Path -Path $TestDrive -ChildPath 'policy-child.ps1'
         Set-Content -LiteralPath $child -Value @'
-param($Script, $Audit, $Definition, $Root, $Backup, $Mode)
+param($Script, $Audit, $Definition, $Backup, $Mode)
 $global:DefinitionPath = $Definition
 function global:Import-Module { }
 function global:Test-StigAuditHost { }
@@ -1606,7 +1611,6 @@ function global:Resolve-StigAuditTarget { [pscustomobject]@{ Technology = 'Windo
 function global:Select-StigRelease { '2.7' }
 function global:Get-StigDefinition { Import-Clixml -LiteralPath $global:DefinitionPath }
 function global:Resolve-StigAuditDomain { [Console]::Out.WriteLine('CALL:afterprompt'); throw 'stop' }
-$env:SystemRoot = $Root
 $splat = @{ AuditPath = $Audit; RuleId = 'V-200'; Apply = $true; BackupPath = $Backup; ErrorAction = 'SilentlyContinue' }
 if ($Mode -eq 'WhatIf') { $splat.WhatIf = $true } else { $splat.Confirm = $false }
 & $Script @splat
@@ -1615,7 +1619,7 @@ if ($Mode -eq 'WhatIf') { $splat.WhatIf = $true } else { $splat.Confirm = $false
         $ErrorActionPreference = 'Continue'
         $shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
         $backup = Join-Path -Path $TestDrive -ChildPath 'policy-backup.json'
-        $records = @(& $shell -NoProfile -NonInteractive -File $child $harness $audit $definition $root $backup $Mode 2>&1)
+        $records = @(& $shell -NoProfile -NonInteractive -File $child $harness $audit $definition $backup $Mode 2>&1)
         # The error text itself, not only the error list, so a caller sees it.
         $shown = @($records | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] }) -join ' '
         $shown | Should -Match 'REG_BINARY'
