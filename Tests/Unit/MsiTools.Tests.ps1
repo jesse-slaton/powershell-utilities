@@ -96,6 +96,7 @@ Describe 'Format-MsiLog' {
     }
 
     It 'writes nothing with -InformationAction Ignore' {
+        # Ignore is the preference under test.
         $records = @('Error boom' | Format-MsiLog -InformationAction Ignore 6>&1)
         $records.Count | Should -Be 0
     }
