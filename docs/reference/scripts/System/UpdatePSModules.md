@@ -143,7 +143,7 @@ Update-Modules [[-Name] <string>] [-AllowPrerelease] -ComputerName <string[]> [-
 
 #### -AllowPrerelease (Update-Modules)
 
-Passed to Update-PSResource as -Prerelease (Uninstall-PSResource always gets -Prerelease). The version check uses Find-PSResource without -Prerelease, so an update runs only when a newer stable version exists.
+Passed to Update-PSResource as -Prerelease. Uninstall-PSResource receives -Prerelease only when the removed version is itself a prerelease. The version check uses Find-PSResource without -Prerelease, so an update runs only when a newer stable version exists.
 
 - Type: `switch`
 - Mandatory: No

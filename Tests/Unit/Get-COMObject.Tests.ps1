@@ -93,6 +93,6 @@ Describe 'Get-COMObject.ps1' {
 
     It 'stores the full list of ProgIDs in $ComObjects as an array' {
         $script:Top.Count | Should -Be 1
-        "$($script:Top[0])" | Should -BeExactly '$script:ComObjects = @(Get-ComObject -ListAll)'
+        "$($script:Top[0])" | Should -BeExactly '$ComObjects = @(Get-ComObject -ListAll)'
     }
 }

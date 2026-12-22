@@ -141,6 +141,15 @@ Describe 'Reference page generation' {
         @(Get-ReferenceDocDrift -Config $script:Config -Output $script:Output) | Should -BeNullOrEmpty
     }
 
+    It 'does not treat a header-only file with no functions as a function library' {
+        $result = InModuleScope ReferenceDocs {
+            $tokens = $null
+            $ast = [System.Management.Automation.Language.Parser]::ParseInput("#Requires -Version 7.0`n[CmdletBinding()]`nparam()`nSet-StrictMode -Version 3.0`n", [ref]$tokens, [ref]$null)
+            Test-IsFunctionLibrary -Ast $ast -Tokens $tokens
+        }
+        $result | Should -BeFalse
+    }
+
     It 'writes the same output twice and nothing on a second sync' {
         $again = Get-FixtureOutput -Config $script:Config
         ($again.Pages.Values -join "`0") | Should -BeExactly ($script:Output.Pages.Values -join "`0")

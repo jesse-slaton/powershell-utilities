@@ -3,16 +3,23 @@
     Tests whether a file contains valid XML content.
 
 .DESCRIPTION
-    This function validates that a file contains well-formed XML by using the Read-XmlFile
-    function to parse its contents. Returns $true if the file is valid XML, $false otherwise.
-    Supports pipeline input by value and by property name (FullName or PSPath) for processing
-    multiple files at once.
+    A function library: dot-source Read-XmlFile.ps1 and then this script to load the
+    Read-XmlFile and Test-XmlFile functions. This function validates that a file contains
+    well-formed XML by using the Read-XmlFile function to parse its contents. Returns $true
+    if the file is valid XML, $false otherwise. Supports pipeline input by value and by
+    property name (FullName or PSPath) for processing multiple files at once.
 
 .INPUTS
     System.String
     System.IO.FileInfo
     Paths, or objects with FullName or PSPath properties, such as Get-ChildItem output.
 
+.EXAMPLE
+    . .\Read-XmlFile.ps1
+    . .\Test-XmlFile.ps1
+    Test-XmlFile -Path "C:\config.xml"
+
+    Loads the XML function library, then tests config.xml.
 .EXAMPLE
     Test-XmlFile -Path "C:\config.xml"
 

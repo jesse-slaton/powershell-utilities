@@ -141,6 +141,7 @@ function Test-IsFunctionLibrary {
     if ($Ast.BeginBlock -or $Ast.ProcessBlock -or $Ast.DynamicParamBlock) { return $false }
     $statements = @(if ($Ast.EndBlock) { $Ast.EndBlock.Statements })
     if ($statements.Count -eq 0) { return $false }
+    if (@($statements | Where-Object { $_ -is [FunctionDefinitionAst] }).Count -eq 0) { return $false }
     $nonFunctions = @($statements | Where-Object { $_ -isnot [FunctionDefinitionAst] })
     if ($nonFunctions.Count -eq 0) { return -not $Ast.ParamBlock }
     # A header-only library: #Requires -Version 7.0, an empty param() block, top-level

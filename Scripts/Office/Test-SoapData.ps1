@@ -73,7 +73,9 @@ function Test-SoapData {
         $SoapData
     )
     [xml]$SoapDataXml = ($SoapData).Content
-    if ($SoapDataXml.Envelope.Body) {
+    $envelopeProperty = if ($null -ne $SoapDataXml) { $SoapDataXml.PSObject.Properties['Envelope'] } else { $null }
+    $bodyProperty = if ($null -ne $envelopeProperty -and $null -ne $envelopeProperty.Value) { $envelopeProperty.Value.PSObject.Properties['Body'] } else { $null }
+    if ($null -ne $bodyProperty -and $null -ne $bodyProperty.Value) {
         Write-Output $true
     } else {
         Write-Output $false

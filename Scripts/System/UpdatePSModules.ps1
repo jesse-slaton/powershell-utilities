@@ -144,9 +144,10 @@ function Update-Modules {
         -WhatIf and -Confirm apply to each target: the preview or question names the target.
 
     .PARAMETER AllowPrerelease
-        Passed to Update-PSResource as -Prerelease (Uninstall-PSResource always gets
-        -Prerelease). The version check uses Find-PSResource without -Prerelease, so an
-        update runs only when a newer stable version exists.
+        Passed to Update-PSResource as -Prerelease. Uninstall-PSResource receives
+        -Prerelease only when the removed version is itself a prerelease. The version check
+        uses Find-PSResource without -Prerelease, so an update runs only when a newer stable
+        version exists.
 
     .PARAMETER Name
         Module name or wildcard to process. Default '*'. Accepts pipeline input by value
@@ -323,6 +324,7 @@ function Update-Modules {
         # Get-InstalledPSResource returns every installed version, so keep the highest version of
         # each module. An array, so .Count also works on one module under strict mode.
         $currentModules = @(Get-InstalledPSResource -Name $Name -ErrorAction SilentlyContinue |
+                Where-Object { $_.PSObject.Properties['Type'] -and $_.Type -eq 'Module' } |
                 Group-Object -Property Name |
                 ForEach-Object { $_.Group | Sort-Object -Property Version -Descending | Select-Object -First 1 } |
                 Select-Object Name, Version |
@@ -367,15 +369,25 @@ function Update-Modules {
             }
 
             # Retrieve newest version number and remove old(er) version(s) if any
-            $allVersions = @(Get-InstalledPSResource -Name $module.Name | Sort-Object PublishedDate -Descending)
+            $allVersions = @(Get-InstalledPSResource -Name $module.Name |
+                    Where-Object { $_.PSObject.Properties['Type'] -and $_.Type -eq 'Module' } |
+                    Sort-Object PublishedDate -Descending)
             $mostRecentVersion = $allVersions[0].Version
             if ($allVersions.Count -gt 1 ) {
                 foreach ($version in $allVersions) {
                     if ($version.Version -ne $mostRecentVersion) {
                         try {
                             if ($PSCmdlet.ShouldProcess($changeTarget, "Uninstall version $($version.Version)")) {
+                                $isPrerelease = $false
+                                $isPrereleaseProperty = $version.PSObject.Properties['IsPrerelease']
+                                $prereleaseProperty = $version.PSObject.Properties['Prerelease']
+                                if ($null -ne $isPrereleaseProperty -and $null -ne $isPrereleaseProperty.Value) {
+                                    $isPrerelease = [bool]$isPrereleaseProperty.Value
+                                } elseif ($null -ne $prereleaseProperty -and -not [string]::IsNullOrWhiteSpace([string]$prereleaseProperty.Value)) {
+                                    $isPrerelease = $true
+                                }
                                 Write-ColoredInformation -Message ("{0,$counterLength} Uninstalling previous version {1} of module {2} ..." -f ' ', $version.Version, $module.Name) -ForegroundColor Gray
-                                Uninstall-PSResource -Name $module.Name -Version $version.Version -ErrorAction Stop -Prerelease -WhatIf:$false -Confirm:$false
+                                Uninstall-PSResource -Name $module.Name -Version $version.Version -ErrorAction Stop -Prerelease:$isPrerelease -WhatIf:$false -Confirm:$false
                             }
                         } catch {
                             Write-Warning ("{0,$counterLength} Error uninstalling previous version {1} of module {2}!" -f ' ', $version.Version, $module.Name)
@@ -387,6 +399,7 @@ function Update-Modules {
 
         # Get the new module versions for comparing them to to previous one if updated
         $newModules = @(Get-InstalledPSResource -Name $Name |
+                Where-Object { $_.PSObject.Properties['Type'] -and $_.Type -eq 'Module' } |
                 Group-Object -Property Name |
                 ForEach-Object { $_.Group | Sort-Object -Property Version -Descending | Select-Object -First 1 } |
                 Select-Object Name, Version |

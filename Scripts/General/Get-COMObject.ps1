@@ -88,4 +88,4 @@ function Get-ComObject {
     }
 }
 
-$script:ComObjects = @(Get-ComObject -ListAll)
+$ComObjects = @(Get-ComObject -ListAll)

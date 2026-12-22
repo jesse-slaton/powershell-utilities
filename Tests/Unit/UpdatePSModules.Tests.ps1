@@ -8,7 +8,7 @@ BeforeAll {
     $script:ScriptPath = Resolve-ScriptUnderTest -Name $PSCommandPath
     # A .NET type, like PowerShellGet 3's PSResourceInfo: one of it has no Count under strict mode.
     if (-not ('UpdateModulesTestResource' -as [type])) {
-        Add-Type -TypeDefinition 'public class UpdateModulesTestResource { public string Name { get; set; } public System.Version Version { get; set; } public System.DateTime PublishedDate { get; set; } }'
+        Add-Type -TypeDefinition 'public class UpdateModulesTestResource { public string Type { get; set; } public string Name { get; set; } public System.Version Version { get; set; } public System.DateTime PublishedDate { get; set; } }'
     }
     . (Get-ScriptFunctionDefinition -Path $script:ScriptPath)
 }
@@ -55,8 +55,8 @@ Describe 'Update-Modules' {
     }
 
     It 'updates a module only when the gallery version is newer' {
-        Mock Get-InstalledPSResource { [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.0.0' } }
-        Mock Find-PSResource { [pscustomobject]@{ Name = $Name; Version = [version]'2.0.0' } }
+        Mock Get-InstalledPSResource { [pscustomobject]@{ Type = 'Module'; Name = 'Foo'; Version = [version]'1.0.0' } }
+        Mock Find-PSResource { [pscustomobject]@{ Type = 'Module'; Name = $Name; Version = [version]'2.0.0' } }
 
         Update-Modules
 
@@ -64,8 +64,8 @@ Describe 'Update-Modules' {
     }
 
     It 'does not update a module when the gallery version is not newer' {
-        Mock Get-InstalledPSResource { [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.0.0' } }
-        Mock Find-PSResource { [pscustomobject]@{ Name = $Name; Version = [version]'1.0.0' } }
+        Mock Get-InstalledPSResource { [pscustomobject]@{ Type = 'Module'; Name = 'Foo'; Version = [version]'1.0.0' } }
+        Mock Find-PSResource { [pscustomobject]@{ Type = 'Module'; Name = $Name; Version = [version]'1.0.0' } }
 
         Update-Modules
 
@@ -74,15 +74,15 @@ Describe 'Update-Modules' {
 
     It 'uninstalls older versions and keeps the most recently published one' {
         $script:AllVersions = @(
-            [pscustomobject]@{ Name = 'Foo'; Version = [version]'2.0.0'; PublishedDate = [datetime]'2024-03-01' },
-            [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.1.0'; PublishedDate = [datetime]'2024-02-01' },
-            [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' }
+            [pscustomobject]@{ Type = 'Module'; Name = 'Foo'; Version = [version]'2.0.0'; PublishedDate = [datetime]'2024-03-01' },
+            [pscustomobject]@{ Type = 'Module'; Name = 'Foo'; Version = [version]'1.1.0'; PublishedDate = [datetime]'2024-02-01' },
+            [pscustomobject]@{ Type = 'Module'; Name = 'Foo'; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' }
         )
         Mock Get-InstalledPSResource {
             if ($Name -eq 'Foo') { return $script:AllVersions }
-            [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.0.0' }
+            [pscustomobject]@{ Type = 'Module'; Name = 'Foo'; Version = [version]'1.0.0' }
         }
-        Mock Find-PSResource { [pscustomobject]@{ Name = $Name; Version = [version]'1.0.0' } }
+        Mock Find-PSResource { [pscustomobject]@{ Type = 'Module'; Name = $Name; Version = [version]'1.0.0' } }
 
         Update-Modules
 
@@ -96,39 +96,61 @@ Describe 'Update-Modules' {
         Mock Get-InstalledPSResource {
             if ($Name -eq 'Foo') {
                 return @(
-                    [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' },
-                    [pscustomobject]@{ Name = 'Foo'; Version = [version]'2.0.0'; PublishedDate = [datetime]'2024-03-01' }
+                    [pscustomobject]@{ Type = 'Module'; Name = 'Foo'; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' },
+                    [pscustomobject]@{ Type = 'Module'; Name = 'Foo'; Version = [version]'2.0.0'; PublishedDate = [datetime]'2024-03-01' }
                 )
             }
-            [pscustomobject]@{ Name = 'Foo'; Version = [version]'2.0.0'; PublishedDate = [datetime]'2024-03-01' }
+            [pscustomobject]@{ Type = 'Module'; Name = 'Foo'; Version = [version]'2.0.0'; PublishedDate = [datetime]'2024-03-01' }
         }
-        Mock Find-PSResource { [pscustomobject]@{ Name = $Name; Version = [version]'2.0.0' } }
+        Mock Find-PSResource { [pscustomobject]@{ Type = 'Module'; Name = $Name; Version = [version]'2.0.0' } }
 
         Update-Modules -Name 'Foo'
 
         Should -Invoke Update-PSResource -Times 0 -Exactly
     }
 
-    It 'passes -Prerelease to both update and uninstall and trusts the gallery repository' {
+    It 'passes -Prerelease to update and only to prerelease versions being uninstalled' {
         Mock Get-InstalledPSResource {
             if ($Name -eq 'Foo') {
                 return @(
-                    [pscustomobject]@{ Name = 'Foo'; Version = [version]'2.0.0'; PublishedDate = [datetime]'2024-03-01' },
-                    [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' }
+                    [pscustomobject]@{ Type = 'Module'; Name = 'Foo'; Version = [version]'2.0.0'; IsPrerelease = $false; PublishedDate = [datetime]'2024-03-01' },
+                    [pscustomobject]@{ Type = 'Module'; Name = 'Foo'; Version = [version]'1.5.0'; IsPrerelease = $true; Prerelease = 'beta'; PublishedDate = [datetime]'2024-02-01' },
+                    [pscustomobject]@{ Type = 'Module'; Name = 'Foo'; Version = [version]'1.0.0'; IsPrerelease = $false; PublishedDate = [datetime]'2024-01-01' }
                 )
             }
-            [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' }
+            [pscustomobject]@{ Type = 'Module'; Name = 'Foo'; Version = [version]'1.0.0'; IsPrerelease = $false; PublishedDate = [datetime]'2024-01-01' }
         }
-        Mock Find-PSResource { [pscustomobject]@{ Name = $Name; Version = [version]'2.0.0' } }
+        Mock Find-PSResource { [pscustomobject]@{ Type = 'Module'; Name = $Name; Version = [version]'2.0.0' } }
 
         Update-Modules -AllowPrerelease -Confirm:$false
 
         Should -Invoke Update-PSResource -Times 1 -Exactly -ParameterFilter {
             $Name -eq 'Foo' -and $Prerelease -eq $true -and $TrustRepository -eq $true -and $AcceptLicense -eq $true -and $Scope -eq 'AllUsers'
         }
+        Should -Invoke Uninstall-PSResource -Times 2 -Exactly
         Should -Invoke Uninstall-PSResource -Times 1 -Exactly -ParameterFilter {
-            $Name -eq 'Foo' -and $Version.ToString() -eq '1.0.0' -and $Prerelease -eq $true
+            $Name -eq 'Foo' -and $Version.ToString() -eq '1.5.0' -and $Prerelease -eq $true
         }
+        Should -Invoke Uninstall-PSResource -Times 1 -Exactly -ParameterFilter {
+            $Name -eq 'Foo' -and $Version.ToString() -eq '1.0.0' -and $Prerelease -ne $true
+        }
+    }
+
+    It 'ignores installed script resources in discovery and the final listing' {
+        Mock Get-InstalledPSResource {
+            @(
+                [pscustomobject]@{ Type = 'Script'; Name = 'FooScript'; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' },
+                [pscustomobject]@{ Type = 'Module'; Name = 'Foo'; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' }
+            )
+        }
+        Mock Find-PSResource { [pscustomobject]@{ Type = 'Module'; Name = $Name; Version = [version]'2.0.0' } }
+
+        Update-Modules -Confirm:$false
+
+        Should -Invoke Find-PSResource -Times 1 -Exactly -ParameterFilter { $Name -eq 'Foo' }
+        Should -Invoke Find-PSResource -Times 0 -Exactly -ParameterFilter { $Name -eq 'FooScript' }
+        Should -Invoke Update-PSResource -Times 1 -Exactly -ParameterFilter { $Name -eq 'Foo' }
+        $script:HostLines | Should -Not -Contain '- Installed module FooScript version 1.0.0'
     }
 
     Context 'ShouldProcess' {
@@ -136,13 +158,13 @@ Describe 'Update-Modules' {
             Mock Get-InstalledPSResource {
                 if ($Name -eq 'Foo') {
                     return @(
-                        [pscustomobject]@{ Name = 'Foo'; Version = [version]'2.0.0'; PublishedDate = [datetime]'2024-03-01' },
-                        [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' }
+                        [pscustomobject]@{ Type = 'Module'; Name = 'Foo'; Version = [version]'2.0.0'; PublishedDate = [datetime]'2024-03-01' },
+                        [pscustomobject]@{ Type = 'Module'; Name = 'Foo'; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' }
                     )
                 }
-                [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.0.0' }
+                [pscustomobject]@{ Type = 'Module'; Name = 'Foo'; Version = [version]'1.0.0' }
             }
-            Mock Find-PSResource { [pscustomobject]@{ Name = $Name; Version = [version]'2.0.0' } }
+            Mock Find-PSResource { [pscustomobject]@{ Type = 'Module'; Name = $Name; Version = [version]'2.0.0' } }
         }
 
         It 'changes nothing with -WhatIf' {
@@ -168,8 +190,8 @@ Describe 'Update-Modules' {
     }
 
     It 'finishes when one module of a .NET type is installed' {
-        Mock Get-InstalledPSResource { [UpdateModulesTestResource]@{ Name = 'Foo'; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' } }
-        Mock Find-PSResource { [pscustomobject]@{ Name = $Name; Version = [version]'1.0.0' } }
+        Mock Get-InstalledPSResource { [UpdateModulesTestResource]@{ Type = 'Module'; Name = 'Foo'; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' } }
+        Mock Find-PSResource { [pscustomobject]@{ Type = 'Module'; Name = $Name; Version = [version]'1.0.0' } }
 
         { Update-Modules -ErrorAction Stop } | Should -Not -Throw
         $script:HostLines | Should -Contain 'No modules were updated.'
@@ -179,11 +201,11 @@ Describe 'Update-Modules' {
         $script:Reads = 0
         Mock Get-InstalledPSResource {
             $script:Reads++
-            if ($script:Reads -eq 2) { return [pscustomobject]@{ Name = 'Az.A'; Version = [version]'2.0.0'; PublishedDate = [datetime]'2024-03-01' } }
-            [pscustomobject]@{ Name = 'Az.A'; Version = [version]$(if ($script:Reads -eq 1) { '1.0.0' } else { '2.0.0' }) }
-            if ($script:Reads -gt 1) { [pscustomobject]@{ Name = 'Az.New'; Version = [version]'1.0.0' } }
+            if ($script:Reads -eq 2) { return [pscustomobject]@{ Type = 'Module'; Name = 'Az.A'; Version = [version]'2.0.0'; PublishedDate = [datetime]'2024-03-01' } }
+            [pscustomobject]@{ Type = 'Module'; Name = 'Az.A'; Version = [version]$(if ($script:Reads -eq 1) { '1.0.0' } else { '2.0.0' }) }
+            if ($script:Reads -gt 1) { [pscustomobject]@{ Type = 'Module'; Name = 'Az.New'; Version = [version]'1.0.0' } }
         }
-        Mock Find-PSResource { [pscustomobject]@{ Name = $Name; Version = [version]'2.0.0' } }
+        Mock Find-PSResource { [pscustomobject]@{ Type = 'Module'; Name = $Name; Version = [version]'2.0.0' } }
 
         { Update-Modules -Name 'Az.*' -Confirm:$false -ErrorAction Stop } | Should -Not -Throw
         $script:HostLines | Should -Contain '- Updated module Az.A from version 1.0.0 to 2.0.0'
@@ -191,8 +213,8 @@ Describe 'Update-Modules' {
     }
 
     It 'writes nothing to the output stream' {
-        Mock Get-InstalledPSResource { [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' } }
-        Mock Find-PSResource { [pscustomobject]@{ Name = $Name; Version = [version]'1.0.0' } }
+        Mock Get-InstalledPSResource { [pscustomobject]@{ Type = 'Module'; Name = 'Foo'; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' } }
+        Mock Find-PSResource { [pscustomobject]@{ Type = 'Module'; Name = $Name; Version = [version]'1.0.0' } }
 
         $output = @(Update-Modules)
 
@@ -200,8 +222,8 @@ Describe 'Update-Modules' {
     }
 
     It 'processes every name piped to -Name' {
-        Mock Get-InstalledPSResource { [pscustomobject]@{ Name = $Name; Version = [version]'1.0.0' } }
-        Mock Find-PSResource { [pscustomobject]@{ Name = $Name; Version = [version]'2.0.0' } }
+        Mock Get-InstalledPSResource { [pscustomobject]@{ Type = 'Module'; Name = $Name; Version = [version]'1.0.0' } }
+        Mock Find-PSResource { [pscustomobject]@{ Type = 'Module'; Name = $Name; Version = [version]'2.0.0' } }
 
         'Foo', 'Bar' | Update-Modules
 
@@ -211,12 +233,12 @@ Describe 'Update-Modules' {
 
     It 'prints the error line and continues when Find-PSResource fails for one module' {
         Mock Get-InstalledPSResource {
-            [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.0.0' }
-            [pscustomobject]@{ Name = 'Bar'; Version = [version]'1.0.0' }
+            [pscustomobject]@{ Type = 'Module'; Name = 'Foo'; Version = [version]'1.0.0' }
+            [pscustomobject]@{ Type = 'Module'; Name = 'Bar'; Version = [version]'1.0.0' }
         }
         Mock Find-PSResource {
             if ($Name -eq 'Foo') { throw 'gallery is unreachable' }
-            [pscustomobject]@{ Name = $Name; Version = [version]'2.0.0' }
+            [pscustomobject]@{ Type = 'Module'; Name = $Name; Version = [version]'2.0.0' }
         }
 
         Update-Modules
@@ -341,7 +363,7 @@ Describe 'Update-Modules with a target' {
 
     It 'sends <Case> in one call' -ForEach @(
         @{ Case = 'piped names'; Piped = @('Pester', 'PSScriptAnalyzer'); Named = @{}; Expected = @('Pester', 'PSScriptAnalyzer') }
-        @{ Case = 'objects piped by property name'; Piped = @([pscustomobject]@{ Name = 'Pester' }); Named = @{}; Expected = @('Pester') }
+        @{ Case = 'objects piped by property name'; Piped = @([pscustomobject]@{ Type = 'Module'; Name = 'Pester' }); Named = @{}; Expected = @('Pester') }
         @{ Case = 'a name given with -Name'; Piped = $null; Named = @{ Name = 'Az.*' }; Expected = @('Az.*') }
     ) {
         if ($null -eq $Piped) { $null = Update-Modules -ComputerName 'PC01' @Named } else { $null = $Piped | Update-Modules -HostName 'srv01' @Named }
@@ -371,8 +393,8 @@ Describe 'Update-Modules with a target' {
 
     It 'runs the sent text for each name sent, and for every module when none was sent' {
         Mock Test-IsAdministrator { $true }
-        Mock Get-InstalledPSResource { [pscustomobject]@{ Name = $Name; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' } }
-        Mock Find-PSResource { [pscustomobject]@{ Name = $Name; Version = [version]'2.0.0' } }
+        Mock Get-InstalledPSResource { [pscustomobject]@{ Type = 'Module'; Name = $Name; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' } }
+        Mock Find-PSResource { [pscustomobject]@{ Type = 'Module'; Name = $Name; Version = [version]'2.0.0' } }
         $null = 'Pester', 'PSScriptAnalyzer' | Update-Modules -ComputerName 'PC01' -Confirm:$false
         $null = Update-Modules -ComputerName 'PC01' -Confirm:$false
         $named = $calls[0].ArgumentList

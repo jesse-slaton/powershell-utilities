@@ -217,6 +217,9 @@
     'Scripts/General/DSQuery Shortcut.ps1' = @{
         'FileName' = 1
     }
+    'Scripts/General/Get-COMObject.ps1' = @{
+        'LocalCasing' = 1
+    }
     'Scripts/General/Get-IndexedItem.ps1' = @{
         'KeywordCase' = 3
         'LocalCasing' = 26
