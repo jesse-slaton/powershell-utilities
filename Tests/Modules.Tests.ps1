@@ -7,7 +7,7 @@ BeforeDiscovery {
     $repoRoot = Split-Path -Parent $PSScriptRoot
     $modulesRoot = Join-Path -Path $repoRoot -ChildPath 'Modules'
     $script:ModuleCases = @(
-        # A missing Modules/ folder yields no folders, which the test below reports.
+        # A missing Modules/ folder yields no folders, which the guard test below reports.
         Get-ChildItem -Path $modulesRoot -Directory -ErrorAction SilentlyContinue | ForEach-Object {
             @{ Name = $_.Name; ModuleFolder = $_.FullName; ManifestPath = Join-Path -Path $_.FullName -ChildPath "$($_.Name).psd1" }
         }
@@ -17,7 +17,7 @@ BeforeDiscovery {
 Describe 'Modules/ contains only module folders' {
     It 'contains at least one module, so the per-module checks below cannot pass vacuously' {
         $root = Join-Path -Path (Split-Path -Parent $PSScriptRoot) -ChildPath 'Modules'
-        # A missing Modules/ folder yields no folders, which the test below reports.
+        # A missing Modules/ folder yields no manifests, so this test fails.
         $manifests = @(Get-ChildItem -Path $root -Directory -ErrorAction SilentlyContinue |
                 Where-Object { Test-Path -LiteralPath (Join-Path -Path $_.FullName -ChildPath "$($_.Name).psd1") })
         $manifests.Count | Should -BeGreaterThan 0 -Because 'Modules/<Name>/<Name>.psd1 must exist for at least one module'
@@ -25,7 +25,7 @@ Describe 'Modules/ contains only module folders' {
 
     It 'has no loose files' {
         $root = Join-Path -Path (Split-Path -Parent $PSScriptRoot) -ChildPath 'Modules'
-        # An empty Modules/ folder is the expected pass, not an error.
+        # A missing Modules/ folder yields nothing here; the guard test above reports it.
         Get-ChildItem -Path $root -File -ErrorAction SilentlyContinue |
             ForEach-Object { $_.Name } |
             Should -BeNullOrEmpty -Because 'scripts belong under Scripts/<Category>/ and every module lives in Modules/<Name>/'
@@ -71,7 +71,7 @@ Describe 'Module <Name>' -ForEach $script:ModuleCases {
     }
 
     It 'lists every Public/*.ps1 in FunctionsToExport' {
-        # A module with no Public/ folder exports nothing, which the test below reports.
+        # A missing Public/ folder yields no files here, so this comparison checks the declared exports against an empty list.
         $publicNames = @(Get-ChildItem -Path (Join-Path -Path $ModuleFolder -ChildPath 'Public') -Filter '*.ps1' -File -ErrorAction SilentlyContinue |
                 ForEach-Object { $_.BaseName } | Sort-Object)
         ($publicNames -join ', ') | Should -Be ($declaredFunctions -join ', ')
@@ -79,7 +79,7 @@ Describe 'Module <Name>' -ForEach $script:ModuleCases {
 
     It 'defines exactly one top-level function, named after the file, in each Public/*.ps1' {
         # Parsed only, never dot-sourced or run. Helpers nested inside the function are allowed.
-        # A module with no Public/ folder yields nothing, so the test below passes vacuously.
+        # A missing Public/ folder yields no files, so this test iterates over nothing.
         foreach ($file in @(Get-ChildItem -Path (Join-Path -Path $ModuleFolder -ChildPath 'Public') -Filter '*.ps1' -File -ErrorAction SilentlyContinue)) {
             $tokens = $null
             $parseErrors = $null

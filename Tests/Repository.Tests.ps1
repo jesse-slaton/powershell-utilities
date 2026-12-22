@@ -3,7 +3,7 @@
 
 BeforeDiscovery {
     $repoRoot = Split-Path -Parent $PSScriptRoot
-    # A missing Tests/Unit folder yields no files, which the test below reports.
+    # A missing Tests/Unit folder yields no test cases; the guard below catches empty discovery.
     $unitTests = Get-ChildItem -Path (Join-Path -Path $repoRoot -ChildPath 'Tests/Unit') -Filter '*.Tests.ps1' -File -ErrorAction SilentlyContinue
     $script:TestCases = foreach ($test in $unitTests) {
         @{ TestFile = $test.Name; TargetName = $test.Name -replace '\.Tests\.ps1$', '' }
@@ -20,6 +20,10 @@ BeforeAll {
 }
 
 Describe 'Tests/Unit has no orphaned test files' {
+    It 'finds at least one Tests/Unit test file' {
+        @($script:TestCases).Count | Should -BeGreaterThan 0 -Because 'a missing Tests/Unit folder would otherwise run no test cases'
+    }
+
     It '<TestFile> targets an existing file under Scripts/ or Modules/' -TestCases $script:TestCases {
         param($TestFile, $TargetName)
         $script:TargetNames | Should -Contain $TargetName -Because "$TestFile has no matching .ps1 or .psm1 under Scripts/ or Modules/; delete the test or restore the script"
