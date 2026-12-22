@@ -657,6 +657,83 @@ function Protect-HardeningKittyStagingFolder {
     }
 }
 
+function Get-HardeningKittyAclSnapshot {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Path
+    )
+
+    # ACL APIs are Windows only; the installer already refuses other hosts.
+    if ([System.Environment]::OSVersion.Platform -ne [System.PlatformID]::Win32NT) { return @() }
+    if (-not ('System.IO.FileSystemAclExtensions' -as [type])) {
+        Add-Type -AssemblyName 'System.IO.FileSystem.AccessControl' -ErrorAction Stop
+    }
+    $snapshot = [System.Collections.Generic.List[object]]::new()
+    $root = [System.IO.DirectoryInfo]::new($Path)
+    $snapshot.Add([pscustomobject]@{
+            RelativePath = ''
+            IsDirectory  = $true
+            Acl          = [System.IO.FileSystemAclExtensions]::GetAccessControl($root)
+        })
+    foreach ($item in @(Get-ChildItem -LiteralPath $Path -Recurse -Force -ErrorAction Stop)) {
+        $isDirectory = [bool]$item.PSIsContainer
+        $acl = if ($isDirectory) {
+            [System.IO.FileSystemAclExtensions]::GetAccessControl([System.IO.DirectoryInfo]$item)
+        } else {
+            [System.IO.FileSystemAclExtensions]::GetAccessControl([System.IO.FileInfo]$item)
+        }
+        $snapshot.Add([pscustomobject]@{
+                RelativePath = [System.IO.Path]::GetRelativePath($Path, $item.FullName)
+                IsDirectory  = $isDirectory
+                Acl          = $acl
+            })
+    }
+    return @($snapshot)
+}
+
+function Set-HardeningKittyAclSnapshot {
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Path,
+
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [object[]]$Snapshot
+    )
+
+    if ([System.Environment]::OSVersion.Platform -ne [System.PlatformID]::Win32NT) { return }
+    if (-not ('System.IO.FileSystemAclExtensions' -as [type])) {
+        Add-Type -AssemblyName 'System.IO.FileSystem.AccessControl' -ErrorAction Stop
+    }
+    if (-not $PSCmdlet.ShouldProcess($Path, 'Restore the HardeningKitty destination ACL snapshot')) { return }
+    # Apply deeper entries first so a restrictive parent ACL restored last cannot block them.
+    $ordered = @($Snapshot | Sort-Object -Property @{
+            Expression = {
+                if ($_.RelativePath) {
+                    @($_.RelativePath -split '[\\/]').Count
+                } else {
+                    0
+                }
+            }
+        } -Descending)
+    foreach ($entry in $ordered) {
+        $itemPath = if ($entry.RelativePath) { Join-Path -Path $Path -ChildPath $entry.RelativePath } else { $Path }
+        if ($entry.IsDirectory) {
+            if (-not (Test-Path -LiteralPath $itemPath -PathType Container)) {
+                throw "The previous destination folder '$itemPath' was not restored before its ACL."
+            }
+            [System.IO.FileSystemAclExtensions]::SetAccessControl([System.IO.DirectoryInfo]::new($itemPath), $entry.Acl)
+        } else {
+            if (-not (Test-Path -LiteralPath $itemPath -PathType Leaf)) {
+                throw "The previous destination file '$itemPath' was not restored before its ACL."
+            }
+            [System.IO.FileSystemAclExtensions]::SetAccessControl([System.IO.FileInfo]::new($itemPath), $entry.Acl)
+        }
+    }
+}
+
 function Install-HardeningKittyPrerequisite {
     [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
     param(
@@ -748,7 +825,7 @@ function Install-HardeningKittyPrerequisite {
 
         $extractFolder = Join-Path -Path $tempFolder -ChildPath 'extracted'
         $null = New-Item -ItemType Directory -Path $extractFolder -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false
-        Expand-Archive -LiteralPath $archivePath -DestinationPath $extractFolder -Force -ErrorAction Stop
+        Expand-Archive -LiteralPath $archivePath -DestinationPath $extractFolder -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false
         $manifests = @(Get-ChildItem -LiteralPath $extractFolder -Filter 'HardeningKitty.psd1' -File -Recurse -ErrorAction Stop)
         if ($manifests.Count -ne 1) {
             $message = "The HardeningKitty 0.9.4 archive did not contain exactly one HardeningKitty.psd1 manifest; found $($manifests.Count). Nothing was installed."
@@ -779,6 +856,7 @@ function Install-HardeningKittyPrerequisite {
         }
         $createdDestination = $false
         $destinationChanged = $false
+        $aclSnapshot = @()
         $backupFolder = Join-Path -Path $tempFolder -ChildPath 'previous'
         $newParentFolders = [System.Collections.Generic.List[string]]::new()
         if (-not $destinationExisted) {
@@ -792,6 +870,7 @@ function Install-HardeningKittyPrerequisite {
         }
         try {
             if ($destinationExisted) {
+                $aclSnapshot = @(Get-HardeningKittyAclSnapshot -Path $destination -ErrorAction Stop)
                 Copy-Item -LiteralPath $destination -Destination $backupFolder -Recurse -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false
                 $destinationChanged = $true
             } else {
@@ -828,6 +907,7 @@ function Install-HardeningKittyPrerequisite {
                     }
                     if ($destinationExisted) {
                         Copy-Item -LiteralPath $backupFolder -Destination $destination -Recurse -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false
+                        Set-HardeningKittyAclSnapshot -Path $destination -Snapshot $aclSnapshot -ErrorAction Stop -WhatIf:$false -Confirm:$false
                     } else {
                         foreach ($folder in $newParentFolders) {
                             if ((Test-Path -LiteralPath $folder -PathType Container) -and @(Get-ChildItem -LiteralPath $folder -Force -ErrorAction Stop).Count -eq 0) {
@@ -1255,6 +1335,8 @@ function Resolve-HardeningKittyModule {${function:Resolve-HardeningKittyModule}}
 function Write-HardeningKittyPrerequisiteLog {${function:Write-HardeningKittyPrerequisiteLog}}
 function Assert-HardeningKittyArchiveHash {${function:Assert-HardeningKittyArchiveHash}}
 function Protect-HardeningKittyStagingFolder {${function:Protect-HardeningKittyStagingFolder}}
+function Get-HardeningKittyAclSnapshot {${function:Get-HardeningKittyAclSnapshot}}
+function Set-HardeningKittyAclSnapshot {${function:Set-HardeningKittyAclSnapshot}}
 function Install-HardeningKittyPrerequisite {${function:Install-HardeningKittyPrerequisite}}
 function Import-HardeningKittyModule {${function:Import-HardeningKittyModule}}
 function ConvertFrom-HardeningKittyReport {${function:ConvertFrom-HardeningKittyReport}}

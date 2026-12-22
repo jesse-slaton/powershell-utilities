@@ -489,6 +489,11 @@ Describe 'Install-HardeningKittyPrerequisite' {
         $script:NewManifestDuringStaging = $null
         $script:ModuleReadyDuringStaging = $null
         $script:ListsReadyDuringStaging = $null
+        $script:AclSnapshot = [pscustomobject]@{ Marker = 'destination-acl' }
+        $script:AclCaptureCopyCount = $null
+        $script:AclRestorePath = $null
+        $script:AclRestoreSnapshot = $null
+        $script:AclRestoreCopyCount = $null
         Mock Test-BaselineAuditWindowsHost { $true }
         Mock Test-BaselineAuditElevated { $true }
         Mock Resolve-SupportPath { $script:LogFolder }
@@ -543,6 +548,15 @@ Describe 'Install-HardeningKittyPrerequisite' {
                 [System.IO.File]::Copy($LiteralPath, $Destination, $true)
             }
         }
+        Mock Get-HardeningKittyAclSnapshot {
+            $script:AclCaptureCopyCount = $script:CopyCount
+            return $script:AclSnapshot
+        }
+        Mock Set-HardeningKittyAclSnapshot {
+            $script:AclRestorePath = $Path
+            $script:AclRestoreSnapshot = $Snapshot
+            $script:AclRestoreCopyCount = $script:CopyCount
+        }
     }
 
     AfterEach {
@@ -586,6 +600,27 @@ Describe 'Install-HardeningKittyPrerequisite' {
         $script:ModuleReadyDuringStaging | Should -BeTrue
         $script:ListsReadyDuringStaging | Should -BeTrue
         @(Get-ChildItem -LiteralPath $script:Destination -Filter 'HardeningKitty.psd1.staging-*').Count | Should -Be 0
+    }
+
+    It 'suppresses Expand-Archive confirmation after the install is approved' {
+        $tokens = $null
+        $errors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$tokens, [ref]$errors)
+        $calls = @($ast.FindAll({
+                    param($node)
+                    $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Expand-Archive'
+                }, $true))
+        $calls.Count | Should -Be 1
+        $parameters = @{}
+        $elements = $calls[0].CommandElements
+        for ($index = 0; $index -lt $elements.Count; $index++) {
+            $element = $elements[$index]
+            if ($element -is [System.Management.Automation.Language.CommandParameterAst] -and $null -ne $element.Argument) {
+                $parameters[$element.ParameterName] = $element.Argument.Extent.Text
+            }
+        }
+        $parameters['Confirm'] | Should -Be '$false'
+        $parameters['WhatIf'] | Should -Be '$false'
     }
 
     It 'downloads the pinned archive when no local source is supplied' {
@@ -737,6 +772,25 @@ Describe 'Install-HardeningKittyPrerequisite' {
         Test-Path -LiteralPath (Join-Path -Path $script:Destination -ChildPath 'lists/finding_list.csv') | Should -BeFalse
         @(Get-ChildItem -LiteralPath $script:TempRoot -Directory).Count | Should -Be 0
         Test-Path -LiteralPath $script:LogPath | Should -BeFalse
+        $script:AclCaptureCopyCount | Should -Be 1
+        $script:AclRestorePath | Should -Be $script:Destination
+        $script:AclRestoreSnapshot | Should -Be $script:AclSnapshot
+        $script:AclRestoreCopyCount | Should -Be 5
+    }
+
+    It 'leaves an existing destination unchanged when its ACLs cannot be captured' {
+        $null = New-Item -Path (Join-Path -Path $script:Destination -ChildPath 'lists') -ItemType Directory -Force
+        $marker = Join-Path -Path $script:Destination -ChildPath 'old-marker.txt'
+        [System.IO.File]::WriteAllText($marker, 'keep')
+        Mock Get-HardeningKittyAclSnapshot { throw 'injected ACL capture failure' }
+
+        { Install-HardeningKittyPrerequisite -Source $script:SourceArchive -Confirm:$false } | Should -Throw '*Could not install HardeningKitty 0.9.4*injected ACL capture failure*'
+
+        (Get-Content -LiteralPath $marker -Raw) | Should -Be 'keep'
+        Should -Invoke Copy-Item -Times 1 -Exactly
+        Should -Invoke Set-HardeningKittyAclSnapshot -Times 0 -Exactly
+        @(Get-ChildItem -LiteralPath $script:TempRoot -Directory).Count | Should -Be 0
+        Test-Path -LiteralPath $script:LogPath | Should -BeFalse
     }
 
     It 'updates an existing destination and publishes the replacement manifest last' {
@@ -875,6 +929,57 @@ Describe 'Install-HardeningKittyPrerequisite' {
             $rule.InheritanceFlags | Should -Be ([System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit)
             $rule.PropagationFlags | Should -Be ([System.Security.AccessControl.PropagationFlags]::None)
         }
+    }
+
+    It 'captures and restores destination folder, file and empty-subfolder ACLs on Windows' -Skip:(-not $IsWindows) {
+        $root = Join-Path -Path $TestDrive -ChildPath ('acl-snapshot-' + [guid]::NewGuid().ToString('N'))
+        $lists = Join-Path -Path $root -ChildPath 'lists'
+        $empty = Join-Path -Path $root -ChildPath 'empty'
+        $null = New-Item -Path $lists, $empty -ItemType Directory -Force
+        $rootFile = Join-Path -Path $root -ChildPath 'module.psm1'
+        $listFile = Join-Path -Path $lists -ChildPath 'finding_list.csv'
+        [System.IO.File]::WriteAllText($rootFile, "# fixture`n")
+        [System.IO.File]::WriteAllText($listFile, "ID`n1`n")
+        $items = @(
+            @{ Path = $root; IsDirectory = $true }
+            @{ Path = $lists; IsDirectory = $true }
+            @{ Path = $empty; IsDirectory = $true }
+            @{ Path = $rootFile; IsDirectory = $false }
+            @{ Path = $listFile; IsDirectory = $false }
+        )
+        $expectedSddl = @{}
+        foreach ($item in $items) {
+            $info = if ($item.IsDirectory) { [System.IO.DirectoryInfo]::new($item.Path) } else { [System.IO.FileInfo]::new($item.Path) }
+            $expectedSddl[$item.Path] = [System.IO.FileSystemAclExtensions]::GetAccessControl($info).GetSecurityDescriptorSddlForm([System.Security.AccessControl.AccessControlSections]::Access)
+        }
+
+        $snapshot = @(Get-HardeningKittyAclSnapshot -Path $root)
+        (@($snapshot | ForEach-Object { $_.RelativePath } | Sort-Object) -join '|') | Should -Be '|empty|lists|lists\finding_list.csv|module.psm1'
+
+        $currentSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+        foreach ($item in @($items | Sort-Object -Property @{ Expression = { $_.Path.Length } } -Descending)) {
+            if ($item.IsDirectory) {
+                $info = [System.IO.DirectoryInfo]::new($item.Path)
+                $acl = [System.Security.AccessControl.DirectorySecurity]::new()
+                $inherit = [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit
+            } else {
+                $info = [System.IO.FileInfo]::new($item.Path)
+                $acl = [System.Security.AccessControl.FileSecurity]::new()
+                $inherit = [System.Security.AccessControl.InheritanceFlags]::None
+            }
+            $acl.SetAccessRuleProtection($true, $false)
+            $acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($currentSid, [System.Security.AccessControl.FileSystemRights]::FullControl, $inherit, [System.Security.AccessControl.PropagationFlags]::None, [System.Security.AccessControl.AccessControlType]::Allow))
+            [System.IO.FileSystemAclExtensions]::SetAccessControl($info, $acl)
+        }
+
+        Set-HardeningKittyAclSnapshot -Path $root -Snapshot $snapshot -Confirm:$false -WhatIf:$false
+
+        foreach ($item in $items) {
+            $info = if ($item.IsDirectory) { [System.IO.DirectoryInfo]::new($item.Path) } else { [System.IO.FileInfo]::new($item.Path) }
+            $actual = [System.IO.FileSystemAclExtensions]::GetAccessControl($info).GetSecurityDescriptorSddlForm([System.Security.AccessControl.AccessControlSections]::Access)
+            $actual | Should -Be $expectedSddl[$item.Path]
+        }
+        Test-Path -LiteralPath (Join-Path -Path $empty -ChildPath 'missing') | Should -BeFalse
     }
 
     It 'cleans the temporary folder when rollback fails for a newly created destination' {
