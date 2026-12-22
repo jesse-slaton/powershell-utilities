@@ -47,23 +47,8 @@
     'Tests/Analyze-HelpCoverage.Tests.ps1' = @{
         'literal-path' = 1
     }
-    'Tests/Install-TestDependencies.ps1' = @{
-        'silentlycontinue-comment' = 1
-    }
-    'Tests/Modules.Tests.ps1' = @{
-        'silentlycontinue-comment' = 6
-    }
-    'Tests/Repository.Tests.ps1' = @{
-        'silentlycontinue-comment' = 2
-    }
     'Tests/Standards.Tests.ps1' = @{
         'literal-path' = 1
-    }
-    'Tests/TestHelpers.psm1' = @{
-        'silentlycontinue-comment' = 3
-    }
-    'Tests/TestHelpers.Tests.ps1' = @{
-        'silentlycontinue-comment' = 2
     }
     'Tests/Unit/MsiTools.Tests.ps1' = @{
         'literal-path' = 8

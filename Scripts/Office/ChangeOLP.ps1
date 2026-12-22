@@ -246,4 +246,6 @@ Start -> Microsoft Office Tools -> Office Language preferences."
     }
 }
 
-Invoke-OfficeLanguagePackDialog
+# In a try, so that a refusal in the function ends the run: outside a try, a throw does not
+# stop a script or function run with -ErrorAction SilentlyContinue, and the run carries on.
+try { Invoke-OfficeLanguagePackDialog } catch { $PSCmdlet.ThrowTerminatingError($_) }

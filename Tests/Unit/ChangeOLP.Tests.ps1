@@ -98,7 +98,7 @@ Describe 'ChangeOLP.ps1' {
     It 'calls the dialog function at the bottom' {
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
         $top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
-        "$($top[-1])" | Should -BeExactly 'Invoke-OfficeLanguagePackDialog'
+        "$($top[-1])" | Should -BeExactly 'try { Invoke-OfficeLanguagePackDialog } catch { $PSCmdlet.ThrowTerminatingError($_) }'
     }
 }
 
@@ -121,5 +121,53 @@ Invoke-OfficeLanguagePackSetup -Language 'de-de' -Confirm
         $LASTEXITCODE | Should -Not -Be 0
         $output | Should -Match 'NonInteractive'
         Test-Path -LiteralPath $marker | Should -BeFalse
+    }
+}
+
+Describe 'A refusal stops the whole script under SilentlyContinue (#346)' {
+    BeforeAll {
+        # A throw outside a try does not stop a script under -ErrorAction SilentlyContinue, so a
+        # Pester test (which runs inside a try) cannot prove the guard. Run the whole script at the
+        # top level of a non-interactive child process; stand-ins make the refusal happen on any
+        # platform and print a marker when the code after the refusal runs.
+        $script:Shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+    }
+
+    It 'stops at the refusal and reports it (SilentlyContinue by <_>)' -ForEach @('Parameter', 'Preference') {
+        $mode = $_
+        # A stand-in for the Windows Forms load in the dialog function the script calls at the
+        # bottom. New-Object prints the marker if execution carries on past the throw.
+        $setup = @'
+function global:Add-Type { throw 'Stand-in: Windows Forms is not available.' }
+function global:New-Object { [Console]::Out.WriteLine('CARRIED-ON') }
+'@
+        $refusal = 'Stand-in: Windows Forms is not available'
+        $root = Join-Path -Path $TestDrive -ChildPath ([guid]::NewGuid())
+        $null = New-Item -ItemType Directory -Path $root
+        # A copy with a marker line after the script's last statement: reaching it means the guard
+        # did not stop the script.
+        $copy = Join-Path -Path $root -ChildPath 'ChangeOLP.ps1'
+        [System.IO.File]::WriteAllText($copy, ([System.IO.File]::ReadAllText($script:ScriptPath) + "`n[Console]::Out.WriteLine('CARRIED-ON')`n"))
+        $scriptPath = $copy -replace "'", "''"
+        $arguments = '-Confirm'
+        $call = if ($mode -eq 'Parameter') {
+            "& '$scriptPath' $arguments -ErrorAction SilentlyContinue"
+        } else {
+            "`$ErrorActionPreference = 'SilentlyContinue'`n& '$scriptPath' $arguments"
+        }
+        # No try around the call: inside one, a throw would always stop and the test would prove nothing.
+        $child = Join-Path -Path $root -ChildPath 'child.ps1'
+        Set-Content -LiteralPath $child -Value @"
+$setup
+`$Error.Clear()
+$call
+[Console]::Out.WriteLine("ERROR:`$(`$Error[0])")
+"@
+        $ErrorActionPreference = 'Continue'
+        $output = @(& $script:Shell -NoProfile -NonInteractive -File $child 2>&1) -join "`n"
+
+        $output | Should -Not -Match 'CARRIED-ON'
+        # The refusal is the last error: nothing ran after it to add another.
+        $output | Should -Match "(?m)^ERROR:.*($refusal)"
     }
 }
