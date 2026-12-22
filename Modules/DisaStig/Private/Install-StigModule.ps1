@@ -49,8 +49,8 @@ function Get-StigMissingModule {
     foreach ($definition in $definitions) {
         $installed = @(Get-Module -ListAvailable -Name $definition.Name)
         $exact = @($installed | Where-Object {
-            $_.Version -eq [version]$definition.Version -and (Test-StigModuleBaseUnderRoot -ModuleBase $_.ModuleBase -Root $moduleRoot)
-        })
+                $_.Version -eq [version]$definition.Version -and (Test-StigModuleBaseUnderRoot -ModuleBase $_.ModuleBase -Root $moduleRoot)
+            })
         if ($exact.Count -eq 0) { $missing += $definition }
     }
     return $missing
@@ -111,10 +111,13 @@ function Invoke-StigModuleInstall {
     $repositoryArgs = @{}
     if (-not [string]::IsNullOrWhiteSpace($Source)) { $repositoryArgs['Repository'] = $Source }
     $installer = ''
-    if (Get-Command -Name 'Install-PSResource' -ErrorAction SilentlyContinue) {  # PSResourceGet is the primary installer
+    # PSResourceGet is the primary installer.
+    if (Get-Command -Name 'Install-PSResource' -ErrorAction SilentlyContinue) {
         $null = Install-PSResource -Name $Name -Version $Version -Scope 'AllUsers' -TrustRepository @repositoryArgs -ErrorAction Stop -Confirm:$false
         $installer = 'Install-PSResource'
-    } elseif (Get-Command -Name 'Install-Module' -ErrorAction SilentlyContinue) {  # PowerShellGet v2 is the fallback where PSResourceGet is absent
+    }
+    # PowerShellGet v2 is the fallback where PSResourceGet is absent.
+    elseif (Get-Command -Name 'Install-Module' -ErrorAction SilentlyContinue) {
         $repositoryName = 'PSGallery'
         if (-not [string]::IsNullOrWhiteSpace($Source)) { $repositoryName = $Source }
         $nuGet = @()

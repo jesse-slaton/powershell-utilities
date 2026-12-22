@@ -84,12 +84,12 @@ function Install-StigPrerequisite {
     # Elevation, WinRM, the machine execution policy and a shadowing PowerSTIG copy are conditions
     # installing a module cannot fix; refuse them before changing anything.
     $blockers = @($missing | Where-Object {
-        $_ -like 'Administrator elevation*' -or
-        $_ -like 'WinRM service*' -or
-        $_ -like 'Machine execution policy*' -or
-        $_ -like 'PowerSTIG 4.30.0 only in*' -or
-        $_ -like 'PowerSTIG 4.30.0 (found outside*'
-    })
+            $_ -like 'Administrator elevation*' -or
+            $_ -like 'WinRM service*' -or
+            $_ -like 'Machine execution policy*' -or
+            $_ -like 'PowerSTIG 4.30.0 only in*' -or
+            $_ -like 'PowerSTIG 4.30.0 (found outside*'
+        })
     if ($blockers.Count -gt 0) {
         $message = 'Cannot install the missing prerequisites because this needs a change install cannot make: ' + ($blockers -join '; ')
         $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new($message), 'StigPrerequisiteBlocker', [System.Management.Automation.ErrorCategory]::InvalidOperation, $null))

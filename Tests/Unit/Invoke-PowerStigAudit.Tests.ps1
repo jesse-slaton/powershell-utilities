@@ -20,8 +20,6 @@ BeforeAll {
     Register-CommandStub -Name Install-Module -Parameter Name, RequiredVersion, Scope, Repository -Switch Force
     Register-CommandStub -Name Get-PackageProvider -Parameter Name -Switch ListAvailable
     Register-CommandStub -Name Get-PSRepository -Parameter Name
-    Register-CommandStub -Name Get-PackageProvider -Parameter Name -Switch ListAvailable
-    Register-CommandStub -Name Get-PSRepository -Parameter Name
     $script:ScriptPath = Resolve-ScriptUnderTest -Name $PSCommandPath
     $script:ModuleFolder = Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/DisaStig'
     Import-Module -Name (Join-Path -Path $script:ModuleFolder -ChildPath 'DisaStig.psd1') -Force
@@ -30,7 +28,7 @@ BeforeAll {
 AfterAll {
     # The module may already be gone; cleanup must not fail the run.
     Remove-Module -Name DisaStig -Force -ErrorAction SilentlyContinue
-    Remove-CommandStub -Name Get-CimInstance, Get-DscResource, Get-ExecutionPolicy, Get-Service, Get-Stig, Invoke-DscResource, New-StigCheckList, Test-DscConfiguration, Start-DscConfiguration, Install-PSResource, Install-Module, Get-PackageProvider, Get-PSRepository, Get-PackageProvider, Get-PSRepository
+    Remove-CommandStub -Name Get-CimInstance, Get-DscResource, Get-ExecutionPolicy, Get-Service, Get-Stig, Invoke-DscResource, New-StigCheckList, Test-DscConfiguration, Start-DscConfiguration, Install-PSResource, Install-Module, Get-PackageProvider, Get-PSRepository
 }
 
 Describe 'Invoke-PowerStigAudit source' {
