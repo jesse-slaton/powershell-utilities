@@ -681,7 +681,10 @@ if ($PSCmdlet.ParameterSetName -eq 'Local') {
     # must be a local full path there. A blank -OutputPath means "not given": the target's
     # Resolve-SupportPath fills it in.
     if ($PSBoundParameters.ContainsKey('OutputPath') -and -not [string]::IsNullOrWhiteSpace($PSBoundParameters['OutputPath']) -and $PSBoundParameters['OutputPath'] -notmatch '^[A-Za-z]:[\\/]') {
-        throw "With a remote target, -OutputPath must be a local full path on the target, such as D:\Reports (a UNC path cannot be reached from a remote session), not '$($PSBoundParameters['OutputPath'])'."
+        # ThrowTerminatingError, not throw: under -ErrorAction SilentlyContinue a plain throw outside a
+        # try goes on to the next statement, and the target would be reached with the refused path.
+        $refusal = "With a remote target, -OutputPath must be a local full path on the target, such as D:\Reports (a UNC path cannot be reached from a remote session), not '$($PSBoundParameters['OutputPath'])'."
+        $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.ArgumentException]::new($refusal), 'RemoteTargetArgumentRefused', [System.Management.Automation.ErrorCategory]::InvalidArgument, $null))
     }
     if ($PSBoundParameters.ContainsKey('ComputerName') -and -not $SSHTransport -and -not $PSBoundParameters.ContainsKey('ConfigurationName')) {
         # This script requires PowerShell 7, and the default WinRM endpoint is Windows PowerShell 5.1.

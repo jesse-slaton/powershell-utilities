@@ -209,7 +209,9 @@ function Reset-Display {
 }
 
 if ($PSCmdlet.ParameterSetName -eq 'Local') {
-    Reset-Display
+    # In a try, so that a refusal in the function ends the run: outside a try, a throw does not
+    # stop a script or function run with -ErrorAction SilentlyContinue, and the run carries on.
+    try { Reset-Display } catch { $PSCmdlet.ThrowTerminatingError($_) }
 } else {
     if ($PSBoundParameters.ContainsKey('ComputerName') -and -not $SSHTransport -and -not $PSBoundParameters.ContainsKey('ConfigurationName')) {
         # This script requires PowerShell 7, and the default WinRM endpoint is Windows PowerShell 5.1.
