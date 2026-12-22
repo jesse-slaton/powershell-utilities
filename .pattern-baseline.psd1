@@ -7,15 +7,6 @@
 # without the base branch; pass -BaselineBase in that case. The rules and their defaults live in
 # Tools/Test-ScriptPatterns.ps1.
 @{
-    'Modules/MsiTools/MsiTools.psm1' = @{
-        'silentlycontinue-comment' = 2
-    }
-    'Modules/OfficeC2R/OfficeC2R.psm1' = @{
-        'silentlycontinue-comment' = 2
-    }
-    'Modules/SecurityPosture/SecurityPosture.psm1' = @{
-        'silentlycontinue-comment' = 2
-    }
     'Modules/StorageHealth/Public/Enable-SystemDriveRestore.ps1' = @{
         'shouldprocess-try' = 1
     }
@@ -30,16 +21,9 @@
         'literal-path' = 1
     }
     'Tests/Unit/MsiTools.Tests.ps1' = @{
-        'literal-path' = 8
-        'silentlycontinue-comment' = 4
-    }
-    'Tests/Unit/OfficeC2R.Tests.ps1' = @{
-        'silentlycontinue-comment' = 13
+        'literal-path' = 6
     }
     'Tests/Unit/PathRepair.Tests.ps1' = @{
         'literal-path' = 1
-    }
-    'Tests/Unit/SecurityPosture.Tests.ps1' = @{
-        'silentlycontinue-comment' = 9
     }
 }

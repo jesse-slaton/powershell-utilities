@@ -5,20 +5,28 @@
 # Windows.
 
 BeforeDiscovery {
-    $script:onWindows = [System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT
+    $script:OnWindows = [System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT
 }
 
 BeforeAll {
     $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-    Import-Module (Join-Path $repoRoot 'Modules/OfficeC2R/OfficeC2R.psd1') -Force
+    Import-Module (Join-Path -Path $repoRoot -ChildPath 'Modules/OfficeC2R/OfficeC2R.psd1') -Force
 }
 
 AfterAll {
+    # The module may already be gone if an earlier block failed; a missing module is not an error.
     Remove-Module -Name OfficeC2R -Force -ErrorAction SilentlyContinue
 }
 
+Describe 'Module loader' {
+    It 'runs module code under strict mode' {
+        $strict = & (Get-Module OfficeC2R) { try { $null = $neverSet; $false } catch { $true } }
+        $strict | Should -BeTrue
+    }
+}
+
 Describe 'Get-OfficeC2RConfigurationValue' {
-    It 'returns $null or a hashtable without throwing for a value that does not exist' -Skip:(-not $script:onWindows) {
+    It 'returns $null or a hashtable without throwing for a value that does not exist' -Skip:(-not $script:OnWindows) {
         $result = & (Get-Module OfficeC2R) { Get-OfficeC2RConfigurationValue -Name 'NoSuchValue-OfficeC2RTests' }
         if ($null -ne $result) {
             $result | Should -BeOfType [hashtable]
@@ -32,7 +40,7 @@ Describe 'Get-OfficeC2RConfigurationValue' {
     # so this checks the code: every OpenBaseKey call in the module passes Registry64, and
     # the helper does not read through the registry provider, which follows the host's view.
     It 'opens HKLM through the 64-bit registry view so a 32-bit host is not redirected' {
-        $moduleRoot = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'Modules/OfficeC2R'
+        $moduleRoot = Join-Path -Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) -ChildPath 'Modules/OfficeC2R'
         $calls = @(Get-ChildItem -LiteralPath $moduleRoot -Recurse -File -Include '*.ps1', '*.psm1' | ForEach-Object {
                 $fileAst = [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$null, [ref]$null)
                 $fileAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Value -eq 'OpenBaseKey' }, $true)
@@ -96,6 +104,7 @@ Describe 'Get-OfficeC2RChannel' {
         @{ Case = 'CDNBaseUrl is not set'; Config = @{ CDNBaseUrl = $null }; Pattern = 'CDNBaseUrl value is not set' }
     ) {
         Mock Get-OfficeC2RConfigurationValue -ModuleName OfficeC2R { $Config }
+        # The error is collected in $err and asserted below.
         $result = Get-OfficeC2RChannel -ErrorVariable err -ErrorAction SilentlyContinue
         $result | Should -BeNullOrEmpty
         "$err" | Should -Match $Pattern
@@ -103,13 +112,15 @@ Describe 'Get-OfficeC2RChannel' {
 
     It 'writes the registry error, not a not-installed one, when the read fails' {
         Mock Get-OfficeC2RConfigurationValue -ModuleName OfficeC2R { throw [System.UnauthorizedAccessException]::new('Access to the registry key is denied.') }
+        # The error is collected in $err and asserted below.
         $result = Get-OfficeC2RChannel -ErrorVariable err -ErrorAction SilentlyContinue
         $result | Should -BeNullOrEmpty
         "$err" | Should -Match 'registry key is denied'
         "$err" | Should -Not -Match 'may not be installed'
     }
 
-    It 'reports a failing real registry read once, as itself' -Skip:$script:onWindows {
+    It 'reports a failing real registry read once, as itself' -Skip:$script:OnWindows {
+        # The read fails on a non-Windows host; the error is collected in $err and asserted below.
         $result = Get-OfficeC2RChannel -ErrorVariable err -ErrorAction SilentlyContinue
         $result | Should -BeNullOrEmpty
         $err | Should -Not -BeNullOrEmpty
@@ -138,6 +149,7 @@ Describe 'Get-OfficeC2RBitness' {
         @{ Case = 'Platform is not set'; Config = @{ Platform = $null }; Pattern = 'Platform value is not set' }
     ) {
         Mock Get-OfficeC2RConfigurationValue -ModuleName OfficeC2R { $Config }
+        # The error is collected in $err and asserted below.
         $result = Get-OfficeC2RBitness -ErrorVariable err -ErrorAction SilentlyContinue
         $result | Should -BeNullOrEmpty
         "$err" | Should -Match $Pattern
@@ -145,6 +157,7 @@ Describe 'Get-OfficeC2RBitness' {
 
     It 'writes the registry error, not a not-installed one, when the read fails' {
         Mock Get-OfficeC2RConfigurationValue -ModuleName OfficeC2R { throw [System.UnauthorizedAccessException]::new('Access to the registry key is denied.') }
+        # The error is collected in $err and asserted below.
         $result = Get-OfficeC2RBitness -ErrorVariable err -ErrorAction SilentlyContinue
         $result | Should -BeNullOrEmpty
         "$err" | Should -Match 'registry key is denied'
@@ -358,6 +371,7 @@ Describe 'Get-OfficeC2RVersion' {
         @{ Case = 'VersionToReport is not a version'; Config = @{ VersionToReport = 'garbage' }; Pattern = "not a version: 'garbage'" }
     ) {
         Mock Get-OfficeC2RConfigurationValue -ModuleName OfficeC2R { $Config }
+        # The error is collected in $err and asserted below.
         $result = Get-OfficeC2RVersion -ErrorVariable err -ErrorAction SilentlyContinue
         $result | Should -BeNullOrEmpty
         "$err" | Should -Match $Pattern
@@ -366,6 +380,7 @@ Describe 'Get-OfficeC2RVersion' {
 
     It 'writes the registry error, not a not-installed one, and downloads nothing when the read fails' {
         Mock Get-OfficeC2RConfigurationValue -ModuleName OfficeC2R { throw [System.UnauthorizedAccessException]::new('Access to the registry key is denied.') }
+        # The error is collected in $err and asserted below.
         $result = Get-OfficeC2RVersion -ErrorVariable err -ErrorAction SilentlyContinue
         $result | Should -BeNullOrEmpty
         "$err" | Should -Match 'registry key is denied'
@@ -425,6 +440,7 @@ Describe 'Set-OfficeC2RChannel' {
         @{ Code = 3010; Pattern = 'reboot' }
     ) {
         Mock Start-Process -ModuleName OfficeC2R { [pscustomobject]@{ ExitCode = $Code } }
+        # The exit-code warning is collected in $warn and asserted below.
         $result = Set-OfficeC2RChannel -OfficeChannel Current -WarningVariable warn -WarningAction SilentlyContinue
         $result.ExitCode | Should -Be $Code
         "$warn" | Should -Match $Pattern
@@ -432,6 +448,7 @@ Describe 'Set-OfficeC2RChannel' {
 
     It 'writes an error for any other exit code and still outputs the result' {
         Mock Start-Process -ModuleName OfficeC2R { [pscustomobject]@{ ExitCode = 17002 } }
+        # The error is collected in $err and asserted below.
         $result = Set-OfficeC2RChannel -OfficeChannel Current -ErrorVariable err -ErrorAction SilentlyContinue
         $result.ExitCode | Should -Be 17002
         "$err" | Should -Match 'failed with exit code 17002'
@@ -439,6 +456,7 @@ Describe 'Set-OfficeC2RChannel' {
 
     It 'changes nothing when OfficeC2RClient.exe is missing' {
         Mock Test-Path -ModuleName OfficeC2R { $false }
+        # The error is collected in $err and asserted below.
         $result = Set-OfficeC2RChannel -OfficeChannel Current -ErrorVariable err -ErrorAction SilentlyContinue
         $result | Should -BeNullOrEmpty
         "$err" | Should -Match 'OfficeC2RClient\.exe not found'
@@ -457,6 +475,7 @@ Describe 'Set-OfficeC2RChannel' {
 
     It 'names every folder it tried when OfficeC2RClient.exe is missing' {
         Mock Test-Path -ModuleName OfficeC2R { $false }
+        # The error is collected in $err and asserted below.
         Set-OfficeC2RChannel -OfficeChannel Current -ErrorVariable err -ErrorAction SilentlyContinue
         "$err" | Should -Match ([regex]::Escape('Program Files\Common Files\microsoft shared\ClickToRun\OfficeC2RClient.exe'))
         "$err" | Should -Match ([regex]::Escape('Program Files (x86)\Common Files\microsoft shared\ClickToRun\OfficeC2RClient.exe'))
@@ -464,6 +483,7 @@ Describe 'Set-OfficeC2RChannel' {
 
     It 'does not run the update when the registry write fails' {
         Mock Write-OfficeC2RConfigurationValue -ModuleName OfficeC2R { throw [System.UnauthorizedAccessException]::new('Access to the registry key is denied.') }
+        # The error is collected in $err and asserted below.
         $result = Set-OfficeC2RChannel -OfficeChannel Current -ErrorVariable err -ErrorAction SilentlyContinue
         $result | Should -BeNullOrEmpty
         "$err" | Should -Match 'Unable to set UpdateChannel.*registry key is denied'
@@ -472,6 +492,7 @@ Describe 'Set-OfficeC2RChannel' {
 
     It 'writes an error and outputs nothing when OfficeC2RClient.exe does not start' {
         Mock Start-Process -ModuleName OfficeC2R { }
+        # The error is collected in $err and asserted below.
         $result = Set-OfficeC2RChannel -OfficeChannel Current -ErrorVariable err -ErrorAction SilentlyContinue
         $result | Should -BeNullOrEmpty
         "$err" | Should -Match 'did not start'

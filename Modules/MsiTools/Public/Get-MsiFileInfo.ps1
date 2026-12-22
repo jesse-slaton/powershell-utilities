@@ -73,7 +73,7 @@ function Get-MsiFileInfo {
     )
 
     begin {
-        $WindowsInstaller = Get-MsiInstallerObject
+        $windowsInstaller = Get-MsiInstallerObject
     }
 
     process {
@@ -81,80 +81,80 @@ function Get-MsiFileInfo {
         # and PowerShell then skips the end block. Release the installer here on that path,
         # so its lifetime never depends on the garbage collector.
         try {
-            foreach ($MsiPath in $Path) {
-                $MSIDatabase = $View = $Record = $Provider = $Drive = $null
-                $File = $MsiPath
-                Try {
-                    # Resolve inside Try against $PWD (.NET would use the process directory), so a
-                    # bad path or drive is this input's error rather than a reuse of the previous $File.
-                    $File = $PSCmdlet.SessionState.Path.GetUnresolvedProviderPathFromPSPath($MsiPath, [ref]$Provider, [ref]$Drive)
-                    if ($Provider.Name -ne 'FileSystem') { $File = $MsiPath; throw "Not a file system path ($($Provider.Name) provider)" }
-                    if (-not (Test-Path -LiteralPath $File -PathType Leaf)) {
-                        Write-Error -Message "MSI file not found: $File" -Category ObjectNotFound -TargetObject $File
+            foreach ($msiPath in $Path) {
+                $msiDatabase = $view = $record = $provider = $drive = $null
+                $file = $msiPath
+                try {
+                    # Resolve inside try against $PWD (.NET would use the process directory), so a
+                    # bad path or drive is this input's error rather than a reuse of the previous $file.
+                    $file = $PSCmdlet.SessionState.Path.GetUnresolvedProviderPathFromPSPath($msiPath, [ref]$provider, [ref]$drive)
+                    if ($provider.Name -ne 'FileSystem') { $file = $msiPath; throw "Not a file system path ($($provider.Name) provider)" }
+                    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+                        Write-Error -Message "MSI file not found: $file" -Category ObjectNotFound -TargetObject $file
                         continue
                     }
-                    $MSIDatabase = Invoke-MsiComMember -Target $WindowsInstaller -Name OpenDatabase -Arguments @($File, 0 <#Read-Only#>)
+                    $msiDatabase = Invoke-MsiComMember -Target $windowsInstaller -Name OpenDatabase -Arguments @($file, 0 <#Read-Only#>)
 
-                    foreach ($MST in $Transform) {
-                        $MSTProvider = $null
-                        $MSTPath = $PSCmdlet.SessionState.Path.GetUnresolvedProviderPathFromPSPath($MST, [ref]$MSTProvider, [ref]$Drive)
-                        if ($MSTProvider.Name -ne 'FileSystem') { throw "Transform $MST is not a file system path ($($MSTProvider.Name) provider)" }
-                        $MST = $MSTPath
-                        if (-not (Test-Path -LiteralPath $MST -PathType Leaf)) {
-                            throw "Transform file not found: $MST"
+                    foreach ($mst in $Transform) {
+                        $mstProvider = $null
+                        $mstPath = $PSCmdlet.SessionState.Path.GetUnresolvedProviderPathFromPSPath($mst, [ref]$mstProvider, [ref]$drive)
+                        if ($mstProvider.Name -ne 'FileSystem') { throw "Transform $mst is not a file system path ($($mstProvider.Name) provider)" }
+                        $mst = $mstPath
+                        if (-not (Test-Path -LiteralPath $mst -PathType Leaf)) {
+                            throw "Transform file not found: $mst"
                         }
                         # 63 = suppress every transform error condition (msiTransformError*).
-                        $null = Invoke-MsiComMember -Target $MSIDatabase -Name ApplyTransform -Arguments @($MST, 63)
+                        $null = Invoke-MsiComMember -Target $msiDatabase -Name ApplyTransform -Arguments @($mst, 63)
                     }
 
-                    $View = Invoke-MsiComMember -Target $MSIDatabase -Name OpenView -Arguments @('SELECT Property, Value FROM Property')
-                    $null = Invoke-MsiComMember -Target $View -Name Execute
+                    $view = Invoke-MsiComMember -Target $msiDatabase -Name OpenView -Arguments @('SELECT Property, Value FROM Property')
+                    $null = Invoke-MsiComMember -Target $view -Name Execute
 
-                    $MSIProperties = New-Object -TypeName System.Collections.Hashtable -ArgumentList ([System.StringComparer]::Ordinal)
-                    $Record = Invoke-MsiComMember -Target $View -Name Fetch
-                    while ($null -ne $Record) {
-                        $Name = Invoke-MsiComMember -Target $Record -Name StringData -Kind GetProperty -Arguments @(1)
-                        $MSIProperties[$Name] = Invoke-MsiComMember -Target $Record -Name StringData -Kind GetProperty -Arguments @(2)
-                        Close-MsiComObject -InputObject $Record
-                        $Record = $null
-                        $Record = Invoke-MsiComMember -Target $View -Name Fetch
+                    $msiProperties = New-Object -TypeName System.Collections.Hashtable -ArgumentList ([System.StringComparer]::Ordinal)
+                    $record = Invoke-MsiComMember -Target $view -Name Fetch
+                    while ($null -ne $record) {
+                        $name = Invoke-MsiComMember -Target $record -Name StringData -Kind GetProperty -Arguments @(1)
+                        $msiProperties[$name] = Invoke-MsiComMember -Target $record -Name StringData -Kind GetProperty -Arguments @(2)
+                        Close-MsiComObject -InputObject $record
+                        $record = $null
+                        $record = Invoke-MsiComMember -Target $view -Name Fetch
                     }
 
                     if ($PropertyType) {
-                        $RemoveProperties = @(
-                            foreach ($Property in $MSIProperties.Keys) {
-                                $IsPublic = $Property -ceq $Property.ToUpper()
-                                if (($PropertyType -eq 'Public') -ne $IsPublic) { $Property }
+                        $removeProperties = @(
+                            foreach ($property in $msiProperties.Keys) {
+                                $isPublic = $property -ceq $property.ToUpper()
+                                if (($PropertyType -eq 'Public') -ne $isPublic) { $property }
                             }
                         )
-                        foreach ($r in $RemoveProperties) { $MSIProperties.Remove($r) }
+                        foreach ($r in $removeProperties) { $msiProperties.Remove($r) }
                     }
-                    $MSIProperties
-                } Catch {
-                    Write-Error -Message ("Failed to get MSI file properties for {0}: {1}" -f $File, $_.Exception.Message) -TargetObject $File
-                } Finally {
+                    $msiProperties
+                } catch {
+                    Write-Error -Message ("Failed to get MSI file properties for {0}: {1}" -f $file, $_.Exception.Message) -TargetObject $file
+                } finally {
                     # Close the view and release every COM object now, so the .msi file handle is
                     # freed here rather than whenever the garbage collector runs. A failed Close is
                     # reported, and the objects are still released (Record, View, then Database).
                     try {
-                        if ($null -ne $View) {
-                            $null = Invoke-MsiComMember -Target $View -Name Close
+                        if ($null -ne $view) {
+                            $null = Invoke-MsiComMember -Target $view -Name Close
                         }
                     } catch {
-                        Write-Error -Message ("Failed to close the MSI view for {0}: {1}" -f $File, $_.Exception.Message) -TargetObject $File
+                        Write-Error -Message ("Failed to close the MSI view for {0}: {1}" -f $file, $_.Exception.Message) -TargetObject $file
                     } finally {
-                        foreach ($ComObject in $Record, $View, $MSIDatabase) { Close-MsiComObject -InputObject $ComObject }
+                        foreach ($comObject in $record, $view, $msiDatabase) { Close-MsiComObject -InputObject $comObject }
                     }
                 }
             }
         } catch {
-            Close-MsiComObject -InputObject $WindowsInstaller
-            $WindowsInstaller = $null
+            Close-MsiComObject -InputObject $windowsInstaller
+            $windowsInstaller = $null
             throw
         }
     }
 
     end {
-        Close-MsiComObject -InputObject $WindowsInstaller
+        Close-MsiComObject -InputObject $windowsInstaller
     }
 }

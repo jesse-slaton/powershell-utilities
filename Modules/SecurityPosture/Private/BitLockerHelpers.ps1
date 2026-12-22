@@ -129,8 +129,17 @@ function Get-BitLockerAdRecoveryInfo {
         $found = $searcher.FindAll()
         try {
             foreach ($result in $found) {
-                ConvertFrom-BitLockerRecoveryEntry -Name ([string]$result.Properties['name'][0]) `
-                    -VolumeGuid ([byte[]]$result.Properties['msfve-volumeguid'][0])
+                $nameValues = @($result.Properties['name'])
+                $guidValues = @($result.Properties['msfve-volumeguid'])
+                if ($guidValues.Count -eq 0 -or $null -eq $guidValues[0]) {
+                    throw 'Active Directory returned a BitLocker recovery entry without msfve-volumeguid, so its volume and escrow status are unknown.'
+                }
+                $volumeGuid = [byte[]]$guidValues[0]
+                if ($volumeGuid.Length -ne 16) {
+                    throw 'Active Directory returned a BitLocker recovery entry with an invalid msfve-volumeguid, so its volume and escrow status are unknown.'
+                }
+                $name = if ($nameValues.Count -gt 0 -and $null -ne $nameValues[0]) { [string]$nameValues[0] } else { '' }
+                ConvertFrom-BitLockerRecoveryEntry -Name $name -VolumeGuid $volumeGuid
             }
         } finally { $found.Dispose() }
     } finally {
