@@ -57,8 +57,10 @@ and Markdown checks at the versions in `.lint-tools.toml`.
 ### Coverage
 
 CI writes JaCoCo line coverage of `Scripts/` and `Modules/` to `coverage.xml` in the
-`test-results-powershell-7-rest` artifact. Only the `rest` shard measures it: the `git-hooks`
-and `standards` tests run fixture repositories, never that code. To get the same locally:
+`test-results-powershell-7-rest` and `test-results-powershell-7-heavy` artifacts. Only the code
+shards (`rest` and `heavy`) measure it: the `git-hooks` and `standards` tests run fixture
+repositories, never that code. The help coverage report runs in `rest` only. To get the same
+locally:
 
 ```powershell
 Invoke-Build Test -Coverage
@@ -103,7 +105,7 @@ top of the settings file shows the local command.
 | `TestHelpers.psm1` | Shared helpers: `Resolve-ScriptUnderTest`, `Get-ScriptFunctionDefinition`, `Register-CommandStub`, `Remove-CommandStub`, `Get-TrackedScript`, `Get-PowerShellEncodingProblem`, `Get-RejectedTextCharacter`. |
 | `TestHelpers.Tests.ps1` | Self-tests for the helpers, including proof that coverage of AST-loaded functions maps to the original file and lines. |
 | `Fixtures/` | Sample scripts the self-tests load. Never run them. |
-| `Unit/<Name>.Tests.ps1` | Behavior tests for one script or module, named after it (`Unit/MsiTools.Tests.ps1` covers `Modules/MsiTools`). Add each new test file to the `rest` list in `shards.psd1`, or `Shards.Tests.ps1` fails. |
+| `Unit/<Name>.Tests.ps1` | Behavior tests for one script or module, named after it (`Unit/MsiTools.Tests.ps1` covers `Modules/MsiTools`). Add each new test file to a shard list in `shards.psd1` (usually `rest`), or `Shards.Tests.ps1` fails. |
 
 ## Writing a behavior test
 
