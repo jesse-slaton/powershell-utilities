@@ -4,24 +4,24 @@
 # stubbed with Register-CommandStub first so Mock can find them on macOS and Linux.
 
 BeforeDiscovery {
-    $script:onWindows = $env:OS -eq 'Windows_NT'
+    $script:OnWindows = $env:OS -eq 'Windows_NT'
 }
 
 BeforeAll {
     $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-    Import-Module (Join-Path $PSScriptRoot '../TestHelpers.psm1') -Force
+    Import-Module (Join-Path -Path $PSScriptRoot -ChildPath '../TestHelpers.psm1') -Force
     Register-CommandStub -Name Get-CimInstance -Parameter ClassName, Namespace, Filter
     Register-CommandStub -Name Invoke-CimMethod -Parameter ClassName, Namespace, MethodName, Arguments
     Register-CommandStub -Name vssadmin, smartctl
     Register-CommandStub -Name Get-Disk -Parameter Number
     Register-CommandStub -Name Get-Partition -Parameter DriveLetter
-    Import-Module (Join-Path $repoRoot 'Modules/StorageHealth/StorageHealth.psd1') -Force
+    Import-Module (Join-Path -Path $repoRoot -ChildPath 'Modules/StorageHealth/StorageHealth.psd1') -Force
 
     function New-SmartBuffer {
         # A 512-byte MSStorageDriver_FailurePredictData VendorSpecific buffer: 2 header bytes, then
         # one 12-byte record per attribute ID in $Values (ID, 2 flags, value, worst, 6 raw, reserved).
         param([System.Collections.IDictionary]$Values)
-        $buffer = New-Object byte[] 512
+        $buffer = New-Object -TypeName byte[] -ArgumentList 512
         $offset = 2
         # GetEnumerator, not $Values[$id]: an int key on an ordered dictionary indexes by position.
         foreach ($entry in $Values.GetEnumerator()) {
@@ -37,6 +37,7 @@ BeforeAll {
 }
 
 AfterAll {
+    # The module may already be removed; not an error.
     Remove-Module -Name StorageHealth -Force -ErrorAction SilentlyContinue
     Remove-CommandStub -Name Get-CimInstance, Invoke-CimMethod, vssadmin, smartctl, Get-Disk, Get-Partition
 }
@@ -251,14 +252,14 @@ Describe 'Invoke-VssAdmin (private)' {
 
     It 'writes an error with the exit code and output on failure' {
         Mock vssadmin -ModuleName StorageHealth { $global:LASTEXITCODE = 2; 'Error: Access is denied.' }
-        $result = InModuleScope StorageHealth { Invoke-VssAdmin -ArgumentList 'resize', 'ShadowStorage' -ErrorVariable err -ErrorAction SilentlyContinue; $err }
+        $result = InModuleScope StorageHealth { Invoke-VssAdmin -ArgumentList 'resize', 'ShadowStorage' -ErrorVariable err -ErrorAction SilentlyContinue; $err } # keep the expected error off the console; -ErrorVariable still captures it
         "$result" | Should -Match 'vssadmin\.exe resize ShadowStorage failed with exit code 2: Error: Access is denied\.'
     }
 
     It 'writes an error when vssadmin reports an error but exits with 0' {
         # vssadmin exit codes are undocumented; an "Error:" line is the reliable failure signal.
         Mock vssadmin -ModuleName StorageHealth { $global:LASTEXITCODE = 0; 'vssadmin 1.1 - Volume Shadow Copy Service administrative command-line tool'; 'Error: The specified volume is not supported.' }
-        $result = InModuleScope StorageHealth { Invoke-VssAdmin -ArgumentList 'resize', 'ShadowStorage' -ErrorVariable err -ErrorAction SilentlyContinue; $err }
+        $result = InModuleScope StorageHealth { Invoke-VssAdmin -ArgumentList 'resize', 'ShadowStorage' -ErrorVariable err -ErrorAction SilentlyContinue; $err } # keep the expected error off the console; -ErrorVariable still captures it
         "$result" | Should -Match 'vssadmin\.exe resize ShadowStorage failed with exit code 0: .*Error: The specified volume is not supported\.'
     }
 }
@@ -353,6 +354,10 @@ Describe 'ConvertFrom-SmartVendorSpecific (private)' {
     It 'returns nothing for an empty buffer' {
         InModuleScope StorageHealth { ConvertFrom-SmartVendorSpecific -VendorSpecific @() } | Should -BeNullOrEmpty
     }
+
+    It 'returns nothing for a null buffer without throwing under strict mode' {
+        InModuleScope StorageHealth { ConvertFrom-SmartVendorSpecific -VendorSpecific $null } | Should -BeNullOrEmpty
+    }
 }
 
 Describe 'Get-SmartAttribute' {
@@ -397,7 +402,7 @@ Describe 'Get-DriveHealth -Source Wmi' {
     }
 
     It 'puts each attribute''s own value in its column' {
-        $a = @(Get-DriveHealth) | Where-Object SerialNumber -eq 'SN-A'
+        $a = @(Get-DriveHealth) | Where-Object { $_.SerialNumber -eq 'SN-A' }
         @($a.ReallocatedSectorsCount, $a.ReportedUncorrectableErrors, $a.CommandTimeout, $a.CurrentPendingSectorCount, $a.UncorrectableSectorCount) |
             Should -Be @(100, 99, 98, 97, 96)
         @($a.FriendlyName, $a.BusType, $a.FirmwareVersion) | Should -Be @('Disk A', 'SATA', '1.0')
@@ -405,7 +410,7 @@ Describe 'Get-DriveHealth -Source Wmi' {
     }
 
     It 'leaves an attribute the disk does not report empty instead of carrying it over' {
-        $b = @(Get-DriveHealth) | Where-Object SerialNumber -eq 'SN-B'
+        $b = @(Get-DriveHealth) | Where-Object { $_.SerialNumber -eq 'SN-B' }
         @($b.ReallocatedSectorsCount, $b.ReportedUncorrectableErrors) | Should -Be @(80, 70)
         $b.CommandTimeout | Should -BeNullOrEmpty
         $b.UncorrectableSectorCount | Should -BeNullOrEmpty
@@ -413,6 +418,15 @@ Describe 'Get-DriveHealth -Source Wmi' {
 
     It 'returns objects only for listed bus types with SMART data' {
         @(Get-DriveHealth | ForEach-Object SerialNumber) | Should -Be @('SN-A', 'SN-B')
+    }
+
+    It 'skips a disk whose <Case> without throwing under strict mode' -ForEach @(
+        @{ Case = 'Path is null'; Disk = [pscustomobject]@{ FriendlyName = 'NoPath'; BusType = 'SATA'; Path = $null } }
+        @{ Case = 'Path is short'; Disk = [pscustomobject]@{ FriendlyName = 'Short'; BusType = 'SATA'; Path = 'scsi#disk' } }
+        @{ Case = 'Path is missing'; Disk = [pscustomobject]@{ FriendlyName = 'Missing'; BusType = 'SATA' } }
+    ) {
+        Mock Get-Disk -ModuleName StorageHealth { $Disk }
+        @(Get-DriveHealth).Count | Should -Be 0
     }
 }
 
@@ -451,6 +465,21 @@ Describe 'Get-DriveHealth -Source Smartctl' {
         Should -Invoke Get-CimInstance -ModuleName StorageHealth -Times 1 -Exactly -ParameterFilter { $Filter -eq 'DriveType=3' }
     }
 
+    It 'reports null disk details when a partition or disk is missing instead of throwing under strict mode' -ForEach @(
+        @{ Case = 'no partition'; Partition = $null; Disk = $null }
+        @{ Case = 'partition but no disk'; Partition = [pscustomobject]@{ DiskNumber = 0 }; Disk = $null }
+    ) {
+        Mock Get-CimInstance -ModuleName StorageHealth -ParameterFilter { $ClassName -eq 'Win32_LogicalDisk' } {
+            [pscustomobject]@{ DeviceID = 'C:' }
+        }
+        Mock Get-Partition -ModuleName StorageHealth { $Partition }
+        Mock Get-Disk -ModuleName StorageHealth { $Disk }
+        $result = @(Get-DriveHealth -Source Smartctl)
+        $result.Count | Should -Be 1
+        @($result[0].FriendlyName, $result[0].SerialNumber, $result[0].BusType, $result[0].FirmwareVersion) | Should -Be @($null, $null, $null, $null)
+        $result[0].ReallocatedSectorsCount | Should -Be 100
+    }
+
     It 'reads the VALUE column of each attribute and the disk details once per drive' {
         $result = @(Get-DriveHealth -Source Smartctl)
         $c = $result[0]
@@ -477,7 +506,7 @@ Describe 'Invoke-Smartctl (private)' {
 
     It 'writes an error for exit bit 2 when no attribute table was printed' {
         Mock smartctl -ModuleName StorageHealth { $global:LASTEXITCODE = 4; 'Read SMART Data failed: Input/output error' }
-        $result = InModuleScope StorageHealth { $out = Invoke-Smartctl -Device 'C:' -ErrorVariable err -ErrorAction SilentlyContinue; [pscustomobject]@{ Out = $out; Err = $err } }
+        $result = InModuleScope StorageHealth { $out = Invoke-Smartctl -Device 'C:' -ErrorVariable err -ErrorAction SilentlyContinue; [pscustomobject]@{ Out = $out; Err = $err } } # keep the expected error off the console; -ErrorVariable still captures it
         $result.Out | Should -BeNullOrEmpty
         "$($result.Err)" | Should -Match 'smartctl -A C: failed with exit code 4: Read SMART Data failed'
     }
@@ -489,14 +518,14 @@ Describe 'Invoke-Smartctl (private)' {
             'ID# ATTRIBUTE_NAME          FLAG     VALUE WORST THRESH TYPE      UPDATED  WHEN_FAILED RAW_VALUE'
             '  9 Power_On_Hours          0x0032   099   099   000    Old_age   Always       -       1234'
         }
-        $result = InModuleScope StorageHealth { $out = Invoke-Smartctl -Device 'C:' -ErrorVariable err -ErrorAction SilentlyContinue; [pscustomobject]@{ Out = $out; Err = $err } }
+        $result = InModuleScope StorageHealth { $out = Invoke-Smartctl -Device 'C:' -ErrorVariable err -ErrorAction SilentlyContinue; [pscustomobject]@{ Out = $out; Err = $err } } # keep the expected error off the console; -ErrorVariable still captures it
         @($result.Out).Count | Should -Be 3
         $result.Err | Should -BeNullOrEmpty
     }
 
     It 'writes an error when smartctl cannot open the device' {
         Mock smartctl -ModuleName StorageHealth { $global:LASTEXITCODE = 2; 'Smartctl open device: C: failed' }
-        $result = InModuleScope StorageHealth { Invoke-Smartctl -Device 'C:' -ErrorVariable err -ErrorAction SilentlyContinue; $err }
+        $result = InModuleScope StorageHealth { Invoke-Smartctl -Device 'C:' -ErrorVariable err -ErrorAction SilentlyContinue; $err } # keep the expected error off the console; -ErrorVariable still captures it
         "$result" | Should -Match 'smartctl -A C: failed with exit code 2'
     }
 }
@@ -670,5 +699,16 @@ Describe 'ConvertTo-DriveHealthRecord (private)' {
         $result.DriveLetter | Should -BeNullOrEmpty
         $result.ReallocatedSectorsCount | Should -Be 80
         $result.ReportedUncorrectableErrors | Should -BeNullOrEmpty
+    }
+
+    It 'leaves every disk detail null when the disk is null under strict mode' {
+        $values = @{ 5 = 80 }
+        $result = InModuleScope StorageHealth -Parameters @{ Values = $values } {
+            param($Values)
+            ConvertTo-DriveHealthRecord -DriveLetter 'C:' -Disk $null -Values $Values
+        }
+        $result.DriveLetter | Should -Be 'C:'
+        @($result.FriendlyName, $result.SerialNumber, $result.BusType, $result.FirmwareVersion) | Should -Be @($null, $null, $null, $null)
+        $result.ReallocatedSectorsCount | Should -Be 80
     }
 }

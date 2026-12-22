@@ -5,10 +5,11 @@
 
 BeforeAll {
     $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-    Import-Module (Join-Path $repoRoot 'Modules/PathRepair/PathRepair.psd1') -Force
+    Import-Module (Join-Path -Path $repoRoot -ChildPath 'Modules/PathRepair/PathRepair.psd1') -Force
 }
 
 AfterAll {
+    # The module may already be removed; not an error.
     Remove-Module -Name PathRepair -Force -ErrorAction SilentlyContinue
 }
 
@@ -217,7 +218,7 @@ Describe 'Get-MalformedPathEntry' {
         $report[0].Entry | Should -BeExactly "Tools\%$varName%"
         $report[0].Issue | Should -Be 'Non-existent directory'
 
-        $repair = Repair-PathEntry -Confirm:$false -WarningVariable warn -WarningAction SilentlyContinue
+        $repair = Repair-PathEntry -Confirm:$false -WarningVariable warn -WarningAction SilentlyContinue # keep the expected warning off the console; -WarningVariable still captures it
         @($repair.Changes).Count | Should -Be 0
         $repair.NewPath | Should -BeExactly $pathValue
         "$warn" | Should -Match ([regex]::Escape("'Tools\%$varName%' kept"))
@@ -230,7 +231,7 @@ Describe 'Get-MalformedPathEntry' {
 
     It 'writes an error and outputs nothing when PATH is empty' {
         Mock Read-EnvironmentVariable -ModuleName PathRepair { $null }
-        $result = Get-MalformedPathEntry -ErrorVariable err -ErrorAction SilentlyContinue
+        $result = Get-MalformedPathEntry -ErrorVariable err -ErrorAction SilentlyContinue # keep the expected error off the console; -ErrorVariable still captures it
         $result | Should -BeNullOrEmpty
         "$err" | Should -Match 'PATH environment variable is empty or not set'
     }
@@ -249,7 +250,7 @@ Describe 'Get-MalformedPathEntry, with real directory checks' {
         # entry is absolute: TestDrive\%VAR%\x, with that literal folder created.
         $entry = [System.IO.Path]::Combine($TestDrive, "%$varName%", 'x')
         New-Item -Path $entry -ItemType Directory -Force | Out-Null
-        [System.Environment]::SetEnvironmentVariable($varName, (Join-Path $TestDrive 'expanded'), 'Process')
+        [System.Environment]::SetEnvironmentVariable($varName, (Join-Path -Path $TestDrive -ChildPath 'expanded'), 'Process')
         Push-Location $TestDrive
         try {
             Mock Read-EnvironmentVariable -ModuleName PathRepair { "$TestDrive;$entry" }
@@ -270,20 +271,20 @@ Describe 'Repair-PathEntry, with real directory checks' {
     It 'warns about a kept %VAR% entry of a REG_SZ PATH even when a folder with that literal name exists' {
         $varName = 'PATHREPAIR_TEST_{0}' -f [guid]::NewGuid().ToString('N')
         # Absolute, as in the Get-MalformedPathEntry test above: TestDrive\%VAR%\x exists.
-        $script:entry = [System.IO.Path]::Combine($TestDrive, "%$varName%", 'x')
-        New-Item -Path $script:entry -ItemType Directory -Force | Out-Null
-        [System.Environment]::SetEnvironmentVariable($varName, (Join-Path $TestDrive 'expanded'), 'Process')
+        $script:Entry = [System.IO.Path]::Combine($TestDrive, "%$varName%", 'x')
+        New-Item -Path $script:Entry -ItemType Directory -Force | Out-Null
+        [System.Environment]::SetEnvironmentVariable($varName, (Join-Path -Path $TestDrive -ChildPath 'expanded'), 'Process')
         try {
             Mock Read-UserEnvironmentValue -ModuleName PathRepair -ParameterFilter { $Name -eq 'PATH' } {
-                [pscustomobject]@{ Value = "$TestDrive;$script:entry"; Kind = 'String' }
+                [pscustomobject]@{ Value = "$TestDrive;$script:Entry"; Kind = 'String' }
             }
             Mock Write-UserEnvironmentValue -ModuleName PathRepair
             Mock Send-EnvironmentChange -ModuleName PathRepair
-            InModuleScope PathRepair -Parameters @{ Entry = $script:entry } { param($Entry) Test-PathDirectory -Path $Entry -Literal | Should -BeTrue }
-            $result = Repair-PathEntry -FixTypes NonExistentPaths -WhatIf -WarningVariable warn -WarningAction SilentlyContinue
-            $result.NewPath | Should -BeExactly "$TestDrive;$script:entry"
+            InModuleScope PathRepair -Parameters @{ Entry = $script:Entry } { param($Entry) Test-PathDirectory -Path $Entry -Literal | Should -BeTrue }
+            $result = Repair-PathEntry -FixTypes NonExistentPaths -WhatIf -WarningVariable warn -WarningAction SilentlyContinue # keep the expected warning off the console; -WarningVariable still captures it
+            $result.NewPath | Should -BeExactly "$TestDrive;$script:Entry"
             @($warn).Count | Should -Be 1
-            "$warn" | Should -Match ([regex]::Escape("'$script:entry'"))
+            "$warn" | Should -Match ([regex]::Escape("'$script:Entry'"))
             "$warn" | Should -Match 'REG_SZ.*REG_EXPAND_SZ'
             "$warn" | Should -Not -Match 'does not exist'
         } finally {
@@ -325,26 +326,26 @@ Describe 'Restore-PathFromBackup' {
 
     It 'warns, and still restores, when BADPATH has no BADPATH_SCOPE=User marker' {
         Mock Read-UserEnvironmentValue -ModuleName PathRepair -ParameterFilter { $Name -eq 'BADPATH_SCOPE' } { [pscustomobject]@{ Value = $null; Kind = 'String' } }
-        Restore-PathFromBackup -WarningVariable warn -WarningAction SilentlyContinue
+        Restore-PathFromBackup -WarningVariable warn -WarningAction SilentlyContinue # keep the expected warning off the console; -WarningVariable still captures it
         "$warn" | Should -Match 'merged Machine and User PATH'
         Should -Invoke Write-UserEnvironmentValue -ModuleName PathRepair -Times 1 -Exactly -ParameterFilter { $Name -eq 'PATH' }
     }
 
     It 'does not warn when BADPATH carries the marker for the current PATH_FIX_DATE' {
-        Restore-PathFromBackup -WarningVariable warn -WarningAction SilentlyContinue
+        Restore-PathFromBackup -WarningVariable warn -WarningAction SilentlyContinue # keep the expected warning off the console; -WarningVariable still captures it
         $warn | Should -BeNullOrEmpty
     }
 
     It 'warns when the marker names an older PATH_FIX_DATE than the current one' {
         # A newer repair left the marker, then the old script rewrote BADPATH and PATH_FIX_DATE.
         Mock Read-UserEnvironmentValue -ModuleName PathRepair -ParameterFilter { $Name -eq 'BADPATH_SCOPE' } { [pscustomobject]@{ Value = 'User|2025-12-31_09:00:00'; Kind = 'String' } }
-        Restore-PathFromBackup -WarningVariable warn -WarningAction SilentlyContinue
+        Restore-PathFromBackup -WarningVariable warn -WarningAction SilentlyContinue # keep the expected warning off the console; -WarningVariable still captures it
         "$warn" | Should -Match 'merged Machine and User PATH'
     }
 
     It 'leaves PATH_FIX_DATE alone when it is not set, warning that the backup may be restored already' {
         Mock Read-UserEnvironmentValue -ModuleName PathRepair -ParameterFilter { $Name -eq 'PATH_FIX_DATE' } { [pscustomobject]@{ Value = $null; Kind = 'String' } }
-        Restore-PathFromBackup -WarningVariable warn -WarningAction SilentlyContinue
+        Restore-PathFromBackup -WarningVariable warn -WarningAction SilentlyContinue # keep the expected warning off the console; -WarningVariable still captures it
         "$warn" | Should -Match 'already restored'
         Should -Invoke Write-UserEnvironmentValue -ModuleName PathRepair -Times 1 -Exactly
         Should -Invoke Write-UserEnvironmentValue -ModuleName PathRepair -Times 1 -Exactly -ParameterFilter { $Name -eq 'PATH' }
@@ -352,7 +353,7 @@ Describe 'Restore-PathFromBackup' {
 
     It 'writes an error and changes nothing when BADPATH is not set' {
         Mock Read-UserEnvironmentValue -ModuleName PathRepair -ParameterFilter { $Name -eq 'BADPATH' } { [pscustomobject]@{ Value = $null; Kind = 'String' } }
-        Restore-PathFromBackup -ErrorVariable err -ErrorAction SilentlyContinue
+        Restore-PathFromBackup -ErrorVariable err -ErrorAction SilentlyContinue # keep the expected error off the console; -ErrorVariable still captures it
         "$err" | Should -Match 'BADPATH environment variable does not exist'
         Should -Invoke Write-UserEnvironmentValue -ModuleName PathRepair -Times 0 -Exactly
         Should -Invoke Send-EnvironmentChange -ModuleName PathRepair -Times 0 -Exactly
@@ -367,9 +368,9 @@ Describe 'Restore-PathFromBackup' {
 
 Describe 'Repair-PathEntry' {
     BeforeEach {
-        $script:writes = New-Object System.Collections.Generic.List[string]
-        $script:kinds = @{}
-        Mock Write-UserEnvironmentValue -ModuleName PathRepair { $script:writes.Add("User/$Name=$Value"); $script:kinds[$Name] = $Kind }
+        $script:Writes = New-Object System.Collections.Generic.List[string]
+        $script:Kinds = @{}
+        Mock Write-UserEnvironmentValue -ModuleName PathRepair { $script:Writes.Add("User/$Name=$Value"); $script:Kinds[$Name] = $Kind }
         Mock Send-EnvironmentChange -ModuleName PathRepair
         Mock Test-PathDirectory -ModuleName PathRepair { $Path.Trim('"') -like 'C:\Good*' }
         Mock Read-UserEnvironmentValue -ModuleName PathRepair -ParameterFilter { $Name -eq 'PATH' } {
@@ -385,11 +386,11 @@ Describe 'Repair-PathEntry' {
         @($result.Changes | ForEach-Object { $_.Reason }) | Should -Be @(
             'Non-existent directory', 'Duplicate entry', 'Empty or blank entry', 'Unbalanced double-quotes')
         @($result.Changes)[3].NewEntry | Should -Be 'C:\Good2'
-        $script:writes.Count | Should -Be 4
-        $script:writes[0] | Should -Be 'User/BADPATH=C:\Good;C:\Missing;c:\good;;C:\Good2"'
-        $script:writes[2] | Should -Match '^User/PATH_FIX_DATE=\d{4}-\d{2}-\d{2}_\d{2}:\d{2}:\d{2}$'
-        $script:writes[1] | Should -BeExactly ('User/BADPATH_SCOPE=User|' + $script:writes[2].Substring('User/PATH_FIX_DATE='.Length))
-        $script:writes[3] | Should -Be 'User/PATH=C:\Good;C:\Good2'
+        $script:Writes.Count | Should -Be 4
+        $script:Writes[0] | Should -Be 'User/BADPATH=C:\Good;C:\Missing;c:\good;;C:\Good2"'
+        $script:Writes[2] | Should -Match '^User/PATH_FIX_DATE=\d{4}-\d{2}-\d{2}_\d{2}:\d{2}:\d{2}$'
+        $script:Writes[1] | Should -BeExactly ('User/BADPATH_SCOPE=User|' + $script:Writes[2].Substring('User/PATH_FIX_DATE='.Length))
+        $script:Writes[3] | Should -Be 'User/PATH=C:\Good;C:\Good2'
         Should -Invoke Read-UserEnvironmentValue -ModuleName PathRepair -Times 2 -Exactly
         Should -Invoke Send-EnvironmentChange -ModuleName PathRepair -Times 1 -Exactly
     }
@@ -404,12 +405,12 @@ Describe 'Repair-PathEntry' {
         Mock Test-PathDirectory -ModuleName PathRepair { $Path -ceq '%USERPROFILE%\bin' }
         $result = Repair-PathEntry -Confirm:$false
         $result.NewPath | Should -BeExactly '%USERPROFILE%\bin'
-        $script:writes[0] | Should -BeExactly 'User/BADPATH=%USERPROFILE%\bin;C:\Missing;%USERPROFILE%\bin'
-        $script:writes[3] | Should -BeExactly 'User/PATH=%USERPROFILE%\bin'
-        $script:kinds['PATH'] | Should -BeExactly $Kind
-        $script:kinds['BADPATH'] | Should -BeExactly $Kind
-        $script:kinds['BADPATH_SCOPE'] | Should -BeExactly 'String'
-        $script:kinds['PATH_FIX_DATE'] | Should -BeExactly 'String'
+        $script:Writes[0] | Should -BeExactly 'User/BADPATH=%USERPROFILE%\bin;C:\Missing;%USERPROFILE%\bin'
+        $script:Writes[3] | Should -BeExactly 'User/PATH=%USERPROFILE%\bin'
+        $script:Kinds['PATH'] | Should -BeExactly $Kind
+        $script:Kinds['BADPATH'] | Should -BeExactly $Kind
+        $script:Kinds['BADPATH_SCOPE'] | Should -BeExactly 'String'
+        $script:Kinds['PATH_FIX_DATE'] | Should -BeExactly 'String'
     }
 
     It 'checks a %VAR% entry as written in a <Kind> PATH (expanded folder exists: <Exists>), warning only for REG_SZ' -ForEach @(
@@ -423,21 +424,21 @@ Describe 'Repair-PathEntry' {
         $varName = 'PATHREPAIR_TEST_{0}' -f [guid]::NewGuid().ToString('N')
         [System.Environment]::SetEnvironmentVariable($varName, 'C:\Users\me', 'Process')
         try {
-            $script:entry = "%$varName%\bin"
-            $script:exists = $Exists
+            $script:Entry = "%$varName%\bin"
+            $script:Exists = $Exists
             Mock Read-UserEnvironmentValue -ModuleName PathRepair -ParameterFilter { $Name -eq 'PATH' } {
-                [pscustomobject]@{ Value = "C:\Good;$script:entry;C:\Missing"; Kind = $Kind }
+                [pscustomobject]@{ Value = "C:\Good;$script:Entry;C:\Missing"; Kind = $Kind }
             }
-            Mock Test-PathDirectory -ModuleName PathRepair { $Path -eq 'C:\Good' -or ($script:exists -and -not $Literal -and $Path -eq $script:entry) }
-            $result = Repair-PathEntry -FixTypes NonExistentPaths -Confirm:$false -WarningVariable warn -WarningAction SilentlyContinue
-            $expected = if ($Kind -eq 'String' -or $Exists) { "C:\Good;$script:entry" } else { 'C:\Good' }
+            Mock Test-PathDirectory -ModuleName PathRepair { $Path -eq 'C:\Good' -or ($script:Exists -and -not $Literal -and $Path -eq $script:Entry) }
+            $result = Repair-PathEntry -FixTypes NonExistentPaths -Confirm:$false -WarningVariable warn -WarningAction SilentlyContinue # keep the expected warning off the console; -WarningVariable still captures it
+            $expected = if ($Kind -eq 'String' -or $Exists) { "C:\Good;$script:Entry" } else { 'C:\Good' }
             $result.NewPath | Should -BeExactly $expected
             @($warn).Count | Should -Be $Warnings
             if ($Warnings) {
-                "$warn" | Should -Match ([regex]::Escape("'$script:entry'"))
+                "$warn" | Should -Match ([regex]::Escape("'$script:Entry'"))
                 "$warn" | Should -Match 'REG_SZ.*REG_EXPAND_SZ'
             }
-            $script:kinds['PATH'] | Should -BeExactly $Kind
+            $script:Kinds['PATH'] | Should -BeExactly $Kind
         } finally {
             [System.Environment]::SetEnvironmentVariable($varName, $null, 'Process')
         }
@@ -468,24 +469,24 @@ Describe 'Repair-PathEntry' {
 
     It 'leaves a backup that Restore-PathFromBackup accepts without a warning' {
         $null = Repair-PathEntry -Confirm:$false
-        $script:saved = @{}
-        $script:writes | ForEach-Object { $n, $v = ($_ -replace '^User/', '') -split '=', 2; $script:saved[$n] = $v }
-        Mock Read-UserEnvironmentValue -ModuleName PathRepair -ParameterFilter { $Name -ne 'PATH' } { [pscustomobject]@{ Value = $script:saved[$Name]; Kind = $script:kinds[$Name] } }
-        Restore-PathFromBackup -WarningVariable warn -WarningAction SilentlyContinue
+        $script:Saved = @{}
+        $script:Writes | ForEach-Object { $n, $v = ($_ -replace '^User/', '') -split '=', 2; $script:Saved[$n] = $v }
+        Mock Read-UserEnvironmentValue -ModuleName PathRepair -ParameterFilter { $Name -ne 'PATH' } { [pscustomobject]@{ Value = $script:Saved[$Name]; Kind = $script:Kinds[$Name] } }
+        Restore-PathFromBackup -WarningVariable warn -WarningAction SilentlyContinue # keep the expected warning off the console; -WarningVariable still captures it
         $warn | Should -BeNullOrEmpty
     }
 
     It 'fixes only the selected issue types' {
         $result = Repair-PathEntry -FixTypes Duplicates -Confirm:$false
         $result.NewPath | Should -Be 'C:\Good;C:\Missing;;C:\Good2"'
-        $script:writes[3] | Should -Be 'User/PATH=C:\Good;C:\Missing;;C:\Good2"'
+        $script:Writes[3] | Should -Be 'User/PATH=C:\Good;C:\Missing;;C:\Good2"'
     }
 
     It 'keeps a quoted entry and its neighbours apart, removing only the missing one' {
         Mock Read-UserEnvironmentValue -ModuleName PathRepair -ParameterFilter { $Name -eq 'PATH' } { [pscustomobject]@{ Value = 'C:\Good;"C:\Good2";C:\Missing'; Kind = 'String' } }
         $result = Repair-PathEntry -Confirm:$false
         $result.NewPath | Should -Be 'C:\Good;"C:\Good2"'
-        $script:writes[3] | Should -Be 'User/PATH=C:\Good;"C:\Good2"'
+        $script:Writes[3] | Should -Be 'User/PATH=C:\Good;"C:\Good2"'
     }
 
     It 'keeps every existing entry between or inside stray quotes and an existing quoted C:\P;Q' {
@@ -493,7 +494,7 @@ Describe 'Repair-PathEntry' {
         Mock Test-PathDirectory -ModuleName PathRepair { @('C:\Keep', 'C:\A\bin', 'C:\Windows', 'C:\B\bin', 'C:\X', 'C:\Y', 'C:\P;Q') -contains $Path.Trim('"') }
         $result = Repair-PathEntry -Confirm:$false
         $result.NewPath | Should -BeExactly 'C:\Keep;C:\A\bin;C:\Windows;C:\B\bin;C:\X;C:\Y;"C:\P;Q"'
-        $script:writes[3] | Should -BeExactly 'User/PATH=C:\Keep;C:\A\bin;C:\Windows;C:\B\bin;C:\X;C:\Y;"C:\P;Q"'
+        $script:Writes[3] | Should -BeExactly 'User/PATH=C:\Keep;C:\A\bin;C:\Windows;C:\B\bin;C:\X;C:\Y;"C:\P;Q"'
     }
 
     It 'unquotes, never removes, two stray quotes around existing entries in <PathValue>' -ForEach @(
@@ -506,11 +507,11 @@ Describe 'Repair-PathEntry' {
         $result.NewPath | Should -BeExactly $Expected
         @($result.Changes).Count | Should -Be 1
         @($result.Changes)[0].Reason | Should -Be 'Quoted span holds several entries'
-        $script:writes[3] | Should -BeExactly "User/PATH=$Expected"
+        $script:Writes[3] | Should -BeExactly "User/PATH=$Expected"
         # The written PATH splits back into the separate entries, so a second run changes nothing.
         Mock Read-UserEnvironmentValue -ModuleName PathRepair -ParameterFilter { $Name -eq 'PATH' } { [pscustomobject]@{ Value = $Expected; Kind = 'String' } }
         @((Repair-PathEntry -Confirm:$false).Changes).Count | Should -Be 0
-        $script:writes.Count | Should -Be 4
+        $script:Writes.Count | Should -Be 4
     }
 
     It 'keeps unchanged an existing quoted directory whose name holds a semicolon' {
@@ -557,7 +558,7 @@ Describe 'Repair-PathEntry' {
         $change.Entry | Should -BeExactly 'C:\;Program Files\Foo'
         $change.NewEntry | Should -BeExactly 'C:\Program Files\Foo'
         $change.Reason | Should -Be 'Incorrect semicolon after drive letter'
-        $script:writes[3] | Should -BeExactly 'User/PATH=C:\Good;C:\Program Files\Foo'
+        $script:Writes[3] | Should -BeExactly 'User/PATH=C:\Good;C:\Program Files\Foo'
     }
 
     It 'IncorrectSemicolons changes nothing for <PathValue>' -ForEach @(
@@ -582,7 +583,7 @@ Describe 'Repair-PathEntry' {
         $result = Repair-PathEntry -Confirm:$false
         @($result.Changes | Where-Object { $_.Reason -like 'Incorrect semicolon*' }) | Should -BeNullOrEmpty
         $result.NewPath | Should -Not -Match '"'
-        $script:writes[3] | Should -BeExactly 'User/PATH=C:\Good;C:\'
+        $script:Writes[3] | Should -BeExactly 'User/PATH=C:\Good;C:\'
     }
 
     It 'joins a pair that repeats an earlier entry, then removes it as a duplicate, two changes' {
@@ -597,8 +598,8 @@ Describe 'Repair-PathEntry' {
         @($result.Changes)[1].Entry | Should -BeExactly 'C:\Tools'
         @($result.Changes)[1].NewEntry | Should -BeNullOrEmpty
         @($result.Changes)[1].Reason | Should -Be 'Duplicate entry'
-        $script:writes[0] | Should -BeExactly 'User/BADPATH=C:\Tools;C:\;Tools;C:\Good'
-        $script:writes[3] | Should -BeExactly 'User/PATH=C:\Tools;C:\Good'
+        $script:Writes[0] | Should -BeExactly 'User/BADPATH=C:\Tools;C:\;Tools;C:\Good'
+        $script:Writes[3] | Should -BeExactly 'User/PATH=C:\Tools;C:\Good'
     }
 
     It 'under -WhatIf lists every join as approved and the other changes of the joined PATH, writing nothing' {
@@ -620,7 +621,7 @@ Describe 'Repair-PathEntry' {
         $warnings = @($output | Where-Object { $_ -is [System.Management.Automation.WarningRecord] })
         $warnings.Count | Should -Be 1
         "$($warnings[0])" | Should -BeLike "*'C:\Bin\%PSU_NOT_EXPANDED%' kept*"
-        $script:writes[3] | Should -BeExactly 'User/PATH=C:\Tools;C:\Bin\%PSU_NOT_EXPANDED%'
+        $script:Writes[3] | Should -BeExactly 'User/PATH=C:\Tools;C:\Bin\%PSU_NOT_EXPANDED%'
     }
 
     It 'IncorrectSemicolons alone joins a pair that repeats an earlier entry, leaving the copy to Duplicates' {
@@ -632,13 +633,13 @@ Describe 'Repair-PathEntry' {
         @($result.Changes)[0].Entry | Should -BeExactly 'C:\;Tools'
         @($result.Changes)[0].NewEntry | Should -BeExactly 'C:\Tools'
         @($result.Changes)[0].Reason | Should -Be 'Incorrect semicolon after drive letter'
-        $script:writes[3] | Should -BeExactly 'User/PATH=C:\Tools;C:\Tools'
+        $script:Writes[3] | Should -BeExactly 'User/PATH=C:\Tools;C:\Tools'
     }
 
     It 'reports a completed write as applied, with one warning, when the broadcast internals fail' {
         # A child process, so the broadcast type is not loaded yet and Add-Type runs (and
         # throws); off Windows the platform check throws instead. The real PATH is never touched.
-        $childScript = Join-Path $TestDrive 'broadcast-fails.ps1'
+        $childScript = Join-Path -Path $TestDrive -ChildPath 'broadcast-fails.ps1'
         Set-Content -Path $childScript -Value @'
 param($Manifest)
 Import-Module $Manifest -Force -ErrorAction Stop
@@ -666,7 +667,7 @@ try {
     RestoreWarnings = @($restoreWarn).Count
 } | ConvertTo-Json -Compress
 '@
-        $manifest = Join-Path $repoRoot 'Modules/PathRepair/PathRepair.psd1'
+        $manifest = Join-Path -Path $repoRoot -ChildPath 'Modules/PathRepair/PathRepair.psd1'
         $powershell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
         $output = @(& $powershell -NoProfile -NonInteractive -File $childScript -Manifest $manifest)
         $child = $output[-1] | ConvertFrom-Json
@@ -682,13 +683,13 @@ try {
     }
 
     It 'writes nothing when the User PATH changed between the preview and the write' {
-        $script:reads = 0
+        $script:Reads = 0
         Mock Read-UserEnvironmentValue -ModuleName PathRepair -ParameterFilter { $Name -eq 'PATH' } {
-            $script:reads++
-            $value = if ($script:reads -eq 1) { 'C:\Good;C:\Missing' } else { 'C:\Good;C:\Missing;C:\JustInstalled' }
+            $script:Reads++
+            $value = if ($script:Reads -eq 1) { 'C:\Good;C:\Missing' } else { 'C:\Good;C:\Missing;C:\JustInstalled' }
             [pscustomobject]@{ Value = $value; Kind = 'String' }
         }
-        $result = Repair-PathEntry -FixTypes NonExistentPaths -Confirm:$false -ErrorVariable err -ErrorAction SilentlyContinue
+        $result = Repair-PathEntry -FixTypes NonExistentPaths -Confirm:$false -ErrorVariable err -ErrorAction SilentlyContinue # keep the expected error off the console; -ErrorVariable still captures it
         $result | Should -BeNullOrEmpty
         "$err" | Should -Match 'User PATH changed since the preview; nothing written'
         Should -Invoke Write-UserEnvironmentValue -ModuleName PathRepair -Times 0 -Exactly
@@ -698,18 +699,18 @@ try {
         @{ From = 'String'; To = 'ExpandString' }
         @{ From = 'ExpandString'; To = 'String' }
     ) {
-        $script:reads = 0
+        $script:Reads = 0
         Mock Read-UserEnvironmentValue -ModuleName PathRepair -ParameterFilter { $Name -eq 'PATH' } {
-            $script:reads++
-            $kind = if ($script:reads -eq 1) { $From } else { $To }
+            $script:Reads++
+            $kind = if ($script:Reads -eq 1) { $From } else { $To }
             [pscustomobject]@{ Value = 'C:\Good;%USERPROFILE%\bin;C:\Missing'; Kind = $kind }
         }
-        $result = Repair-PathEntry -FixTypes NonExistentPaths -Confirm:$false -ErrorVariable err -ErrorAction SilentlyContinue -WarningAction SilentlyContinue
+        $result = Repair-PathEntry -FixTypes NonExistentPaths -Confirm:$false -ErrorVariable err -ErrorAction SilentlyContinue -WarningAction SilentlyContinue # keep the expected error and warning off the console; the variables still capture them
         $result | Should -BeNullOrEmpty
-        $script:reads | Should -Be 2
+        $script:Reads | Should -Be 2
         "$err" | Should -Match "User PATH changed since the preview \(its value kind is now $To, not $From\); nothing written"
         # Not BADPATH, BADPATH_SCOPE, PATH_FIX_DATE or PATH.
-        $script:writes | Should -BeNullOrEmpty
+        $script:Writes | Should -BeNullOrEmpty
         Should -Invoke Write-UserEnvironmentValue -ModuleName PathRepair -Times 0 -Exactly
         Should -Invoke Send-EnvironmentChange -ModuleName PathRepair -Times 0 -Exactly
     }
@@ -729,7 +730,7 @@ try {
         $result = Repair-PathEntry -FixTypes Duplicates -Confirm:$false
         $result.NewPath | Should -BeExactly ';C:\Good;'
         @($result.Changes).Count | Should -Be 1
-        $script:writes[3] | Should -BeExactly 'User/PATH=;C:\Good;'
+        $script:Writes[3] | Should -BeExactly 'User/PATH=;C:\Good;'
     }
 
     It 'never removes a blank entry as a duplicate of another blank' {
@@ -764,7 +765,7 @@ try {
 
     It 'writes nothing when the repair would leave the User PATH empty' {
         Mock Read-UserEnvironmentValue -ModuleName PathRepair -ParameterFilter { $Name -eq 'PATH' } { [pscustomobject]@{ Value = '\\server\share;Z:\Mapped'; Kind = 'String' } }
-        $result = Repair-PathEntry -Confirm:$false -ErrorVariable err -ErrorAction SilentlyContinue
+        $result = Repair-PathEntry -Confirm:$false -ErrorVariable err -ErrorAction SilentlyContinue # keep the expected error off the console; -ErrorVariable still captures it
         $result | Should -BeNullOrEmpty
         "$err" | Should -Match 'would remove every User PATH entry; nothing written'
         Should -Invoke Write-UserEnvironmentValue -ModuleName PathRepair -Times 0 -Exactly
@@ -772,7 +773,7 @@ try {
 
     It 'writes an error and changes nothing when the User PATH is empty' {
         Mock Read-UserEnvironmentValue -ModuleName PathRepair -ParameterFilter { $Name -eq 'PATH' } { [pscustomobject]@{ Value = ''; Kind = 'String' } }
-        $result = Repair-PathEntry -Confirm:$false -ErrorVariable err -ErrorAction SilentlyContinue
+        $result = Repair-PathEntry -Confirm:$false -ErrorVariable err -ErrorAction SilentlyContinue # keep the expected error off the console; -ErrorVariable still captures it
         $result | Should -BeNullOrEmpty
         "$err" | Should -Match 'User PATH on this computer: The User PATH environment variable is empty'
         Should -Invoke Write-UserEnvironmentValue -ModuleName PathRepair -Times 0 -Exactly
@@ -784,7 +785,7 @@ try {
 
     It 'asks before each change with -Prompt' {
         # A runspace with no host UI fails any ShouldProcess prompt, which proves one was attempted.
-        $manifest = Join-Path $repoRoot 'Modules/PathRepair/PathRepair.psd1'
+        $manifest = Join-Path -Path $repoRoot -ChildPath 'Modules/PathRepair/PathRepair.psd1'
         $run = {
             param($Manifest, [bool]$Prompt)
             Import-Module $Manifest -Force -ErrorAction Stop
@@ -830,9 +831,9 @@ Describe 'Select-ApprovedPathChange' {
         $plan = [pscustomobject]@{
             Entries = @('C:\Good', 'C:\Missing', 'C:\Gone', 'C:\Good2"')
             Changes = @(
-                [pscustomobject]@{ Index = 1; Entry = 'C:\Missing'; NewEntry = $null; Reason = 'Non-existent directory' }
-                [pscustomobject]@{ Index = 2; Entry = 'C:\Gone'; NewEntry = $null; Reason = 'Non-existent directory' }
-                [pscustomobject]@{ Index = 3; Entry = 'C:\Good2"'; NewEntry = 'C:\Good2'; Reason = 'Unbalanced double-quotes' }
+                [pscustomobject]@{ Index = 1; Entry = 'C:\Missing'; NewEntry = $null; Reason = 'Non-existent directory'; DuplicateOf = $null; DependsOn = @(); FallbackEntry = $null }
+                [pscustomobject]@{ Index = 2; Entry = 'C:\Gone'; NewEntry = $null; Reason = 'Non-existent directory'; DuplicateOf = $null; DependsOn = @(); FallbackEntry = $null }
+                [pscustomobject]@{ Index = 3; Entry = 'C:\Good2"'; NewEntry = 'C:\Good2'; Reason = 'Unbalanced double-quotes'; DuplicateOf = $null; DependsOn = @(); FallbackEntry = $null }
             )
         }
         $fake = New-FakeCmdlet -Answers $false, $true, $true
@@ -861,7 +862,7 @@ Describe 'Select-ApprovedPathChange' {
             Mock Test-PathDirectory { @('C:\A', 'C:\Win') -contains $Path }
             $plan = Invoke-PathRepairCore -FixTypes UnbalancedQuotes, Duplicates, NonExistentPaths
             @($plan.Changes)[1].DuplicateOf | Should -Be 0
-            $WhatIfPreference = $WhatIf
+            Set-Variable -Name WhatIfPreference -Value $WhatIf
             Select-ApprovedPathChange -Cmdlet $Fake -Target 'User PATH' -Plan $plan
         }
         $fake.Calls.Count | Should -Be $Calls
@@ -914,8 +915,8 @@ Describe 'Select-ApprovedPathChange' {
         $plan = [pscustomobject]@{
             Entries = @('C:\Missing', 'C:\Missing')
             Changes = @(
-                [pscustomobject]@{ Index = 0; Entry = 'C:\Missing'; NewEntry = $null; Reason = 'Non-existent directory' }
-                [pscustomobject]@{ Index = 1; Entry = 'C:\Missing'; NewEntry = $null; Reason = 'Non-existent directory' }
+                [pscustomobject]@{ Index = 0; Entry = 'C:\Missing'; NewEntry = $null; Reason = 'Non-existent directory'; DuplicateOf = $null; DependsOn = @(); FallbackEntry = $null }
+                [pscustomobject]@{ Index = 1; Entry = 'C:\Missing'; NewEntry = $null; Reason = 'Non-existent directory'; DuplicateOf = $null; DependsOn = @(); FallbackEntry = $null }
             )
         }
         $result = InModuleScope PathRepair -Parameters @{ Fake = (New-FakeCmdlet -Answers $false, $true); Plan = $plan } {
@@ -1050,26 +1051,26 @@ Describe 'Select-ApprovedPathRepair' {
             }
             $outcome = InModuleScope PathRepair -Parameters $params {
                 param($Path, $PostJoin, $Kind, $Exists, $FixTypes, $Remote, $Actual, $Oracle)
-                $script:diffPath = $Path
-                $script:diffKind = $Kind
-                $script:diffExists = $Exists
+                $script:DiffPath = $Path
+                $script:DiffKind = $Kind
+                $script:DiffExists = $Exists
                 # The fake registry and folders; %VAR% is expanded unless the check is literal.
-                $script:fakes = @'
-function Read-UserEnvironmentValue { param($Name) [pscustomobject]@{ Value = $script:diffPath; Kind = $script:diffKind } }
-function Test-PathDirectory { param([string]$Path, [switch]$Literal) $t = $Path.Trim('"'); if (-not $Literal) { $t = [System.Environment]::ExpandEnvironmentVariables($t) }; $script:diffExists -contains $t }
+                $script:Fakes = @'
+function Read-UserEnvironmentValue { param($Name) [pscustomobject]@{ Value = $script:DiffPath; Kind = $script:DiffKind } }
+function Test-PathDirectory { param([string]$Path, [switch]$Literal) $t = $Path.Trim('"'); if (-not $Literal) { $t = [System.Environment]::ExpandEnvironmentVariables($t) }; $script:DiffExists -contains $t }
 '@
-                Mock Read-UserEnvironmentValue { [pscustomobject]@{ Value = $script:diffPath; Kind = $script:diffKind } }
-                Mock Test-PathDirectory { $t = $Path.Trim('"'); if (-not $Literal) { $t = [System.Environment]::ExpandEnvironmentVariables($t) }; $script:diffExists -contains $t }
+                Mock Read-UserEnvironmentValue { [pscustomobject]@{ Value = $script:DiffPath; Kind = $script:DiffKind } }
+                Mock Test-PathDirectory { $t = $Path.Trim('"'); if (-not $Literal) { $t = [System.Environment]::ExpandEnvironmentVariables($t) }; $script:DiffExists -contains $t }
                 $targetParams = @{ FixTypes = $FixTypes }
+                $script:RemoteCalls = 0
                 if ($Remote) {
                     # Runs the real remote script block here, with only the registry and the
                     # folder checks replaced (defined after the block's own, before its last
                     # line, the call).
-                    $script:remoteCalls = 0
                     Mock Invoke-Command {
-                        $script:remoteCalls++
+                        $script:RemoteCalls++
                         $lines = @("$ScriptBlock" -split "`n")
-                        $text = (@($lines[0..($lines.Count - 2)]) + @($script:fakes) + @($lines[-1])) -join "`n"
+                        $text = (@($lines[0..($lines.Count - 2)]) + @($script:Fakes) + @($lines[-1])) -join "`n"
                         & ([scriptblock]::Create($text)) @ArgumentList
                     }
                     $targetParams['ComputerName'] = 'PC01'
@@ -1078,11 +1079,11 @@ function Test-PathDirectory { param([string]$Path, [switch]$Literal) $t = $Path.
                 $output = @(Select-ApprovedPathRepair -Cmdlet $Actual -Target 'User PATH' -TargetParams $targetParams 3>&1)
                 $actualWarnings = @($output | Where-Object { $_ -is [System.Management.Automation.WarningRecord] })
                 $selection = @($output | Where-Object { $_ -isnot [System.Management.Automation.WarningRecord] })[-1]
-                $remoteCalls = $script:remoteCalls
+                $remoteCalls = $script:RemoteCalls
 
                 # The oracle: the joined PATH as the User PATH, planned and asked with no join.
-                $script:diffPath = $PostJoin
-                $plan = Invoke-PathRepairCore -FixTypes $FixTypes -SkipUnc $Remote -WarningVariable oracleWarnings -WarningAction SilentlyContinue
+                $script:DiffPath = $PostJoin
+                $plan = Invoke-PathRepairCore -FixTypes $FixTypes -SkipUnc $Remote -WarningVariable oracleWarnings -WarningAction SilentlyContinue # keep the expected warning off the console; -WarningVariable still captures it
                 $oracle = Select-ApprovedPathChange -Cmdlet $Oracle -Target 'User PATH' -Plan $plan
                 [pscustomobject]@{ JoinCount = @($selection.Preview.Joins).Count; RemoteCalls = $remoteCalls; Selection = $selection; Oracle = $oracle; Plan = $plan
                     ActualWarnings = @($actualWarnings | ForEach-Object { "$_" })
@@ -1121,8 +1122,8 @@ Describe 'Repair-PathEntry -ComputerName' {
             if (-not $ArgumentList[0]) {
                 [pscustomobject]@{
                     ComputerName = 'PC01'; OriginalPath = 'C:\Missing;C:\Good'; OriginalKind = 'ExpandString'; Entries = @('C:\Missing', 'C:\Good'); NewPath = 'C:\Good'
-                    Changes = @([pscustomobject]@{ Index = 0; Entry = 'C:\Missing'; NewEntry = $null; Reason = 'Non-existent directory' })
-                    Applied = $false
+                    Changes = @([pscustomobject]@{ Index = 0; Entry = 'C:\Missing'; NewEntry = $null; Reason = 'Non-existent directory'; DuplicateOf = $null; DependsOn = @(); FallbackEntry = $null })
+                    Joins = @(); Applied = $false
                 }
             }
         }
@@ -1153,14 +1154,14 @@ Describe 'Repair-PathEntry -ComputerName' {
     }
 
     It 'passes the credential, also by the old -Credentials name' {
-        $cred = New-Object System.Management.Automation.PSCredential('user', (New-Object System.Security.SecureString))
+        $cred = New-Object -TypeName System.Management.Automation.PSCredential -ArgumentList @('user', (New-Object System.Security.SecureString))
         $null = Repair-PathEntry -ComputerName PC01 -Credentials $cred -WhatIf
         Should -Invoke Invoke-Command -ModuleName PathRepair -Times 1 -Exactly -ParameterFilter { $Credential.UserName -eq 'user' -and $ArgumentList[0] -eq $false }
     }
 
     It 'reports a remoting failure as an error naming the computer' {
         Mock Invoke-Command -ModuleName PathRepair { throw 'WinRM cannot complete the operation' }
-        $null = Repair-PathEntry -ComputerName PC01 -Confirm:$false -ErrorVariable err -ErrorAction SilentlyContinue
+        $null = Repair-PathEntry -ComputerName PC01 -Confirm:$false -ErrorVariable err -ErrorAction SilentlyContinue # keep the expected error off the console; -ErrorVariable still captures it
         "$err" | Should -Match 'User PATH on PC01: WinRM cannot complete'
     }
 
@@ -1225,7 +1226,7 @@ Describe 'Repair-PathEntry -ComputerName' {
             }
             [pscustomobject]@{
                 ComputerName = 'PC01'; OriginalPath = $ArgumentList[3]; OriginalKind = $ArgumentList[4]; Entries = @('C:\Tools', 'C:\Tools'); NewPath = 'C:\Tools'
-                Changes = @([pscustomobject]@{ Index = 1; Entry = 'C:\Tools'; NewEntry = $null; Reason = 'Duplicate entry'; DuplicateOf = 0 })
+                Changes = @([pscustomobject]@{ Index = 1; Entry = 'C:\Tools'; NewEntry = $null; Reason = 'Duplicate entry'; DuplicateOf = 0; DependsOn = @(); FallbackEntry = $null })
                 Joins = @(); Applied = $false
             }
         }
@@ -1253,7 +1254,7 @@ Describe 'Repair-PathEntry -ComputerName' {
                 Joins = @([pscustomobject]@{ Index = 0; Entry = 'C:\;Tools'; NewEntry = 'C:\Tools'; Reason = 'Incorrect semicolon after drive letter'; DuplicateOf = $null })
             }
         }
-        $result = Repair-PathEntry -ComputerName PC01 -Confirm:$false -ErrorVariable err -ErrorAction SilentlyContinue
+        $result = Repair-PathEntry -ComputerName PC01 -Confirm:$false -ErrorVariable err -ErrorAction SilentlyContinue # keep the expected error off the console; -ErrorVariable still captures it
         $result | Should -BeNullOrEmpty
         "$err" | Should -Match 'User PATH on PC01: WinRM cannot complete'
         Should -Invoke Invoke-Command -ModuleName PathRepair -Times 2 -Exactly
@@ -1277,8 +1278,8 @@ Describe 'Invoke-PathRepairCore' {
         try {
             InModuleScope PathRepair -Parameters @{ VarName = $varName } {
                 param($VarName)
-                $script:testPath = "C:\Good;%$VarName%\bin;\\server\share;C:\Missing"
-                Mock Read-UserEnvironmentValue { [pscustomobject]@{ Value = $script:testPath; Kind = 'ExpandString' } }
+                $script:TestPath = "C:\Good;%$VarName%\bin;\\server\share;C:\Missing"
+                Mock Read-UserEnvironmentValue { [pscustomobject]@{ Value = $script:TestPath; Kind = 'ExpandString' } }
                 Mock Test-PathDirectory { $Path -eq 'C:\Good' }
                 (Invoke-PathRepairCore -FixTypes NonExistentPaths -SkipUnc $true).NewPath |
                     Should -BeExactly "C:\Good;%$VarName%\bin;\\server\share"
@@ -1302,10 +1303,10 @@ Describe 'Invoke-PathRepairCore' {
         try {
             InModuleScope PathRepair -Parameters @{ VarName = $varName; Existing = $Existing; SkipUnc = $SkipUnc; Kept = $Kept } {
                 param($VarName, $Existing, $SkipUnc, $Kept)
-                $script:testPath = "C:\Good;%$VarName%"
-                $script:testExisting = @('C:\Good') + $Existing
-                Mock Read-UserEnvironmentValue { [pscustomobject]@{ Value = $script:testPath; Kind = 'ExpandString' } }
-                Mock Test-PathDirectory { $Path.Trim('"') -in $script:testExisting }
+                $script:TestPath = "C:\Good;%$VarName%"
+                $script:TestExisting = @('C:\Good') + $Existing
+                Mock Read-UserEnvironmentValue { [pscustomobject]@{ Value = $script:TestPath; Kind = 'ExpandString' } }
+                Mock Test-PathDirectory { $Path.Trim('"') -in $script:TestExisting }
                 $result = Invoke-PathRepairCore -FixTypes NonExistentPaths -SkipUnc $SkipUnc
                 if ($Kept) {
                     $result.NewPath | Should -BeExactly "C:\Good;%$VarName%"
@@ -1339,9 +1340,9 @@ Describe 'Invoke-PathRepairCore' {
     ) {
         InModuleScope PathRepair -Parameters @{ Kind = $Kind; ExpectLiteral = $ExpectLiteral } {
             param($Kind, $ExpectLiteral)
-            $script:testKind = $Kind
-            $script:testLiteral = $ExpectLiteral
-            Mock Read-UserEnvironmentValue { [pscustomobject]@{ Value = 'C:\;Tools'; Kind = $script:testKind } }
+            $script:TestKind = $Kind
+            $script:TestLiteral = $ExpectLiteral
+            Mock Read-UserEnvironmentValue { [pscustomobject]@{ Value = 'C:\;Tools'; Kind = $script:TestKind } }
             Mock Test-PathDirectory { $Path -eq 'C:\Tools' }
             $plan = Invoke-PathRepairCore -FixTypes IncorrectSemicolons
             @($plan.Joins).Count | Should -Be 1
@@ -1352,7 +1353,7 @@ Describe 'Invoke-PathRepairCore' {
             # The plan is of the PATH as read: the join is the caller's to ask about.
             @($plan.Changes).Count | Should -Be 0
             $plan.NewPath | Should -BeExactly 'C:\;Tools'
-            Should -Invoke Test-PathDirectory -Times 1 -Exactly -ParameterFilter { $Path -eq 'C:\Tools' -and [bool]$PesterBoundParameters['Literal'] -eq $script:testLiteral }
+            Should -Invoke Test-PathDirectory -Times 1 -Exactly -ParameterFilter { $Path -eq 'C:\Tools' -and [bool]$PesterBoundParameters['Literal'] -eq $script:TestLiteral }
         }
     }
 
@@ -1365,13 +1366,13 @@ Describe 'Invoke-PathRepairCore' {
         try {
             InModuleScope PathRepair -Parameters @{ VarName = $varName; Kind = $Kind; Joined = $Joined } {
                 param($VarName, $Kind, $Joined)
-                $script:testPath = "C:\;Tools\%$VarName%"
-                $script:testKind = $Kind
-                Mock Read-UserEnvironmentValue { [pscustomobject]@{ Value = $script:testPath; Kind = $script:testKind } }
+                $script:TestPath = "C:\;Tools\%$VarName%"
+                $script:TestKind = $Kind
+                Mock Read-UserEnvironmentValue { [pscustomobject]@{ Value = $script:TestPath; Kind = $script:TestKind } }
                 # Every folder exists, literal %VAR% name included.
                 Mock Test-PathDirectory { $true }
-                $plan = Invoke-PathRepairCore -FixTypes IncorrectSemicolons, NonExistentPaths -WarningVariable warnings -WarningAction SilentlyContinue
-                $plan.NewPath | Should -BeExactly $script:testPath
+                $plan = Invoke-PathRepairCore -FixTypes IncorrectSemicolons, NonExistentPaths -WarningVariable warnings -WarningAction SilentlyContinue # keep the expected warning off the console; -WarningVariable still captures it
+                $plan.NewPath | Should -BeExactly $script:TestPath
                 if ($Joined) {
                     @($plan.Joins)[0].NewEntry | Should -BeExactly "C:\Tools\%$VarName%"
                     $warnings | Should -BeNullOrEmpty
@@ -1515,12 +1516,12 @@ Describe 'Write-RepairedPath' {
     ) {
         InModuleScope PathRepair -Parameters @{ Kind = $Kind } {
             param($Kind)
-            $script:written = New-Object System.Collections.Generic.List[string]
+            $script:Written = New-Object System.Collections.Generic.List[string]
             Mock Read-UserEnvironmentValue { [pscustomobject]@{ Value = '%USERPROFILE%\bin;C:\Bin;C:\Bin'; Kind = $Kind } }
-            Mock Write-UserEnvironmentValue { $script:written.Add("$Name [$Kind]") }
+            Mock Write-UserEnvironmentValue { $script:Written.Add("$Name [$Kind]") }
             Mock Send-EnvironmentChange
             Write-RepairedPath -OriginalPath '%USERPROFILE%\bin;C:\Bin;C:\Bin' -OriginalKind $Kind -NewPath '%USERPROFILE%\bin;C:\Bin'
-            $script:written -join ',' | Should -BeExactly "BADPATH [$Kind],BADPATH_SCOPE [String],PATH_FIX_DATE [String],PATH [$Kind]"
+            $script:Written -join ',' | Should -BeExactly "BADPATH [$Kind],BADPATH_SCOPE [String],PATH_FIX_DATE [String],PATH [$Kind]"
             Should -Invoke Write-UserEnvironmentValue -Times 1 -Exactly -ParameterFilter { $Name -eq 'PATH' -and $Value -ceq '%USERPROFILE%\bin;C:\Bin' }
             Should -Invoke Send-EnvironmentChange -Times 1 -Exactly
         }
@@ -1529,14 +1530,14 @@ Describe 'Write-RepairedPath' {
 
 Describe 'Private helpers' {
     It 'Test-PathDirectory is true only for an existing directory, quoted or not' {
-        New-Item -Path (Join-Path $TestDrive 'dir[1]') -ItemType Directory | Out-Null
-        Set-Content -Path (Join-Path $TestDrive 'file.txt') -Value 'x'
+        New-Item -Path (Join-Path -Path $TestDrive -ChildPath 'dir[1]') -ItemType Directory | Out-Null
+        Set-Content -Path (Join-Path -Path $TestDrive -ChildPath 'file.txt') -Value 'x'
         InModuleScope PathRepair -Parameters @{ Root = $TestDrive } {
             param($Root)
-            Test-PathDirectory -Path (Join-Path $Root 'dir[1]') | Should -BeTrue
-            Test-PathDirectory -Path ('"{0}"' -f (Join-Path $Root 'dir[1]')) | Should -BeTrue
-            Test-PathDirectory -Path (Join-Path $Root 'file.txt') | Should -BeFalse
-            Test-PathDirectory -Path (Join-Path $Root 'missing') | Should -BeFalse
+            Test-PathDirectory -Path (Join-Path -Path $Root -ChildPath 'dir[1]') | Should -BeTrue
+            Test-PathDirectory -Path ('"{0}"' -f (Join-Path -Path $Root -ChildPath 'dir[1]')) | Should -BeTrue
+            Test-PathDirectory -Path (Join-Path -Path $Root -ChildPath 'file.txt') | Should -BeFalse
+            Test-PathDirectory -Path (Join-Path -Path $Root -ChildPath 'missing') | Should -BeFalse
             Test-PathDirectory -Path ' ' | Should -BeFalse
             Test-PathDirectory -Path '""' | Should -BeFalse
         }
@@ -1585,7 +1586,7 @@ Describe 'Private helpers' {
     }
 
     It 'Test-PathDirectory expands a %VAR% reference for the check' {
-        New-Item -Path (Join-Path $TestDrive 'bin') -ItemType Directory | Out-Null
+        New-Item -Path (Join-Path -Path $TestDrive -ChildPath 'bin') -ItemType Directory | Out-Null
         $name = 'PATHREPAIR_TEST_{0}' -f [guid]::NewGuid().ToString('N')
         [System.Environment]::SetEnvironmentVariable($name, $TestDrive, 'Process')
         try {
@@ -1672,7 +1673,7 @@ Describe 'Private helpers' {
         InModuleScope PathRepair {
             { Read-UserEnvironmentValue -Name PATH } | Should -Throw '*only on Windows*'
             { Write-UserEnvironmentValue -Name PATH -Value 'x' } | Should -Throw '*only on Windows*'
-            Send-EnvironmentChange -WarningVariable warn -WarningAction SilentlyContinue
+            Send-EnvironmentChange -WarningVariable warn -WarningAction SilentlyContinue # keep the expected warning off the console; -WarningVariable still captures it
             @($warn).Count | Should -Be 1
             "$warn" | Should -Match 'only on Windows'
         }
@@ -1692,10 +1693,10 @@ Describe 'Private helpers' {
                 (Read-UserEnvironmentValue -Name $Name).Kind | Should -BeExactly 'String'
                 Write-UserEnvironmentValue -Name $Name -Value $null
                 (Read-UserEnvironmentValue -Name $Name).Value | Should -BeNullOrEmpty
-                { Send-EnvironmentChange -WarningAction SilentlyContinue } | Should -Not -Throw
+                { Send-EnvironmentChange -WarningAction SilentlyContinue } | Should -Not -Throw # off Windows this warns; it must not throw
             }
-            Import-Module (Join-Path $repoRoot 'Modules/PathRepair/PathRepair.psd1') -Force
-            { InModuleScope PathRepair { Send-EnvironmentChange -WarningAction SilentlyContinue } } | Should -Not -Throw
+            Import-Module (Join-Path -Path $repoRoot -ChildPath 'Modules/PathRepair/PathRepair.psd1') -Force
+            { InModuleScope PathRepair { Send-EnvironmentChange -WarningAction SilentlyContinue } } | Should -Not -Throw # off Windows this warns; it must not throw
         } finally {
             $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
             $key.DeleteValue($name, $false)
@@ -1713,8 +1714,8 @@ Describe 'Repair-PathEntry pipeline input' {
             if (-not $ArgumentList[0]) {
                 [pscustomobject]@{
                     ComputerName = $ComputerName; OriginalPath = 'C:\Missing;C:\Good'; OriginalKind = 'ExpandString'; Entries = @('C:\Missing', 'C:\Good'); NewPath = 'C:\Good'
-                    Changes = @([pscustomobject]@{ Index = 0; Entry = 'C:\Missing'; NewEntry = $null; Reason = 'Non-existent directory' })
-                    Applied = $false
+                    Changes = @([pscustomobject]@{ Index = 0; Entry = 'C:\Missing'; NewEntry = $null; Reason = 'Non-existent directory'; DuplicateOf = $null; DependsOn = @(); FallbackEntry = $null })
+                    Joins = @(); Applied = $false
                 }
             }
         }

@@ -134,7 +134,8 @@ function Repair-PathEntry {
     begin {
         if ($Prompt) {
             # ShouldProcess prompts when ConfirmImpact (Medium) is at or above $ConfirmPreference.
-            $ConfirmPreference = 'Low'
+            # Disable ShouldProcess for this internal preference change so -Confirm/-WhatIf act only on PATH changes.
+            Set-Variable -Name ConfirmPreference -Value 'Low' -Confirm:$false -WhatIf:$false
         }
     }
 

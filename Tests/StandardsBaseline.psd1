@@ -107,29 +107,11 @@
     'Modules/OfficeC2R/Public/Set-OfficeC2RChannel.ps1' = @{
         'MissingStrictMode' = 1
     }
-    'Modules/PathRepair/PathRepair.psm1' = @{
-        'MissingStrictMode' = 1
-        'PositionalArgument' = 2
-        'SilentPreference' = 2
-    }
     'Modules/PathRepair/Private/PathHelpers.ps1' = @{
-        'MissingStrictMode' = 1
         'FileName' = 1
-        'LocalCasing' = 3
     }
     'Modules/PathRepair/Private/PathRepairCore.ps1' = @{
-        'MissingStrictMode' = 1
         'FileName' = 1
-    }
-    'Modules/PathRepair/Public/Get-MalformedPathEntry.ps1' = @{
-        'MissingStrictMode' = 1
-    }
-    'Modules/PathRepair/Public/Repair-PathEntry.ps1' = @{
-        'MissingStrictMode' = 1
-        'LocalCasing' = 1
-    }
-    'Modules/PathRepair/Public/Restore-PathFromBackup.ps1' = @{
-        'MissingStrictMode' = 1
     }
     'Modules/SearchableLog/Private/LogState.ps1' = @{
         'FileName' = 1
@@ -157,44 +139,13 @@
         'SilentPreference' = 2
     }
     'Modules/StorageHealth/Private/ShadowCim.ps1' = @{
-        'MissingStrictMode' = 1
         'FileName' = 1
-        'SilentPreference' = 1
     }
     'Modules/StorageHealth/Private/SsdNativeMethods.ps1' = @{
-        'MissingStrictMode' = 1
         'FileName' = 1
     }
     'Modules/StorageHealth/Private/StorageHealthHelpers.ps1' = @{
-        'MissingStrictMode' = 1
         'FileName' = 1
-    }
-    'Modules/StorageHealth/Public/Enable-SystemDriveRestore.ps1' = @{
-        'MissingStrictMode' = 1
-    }
-    'Modules/StorageHealth/Public/Get-DriveHealth.ps1' = @{
-        'MissingStrictMode' = 1
-        'SilentPreference' = 2
-    }
-    'Modules/StorageHealth/Public/Get-LastShadowCopyDate.ps1' = @{
-        'MissingStrictMode' = 1
-    }
-    'Modules/StorageHealth/Public/Get-ShadowStorageMaxSize.ps1' = @{
-        'MissingStrictMode' = 1
-    }
-    'Modules/StorageHealth/Public/Get-SmartAttribute.ps1' = @{
-        'MissingStrictMode' = 1
-    }
-    'Modules/StorageHealth/Public/Test-SSD.ps1' = @{
-        'MissingStrictMode' = 1
-    }
-    'Modules/StorageHealth/Public/Test-ShadowCopy.ps1' = @{
-        'MissingStrictMode' = 1
-    }
-    'Modules/StorageHealth/StorageHealth.psm1' = @{
-        'MissingStrictMode' = 1
-        'PositionalArgument' = 2
-        'SilentPreference' = 2
     }
     'Scripts/ActiveDirectory/Get-GPProcessingTime.ps1' = @{
         'MissingParamBlock' = 1
@@ -341,20 +292,10 @@
         'PositionalArgument' = 2
         'SilentPreference' = 14
     }
-    'Tests/Unit/PathRepair.Tests.ps1' = @{
-        'LocalCasing' = 23
-        'PositionalArgument' = 15
-        'SilentPreference' = 23
-    }
     'Tests/Unit/SecurityPosture.Tests.ps1' = @{
         'LocalCasing' = 4
         'PositionalArgument' = 4
         'PSUseConsistentIndentation' = 99
         'SilentPreference' = 11
-    }
-    'Tests/Unit/StorageHealth.Tests.ps1' = @{
-        'LocalCasing' = 1
-        'PositionalArgument' = 5
-        'SilentPreference' = 6
     }
 }
