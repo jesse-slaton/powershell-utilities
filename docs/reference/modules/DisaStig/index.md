@@ -14,6 +14,7 @@ Manifest: [`Modules/DisaStig/DisaStig.psd1`](https://github.com/jesse-slaton/pow
 | [Get-StigDefinition](Get-StigDefinition.md) | Reads the PowerSTIG processed STIG data and XCCDF benchmark for one target. |
 | [Get-StigMissingPrerequisite](Get-StigMissingPrerequisite.md) | Lists every missing prerequisite of the PowerSTIG audit. |
 | [Get-StigPowerStigModuleBase](Get-StigPowerStigModuleBase.md) | Returns the folder of the PowerSTIG 4.30.0 copy under the machine module folder. |
+| [Install-StigPrerequisite](Install-StigPrerequisite.md) | Installs PowerSTIG 4.30.0 and its required modules into the machine module folder. |
 | [Invoke-StigMofCompile](Invoke-StigMofCompile.md) | Compiles the PowerSTIG baseline to a MOF file in a new temp folder. |
 | [Resolve-StigAuditDomain](Resolve-StigAuditDomain.md) | Returns the domain and forest names to pass to PowerSTIG. |
 | [Resolve-StigAuditTarget](Resolve-StigAuditTarget.md) | Maps operating system facts to the PowerSTIG technology, version and role. |

@@ -113,6 +113,12 @@ function Get-StigRequiredModule {
     .NOTES
         Private to DisaStig. Reads nothing.
     #>
+    # The 14 entries below are the PowerSTIG 4.30.0 manifest RequiredModules, at their exact versions
+    # (assumed from the 4.30.0 manifest; the installed PowerSTIG.psd1 on the VM is authoritative).
+    # Vmware.vSphereDsc, which the Gallery package's NuGet metadata also requires, is a package-level
+    # dependency, not a manifest RequiredModule: the repository resolves it when PowerSTIG itself is
+    # installed, so the runtime prerequisite check and Install-StigPrerequisite do not name it
+    # (adding it would refuse a valid manual install).
     $defs = 'AuditPolicyDsc|1.4.0.0', 'AuditSystemDsc|1.1.0', 'AccessControlDsc|1.4.3', 'ComputerManagementDsc|8.4.0', 'FileContentDsc|1.3.0.151', 'GPRegistryPolicyDsc|1.3.1', 'PSDscResources|2.12.0.0', 'SecurityPolicyDsc|2.10.0.0', 'SqlServerDsc|15.1.1', 'WindowsDefenderDsc|2.2.0', 'xDnsServer|1.16.0.0', 'xWebAdministration|3.2.0', 'CertificateDsc|5.0.0', 'nx|1.0'
     return @($defs | ForEach-Object { $parts = $_.Split('|'); [pscustomobject]@{ Name = $parts[0]; Version = $parts[1] } })
 }
