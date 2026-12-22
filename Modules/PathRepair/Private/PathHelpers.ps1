@@ -82,27 +82,28 @@ function Read-UserEnvironmentValue {
     )
 
     $ownKey = $null -eq $Key
+    $registryKey = $Key
     if ($ownKey) {
         if ([System.Environment]::OSVersion.Platform -ne [System.PlatformID]::Win32NT) {
             throw 'The User environment scope is stored in the registry, so it exists only on Windows.'
         }
-        $Key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $false)
-        if ($null -eq $Key) {
+        $registryKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $false)
+        if ($null -eq $registryKey) {
             return [pscustomobject]@{ Value = $null; Kind = $null }
         }
     }
     try {
-        $value = $Key.GetValue($Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        $value = $registryKey.GetValue($Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
         if ($null -eq $value) {
             return [pscustomobject]@{ Value = $null; Kind = $null }
         }
-        $kind = [string]$Key.GetValueKind($Name)
-        if ($kind -notin 'String', 'ExpandString') {
-            throw "HKCU\Environment\$Name is a $kind value, not a string; nothing changed."
+        $valueKind = [string]$registryKey.GetValueKind($Name)
+        if ($valueKind -notin 'String', 'ExpandString') {
+            throw "HKCU\Environment\$Name is a $valueKind value, not a string; nothing changed."
         }
-        [pscustomobject]@{ Value = [string]$value; Kind = $kind }
+        [pscustomobject]@{ Value = [string]$value; Kind = $valueKind }
     } finally {
-        if ($ownKey) { $Key.Dispose() }
+        if ($ownKey) { $registryKey.Dispose() }
     }
 }
 
@@ -160,25 +161,27 @@ function Write-UserEnvironmentValue {
     )
 
     $ownKey = $null -eq $Key
+    $registryKey = $Key
     if ($ownKey) {
         if ([System.Environment]::OSVersion.Platform -ne [System.PlatformID]::Win32NT) {
             throw 'The User environment scope is stored in the registry, so it exists only on Windows.'
         }
-        $Key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
+        $registryKey = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
     }
     try {
         if ([string]::IsNullOrEmpty($Value)) {
-            $Key.DeleteValue($Name, $false)
+            $registryKey.DeleteValue($Name, $false)
             return
         }
-        if ([string]::IsNullOrEmpty($Kind)) {
-            $Kind = if ($Value.Contains('%')) { 'ExpandString' } else { 'String' }
-        } elseif ($Kind -notin 'String', 'ExpandString') {
-            throw "Kind must be String or ExpandString, not $Kind; HKCU\Environment\$Name not changed."
+        $valueKind = $Kind
+        if ([string]::IsNullOrEmpty($valueKind)) {
+            $valueKind = if ($Value.Contains('%')) { 'ExpandString' } else { 'String' }
+        } elseif ($valueKind -notin 'String', 'ExpandString') {
+            throw "Kind must be String or ExpandString, not $valueKind; HKCU\Environment\$Name not changed."
         }
-        $Key.SetValue($Name, $Value, [Microsoft.Win32.RegistryValueKind]$Kind)
+        $registryKey.SetValue($Name, $Value, [Microsoft.Win32.RegistryValueKind]$valueKind)
     } finally {
-        if ($ownKey) { $Key.Dispose() }
+        if ($ownKey) { $registryKey.Dispose() }
     }
 }
 

@@ -116,6 +116,18 @@ Describe 'Get-WindowsErrorCodeInfo' {
             $output = @(Get-WindowsErrorCodeInfo -ExitCode 5 -Path 'yes' 2>$null)
             $output[0] | Should -Be 'Something went wrong! please try running the script again.'
         }
+
+        It 'outputs only the apology string under strict mode when loading fails' {
+            Mock Invoke-WebRequest { throw 'name resolution failed' }
+            $output = @(& { Set-StrictMode -Version 3.0; Get-WindowsErrorCodeInfo -ExitCode 5 2>$null })
+            $output | Should -Be @('Something went wrong! please try running the script again.')
+        }
+    }
+
+    It 'looks up an entry under strict mode' {
+        $result = @(& { Set-StrictMode -Version 3.0; Get-WindowsErrorCodeInfo -ExitCode 1603 })
+        $result.Count | Should -Be 1
+        $result[0].name | Should -Be 'ERROR_INSTALL_FAILURE'
     }
 }
 
@@ -127,5 +139,14 @@ Describe 'Get-WindowsErrorCodeInfo.ps1' {
 
     It 'only defines Get-WindowsErrorCodeInfo and runs nothing else' {
         $script:Top | Should -BeNullOrEmpty
+    }
+    It 'sets strict mode inside Get-WindowsErrorCodeInfo' {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
+        $function = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-WindowsErrorCodeInfo' }, $true)
+        $statements = @()
+        foreach ($block in @($function.Body.BeginBlock, $function.Body.ProcessBlock, $function.Body.EndBlock)) {
+            if ($block) { $statements += @($block.Statements) }
+        }
+        @($statements | Where-Object { $_.Extent.Text -match '^Set-StrictMode -Version 3\.0' }).Count | Should -Be 1
     }
 }

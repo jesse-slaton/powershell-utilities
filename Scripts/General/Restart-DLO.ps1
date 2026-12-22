@@ -60,12 +60,12 @@ function Invoke-DloProcessTerminate {
     Invoke-CimMethod -InputObject $Process -MethodName Terminate -Confirm:$false
 }
 
-Function EXTERMINATE {
+function EXTERMINATE {
     [cmdletbinding()]
     param(
         $ProcessName
     )
-    $Processes = Get-CimInstance -ClassName Win32_Process -Filter "name='$ProcessName'"
+    $processes = Get-CimInstance -ClassName Win32_Process -Filter "name='$ProcessName'"
     foreach ($process in $processes) {
         Invoke-DloProcessTerminate -Process $process
     }
@@ -101,9 +101,9 @@ function Invoke-DloRestart {
     $dloClientArguments = '-u'
 
     #Stop DLO Service
-    Try {
+    try {
         Stop-Service -Name 'DLOChangeJournalSvc' -Force -ErrorAction Stop -Confirm:$false
-    } Catch {
+    } catch {
         EXTERMINATE -ProcessName $dloServiceExe
     }
 
@@ -121,4 +121,6 @@ function Invoke-DloRestart {
     Start-Process -FilePath $dloClient -ArgumentList $dloClientArguments -Confirm:$false
 }
 
-Invoke-DloRestart
+# In a try, so that a refusal in the function ends the run: outside a try, a throw does not
+# stop a script or function run with -ErrorAction SilentlyContinue, and the run carries on.
+try { Invoke-DloRestart } catch { $PSCmdlet.ThrowTerminatingError($_) }
