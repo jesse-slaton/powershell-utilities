@@ -1494,6 +1494,16 @@ Describe 'Invoke-StigAudit' {
         Should -Invoke Install-StigPrerequisite -Times 1 -Exactly -ParameterFilter { $Source -eq 'LocalPsRepo' }
         Should -Invoke Invoke-StigMofCompile -Times 1 -Exactly
     }
+    It 'forwards an explicit -Confirm:$false and -WhatIf to the install helper' {
+        Mock Get-StigMissingPrerequisite { @('PowerSTIG 4.30.0 (not installed)') }
+        Mock Install-StigPrerequisite { }
+        $report = Join-Path -Path $TestDrive -ChildPath 'report-install-confirm.json'
+        { Invoke-StigAudit -OutputPath $report -InstallPrerequisites -Confirm:$false } | Should -Throw '*Missing: PowerSTIG 4.30.0*'
+        Should -Invoke Install-StigPrerequisite -Times 1 -Exactly -ParameterFilter { $PesterBoundParameters.ContainsKey('Confirm') -and -not $PesterBoundParameters['Confirm'] }
+        { Invoke-StigAudit -OutputPath $report -InstallPrerequisites -WhatIf } | Should -Throw '*Missing: PowerSTIG 4.30.0*'
+        Should -Invoke Install-StigPrerequisite -Times 1 -Exactly -ParameterFilter { $PesterBoundParameters.ContainsKey('WhatIf') -and $PesterBoundParameters['WhatIf'] }
+    }
+
     It 'does not install when -InstallPrerequisites is omitted and still names what is missing' {
         Mock Get-StigMissingPrerequisite { @('PowerSTIG 4.30.0 (not installed)') }
         Mock Install-StigPrerequisite { throw 'must not be called without -InstallPrerequisites' }

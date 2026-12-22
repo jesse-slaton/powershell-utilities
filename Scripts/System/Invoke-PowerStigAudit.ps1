@@ -461,7 +461,10 @@ function Invoke-StigAudit {
         # nothing and -Confirm:$false never prompts. It stops when a blocker remains or when the
         # re-check still fails; a declined confirmation returns without installing, so the check
         # below still reports what is missing.
-        Install-StigPrerequisite -Source $PrerequisiteSource
+        $installParameters = @{ Source = $PrerequisiteSource }
+        if ($PSBoundParameters.ContainsKey('Confirm')) { $installParameters['Confirm'] = [bool]$PSBoundParameters['Confirm'] }
+        if ($WhatIfPreference) { $installParameters['WhatIf'] = $true }
+        Install-StigPrerequisite @installParameters
         $missing = @(Get-StigMissingPrerequisite)
     }
     if ($missing.Count -gt 0) { throw ('Cannot run the PowerSTIG audit. Missing: ' + ($missing -join '; ')) }
