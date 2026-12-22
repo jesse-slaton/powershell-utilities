@@ -29,10 +29,16 @@
     Defines the function, then outputs one XmlDocument for each XML file in C:\Temp.
 
 .NOTES
-    None.
+    Dot-sourcing the script sets strict mode -Version 3.0 in the caller's session.
 .LINK
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/FileSystem/Read-XmlFile/
 #>
+
+#Requires -Version 7.0
+[CmdletBinding()]
+param ()
+
+Set-StrictMode -Version 3.0
 
 # The comment-based help above describes this script, not the function below.
 function Read-XmlFile {

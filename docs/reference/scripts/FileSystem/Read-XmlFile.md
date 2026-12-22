@@ -15,7 +15,7 @@ Read-XmlFile -Path reads each file with Get-Content, casts it to \[xml\], and ou
 ## Syntax
 
 ```powershell
-Read-XmlFile.ps1
+Read-XmlFile.ps1 [<CommonParameters>]
 ```
 
 ## Inputs
@@ -44,7 +44,7 @@ Defines the function, then outputs one XmlDocument for each XML file in C:\\Temp
 
 ## Notes
 
-None.
+Dot-sourcing the script sets strict mode -Version 3.0 in the caller's session.
 
 ## Function Read-XmlFile
 

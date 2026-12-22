@@ -16,7 +16,7 @@ One page per script and per exported module function, generated from the comment
 | [Get-WiredLANProfile](scripts/FileSystem/Get-WiredLANProfile.md) | FileSystem | Outputs the 802.1X settings of the first wired LAN profile and the dot3svc status. |
 | [Read-XmlFile](scripts/FileSystem/Read-XmlFile.md) | FileSystem | Defines the Read-XmlFile function, which loads a file as an \[xml\] document. |
 | [Test-JsonFile](scripts/FileSystem/Test-JsonFile.md) | FileSystem | Defines Test-JsonFile, a function that tests whether a file contains valid JSON content. |
-| [Test-XmlFile](scripts/FileSystem/Test-XmlFile.md) | FileSystem | Defines Test-XmlFile. |
+| [Test-XmlFile](scripts/FileSystem/Test-XmlFile.md) | FileSystem | Tests whether a file contains valid XML content. |
 | [ConvertTo-TextCase](scripts/General/ConvertTo-TextCase.md) | General | Defines ConvertTo-TextCase, which converts text to a chosen case, and Set-ProperCase. |
 | [CreateSupportPath](scripts/General/CreateSupportPath.md) | General | Creates the support folder and its compressed logs folder and publishes both as machine environment variables. |
 | [DSQuery Shortcut](scripts/General/DSQuery-Shortcut.md) | General | Creates "Manage Distribution Lists" shortcuts that open the Active Directory Find dialog. |

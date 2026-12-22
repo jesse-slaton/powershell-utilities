@@ -301,6 +301,7 @@ param($Path)
 . $Path
 if ($neverSet) { 'set' } else { 'strict mode off' }
 '@
+        $ErrorActionPreference = 'Continue'
         $output = & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File $child -Path $script:ScriptPath 2>&1
         "$output" | Should -BeExactly 'strict mode off'
     }

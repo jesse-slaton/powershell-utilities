@@ -13,7 +13,7 @@ Defines the Get-ComObject function, which reads HKLM:\\Software\\Classes and ret
 ## Syntax
 
 ```powershell
-Get-COMObject.ps1
+Get-COMObject.ps1 [<CommonParameters>]
 ```
 
 ## Examples
@@ -38,4 +38,4 @@ Dot-sources the script, then lists the ProgIDs that start with "WScript.".
 
 ## Notes
 
-Windows only. No admin rights needed (HKLM:\\Software\\Classes is readable by all users). Works in Windows PowerShell 5.1 and PowerShell 7.
+Windows only. No admin rights needed (HKLM:\\Software\\Classes is readable by all users). Works in PowerShell 7. Dot-sourcing the script sets strict mode -Version 3.0 in the caller's session.

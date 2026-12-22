@@ -66,6 +66,26 @@ function Convert-Thing {
     $runs
 }
 "@
+            'Scripts/Tools/HeaderLib.ps1'   = @"
+#Requires -Version 7.0
+
+<#
+.SYNOPSIS
+    A function library with the standard header.
+#>
+[CmdletBinding()]
+param ()
+
+Set-StrictMode -Version 3.0
+
+function Get-HeaderThing {
+    <#
+    .SYNOPSIS
+        Gets a header thing.
+    #>
+    param()
+}
+"@
             'Modules/Demo/Demo.psd1'        = "@{ RootModule = 'Demo.psm1'; ModuleVersion = '1.2.3'; Description = 'Demo module.'; FunctionsToExport = @('Get-Demo'); AliasesToExport = @('gdemo') }"
             'Modules/Demo/Demo.psm1'        = $runs
             'Modules/Demo/Public/Get-Demo.ps1' = @"
@@ -114,10 +134,20 @@ Describe 'Reference page generation' {
             'docs/reference/modules/Demo/Get-Demo.md'
             'docs/reference/modules/Demo/index.md'
             'docs/reference/scripts/Tools/Get-Thing.md'
+            'docs/reference/scripts/Tools/HeaderLib.md'
             'docs/reference/scripts/Tools/Lib.md'
         )
         $script:Marker | Should -Not -Exist
         @(Get-ReferenceDocDrift -Config $script:Config -Output $script:Output) | Should -BeNullOrEmpty
+    }
+
+    It 'does not treat a header-only file with no functions as a function library' {
+        $result = InModuleScope ReferenceDocs {
+            $tokens = $null
+            $ast = [System.Management.Automation.Language.Parser]::ParseInput("#Requires -Version 7.0`n[CmdletBinding()]`nparam()`nSet-StrictMode -Version 3.0`n", [ref]$tokens, [ref]$null)
+            Test-IsFunctionLibrary -Ast $ast -Tokens $tokens
+        }
+        $result | Should -BeFalse
     }
 
     It 'writes the same output twice and nothing on a second sync' {
@@ -139,6 +169,8 @@ Describe 'Reference page generation' {
         $demo | Should -Match ([regex]::Escape("Get-Demo -Id <int> [<CommonParameters>]`nGet-Demo -Name <string> [<CommonParameters>]"))
         $demo | Should -Match 'Aliases: `gdemo`'
         $script:Output.Pages['docs/reference/scripts/Tools/Lib.md'] | Should -Match ([regex]::Escape('Convert-Thing [[-InputObject] <object>] [<CommonParameters>]'))
+        $script:Output.Pages['docs/reference/scripts/Tools/HeaderLib.md'] | Should -Match '(?m)^## Function Get-HeaderThing$'
+        $script:Output.Pages['docs/reference/scripts/Tools/HeaderLib.md'] | Should -Match '(?m)^Get-HeaderThing$'
     }
 
     It 'rewrites only the marked nav block, with valid TOML entries' {

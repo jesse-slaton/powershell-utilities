@@ -15,7 +15,7 @@ Test-Command -Name &lt;name&gt; runs Get-Command -Name &lt;name&gt; -ErrorAction
 ## Syntax
 
 ```powershell
-Test-Command.ps1
+Test-Command.ps1 [<CommonParameters>]
 ```
 
 ## Examples
@@ -40,7 +40,7 @@ Uses the result to decide whether a command can be called.
 
 ## Notes
 
-None.
+Dot-sourcing the script sets strict mode -Version 3.0 in the caller's session.
 
 ## Function Test-Command
 

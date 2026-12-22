@@ -24,10 +24,17 @@
 
 .NOTES
     Replaces the Microsoft.VisualBasic StrConv call that Set-ProperCase used. No admin
-    rights or network access needed.
+    rights or network access needed. Dot-sourcing the script sets strict mode -Version 3.0
+    in the caller's session.
 .LINK
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/General/ConvertTo-TextCase/
 #>
+
+#Requires -Version 7.0
+[CmdletBinding()]
+param ()
+
+Set-StrictMode -Version 3.0
 
 # The comment-based help above describes this script, not the functions below.
 function ConvertTo-TextCase {
@@ -249,6 +256,8 @@ function Set-ProperCase {
     #>
     [CmdletBinding()]
     [OutputType([string])]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
+        Justification = 'Converts text to a string and changes no state; the Set- name is kept for existing callers.')]
     param (
         [Parameter(Mandatory = $true, Position = 0, ValueFromPipeline = $true)]
         [AllowEmptyString()]

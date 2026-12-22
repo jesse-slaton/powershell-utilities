@@ -13,7 +13,7 @@ Defines the ConvertTo-TextCase and Set-ProperCase functions and does nothing els
 ## Syntax
 
 ```powershell
-ConvertTo-TextCase.ps1
+ConvertTo-TextCase.ps1 [<CommonParameters>]
 ```
 
 ## Examples
@@ -38,7 +38,7 @@ Dot-sources the script, then returns "http\_server".
 
 ## Notes
 
-Replaces the Microsoft.VisualBasic StrConv call that Set-ProperCase used. No admin rights or network access needed.
+Replaces the Microsoft.VisualBasic StrConv call that Set-ProperCase used. No admin rights or network access needed. Dot-sourcing the script sets strict mode -Version 3.0 in the caller's session.
 
 ## Function ConvertTo-TextCase
 

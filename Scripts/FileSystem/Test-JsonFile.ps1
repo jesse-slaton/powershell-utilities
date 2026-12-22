@@ -99,6 +99,8 @@ function Test-JsonFile {
         Returns: Boolean ($true for valid JSON, $false for invalid)
 
     .LINK
+        https://jesse-slaton.github.io/powershell-utilities/reference/scripts/FileSystem/Test-JsonFile/
+    .LINK
         ConvertFrom-Json
         Test-XmlFile
     #>

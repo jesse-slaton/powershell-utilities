@@ -26,10 +26,17 @@
 
 .NOTES
     None. Making the SOAP request that produces the response needs network access to
-    the service.
+    the service. Dot-sourcing the script sets strict mode -Version 3.0 in the caller's
+    session.
 .LINK
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Office/Test-SoapData/
 #>
+
+#Requires -Version 7.0
+[CmdletBinding()]
+param ()
+
+Set-StrictMode -Version 3.0
 
 # The comment-based help above describes this script, not the function below.
 function Test-SoapData {
@@ -66,7 +73,9 @@ function Test-SoapData {
         $SoapData
     )
     [xml]$SoapDataXml = ($SoapData).Content
-    if ($SoapDataXml.Envelope.Body) {
+    $envelopeProperty = if ($null -ne $SoapDataXml) { $SoapDataXml.PSObject.Properties['Envelope'] } else { $null }
+    $bodyProperty = if ($null -ne $envelopeProperty -and $null -ne $envelopeProperty.Value) { $envelopeProperty.Value.PSObject.Properties['Body'] } else { $null }
+    if ($null -ne $bodyProperty -and $null -ne $bodyProperty.Value) {
         Write-Output $true
     } else {
         Write-Output $false

@@ -65,22 +65,6 @@
     'Scripts/Application/RemoveTableauDesktop.ps1' = @{
         'FileName' = 1
     }
-    'Scripts/FileSystem/Read-XmlFile.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-    }
-    'Scripts/FileSystem/Test-XmlFile.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-    }
-    'Scripts/General/ConvertTo-TextCase.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-        'PSUseShouldProcessForStateChangingFunctions' = 1
-    }
     'Scripts/General/CreateSupportPath.ps1' = @{
         'FileName' = 1
     }
@@ -88,11 +72,7 @@
         'FileName' = 1
     }
     'Scripts/General/Get-COMObject.ps1' = @{
-        'LocalCasing' = 2
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-        'SilentPreference' = 1
+        'LocalCasing' = 1
     }
     'Scripts/General/Get-IndexedItem.ps1' = @{
         'MissingParamBlock' = 1
@@ -108,11 +88,6 @@
     }
     'Scripts/General/Get-WindowsErrorCodeInfo.ps1' = @{
         'MissingParamBlock' = 1
-        'MissingStrictMode' = 1
-    }
-    'Scripts/General/Search-WindowsIndex.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
         'MissingStrictMode' = 1
     }
     'Scripts/General/Test-VPNConnection.ps1' = @{
@@ -151,17 +126,6 @@
         'MissingParamBlock' = 1
         'MissingStrictMode' = 1
     }
-    'Scripts/Office/Test-Command.ps1' = @{
-        'LocalCasing' = 1
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-    }
-    'Scripts/Office/Test-SoapData.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-    }
     'Scripts/System/PSWindowsUpdateModule-Package.ps1' = @{
         'FileName' = 1
     }
@@ -179,7 +143,6 @@
         'FileName' = 1
         'MissingParamBlock' = 1
         'MissingStrictMode' = 1
-        'PowerShellGetV2' = 2
     }
     'Scripts/Utilities/GPOAudit.ps1' = @{
         'FileName' = 1

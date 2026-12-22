@@ -24,10 +24,17 @@
 
 .NOTES
     Windows only. No admin rights needed (HKLM:\Software\Classes is readable by all
-    users). Works in Windows PowerShell 5.1 and PowerShell 7.
+    users). Works in PowerShell 7. Dot-sourcing the script sets strict mode -Version 3.0
+    in the caller's session.
 .LINK
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/General/Get-COMObject/
 #>
+
+#Requires -Version 7.0
+[CmdletBinding()]
+param ()
+
+Set-StrictMode -Version 3.0
 
 # The comment-based help above describes this script, not the function below.
 function Get-ComObject {
@@ -69,14 +76,15 @@ function Get-ComObject {
         [switch]$ListAll
     )
 
-    $ListofObjects = Get-ChildItem HKLM:\Software\Classes -ErrorAction SilentlyContinue | Where-Object {
+    # A missing or unreadable Classes key leaves the list empty; there is nothing to list.
+    $listOfObjects = Get-ChildItem HKLM:\Software\Classes -ErrorAction SilentlyContinue | Where-Object {
         $_.PSChildName -match '^\w+\.\w+$' -and (Test-Path -Path "$($_.PSPath)\CLSID")
     } | Select-Object -ExpandProperty PSChildName
 
     if ($Filter) {
-        $ListofObjects | Where-Object { $_ -like $Filter }
+        $listOfObjects | Where-Object { $_ -like $Filter }
     } else {
-        $ListofObjects
+        $listOfObjects
     }
 }
 

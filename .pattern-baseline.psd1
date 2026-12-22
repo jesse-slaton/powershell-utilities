@@ -15,7 +15,6 @@
     }
     'Scripts/General/Get-COMObject.ps1' = @{
         'literal-path' = 1
-        'silentlycontinue-comment' = 1
     }
     'Tests/Standards.Tests.ps1' = @{
         'literal-path' = 1

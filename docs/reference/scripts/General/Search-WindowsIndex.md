@@ -13,7 +13,7 @@ Defines Search-WindowsIndex and does nothing else: running the script without do
 ## Syntax
 
 ```powershell
-Search-WindowsIndex.ps1
+Search-WindowsIndex.ps1 [<CommonParameters>]
 ```
 
 ## Inputs
@@ -51,7 +51,7 @@ Lists indexed .ps1 files under both folders.
 
 ## Notes
 
-Windows only. Requires the Windows Search service to be running, and only finds files in indexed locations. Uses the ADODB COM objects. No admin rights needed.
+Windows only. Requires the Windows Search service to be running, and only finds files in indexed locations. Uses the ADODB COM objects. No admin rights needed. Dot-sourcing the script sets strict mode -Version 3.0 in the caller's session.
 
 ## Function Search-WindowsIndex
 

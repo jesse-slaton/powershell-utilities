@@ -10,7 +10,7 @@ Script: [`Scripts/System/UpdatePSModules.ps1`](https://github.com/jesse-slaton/p
 
 Running the script only defines the Update-Modules function (and the helpers it uses); dot-source it (. .\\UpdatePSModules.ps1) to make the function available, then call it. Dot-sourcing changes nothing else in the calling scope: strict mode is set inside the function.
 
-Update-Modules returns with a warning unless the session is elevated. It lists the modules installed with Install-Module (Get-InstalledModule) that match -Name. For each one it compares the installed version with Find-Module and, when the gallery version is newer, runs Update-Module -Scope AllUsers -AcceptLicense -Force. It then uninstalls every installed version except the most recently published one. At the end it lists the modules whose version changed. Progress goes to the information stream, which the console shows as it shows Write-Host output.
+Update-Modules returns with a warning unless the session is elevated. It lists the modules installed with PSResourceGet (Get-InstalledPSResource) that match -Name. For each one it compares the installed version with Find-PSResource and, when the gallery version is newer, runs Update-PSResource -Scope AllUsers -TrustRepository -AcceptLicense -Force. It then uninstalls every installed version except the most recently published one. At the end it lists the modules whose version changed. Progress goes to the information stream, which the console shows as it shows Write-Host output.
 
 Update-Modules takes -Name (default '\*', also by position and from the pipeline) and -AllowPrerelease, and the target parameters of Invoke-Command: -ComputerName (WinRM, or SSH with -SSHTransport), -HostName (SSH) and -Session, with -Credential, -Port, -UseSSL, -ConfigurationName, -UserName, -KeyFilePath, -Subsystem and -ThrottleLimit. With a target it sends itself to each one through Invoke-ScriptOnTarget (Modules/RemoteTarget) and runs there, elevation check included, with the names piped or given sent together. Its full help is shown by Get-Help Update-Modules after dot-sourcing.
 
@@ -51,9 +51,9 @@ Shows what would be updated and uninstalled on PC01 and PC02, over WinRM.
 
 ## Notes
 
-Update-Modules requires administrator rights, PowerShellGet (Get-InstalledModule, Find-Module, Update-Module) and internet access to the PowerShell Gallery. Only modules installed with Install-Module are processed.
+Update-Modules requires administrator rights, Microsoft.PowerShell.PSResourceGet (built into PowerShell 7.4 and later; Get-InstalledPSResource, Find-PSResource, Update-PSResource, Uninstall-PSResource) and internet access to the PowerShell Gallery. Only modules installed with PSResourceGet are processed.
 
-Under pwsh, PowerShellGet works on the PowerShell 7 module folders, so it does not see or update modules installed for Windows PowerShell.
+Under pwsh, PSResourceGet works on the PowerShell 7 module folders, so it does not see or update modules installed for Windows PowerShell.
 
 ## Function Test-IsAdministrator
 
@@ -125,7 +125,7 @@ Updates installed PowerShell Gallery modules and removes their older versions.
 
 ### Description (Update-Modules)
 
-Returns with a warning unless the session is elevated. Lists the modules installed with Install-Module that match -Name, runs Update-Module -Scope AllUsers when the gallery has a newer version, then uninstalls every installed version except the most recently published one. Ends by listing the modules whose version changed. Supports -WhatIf and -Confirm for each update and uninstall; the gallery version check still runs under -WhatIf.
+Returns with a warning unless the session is elevated. Lists the modules installed with PSResourceGet that match -Name, runs Update-PSResource -Scope AllUsers when the gallery has a newer version, then uninstalls every installed version except the most recently published one. Ends by listing the modules whose version changed. Supports -WhatIf and -Confirm for each update and uninstall; the gallery version check still runs under -WhatIf.
 
 With no target parameter it runs on this computer. With -ComputerName, -HostName or -Session it runs the same functions on each target through Invoke-ScriptOnTarget (Modules/RemoteTarget), so the elevation check, the gallery lookups and the changes all happen on the target. Names piped in are collected and sent together, so every target is reached once (with -ComputerName and -SSHTransport, PowerShell does not accept piped names: use -HostName for that). A target that cannot be reached writes an error and the others still run. An error that would stop a local run is written as an error for that target; -ErrorAction Stop makes it stop the run. -WhatIf and -Confirm apply to each target: the preview or question names the target.
 
@@ -143,7 +143,7 @@ Update-Modules [[-Name] <string>] [-AllowPrerelease] -ComputerName <string[]> [-
 
 #### -AllowPrerelease (Update-Modules)
 
-Passed to Update-Module (Uninstall-Module always gets -AllowPrerelease). The version check uses Find-Module without -AllowPrerelease, so an update runs only when a newer stable version exists.
+Passed to Update-PSResource as -Prerelease. Uninstall-PSResource receives -Prerelease only when the removed version is itself a prerelease. The version check uses Find-PSResource without -Prerelease, so an update runs only when a newer stable version exists.
 
 - Type: `switch`
 - Mandatory: No

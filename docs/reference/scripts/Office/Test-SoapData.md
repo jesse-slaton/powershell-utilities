@@ -15,7 +15,7 @@ Test-SoapData -SoapData &lt;response&gt; casts the Content property of the objec
 ## Syntax
 
 ```powershell
-Test-SoapData.ps1
+Test-SoapData.ps1 [<CommonParameters>]
 ```
 
 ## Examples
@@ -41,7 +41,7 @@ True
 
 ## Notes
 
-None. Making the SOAP request that produces the response needs network access to the service.
+None. Making the SOAP request that produces the response needs network access to the service. Dot-sourcing the script sets strict mode -Version 3.0 in the caller's session.
 
 ## Function Test-SoapData
 
