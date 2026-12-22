@@ -4,24 +4,24 @@
 # stubbed with Register-CommandStub first so Mock can find them on macOS and Linux.
 
 BeforeDiscovery {
-    $script:onWindows = $env:OS -eq 'Windows_NT'
+    $script:OnWindows = $env:OS -eq 'Windows_NT'
 }
 
 BeforeAll {
     $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-    Import-Module (Join-Path $PSScriptRoot '../TestHelpers.psm1') -Force
+    Import-Module (Join-Path -Path $PSScriptRoot -ChildPath '../TestHelpers.psm1') -Force
     Register-CommandStub -Name Get-CimInstance -Parameter ClassName, Namespace, Filter
     Register-CommandStub -Name Invoke-CimMethod -Parameter ClassName, Namespace, MethodName, Arguments
     Register-CommandStub -Name vssadmin, smartctl
     Register-CommandStub -Name Get-Disk -Parameter Number
     Register-CommandStub -Name Get-Partition -Parameter DriveLetter
-    Import-Module (Join-Path $repoRoot 'Modules/StorageHealth/StorageHealth.psd1') -Force
+    Import-Module (Join-Path -Path $repoRoot -ChildPath 'Modules/StorageHealth/StorageHealth.psd1') -Force
 
     function New-SmartBuffer {
         # A 512-byte MSStorageDriver_FailurePredictData VendorSpecific buffer: 2 header bytes, then
         # one 12-byte record per attribute ID in $Values (ID, 2 flags, value, worst, 6 raw, reserved).
         param([System.Collections.IDictionary]$Values)
-        $buffer = New-Object byte[] 512
+        $buffer = New-Object -TypeName byte[] -ArgumentList 512
         $offset = 2
         # GetEnumerator, not $Values[$id]: an int key on an ordered dictionary indexes by position.
         foreach ($entry in $Values.GetEnumerator()) {
@@ -37,6 +37,7 @@ BeforeAll {
 }
 
 AfterAll {
+    # The module may already be removed; not an error.
     Remove-Module -Name StorageHealth -Force -ErrorAction SilentlyContinue
     Remove-CommandStub -Name Get-CimInstance, Invoke-CimMethod, vssadmin, smartctl, Get-Disk, Get-Partition
 }
@@ -251,14 +252,14 @@ Describe 'Invoke-VssAdmin (private)' {
 
     It 'writes an error with the exit code and output on failure' {
         Mock vssadmin -ModuleName StorageHealth { $global:LASTEXITCODE = 2; 'Error: Access is denied.' }
-        $result = InModuleScope StorageHealth { Invoke-VssAdmin -ArgumentList 'resize', 'ShadowStorage' -ErrorVariable err -ErrorAction SilentlyContinue; $err }
+        $result = InModuleScope StorageHealth { Invoke-VssAdmin -ArgumentList 'resize', 'ShadowStorage' -ErrorVariable err -ErrorAction SilentlyContinue; $err } # keep the expected error off the console; -ErrorVariable still captures it
         "$result" | Should -Match 'vssadmin\.exe resize ShadowStorage failed with exit code 2: Error: Access is denied\.'
     }
 
     It 'writes an error when vssadmin reports an error but exits with 0' {
         # vssadmin exit codes are undocumented; an "Error:" line is the reliable failure signal.
         Mock vssadmin -ModuleName StorageHealth { $global:LASTEXITCODE = 0; 'vssadmin 1.1 - Volume Shadow Copy Service administrative command-line tool'; 'Error: The specified volume is not supported.' }
-        $result = InModuleScope StorageHealth { Invoke-VssAdmin -ArgumentList 'resize', 'ShadowStorage' -ErrorVariable err -ErrorAction SilentlyContinue; $err }
+        $result = InModuleScope StorageHealth { Invoke-VssAdmin -ArgumentList 'resize', 'ShadowStorage' -ErrorVariable err -ErrorAction SilentlyContinue; $err } # keep the expected error off the console; -ErrorVariable still captures it
         "$result" | Should -Match 'vssadmin\.exe resize ShadowStorage failed with exit code 0: .*Error: The specified volume is not supported\.'
     }
 }
@@ -397,7 +398,7 @@ Describe 'Get-DriveHealth -Source Wmi' {
     }
 
     It 'puts each attribute''s own value in its column' {
-        $a = @(Get-DriveHealth) | Where-Object SerialNumber -eq 'SN-A'
+        $a = @(Get-DriveHealth) | Where-Object { $_.SerialNumber -eq 'SN-A' }
         @($a.ReallocatedSectorsCount, $a.ReportedUncorrectableErrors, $a.CommandTimeout, $a.CurrentPendingSectorCount, $a.UncorrectableSectorCount) |
             Should -Be @(100, 99, 98, 97, 96)
         @($a.FriendlyName, $a.BusType, $a.FirmwareVersion) | Should -Be @('Disk A', 'SATA', '1.0')
@@ -405,7 +406,7 @@ Describe 'Get-DriveHealth -Source Wmi' {
     }
 
     It 'leaves an attribute the disk does not report empty instead of carrying it over' {
-        $b = @(Get-DriveHealth) | Where-Object SerialNumber -eq 'SN-B'
+        $b = @(Get-DriveHealth) | Where-Object { $_.SerialNumber -eq 'SN-B' }
         @($b.ReallocatedSectorsCount, $b.ReportedUncorrectableErrors) | Should -Be @(80, 70)
         $b.CommandTimeout | Should -BeNullOrEmpty
         $b.UncorrectableSectorCount | Should -BeNullOrEmpty
@@ -477,7 +478,7 @@ Describe 'Invoke-Smartctl (private)' {
 
     It 'writes an error for exit bit 2 when no attribute table was printed' {
         Mock smartctl -ModuleName StorageHealth { $global:LASTEXITCODE = 4; 'Read SMART Data failed: Input/output error' }
-        $result = InModuleScope StorageHealth { $out = Invoke-Smartctl -Device 'C:' -ErrorVariable err -ErrorAction SilentlyContinue; [pscustomobject]@{ Out = $out; Err = $err } }
+        $result = InModuleScope StorageHealth { $out = Invoke-Smartctl -Device 'C:' -ErrorVariable err -ErrorAction SilentlyContinue; [pscustomobject]@{ Out = $out; Err = $err } } # keep the expected error off the console; -ErrorVariable still captures it
         $result.Out | Should -BeNullOrEmpty
         "$($result.Err)" | Should -Match 'smartctl -A C: failed with exit code 4: Read SMART Data failed'
     }
@@ -489,14 +490,14 @@ Describe 'Invoke-Smartctl (private)' {
             'ID# ATTRIBUTE_NAME          FLAG     VALUE WORST THRESH TYPE      UPDATED  WHEN_FAILED RAW_VALUE'
             '  9 Power_On_Hours          0x0032   099   099   000    Old_age   Always       -       1234'
         }
-        $result = InModuleScope StorageHealth { $out = Invoke-Smartctl -Device 'C:' -ErrorVariable err -ErrorAction SilentlyContinue; [pscustomobject]@{ Out = $out; Err = $err } }
+        $result = InModuleScope StorageHealth { $out = Invoke-Smartctl -Device 'C:' -ErrorVariable err -ErrorAction SilentlyContinue; [pscustomobject]@{ Out = $out; Err = $err } } # keep the expected error off the console; -ErrorVariable still captures it
         @($result.Out).Count | Should -Be 3
         $result.Err | Should -BeNullOrEmpty
     }
 
     It 'writes an error when smartctl cannot open the device' {
         Mock smartctl -ModuleName StorageHealth { $global:LASTEXITCODE = 2; 'Smartctl open device: C: failed' }
-        $result = InModuleScope StorageHealth { Invoke-Smartctl -Device 'C:' -ErrorVariable err -ErrorAction SilentlyContinue; $err }
+        $result = InModuleScope StorageHealth { Invoke-Smartctl -Device 'C:' -ErrorVariable err -ErrorAction SilentlyContinue; $err } # keep the expected error off the console; -ErrorVariable still captures it
         "$result" | Should -Match 'smartctl -A C: failed with exit code 2'
     }
 }

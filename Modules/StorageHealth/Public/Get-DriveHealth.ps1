@@ -80,7 +80,9 @@ function Get-DriveHealth {
             }
         }
         if ($values.Count -eq 0) { continue }
+        # A drive letter with no partition just leaves the disk details empty.
         $partition = Get-Partition -DriveLetter $letter.Substring(0, 1) -ErrorAction SilentlyContinue | Select-Object -First 1
+        # A missing disk number also just leaves the disk details empty.
         $disk = if ($partition) { Get-Disk -Number $partition.DiskNumber -ErrorAction SilentlyContinue }
         ConvertTo-DriveHealthRecord -DriveLetter $letter -Disk $disk -Values $values
     }

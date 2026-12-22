@@ -134,7 +134,7 @@ function Repair-PathEntry {
     begin {
         if ($Prompt) {
             # ShouldProcess prompts when ConfirmImpact (Medium) is at or above $ConfirmPreference.
-            $ConfirmPreference = 'Low'
+            Set-Variable -Name ConfirmPreference -Value 'Low'
         }
     }
 
