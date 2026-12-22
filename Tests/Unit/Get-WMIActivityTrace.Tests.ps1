@@ -961,3 +961,42 @@ Describe 'Invoke-WmiActivityTrace restores the auditing it found' {
         Should -Invoke Write-Warning -Times 2 -Exactly -ParameterFilter { $Message -like '*audit setting could not be read*' }
     }
 }
+
+Describe 'Get-WMIActivityTrace refusals outside a try' {
+    It 'starts no trace when Install-PSResource is missing, under SilentlyContinue (<Mode>) at the top level of <Call>' -ForEach @(
+        @{ Mode = 'Parameter'; Call = 'Enable-WmiActivityTrace' }
+        @{ Mode = 'Preference'; Call = 'Enable-WmiActivityTrace' }
+        @{ Mode = 'Parameter'; Call = 'Invoke-WmiActivityTrace' }
+        @{ Mode = 'Preference'; Call = 'Invoke-WmiActivityTrace' }
+    ) {
+        # Pester runs each test inside a try, where any throw stops; a console run has no try, so
+        # the call runs at the top level of a child process. The stand-ins record what is reached.
+        $child = Join-Path -Path $TestDrive -ChildPath 'silent.ps1'
+        Set-Content -LiteralPath $child -Value @'
+param($Helpers, $Script, $Mode, $Call)
+Import-Module $Helpers
+. (Get-ScriptFunctionDefinition -Path $Script)
+$global:reached = [System.Collections.Generic.List[string]]::new()
+function Get-Command { }
+function Get-Process { [pscustomobject]@{ Name = 'a.exe'; Id = 1; Path = 'C:\missing\a.exe'; PriorityClass = 'Idle' } }
+function Install-PSResource { $global:reached.Add('install') }
+function Add-Type { $global:reached.Add('Add-Type') }
+function Get-AuditSuccessSetting { $global:reached.Add('read'); @{} }
+function wevtutil { $global:reached.Add('wevtutil') }
+function auditpol.exe { $global:reached.Add('auditpol') }
+function Get-Item { $global:reached.Add('Get-Item') }
+function Start-Sleep { $global:reached.Add('sleep') }
+function Get-WinEvent { $global:reached.Add('Get-WinEvent') }
+$common = @{ ErrorAction = 'SilentlyContinue' }
+if ($Mode -eq 'Preference') { $ErrorActionPreference = 'SilentlyContinue'; $common = @{} }
+$Error.Clear()
+if ($Call -eq 'Enable-WmiActivityTrace') { Enable-WmiActivityTrace -LogName 'Trace' @common } else { Invoke-WmiActivityTrace -Confirm:$false @common }
+$message = if ($Error.Count -gt 0) { $Error[0].Exception.Message } else { '' }
+"$($global:reached -join ',')|$message"
+'@
+        $shell = (Get-Process -Id $PID).Path
+        $lines = @(& $shell -NoProfile -NonInteractive -File $child -Helpers "$PSScriptRoot/../TestHelpers.psm1" -Script $script:ScriptPath -Mode $Mode -Call $Call 2>$null)
+        $lines.Count | Should -Be 1
+        $lines[0] | Should -BeLike '|*Install-PSResource is not available*'
+    }
+}
