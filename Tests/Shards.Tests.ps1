@@ -99,11 +99,14 @@ Describe 'Pester shards: Tests/shards.psd1' {
         $script:ShardList.Count | Should -BeGreaterThan 0 -Because 'an empty shard list would leave every test out of CI'
     }
 
-    It 'has a shard named rest, which the workflow gives coverage and the help report' {
-        # .github/workflows/test.yml turns on coverage and the help coverage report only when
-        # the shard is named rest, so renaming that shard would stop both without an error.
-        @($script:ShardList | Where-Object { [string]$_.Name -ceq 'rest' }).Count | Should -Be 1 -Because 'the workflow keys coverage and the help coverage report on the shard name rest'
-        $script:WorkflowText | Should -Match ([regex]::Escape("`$env:PESTER_SHARD -eq 'rest'")) -Because 'coverage must still be keyed on the rest shard'
+    It 'runs coverage in every code shard and the help report in rest' {
+        # .github/workflows/test.yml turns on coverage only when the shard is named rest or
+        # heavy, and the help coverage report only when it is rest, so renaming a shard would
+        # stop one silently.
+        foreach ($name in 'rest', 'heavy') {
+            @($script:ShardList | Where-Object { [string]$_.Name -ceq $name }).Count | Should -Be 1 -Because "the workflow keys coverage on the shard name $name"
+        }
+        $script:WorkflowText | Should -Match ([regex]::Escape("`$env:PESTER_SHARD -in @('rest', 'heavy')")) -Because 'coverage must be enabled for every shard that exercises Scripts/ and Modules/'
         $script:WorkflowText | Should -Match ([regex]::Escape("matrix.shard == 'rest'")) -Because 'the help coverage report must still be keyed on the rest shard'
     }
 

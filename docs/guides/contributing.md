@@ -36,8 +36,8 @@ Work on a branch. Changes reach `main` only through a pull request.
   [STANDARDS.md](https://github.com/jesse-slaton/powershell-utilities/blob/main/STANDARDS.md).
 - Comment-based help for every script and every exported function. `Analyze-HelpCoverage.ps1`
   grades it, and the Pester suite fails on any file outside `Tests/` graded below Complete.
-- Behavior tests in `Tests/Unit/<Name>.Tests.ps1`. Add a new test file to the `rest` list in
-  `Tests/shards.psd1`. [Tests/README.md](https://github.com/jesse-slaton/powershell-utilities/blob/main/Tests/README.md)
+- Behavior tests in `Tests/Unit/<Name>.Tests.ps1`. Add a new test file to a shard list in
+  `Tests/shards.psd1` (usually `rest`). [Tests/README.md](https://github.com/jesse-slaton/powershell-utilities/blob/main/Tests/README.md)
   explains how to write one without running the script under test.
 - Current reference pages. After a help change, run
   `pwsh -NoProfile -File Tools/Docs/Build-ReferenceDocs.ps1` and commit the pages it writes.
@@ -113,7 +113,7 @@ flowchart LR
   pr --> docsflow["Docs workflow"]
   pr --> leaks["Gitleaks workflow"]
   pr --> meta["PR labels and PR milestone workflows"]
-  test --> shards["Pester shards: git-hooks, standards, rest"]
+  test --> shards["Pester shards: git-hooks, standards, rest, heavy"]
   shards --> p7["Pester (PowerShell 7)"]
   test --> p51["Pester (Windows PowerShell 5.1)"]
   test --> others["Pattern check, Text characters, Text check, PSScriptAnalyzer"]
@@ -127,7 +127,7 @@ flowchart LR
   class p7,build,gl required
 ```
 
-- **Pester (PowerShell 7)** passes only when all three Pester shards pass. The shards run the
+- **Pester (PowerShell 7)** passes only when all four Pester shards pass. The shards run the
   test files listed in `Tests/shards.psd1` on Windows.
 - **Build site** runs the docs nav check and its tests, the reference page drift check, and
   `zensical build --strict`.

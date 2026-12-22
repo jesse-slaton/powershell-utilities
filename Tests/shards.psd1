@@ -3,11 +3,13 @@
 # names in .github/workflows/test.yml must match the names here, and Tests/Shards.Tests.ps1
 # fails when they do not. That test also asserts that every other Tests/**/*.Tests.ps1 appears
 # in exactly one list; it is not listed itself, because the workflow runs it in every shard.
-# The split comes from the per-file suite times in the latest green main run at 93d2a35
-# (run 49648702591, PowerShell 7 leg):
-#   git-hooks  182.01 s  GitHooks.Tests.ps1 alone
-#   standards  120.79 s  Standards.Tests.ps1 alone
-#   rest        85.79 s  everything else
+# The split comes from the per-file suite times in the latest green main run at 1a2fe17
+# (run 50983279888, PowerShell 7 leg, 2026-12-22 05:42-05:47 UTC / 2026-12-21 21:42-21:47 PST),
+# rebalanced by splitting rest into rest and heavy (#370):
+#   git-hooks  139.73 s  GitHooks.Tests.ps1 alone
+#   standards  111.97 s  Standards.Tests.ps1 alone
+#   rest       136.01 s  remaining files (136.76 s with Shards.Tests.ps1)
+#   heavy      136.75 s  slowest eight files split from rest (137.51 s with Shards.Tests.ps1)
 @{
     Shards = @(
         @{
@@ -26,17 +28,11 @@
             Name = 'rest'
             Paths = @(
                 './Tests/Analyze-HelpCoverage.Tests.ps1'
-                './Tests/ConfirmCannotAsk.Tests.ps1'
                 './Tests/Encoding.Tests.ps1'
                 './Tests/Install-TestDependencies.Tests.ps1'
                 './Tests/LintTools.Tests.ps1'
-                './Tests/Modules.Tests.ps1'
                 './Tests/PatternPolicy.Tests.ps1'
-                './Tests/ReferenceDocs.Tests.ps1'
                 './Tests/RemoteTargetFunctions.Tests.ps1'
-                './Tests/RemoteTargetScripts.Tests.ps1'
-                './Tests/Repository.Tests.ps1'
-                './Tests/Smoke.Tests.ps1'
                 './Tests/TestHelpers.Tests.ps1'
                 './Tests/TextCharacters.Tests.ps1'
                 './Tests/Unit/BaselineAudit.Tests.ps1'
@@ -68,7 +64,6 @@
                 './Tests/Unit/GetLocation.Tests.ps1'
                 './Tests/Unit/GetTZConfiguration.Tests.ps1'
                 './Tests/Unit/Invoke-HardeningKittyAudit.Tests.ps1'
-                './Tests/Unit/Invoke-PowerStigAudit.Tests.ps1'
                 './Tests/Unit/MsiTools.Tests.ps1'
                 './Tests/Unit/New-MtrWallpaper.Tests.ps1'
                 './Tests/Unit/OfficeC2R.Tests.ps1'
@@ -84,7 +79,6 @@
                 './Tests/Unit/Search-WindowsIndex.Tests.ps1'
                 './Tests/Unit/SearchableLog.Tests.ps1'
                 './Tests/Unit/SecurityPosture.Tests.ps1'
-                './Tests/Unit/Set-DisaStigSettings.Tests.ps1'
                 './Tests/Unit/ConvertTo-TextCase.Tests.ps1'
                 './Tests/Unit/StorageHealth.Tests.ps1'
                 './Tests/Unit/SupportPath.Tests.ps1'
@@ -96,6 +90,19 @@
                 './Tests/Unit/Test-XmlFile.Tests.ps1'
                 './Tests/Unit/UpdatePSModules.Tests.ps1'
                 './Tests/Unit/multipleips.Tests.ps1'
+            )
+        }
+        @{
+            Name = 'heavy'
+            Paths = @(
+                './Tests/ConfirmCannotAsk.Tests.ps1'
+                './Tests/Modules.Tests.ps1'
+                './Tests/ReferenceDocs.Tests.ps1'
+                './Tests/RemoteTargetScripts.Tests.ps1'
+                './Tests/Repository.Tests.ps1'
+                './Tests/Smoke.Tests.ps1'
+                './Tests/Unit/Invoke-PowerStigAudit.Tests.ps1'
+                './Tests/Unit/Set-DisaStigSettings.Tests.ps1'
             )
         }
     )
