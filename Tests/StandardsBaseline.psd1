@@ -10,54 +10,17 @@
 # part are the backtick pipelines in two legacy scripts and SecurityPosture.Tests.ps1,
 # where reformatting mis-nests a pipeline.
 @{
-    # Not a legacy violation: Invoke-Build finds its task file only by the name *.build.ps1 (#319).
     '.build.ps1' = @{
         'FileName' = 1
     }
     'Analyze-HelpCoverage.ps1' = @{
         'FileName' = 1
     }
-    'Modules/ChromeProfile/ChromeProfile.psm1' = @{
-        'MissingStrictMode' = 1
-        'PositionalArgument' = 2
-        'SilentPreference' = 2
-    }
     'Modules/ChromeProfile/Private/ChromeBackupZip.ps1' = @{
-        'MissingStrictMode' = 1
         'FileName' = 1
-        'PSUseShouldProcessForStateChangingFunctions' = 1
     }
     'Modules/ChromeProfile/Private/ChromePaths.ps1' = @{
-        'MissingStrictMode' = 1
         'FileName' = 1
-        'PositionalArgument' = 1
-    }
-    'Modules/ChromeProfile/Public/Backup-ChromeBookmark.ps1' = @{
-        'MissingStrictMode' = 1
-        'LocalCasing' = 1
-        'PositionalArgument' = 2
-    }
-    'Modules/ChromeProfile/Public/Backup-ChromeProfile.ps1' = @{
-        'MissingStrictMode' = 1
-        'LocalCasing' = 4
-        'PositionalArgument' = 2
-        'SilentPreference' = 1
-    }
-    'Modules/ChromeProfile/Public/Get-ChromeExtension.ps1' = @{
-        'MissingStrictMode' = 1
-        'LocalCasing' = 1
-        'PositionalArgument' = 2
-        'SilentPreference' = 2
-    }
-    'Modules/ChromeProfile/Public/Restore-ChromeBookmark.ps1' = @{
-        'MissingStrictMode' = 1
-        'LocalCasing' = 1
-        'PositionalArgument' = 2
-    }
-    'Modules/ChromeProfile/Public/Restore-ChromeProfile.ps1' = @{
-        'MissingStrictMode' = 1
-        'LocalCasing' = 5
-        'PositionalArgument' = 1
     }
     'Modules/MsiTools/MsiTools.psm1' = @{
         'MissingStrictMode' = 1
@@ -65,19 +28,19 @@
         'SilentPreference' = 2
     }
     'Modules/MsiTools/Private/MsiComHelpers.ps1' = @{
-        'MissingStrictMode' = 1
         'FileName' = 1
+        'MissingStrictMode' = 1
     }
     'Modules/MsiTools/Public/Format-MsiLog.ps1' = @{
-        'MissingStrictMode' = 1
         'KeywordCase' = 3
         'LocalCasing' = 1
+        'MissingStrictMode' = 1
         'PSAvoidUsingWriteHost' = 3
     }
     'Modules/MsiTools/Public/Get-MsiFileInfo.ps1' = @{
-        'MissingStrictMode' = 1
         'KeywordCase' = 3
         'LocalCasing' = 26
+        'MissingStrictMode' = 1
     }
     'Modules/OfficeC2R/OfficeC2R.psm1' = @{
         'MissingStrictMode' = 1
@@ -85,12 +48,12 @@
         'SilentPreference' = 2
     }
     'Modules/OfficeC2R/Private/OfficeC2RRegistry.ps1' = @{
-        'MissingStrictMode' = 1
         'FileName' = 1
+        'MissingStrictMode' = 1
     }
     'Modules/OfficeC2R/Private/ProcessInfo.ps1' = @{
-        'MissingStrictMode' = 1
         'FileName' = 1
+        'MissingStrictMode' = 1
     }
     'Modules/OfficeC2R/Public/Get-Bitness.ps1' = @{
         'MissingStrictMode' = 1
@@ -117,12 +80,12 @@
         'FileName' = 1
     }
     'Modules/SecurityPosture/Private/BitLockerHelpers.ps1' = @{
-        'MissingStrictMode' = 1
         'FileName' = 1
+        'MissingStrictMode' = 1
     }
     'Modules/SecurityPosture/Private/DeviceGuardHelpers.ps1' = @{
-        'MissingStrictMode' = 1
         'FileName' = 1
+        'MissingStrictMode' = 1
     }
     'Modules/SecurityPosture/Public/Get-BitLockerVolumeStatus.ps1' = @{
         'MissingStrictMode' = 1
@@ -167,6 +130,12 @@
         'MissingRequires' = 1
         'MissingStrictMode' = 1
     }
+    'Scripts/General/ConvertTo-TextCase.ps1' = @{
+        'MissingParamBlock' = 1
+        'MissingRequires' = 1
+        'MissingStrictMode' = 1
+        'PSUseShouldProcessForStateChangingFunctions' = 1
+    }
     'Scripts/General/CreateSupportPath.ps1' = @{
         'FileName' = 1
     }
@@ -195,12 +164,6 @@
     'Scripts/General/Get-WindowsErrorCodeInfo.ps1' = @{
         'MissingParamBlock' = 1
         'MissingStrictMode' = 1
-    }
-    'Scripts/General/ConvertTo-TextCase.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-        'PSUseShouldProcessForStateChangingFunctions' = 1
     }
     'Scripts/General/Search-WindowsIndex.ps1' = @{
         'MissingParamBlock' = 1
@@ -275,11 +238,6 @@
     }
     'Scripts/Utilities/GPOAudit.ps1' = @{
         'FileName' = 1
-    }
-    'Tests/Unit/ChromeProfile.Tests.ps1' = @{
-        'LocalCasing' = 2
-        'PositionalArgument' = 145
-        'SilentPreference' = 27
     }
     'Tests/Unit/MsiTools.Tests.ps1' = @{
         'LocalCasing' = 2
