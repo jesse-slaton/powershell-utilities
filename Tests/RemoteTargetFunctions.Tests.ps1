@@ -208,11 +208,11 @@ function Test-Path {
 }
 function Get-ChildItem { }
 function Get-WinEvent { }
-function Get-InstalledModule { [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' } }
-function Find-Module { [pscustomobject]@{ Name = 'Foo'; Version = [version]'2.0.0' } }
+function Get-InstalledPSResource { [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' } }
+function Find-PSResource { [pscustomobject]@{ Name = 'Foo'; Version = [version]'2.0.0' } }
 # Never the real ones, even if a change lets the run past its question.
-function Update-Module { throw 'real Update-Module reached' }
-function Uninstall-Module { throw 'real Uninstall-Module reached' }
+function Update-PSResource { throw 'real Update-PSResource reached' }
+function Uninstall-PSResource { throw 'real Uninstall-PSResource reached' }
 function Get-Acl {
     $descriptor = [pscustomobject]@{ AreAccessRulesProtected = $true }
     $descriptor | Add-Member -MemberType ScriptMethod -Name SetAccessRuleProtection -Value { }

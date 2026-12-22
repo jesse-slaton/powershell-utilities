@@ -15,7 +15,7 @@ Read-XmlFile -Path reads each file with Get-Content, casts it to \[xml\], and ou
 ## Syntax
 
 ```powershell
-Read-XmlFile.ps1
+Read-XmlFile.ps1 [<CommonParameters>]
 ```
 
 ## Inputs
@@ -43,66 +43,5 @@ Get-ChildItem -Path 'C:\Temp\*.xml' | Read-XmlFile
 Defines the function, then outputs one XmlDocument for each XML file in C:\\Temp.
 
 ## Notes
-
-None.
-
-## Function Read-XmlFile
-
-Loads a file as an \[xml\] document.
-
-### Description (Read-XmlFile)
-
-If Path exists, reads it with Get-Content, casts the content to \[xml\], and outputs the XmlDocument. Writes the warning "&lt;Path&gt; is not a valid XML file." if the cast fails, or "&lt;Path&gt; not found" if the path does not exist. Accepts paths from the pipeline by value and by property name (FullName or PSPath), so Get-ChildItem output can be piped in. Read-only.
-
-### Syntax (Read-XmlFile)
-
-```powershell
-Read-XmlFile [[-Path] <string[]>] [<CommonParameters>]
-```
-
-### Parameters (Read-XmlFile)
-
-#### -Path (Read-XmlFile)
-
-One or more paths of XML files to read. Not mandatory, but an empty value makes Test-Path fail with a parameter binding error. Accepts pipeline input by value and by property name; objects such as Get-ChildItem output bind through FullName or PSPath.
-
-- Type: `string[]`
-- Mandatory: No
-- Position: 0
-- Default value: None
-- Pipeline input: ByValue, ByPropertyName
-- Aliases: `FullName`, `PSPath`
-
-### Inputs (Read-XmlFile)
-
-System.String System.IO.FileInfo Paths, or objects with FullName or PSPath properties, such as Get-ChildItem output.
-
-### Examples (Read-XmlFile)
-
-#### Example 1 (Read-XmlFile)
-
-```powershell
-Read-XmlFile -Path 'C:\Temp\settings.xml'
-```
-
-Outputs the XmlDocument for settings.xml.
-
-#### Example 2 (Read-XmlFile)
-
-```powershell
-Get-ChildItem -Path 'C:\Temp\*.xml' | Read-XmlFile
-```
-
-Outputs one XmlDocument for each XML file piped from Get-ChildItem.
-
-#### Example 3 (Read-XmlFile)
-
-```powershell
-(Read-XmlFile -Path 'C:\Temp\settings.xml' -Verbose).DocumentElement.Name
-```
-
-Writes "Found file at C:\\Temp\\settings.xml" as verbose output, then the name of the root element.
-
-### Notes (Read-XmlFile)
 
 None.

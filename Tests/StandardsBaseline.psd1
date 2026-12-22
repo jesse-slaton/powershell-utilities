@@ -211,28 +211,11 @@
     'Scripts/Application/RemoveTableauDesktop.ps1' = @{
         'FileName' = 1
     }
-    'Scripts/FileSystem/Read-XmlFile.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-    }
-    'Scripts/FileSystem/Test-XmlFile.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-    }
     'Scripts/General/CreateSupportPath.ps1' = @{
         'FileName' = 1
     }
     'Scripts/General/DSQuery Shortcut.ps1' = @{
         'FileName' = 1
-    }
-    'Scripts/General/Get-COMObject.ps1' = @{
-        'LocalCasing' = 2
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-        'SilentPreference' = 1
     }
     'Scripts/General/Get-IndexedItem.ps1' = @{
         'KeywordCase' = 3
@@ -264,24 +247,9 @@
         'MissingStrictMode' = 1
         'PSAvoidUsingCmdletAliases' = 1
     }
-    'Scripts/General/ConvertTo-TextCase.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-        'PSUseShouldProcessForStateChangingFunctions' = 1
-    }
     'Scripts/General/Restart-DLO.ps1' = @{
         'KeywordCase' = 3
         'LocalCasing' = 1
-    }
-    'Scripts/General/Search-WindowsIndex.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-    }
-    'Scripts/General/Test-VPNConnection.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingStrictMode' = 1
     }
     'Scripts/Network/CheckDomainTrust.ps1' = @{
         'FileName' = 1
@@ -323,17 +291,6 @@
         'MissingStrictMode' = 1
         'SwitchNoDefault' = 1
     }
-    'Scripts/Office/Test-Command.ps1' = @{
-        'LocalCasing' = 1
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-    }
-    'Scripts/Office/Test-SoapData.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-    }
     'Scripts/System/Get-OSArchitecture.ps1' = @{
         'MissingRequires' = 1
     }
@@ -354,9 +311,6 @@
     }
     'Scripts/System/UpdatePSModules.ps1' = @{
         'FileName' = 1
-        'MissingParamBlock' = 1
-        'MissingStrictMode' = 1
-        'PowerShellGetV2' = 2
     }
     'Scripts/Utilities/GPOAudit.ps1' = @{
         'FileName' = 1

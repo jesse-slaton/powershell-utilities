@@ -88,11 +88,11 @@ Describe 'Get-ComObject' {
 Describe 'Get-COMObject.ps1' {
     BeforeAll {
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
-        $script:Top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
+        $script:Top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] -and "$_" -ne 'Set-StrictMode -Version 3.0' })
     }
 
     It 'stores the full list of ProgIDs in $ComObjects as an array' {
         $script:Top.Count | Should -Be 1
-        "$($script:Top[0])" | Should -BeExactly '$ComObjects = @(Get-ComObject -ListAll)'
+        "$($script:Top[0])" | Should -BeExactly '$script:ComObjects = @(Get-ComObject -ListAll)'
     }
 }

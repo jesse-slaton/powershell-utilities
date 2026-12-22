@@ -8,11 +8,6 @@
     Supports pipeline input by value and by property name (FullName or PSPath) for processing
     multiple files at once.
 
-.PARAMETER Path
-    The path to the XML file(s) to test. Supports multiple paths and pipeline input by value
-    and by property name. Accepts both direct path strings and file objects, which bind through
-    FullName or PSPath.
-
 .INPUTS
     System.String
     System.IO.FileInfo
@@ -50,6 +45,13 @@
     Read-XmlFile
     Test-JsonFile
 #>
+
+#Requires -Version 7.0
+[CmdletBinding()]
+param ()
+
+Set-StrictMode -Version 3.0
+
 function Test-XmlFile {
     [cmdletbinding()]
     param (

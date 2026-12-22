@@ -28,6 +28,12 @@
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Office/Test-Command/
 #>
 
+#Requires -Version 7.0
+[CmdletBinding()]
+param ()
+
+Set-StrictMode -Version 3.0
+
 # The comment-based help above describes this script, not the function below.
 function Test-Command {
     <#
@@ -62,8 +68,8 @@ function Test-Command {
         [string]$Name
     )
     try {
-        $CommandExists = Get-Command -Name $Name -ErrorAction Stop
-        if ($CommandExists) {
+        $commandExists = Get-Command -Name $Name -ErrorAction Stop
+        if ($commandExists) {
             Write-Output $true
         }
     } catch {

@@ -15,7 +15,7 @@ Test-SoapData -SoapData &lt;response&gt; casts the Content property of the objec
 ## Syntax
 
 ```powershell
-Test-SoapData.ps1
+Test-SoapData.ps1 [<CommonParameters>]
 ```
 
 ## Examples
@@ -42,51 +42,3 @@ True
 ## Notes
 
 None. Making the SOAP request that produces the response needs network access to the service.
-
-## Function Test-SoapData
-
-Checks that a web response contains a SOAP envelope body.
-
-### Description (Test-SoapData)
-
-Casts the Content property of SoapData to \[xml\] and outputs \$true when Envelope.Body has a value, otherwise \$false. Content that is not valid XML makes the cast fail with an error.
-
-### Syntax (Test-SoapData)
-
-```powershell
-Test-SoapData [[-SoapData] <object>] [<CommonParameters>]
-```
-
-### Parameters (Test-SoapData)
-
-#### -SoapData (Test-SoapData)
-
-Object with a Content property holding the response text, for example the result of Invoke-WebRequest.
-
-- Type: `object`
-- Mandatory: No
-- Position: 0
-- Default value: None
-- Pipeline input: No
-
-### Examples (Test-SoapData)
-
-#### Example 1 (Test-SoapData)
-
-```powershell
-Test-SoapData -SoapData $response
-```
-
-Outputs True when \$response.Content holds a SOAP body.
-
-#### Example 2 (Test-SoapData)
-
-```powershell
-Test-SoapData -SoapData ([pscustomobject]@{ Content = '<Envelope><Body><Ok/></Body></Envelope>' })
-```
-
-True
-
-### Notes (Test-SoapData)
-
-None.

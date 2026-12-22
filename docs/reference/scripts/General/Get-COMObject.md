@@ -13,7 +13,7 @@ Defines the Get-ComObject function, which reads HKLM:\\Software\\Classes and ret
 ## Syntax
 
 ```powershell
-Get-COMObject.ps1
+Get-COMObject.ps1 [<CommonParameters>]
 ```
 
 ## Examples

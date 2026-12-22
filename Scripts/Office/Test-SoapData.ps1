@@ -31,6 +31,12 @@
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Office/Test-SoapData/
 #>
 
+#Requires -Version 7.0
+[CmdletBinding()]
+param ()
+
+Set-StrictMode -Version 3.0
+
 # The comment-based help above describes this script, not the function below.
 function Test-SoapData {
     <#

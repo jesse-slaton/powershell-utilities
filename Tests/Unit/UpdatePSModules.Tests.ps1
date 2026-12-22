@@ -1,10 +1,10 @@
 Set-StrictMode -Version 3.0
 BeforeAll {
     Import-Module "$PSScriptRoot/../TestHelpers.psm1" -Force
-    Register-CommandStub -Name Get-InstalledModule -Parameter Name -Switch AllVersions
-    Register-CommandStub -Name Find-Module -Parameter Name
-    Register-CommandStub -Name Update-Module -Parameter Name, Scope -Switch AllowPrerelease, AcceptLicense, Force, WhatIf, Confirm
-    Register-CommandStub -Name Uninstall-Module -Parameter Name, RequiredVersion -Switch Force, AllowPrerelease, WhatIf, Confirm
+    Register-CommandStub -Name Get-InstalledPSResource -Parameter Name
+    Register-CommandStub -Name Find-PSResource -Parameter Name
+    Register-CommandStub -Name Update-PSResource -Parameter Name, Scope -Switch Prerelease, TrustRepository, AcceptLicense, Force, WhatIf, Confirm
+    Register-CommandStub -Name Uninstall-PSResource -Parameter Name, Version -Switch Prerelease, WhatIf, Confirm
     $script:ScriptPath = Resolve-ScriptUnderTest -Name $PSCommandPath
     # A .NET type, like PowerShellGet 3's PSResourceInfo: one of it has no Count under strict mode.
     if (-not ('UpdateModulesTestResource' -as [type])) {
@@ -14,7 +14,7 @@ BeforeAll {
 }
 
 AfterAll {
-    Remove-CommandStub -Name Get-InstalledModule, Find-Module, Update-Module, Uninstall-Module
+    Remove-CommandStub -Name Get-InstalledPSResource, Find-PSResource, Update-PSResource, Uninstall-PSResource
 }
 
 Describe 'Update-Modules' {
@@ -28,10 +28,10 @@ Describe 'Update-Modules' {
             $script:WarningLines.Add([string]$Message)
         }
         Mock Test-IsAdministrator { $true }
-        Mock Get-InstalledModule { }
-        Mock Find-Module { }
-        Mock Update-Module { }
-        Mock Uninstall-Module { }
+        Mock Get-InstalledPSResource { }
+        Mock Find-PSResource { }
+        Mock Update-PSResource { }
+        Mock Uninstall-PSResource { }
     }
 
     It 'returns with a warning and touches nothing when the session is not elevated' {
@@ -40,36 +40,44 @@ Describe 'Update-Modules' {
         Update-Modules
 
         $script:WarningLines | Should -Contain 'Function Update-Modules needs admin privileges. Break now.'
-        Should -Invoke Get-InstalledModule -Times 0 -Exactly
-        Should -Invoke Find-Module -Times 0 -Exactly
-        Should -Invoke Update-Module -Times 0 -Exactly
-        Should -Invoke Uninstall-Module -Times 0 -Exactly
+        Should -Invoke Get-InstalledPSResource -Times 0 -Exactly
+        Should -Invoke Find-PSResource -Times 0 -Exactly
+        Should -Invoke Update-PSResource -Times 0 -Exactly
+        Should -Invoke Uninstall-PSResource -Times 0 -Exactly
+    }
+
+    It 'stops and names the module when PSResourceGet is not available, even with -ErrorAction SilentlyContinue' {
+        Mock Get-Command { } -ParameterFilter { $Name -eq 'Find-PSResource' }
+
+        # The refusal must still stop the run when the caller asked for silent errors.
+        { Update-Modules -ErrorAction SilentlyContinue } | Should -Throw -ExpectedMessage '*Microsoft.PowerShell.PSResourceGet*'
+        Should -Invoke Get-InstalledPSResource -Times 0 -Exactly
     }
 
     It 'reports no modules and stops when nothing is installed' {
         Update-Modules
 
         $script:HostLines | Should -Contain 'No modules found.'
-        Should -Invoke Find-Module -Times 0 -Exactly
-        Should -Invoke Update-Module -Times 0 -Exactly
+        Should -Invoke Find-PSResource -Times 0 -Exactly
+        Should -Invoke Update-PSResource -Times 0 -Exactly
     }
 
     It 'updates a module only when the gallery version is newer' {
-        Mock Get-InstalledModule { [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.0.0' } }
-        Mock Find-Module { [pscustomobject]@{ Name = $Name; Version = [version]'2.0.0' } }
+        Mock Get-InstalledPSResource { [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.0.0' } }
+        Mock Find-PSResource { [pscustomobject]@{ Name = $Name; Version = [version]'2.0.0' } }
 
         Update-Modules
 
-        Should -Invoke Update-Module -Times 1 -Exactly -ParameterFilter { $Name -eq 'Foo' }
+        Should -Invoke Update-PSResource -Times 1 -Exactly -ParameterFilter { $Name -eq 'Foo' }
     }
 
     It 'does not update a module when the gallery version is not newer' {
-        Mock Get-InstalledModule { [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.0.0' } }
-        Mock Find-Module { [pscustomobject]@{ Name = $Name; Version = [version]'1.0.0' } }
+        Mock Get-InstalledPSResource { [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.0.0' } }
+        Mock Find-PSResource { [pscustomobject]@{ Name = $Name; Version = [version]'1.0.0' } }
 
         Update-Modules
 
-        Should -Invoke Update-Module -Times 0 -Exactly
+        Should -Invoke Update-PSResource -Times 0 -Exactly
     }
 
     It 'uninstalls older versions and keeps the most recently published one' {
@@ -78,24 +86,63 @@ Describe 'Update-Modules' {
             [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.1.0'; PublishedDate = [datetime]'2024-02-01' },
             [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' }
         )
-        Mock Get-InstalledModule {
-            if ($AllVersions) { return $script:AllVersions }
+        Mock Get-InstalledPSResource {
+            if ($Name -eq 'Foo') { return $script:AllVersions }
             [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.0.0' }
         }
-        Mock Find-Module { [pscustomobject]@{ Name = $Name; Version = [version]'1.0.0' } }
+        Mock Find-PSResource { [pscustomobject]@{ Name = $Name; Version = [version]'1.0.0' } }
 
         Update-Modules
 
-        Should -Invoke Uninstall-Module -Times 2 -Exactly
-        Should -Invoke Uninstall-Module -Times 1 -Exactly -ParameterFilter { $RequiredVersion.ToString() -eq '1.1.0' }
-        Should -Invoke Uninstall-Module -Times 1 -Exactly -ParameterFilter { $RequiredVersion.ToString() -eq '1.0.0' }
-        Should -Invoke Uninstall-Module -Times 0 -Exactly -ParameterFilter { $RequiredVersion.ToString() -eq '2.0.0' }
+        Should -Invoke Uninstall-PSResource -Times 2 -Exactly
+        Should -Invoke Uninstall-PSResource -Times 1 -Exactly -ParameterFilter { $Version.ToString() -eq '1.1.0' }
+        Should -Invoke Uninstall-PSResource -Times 1 -Exactly -ParameterFilter { $Version.ToString() -eq '1.0.0' }
+        Should -Invoke Uninstall-PSResource -Times 0 -Exactly -ParameterFilter { $Version.ToString() -eq '2.0.0' }
+    }
+
+    It 'checks the highest installed version of a module against the gallery' {
+        Mock Get-InstalledPSResource {
+            if ($Name -eq 'Foo') {
+                return @(
+                    [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' },
+                    [pscustomobject]@{ Name = 'Foo'; Version = [version]'2.0.0'; PublishedDate = [datetime]'2024-03-01' }
+                )
+            }
+            [pscustomobject]@{ Name = 'Foo'; Version = [version]'2.0.0'; PublishedDate = [datetime]'2024-03-01' }
+        }
+        Mock Find-PSResource { [pscustomobject]@{ Name = $Name; Version = [version]'2.0.0' } }
+
+        Update-Modules
+
+        Should -Invoke Update-PSResource -Times 0 -Exactly
+    }
+
+    It 'passes -Prerelease to both update and uninstall and trusts the gallery repository' {
+        Mock Get-InstalledPSResource {
+            if ($Name -eq 'Foo') {
+                return @(
+                    [pscustomobject]@{ Name = 'Foo'; Version = [version]'2.0.0'; PublishedDate = [datetime]'2024-03-01' },
+                    [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' }
+                )
+            }
+            [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' }
+        }
+        Mock Find-PSResource { [pscustomobject]@{ Name = $Name; Version = [version]'2.0.0' } }
+
+        Update-Modules -AllowPrerelease -Confirm:$false
+
+        Should -Invoke Update-PSResource -Times 1 -Exactly -ParameterFilter {
+            $Name -eq 'Foo' -and $Prerelease -eq $true -and $TrustRepository -eq $true -and $AcceptLicense -eq $true -and $Scope -eq 'AllUsers'
+        }
+        Should -Invoke Uninstall-PSResource -Times 1 -Exactly -ParameterFilter {
+            $Name -eq 'Foo' -and $Version.ToString() -eq '1.0.0' -and $Prerelease -eq $true
+        }
     }
 
     Context 'ShouldProcess' {
         BeforeEach {
-            Mock Get-InstalledModule {
-                if ($AllVersions) {
+            Mock Get-InstalledPSResource {
+                if ($Name -eq 'Foo') {
                     return @(
                         [pscustomobject]@{ Name = 'Foo'; Version = [version]'2.0.0'; PublishedDate = [datetime]'2024-03-01' },
                         [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' }
@@ -103,34 +150,34 @@ Describe 'Update-Modules' {
                 }
                 [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.0.0' }
             }
-            Mock Find-Module { [pscustomobject]@{ Name = $Name; Version = [version]'2.0.0' } }
+            Mock Find-PSResource { [pscustomobject]@{ Name = $Name; Version = [version]'2.0.0' } }
         }
 
         It 'changes nothing with -WhatIf' {
             Update-Modules -WhatIf
 
-            Should -Invoke Update-Module -Times 0 -Exactly
-            Should -Invoke Uninstall-Module -Times 0 -Exactly
+            Should -Invoke Update-PSResource -Times 0 -Exactly
+            Should -Invoke Uninstall-PSResource -Times 0 -Exactly
         }
 
         It 'proceeds without prompting with -Confirm:$false' {
             Update-Modules -Confirm:$false
 
-            Should -Invoke Update-Module -Times 1 -Exactly -ParameterFilter { $Name -eq 'Foo' }
-            Should -Invoke Uninstall-Module -Times 1 -Exactly -ParameterFilter { $RequiredVersion.ToString() -eq '1.0.0' }
+            Should -Invoke Update-PSResource -Times 1 -Exactly -ParameterFilter { $Name -eq 'Foo' }
+            Should -Invoke Uninstall-PSResource -Times 1 -Exactly -ParameterFilter { $Version.ToString() -eq '1.0.0' }
         }
 
-        It 'asks once with -Confirm, not again inside Update-Module or Uninstall-Module' {
+        It 'asks once with -Confirm, not again inside Update-PSResource or Uninstall-PSResource' {
             Update-Modules -Confirm:$false
 
-            Should -Invoke Update-Module -Times 1 -Exactly -ParameterFilter { $Confirm -eq $false -and $WhatIf -eq $false }
-            Should -Invoke Uninstall-Module -Times 1 -Exactly -ParameterFilter { $Confirm -eq $false -and $WhatIf -eq $false }
+            Should -Invoke Update-PSResource -Times 1 -Exactly -ParameterFilter { $Confirm -eq $false -and $WhatIf -eq $false }
+            Should -Invoke Uninstall-PSResource -Times 1 -Exactly -ParameterFilter { $Confirm -eq $false -and $WhatIf -eq $false }
         }
     }
 
     It 'finishes when one module of a .NET type is installed' {
-        Mock Get-InstalledModule { [UpdateModulesTestResource]@{ Name = 'Foo'; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' } }
-        Mock Find-Module { [pscustomobject]@{ Name = $Name; Version = [version]'1.0.0' } }
+        Mock Get-InstalledPSResource { [UpdateModulesTestResource]@{ Name = 'Foo'; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' } }
+        Mock Find-PSResource { [pscustomobject]@{ Name = $Name; Version = [version]'1.0.0' } }
 
         { Update-Modules -ErrorAction Stop } | Should -Not -Throw
         $script:HostLines | Should -Contain 'No modules were updated.'
@@ -138,13 +185,13 @@ Describe 'Update-Modules' {
 
     It 'lists a module that an update installed as a dependency' {
         $script:Reads = 0
-        Mock Get-InstalledModule {
-            if ($AllVersions) { return [pscustomobject]@{ Name = $Name; Version = [version]'2.0.0'; PublishedDate = [datetime]'2024-03-01' } }
+        Mock Get-InstalledPSResource {
             $script:Reads++
+            if ($script:Reads -eq 2) { return [pscustomobject]@{ Name = 'Az.A'; Version = [version]'2.0.0'; PublishedDate = [datetime]'2024-03-01' } }
             [pscustomobject]@{ Name = 'Az.A'; Version = [version]$(if ($script:Reads -eq 1) { '1.0.0' } else { '2.0.0' }) }
             if ($script:Reads -gt 1) { [pscustomobject]@{ Name = 'Az.New'; Version = [version]'1.0.0' } }
         }
-        Mock Find-Module { [pscustomobject]@{ Name = $Name; Version = [version]'2.0.0' } }
+        Mock Find-PSResource { [pscustomobject]@{ Name = $Name; Version = [version]'2.0.0' } }
 
         { Update-Modules -Name 'Az.*' -Confirm:$false -ErrorAction Stop } | Should -Not -Throw
         $script:HostLines | Should -Contain '- Updated module Az.A from version 1.0.0 to 2.0.0'
@@ -152,8 +199,8 @@ Describe 'Update-Modules' {
     }
 
     It 'writes nothing to the output stream' {
-        Mock Get-InstalledModule { [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' } }
-        Mock Find-Module { [pscustomobject]@{ Name = $Name; Version = [version]'1.0.0' } }
+        Mock Get-InstalledPSResource { [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' } }
+        Mock Find-PSResource { [pscustomobject]@{ Name = $Name; Version = [version]'1.0.0' } }
 
         $output = @(Update-Modules)
 
@@ -161,21 +208,21 @@ Describe 'Update-Modules' {
     }
 
     It 'processes every name piped to -Name' {
-        Mock Get-InstalledModule { [pscustomobject]@{ Name = $Name; Version = [version]'1.0.0' } }
-        Mock Find-Module { [pscustomobject]@{ Name = $Name; Version = [version]'2.0.0' } }
+        Mock Get-InstalledPSResource { [pscustomobject]@{ Name = $Name; Version = [version]'1.0.0' } }
+        Mock Find-PSResource { [pscustomobject]@{ Name = $Name; Version = [version]'2.0.0' } }
 
         'Foo', 'Bar' | Update-Modules
 
-        Should -Invoke Update-Module -Times 1 -Exactly -ParameterFilter { $Name -eq 'Foo' }
-        Should -Invoke Update-Module -Times 1 -Exactly -ParameterFilter { $Name -eq 'Bar' }
+        Should -Invoke Update-PSResource -Times 1 -Exactly -ParameterFilter { $Name -eq 'Foo' }
+        Should -Invoke Update-PSResource -Times 1 -Exactly -ParameterFilter { $Name -eq 'Bar' }
     }
 
-    It 'prints the error line and continues when Find-Module fails for one module' {
-        Mock Get-InstalledModule {
+    It 'prints the error line and continues when Find-PSResource fails for one module' {
+        Mock Get-InstalledPSResource {
             [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.0.0' }
             [pscustomobject]@{ Name = 'Bar'; Version = [version]'1.0.0' }
         }
-        Mock Find-Module {
+        Mock Find-PSResource {
             if ($Name -eq 'Foo') { throw 'gallery is unreachable' }
             [pscustomobject]@{ Name = $Name; Version = [version]'2.0.0' }
         }
@@ -183,19 +230,19 @@ Describe 'Update-Modules' {
         Update-Modules
 
         @($script:HostLines | Where-Object { $_ -like '*Error updating module Foo*' }).Count | Should -Be 1
-        Should -Invoke Update-Module -Times 1 -Exactly -ParameterFilter { $Name -eq 'Bar' }
+        Should -Invoke Update-PSResource -Times 1 -Exactly -ParameterFilter { $Name -eq 'Bar' }
     }
 }
 
 Describe 'UpdatePSModules.ps1' {
     It 'only defines its functions, and runs nothing else' {
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
-        $top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
+        $top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] -and "$_" -ne 'Set-StrictMode -Version 3.0' })
         $top.Count | Should -Be 0
         & $script:ScriptPath | Should -BeNullOrEmpty
     }
 
-    It 'leaves strict mode off in the scope that dot-sources it, and turns it on in the function' {
+    It 'sets strict mode in the scope that dot-sources it, and the function sets it too' {
         # A child process, because this test file itself runs under strict mode. The stand-in
         # for Test-IsAdministrator runs in the function's scope, so it sees its strict mode.
         $child = Join-Path -Path $TestDrive -ChildPath 'dotsource.ps1'
@@ -205,10 +252,11 @@ param($Path)
 function Test-IsAdministrator { try { $null = $neverSet; $script:inside = 'off' } catch { $script:inside = 'on' }; $false }
 $script:inside = 'not run'
 Update-Modules -WarningAction SilentlyContinue # the elevation warning is not under test
-if ($neverSet) { 'set' } else { "caller off, function $script:inside" }
+try { $null = $neverSet; $caller = 'off' } catch { $caller = 'on' }
+"caller $caller, function $script:inside"
 '@
         $output = & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File $child -Path $script:ScriptPath
-        "$output" | Should -BeExactly 'caller off, function on'
+        "$output" | Should -BeExactly 'caller on, function on'
     }
 }
 
@@ -247,7 +295,7 @@ Describe 'Update-Modules positions' {
     BeforeEach {
         Mock Write-ColoredInformation { }
         Mock Test-IsAdministrator { $true }
-        Mock Get-InstalledModule { }
+        Mock Get-InstalledPSResource { }
     }
 
     It 'keeps -Name at position 0 in every parameter set, and no target parameter has a position' {
@@ -260,7 +308,7 @@ Describe 'Update-Modules positions' {
         # Called through a variable, which is how a positional call is written in a test here.
         $command = 'Update-Modules'
         & $command 'Pester'
-        Should -Invoke Get-InstalledModule -Times 1 -Exactly -ParameterFilter { $Name -eq 'Pester' }
+        Should -Invoke Get-InstalledPSResource -Times 1 -Exactly -ParameterFilter { $Name -eq 'Pester' }
     }
 }
 
@@ -280,16 +328,16 @@ Describe 'Update-Modules with a target' {
             'remote result'
         }
         Mock Test-IsAdministrator { throw 'checked here' }
-        Mock Get-InstalledModule { throw 'read here' }
+        Mock Get-InstalledPSResource { throw 'read here' }
         Mock Write-ColoredInformation { }
-        Mock Update-Module { }
-        Mock Uninstall-Module { }
+        Mock Update-PSResource { }
+        Mock Uninstall-PSResource { }
     }
 
     It 'checks elevation and reads modules only on the target' {
         Update-Modules -ComputerName 'PC01' | Should -Be 'remote result'
         Should -Invoke Test-IsAdministrator -Times 0 -Exactly
-        Should -Invoke Get-InstalledModule -Times 0 -Exactly
+        Should -Invoke Get-InstalledPSResource -Times 0 -Exactly
     }
 
     It 'sends -AllowPrerelease as a plain bool only when it was given' {
@@ -332,16 +380,16 @@ Describe 'Update-Modules with a target' {
 
     It 'runs the sent text for each name sent, and for every module when none was sent' {
         Mock Test-IsAdministrator { $true }
-        Mock Get-InstalledModule { [pscustomobject]@{ Name = $Name; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' } }
-        Mock Find-Module { [pscustomobject]@{ Name = $Name; Version = [version]'2.0.0' } }
+        Mock Get-InstalledPSResource { [pscustomobject]@{ Name = $Name; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' } }
+        Mock Find-PSResource { [pscustomobject]@{ Name = $Name; Version = [version]'2.0.0' } }
         $null = 'Pester', 'PSScriptAnalyzer' | Update-Modules -ComputerName 'PC01' -Confirm:$false
         $null = Update-Modules -ComputerName 'PC01' -Confirm:$false
         $named = $calls[0].ArgumentList
         $null = & $calls[0].Probe @named
-        Should -Invoke Update-Module -Times 1 -Exactly -ParameterFilter { $Name -eq 'Pester' }
-        Should -Invoke Update-Module -Times 1 -Exactly -ParameterFilter { $Name -eq 'PSScriptAnalyzer' }
+        Should -Invoke Update-PSResource -Times 1 -Exactly -ParameterFilter { $Name -eq 'Pester' }
+        Should -Invoke Update-PSResource -Times 1 -Exactly -ParameterFilter { $Name -eq 'PSScriptAnalyzer' }
         $all = $calls[1].ArgumentList
         $null = & $calls[1].Probe @all
-        Should -Invoke Update-Module -Times 1 -Exactly -ParameterFilter { $Name -eq '*' }
+        Should -Invoke Update-PSResource -Times 1 -Exactly -ParameterFilter { $Name -eq '*' }
     }
 }

@@ -7,16 +7,15 @@
 .DESCRIPTION
     Running the script only defines the Update-Modules function (and the helpers it
     uses); dot-source it (. .\UpdatePSModules.ps1) to make the function available, then
-    call it. Dot-sourcing changes nothing else in the calling scope: strict mode is set
-    inside the function.
+    call it. Dot-sourcing sets strict mode -Version 3.0 in the caller's session.
 
     Update-Modules returns with a warning unless the session is elevated. It lists the
-    modules installed with Install-Module (Get-InstalledModule) that match -Name. For
-    each one it compares the installed version with Find-Module and, when the gallery
-    version is newer, runs Update-Module -Scope AllUsers -AcceptLicense -Force. It then
-    uninstalls every installed version except the most recently published one. At the
-    end it lists the modules whose version changed. Progress goes to the information
-    stream, which the console shows as it shows Write-Host output.
+    modules installed with PSResourceGet (Get-InstalledPSResource) that match -Name. For
+    each one it compares the installed version with Find-PSResource and, when the gallery
+    version is newer, runs Update-PSResource -Scope AllUsers -TrustRepository -AcceptLicense
+    -Force. It then uninstalls every installed version except the most recently published
+    one. At the end it lists the modules whose version changed. Progress goes to the
+    information stream, which the console shows as it shows Write-Host output.
 
     Update-Modules takes -Name (default '*', also by position and from the pipeline) and
     -AllowPrerelease, and the target parameters of Invoke-Command: -ComputerName (WinRM, or
@@ -45,15 +44,21 @@
     Shows what would be updated and uninstalled on PC01 and PC02, over WinRM.
 
 .NOTES
-    Update-Modules requires administrator rights, PowerShellGet (Get-InstalledModule,
-    Find-Module, Update-Module) and internet access to the PowerShell Gallery. Only
-    modules installed with Install-Module are processed.
+    Update-Modules requires administrator rights, Microsoft.PowerShell.PSResourceGet
+    (built into PowerShell 7.4 and later; Get-InstalledPSResource, Find-PSResource,
+    Update-PSResource, Uninstall-PSResource) and internet access to the PowerShell Gallery.
+    Only modules installed with PSResourceGet are processed.
 
-    Under pwsh, PowerShellGet works on the PowerShell 7 module folders, so it does not
+    Under pwsh, PSResourceGet works on the PowerShell 7 module folders, so it does not
     see or update modules installed for Windows PowerShell.
 .LINK
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/UpdatePSModules/
 #>
+
+[CmdletBinding()]
+param ()
+
+Set-StrictMode -Version 3.0
 
 # The comment-based help above describes this script, not the function below.
 function Test-IsAdministrator {
@@ -126,7 +131,7 @@ function Update-Modules {
 
     .DESCRIPTION
         Returns with a warning unless the session is elevated. Lists the modules installed
-        with Install-Module that match -Name, runs Update-Module -Scope AllUsers when the
+        with PSResourceGet that match -Name, runs Update-PSResource -Scope AllUsers when the
         gallery has a newer version, then uninstalls every installed version except the
         most recently published one. Ends by listing the modules whose version changed. Supports -WhatIf and -Confirm for
         each update and uninstall; the gallery version check still runs under -WhatIf.
@@ -143,9 +148,9 @@ function Update-Modules {
         -WhatIf and -Confirm apply to each target: the preview or question names the target.
 
     .PARAMETER AllowPrerelease
-        Passed to Update-Module (Uninstall-Module always gets -AllowPrerelease). The
-        version check uses Find-Module without -AllowPrerelease, so an update runs only
-        when a newer stable version exists.
+        Passed to Update-PSResource as -Prerelease (Uninstall-PSResource always gets
+        -Prerelease). The version check uses Find-PSResource without -Prerelease, so an
+        update runs only when a newer stable version exists.
 
     .PARAMETER Name
         Module name or wildcard to process. Default '*'. Accepts pipeline input by value
@@ -306,11 +311,26 @@ function Update-Modules {
             return
         }
 
+        # PSResourceGet ships with PowerShell 7.4 and later; on older hosts it must be installed first.
+        if (-not (Get-Command -Name Find-PSResource -ErrorAction SilentlyContinue)) {
+            $missing = 'Update-Modules requires the Microsoft.PowerShell.PSResourceGet module. Install it or upgrade to PowerShell 7.4 or later.'
+            $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new(
+                    [System.Management.Automation.CommandNotFoundException]::new($missing),
+                    'PSResourceGetMissing',
+                    [System.Management.Automation.ErrorCategory]::ObjectNotFound,
+                    'Microsoft.PowerShell.PSResourceGet'))
+        }
+
         # Get all installed modules
         Write-ColoredInformation -Message 'Retrieving all installed modules ...' -ForegroundColor Green
         # No match is not an error here: the empty list is reported as "No modules found." below.
-        # An array, so .Count also works on one module under strict mode.
-        $currentModules = @(Get-InstalledModule -Name $Name -ErrorAction SilentlyContinue | Select-Object Name, Version | Sort-Object Name)
+        # Get-InstalledPSResource returns every installed version, so keep the highest version of
+        # each module. An array, so .Count also works on one module under strict mode.
+        $currentModules = @(Get-InstalledPSResource -Name $Name -ErrorAction SilentlyContinue |
+                Group-Object -Property Name |
+                ForEach-Object { $_.Group | Sort-Object -Property Version -Descending | Select-Object -First 1 } |
+                Select-Object Name, Version |
+                Sort-Object Name)
 
         if (-not $currentModules) {
             Write-ColoredInformation -Message 'No modules found.' -ForegroundColor Gray
@@ -340,10 +360,10 @@ function Update-Modules {
             if (Test-Path -LiteralPath 'Variable:PSSenderInfo') { $changeTarget += " on $([Environment]::MachineName)" }
             Write-ColoredInformation -Message ('{0} Checking for updated version of module {1} ...' -f $counter, $module.Name) -ForegroundColor Green
             try {
-                $latest = Find-Module -Name $module.Name -ErrorAction Stop
+                $latest = Find-PSResource -Name $module.Name -ErrorAction Stop
                 if ([version]$module.Version -lt [version]$latest.Version) {
                     if ($PSCmdlet.ShouldProcess($changeTarget, "Update to version $($latest.Version)")) {
-                        Update-Module -Name $module.Name -AllowPrerelease:$AllowPrerelease -AcceptLicense -Scope:AllUsers -Force:$True -ErrorAction Stop -WhatIf:$false -Confirm:$false
+                        Update-PSResource -Name $module.Name -Prerelease:$AllowPrerelease -AcceptLicense -Scope AllUsers -TrustRepository -Force:$True -ErrorAction Stop -WhatIf:$false -Confirm:$false
                     }
                 }
             } catch {
@@ -351,7 +371,7 @@ function Update-Modules {
             }
 
             # Retrieve newest version number and remove old(er) version(s) if any
-            $allVersions = @(Get-InstalledModule -Name $module.Name -AllVersions | Sort-Object PublishedDate -Descending)
+            $allVersions = @(Get-InstalledPSResource -Name $module.Name | Sort-Object PublishedDate -Descending)
             $mostRecentVersion = $allVersions[0].Version
             if ($allVersions.Count -gt 1 ) {
                 foreach ($version in $allVersions) {
@@ -359,7 +379,7 @@ function Update-Modules {
                         try {
                             if ($PSCmdlet.ShouldProcess($changeTarget, "Uninstall version $($version.Version)")) {
                                 Write-ColoredInformation -Message ("{0,$counterLength} Uninstalling previous version {1} of module {2} ..." -f ' ', $version.Version, $module.Name) -ForegroundColor Gray
-                                Uninstall-Module -Name $module.Name -RequiredVersion $version.Version -Force:$True -ErrorAction Stop -AllowPrerelease -WhatIf:$false -Confirm:$false
+                                Uninstall-PSResource -Name $module.Name -Version $version.Version -ErrorAction Stop -Prerelease -WhatIf:$false -Confirm:$false
                             }
                         } catch {
                             Write-Warning ("{0,$counterLength} Error uninstalling previous version {1} of module {2}!" -f ' ', $version.Version, $module.Name)
@@ -370,7 +390,11 @@ function Update-Modules {
         }
 
         # Get the new module versions for comparing them to to previous one if updated
-        $newModules = Get-InstalledModule -Name $Name | Select-Object Name, Version | Sort-Object Name
+        $newModules = @(Get-InstalledPSResource -Name $Name |
+                Group-Object -Property Name |
+                ForEach-Object { $_.Group | Sort-Object -Property Version -Descending | Select-Object -First 1 } |
+                Select-Object Name, Version |
+                Sort-Object Name)
         if ($newModules) {
             Write-ColoredInformation -Message '' -ForegroundColor Gray
             Write-ColoredInformation -Message 'List of updated modules:' -ForegroundColor Green
