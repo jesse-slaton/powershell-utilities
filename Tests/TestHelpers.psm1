@@ -4,6 +4,8 @@
     Shared helpers for the Pester suite. Nothing here runs a script under test.
 #>
 
+Set-StrictMode -Version 3.0
+
 $script:RepoRoot = Split-Path -Parent $PSScriptRoot
 
 function Get-RepoRoot {
@@ -28,6 +30,7 @@ function Get-TrackedScript {
     param()
 
     $paths = $null
+    # git may not be installed; the else below falls back to a directory listing.
     if (Get-Command git -ErrorAction SilentlyContinue) {
         $paths = & git -C $script:RepoRoot ls-files -- 'Scripts' 'Modules' 2>$null
         if ($LASTEXITCODE -ne 0) { $paths = $null }
@@ -36,9 +39,10 @@ function Get-TrackedScript {
     if ($paths) {
         $paths |
             Where-Object { $_ -match '\.psm?1$' -and $_ -notmatch '\.Tests\.ps1$' } |
-            ForEach-Object { Get-Item -LiteralPath (Join-Path $script:RepoRoot $_) }
+            ForEach-Object { Get-Item -LiteralPath (Join-Path -Path $script:RepoRoot -ChildPath $_) }
     } else {
-        Get-ChildItem -Path (Join-Path $script:RepoRoot 'Scripts'), (Join-Path $script:RepoRoot 'Modules') -Recurse -File -Include '*.ps1', '*.psm1' -ErrorAction SilentlyContinue |
+        # A missing Scripts/ or Modules/ folder yields nothing, the fallback's expected case.
+        Get-ChildItem -Path (Join-Path -Path $script:RepoRoot -ChildPath 'Scripts'), (Join-Path -Path $script:RepoRoot -ChildPath 'Modules') -Recurse -File -Include '*.ps1', '*.psm1' -ErrorAction SilentlyContinue |
             Where-Object { $_.Name -notlike '*.Tests.ps1' }
     }
 }
@@ -129,15 +133,15 @@ function Get-ScriptFunctionDefinition {
         [string[]]$Name
     )
 
-    $Path = (Resolve-Path -LiteralPath $Path -ErrorAction Stop).ProviderPath
+    $resolvedPath = (Resolve-Path -LiteralPath $Path -ErrorAction Stop).ProviderPath
     $tokens = $null
     $errors = $null
-    $ast = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$tokens, [ref]$errors)
-    if ($errors.Count -gt 0) { throw "Cannot parse '$Path': $($errors[0].Message)" }
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($resolvedPath, [ref]$tokens, [ref]$errors)
+    if ($errors.Count -gt 0) { throw "Cannot parse '$resolvedPath': $($errors[0].Message)" }
 
     $functions = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false))
     if ($Name) { $functions = @($functions | Where-Object { $Name -contains $_.Name }) }
-    if ($functions.Count -eq 0) { throw "No matching top-level functions in '$Path'." }
+    if ($functions.Count -eq 0) { throw "No matching top-level functions in '$resolvedPath'." }
 
     # Wrap copies of the function statements in a new script block AST. Copy() keeps each
     # node's extent, so every function it defines reports the original File and line
@@ -145,7 +149,7 @@ function Get-ScriptFunctionDefinition {
     # the same file name), never the whole file, so the result's ToString() holds no
     # top-level code: re-parsing it (Start-Job, [scriptblock]::Create) only defines functions.
     $functionText = ($functions | ForEach-Object { $_.Extent.Text }) -join [Environment]::NewLine
-    $wrapperExtent = [System.Management.Automation.Language.Parser]::ParseInput($functionText, $Path, [ref]$tokens, [ref]$errors).Extent
+    $wrapperExtent = [System.Management.Automation.Language.Parser]::ParseInput($functionText, $resolvedPath, [ref]$tokens, [ref]$errors).Extent
     $statements = New-Object 'System.Collections.Generic.List[System.Management.Automation.Language.StatementAst]'
     foreach ($function in $functions) { $statements.Add($function.Copy()) }
     $traps = New-Object 'System.Collections.Generic.List[System.Management.Automation.Language.TrapStatementAst]'
@@ -245,6 +249,7 @@ function Register-CommandStub {
     foreach ($commandName in $Name) {
         if ($commandName -notmatch '^[A-Za-z][A-Za-z0-9_-]*$') { throw "Invalid command name '$commandName'." }
 
+        # A command that is not yet defined is the normal case for a stub.
         $existing = Get-Command -Name $commandName -ErrorAction SilentlyContinue
         $isStub = $existing -and $existing.CommandType -eq 'Function' -and $existing.Definition -like "*$script:StubMarker*"
         if ($existing -and -not $isStub) {
