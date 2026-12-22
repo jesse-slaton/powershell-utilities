@@ -123,6 +123,24 @@ Describe 'Backup-ChromeProfile' {
         Test-Path -LiteralPath $zip | Should -BeFalse
     }
 
+    It 'leaves the previous backup untouched and writes no error when zip creation is declined' {
+        $first = Backup-ChromeProfile -Destination $backup -ProfilePath $chromeProfile
+        $before = (Get-FileHash -LiteralPath $first.FullName).Hash
+        $previousWhatIf = $global:WhatIfPreference
+        try {
+            $global:WhatIfPreference = $true
+            # The expected WhatIf skip writes no error; $err is asserted below.
+            $result = Backup-ChromeProfile -Destination $backup -ProfilePath $chromeProfile -ErrorVariable err -ErrorAction SilentlyContinue
+        } finally {
+            $global:WhatIfPreference = $previousWhatIf
+        }
+
+        $result | Should -BeNullOrEmpty
+        "$err" | Should -BeNullOrEmpty
+        (Get-FileHash -LiteralPath $first.FullName).Hash | Should -Be $before
+        @(Get-ChildItem -LiteralPath $backup).Name | Should -Be @('ChromeProfileBackup.zip')
+    }
+
     It 'writes into a bracketed destination literally, never into a folder the brackets match as a wildcard' {
         # 'Backup [1]' read as a wildcard pattern matches 'Backup 1'.
         $decoy = Join-Path -Path $root -ChildPath 'Backup 1'

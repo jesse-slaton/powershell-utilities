@@ -94,7 +94,8 @@ function Backup-ChromeProfile {
         $null = [System.IO.Directory]::CreateDirectory($backupFolder)
         # Zip root is the profile's contents (not a folder named after it); hidden and empty
         # entries are included.
-        New-ChromeBackupZip -SourcePath $profileFolder -ZipPath $tempZip
+        $zipResult = New-ChromeBackupZip -SourcePath $profileFolder -ZipPath $tempZip
+        if ($zipResult -eq $false) { return }
         # Restore-ChromeProfile refuses a zip whose every entry is under a ChromeProfileBackup folder
         # (the old script's layout). Check the zip as written, so it never replaces a good backup
         # with one that cannot be restored. A real Chrome profile always has files at its root.

@@ -64,7 +64,8 @@ function New-ChromeBackupZip {
         '[' and ']' as wildcards) and includes hidden files, hidden folders and empty folders at
         every depth. Both paths are made absolute first, because .NET resolves a relative path
         against the process working directory, not the PowerShell location. Loads the assemblies,
-        which Windows PowerShell 5.1 does not load on its own. Throws on failure.
+        which Windows PowerShell 5.1 does not load on its own. Outputs $false when
+        ShouldProcess declines the write; otherwise outputs nothing. Throws on failure.
 
     .PARAMETER SourcePath
         Literal path of the folder to zip.
@@ -100,7 +101,7 @@ function New-ChromeBackupZip {
     } catch {
         throw
     }
-    if (-not $approved) { return }
+    if (-not $approved) { return $false }
 
     Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
