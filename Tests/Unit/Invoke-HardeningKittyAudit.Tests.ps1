@@ -931,57 +931,6 @@ Describe 'Install-HardeningKittyPrerequisite' {
         }
     }
 
-    It 'captures and restores destination folder, file and empty-subfolder ACLs on Windows' -Skip:(-not $IsWindows) {
-        $root = Join-Path -Path $TestDrive -ChildPath ('acl-snapshot-' + [guid]::NewGuid().ToString('N'))
-        $lists = Join-Path -Path $root -ChildPath 'lists'
-        $empty = Join-Path -Path $root -ChildPath 'empty'
-        $null = New-Item -Path $lists, $empty -ItemType Directory -Force
-        $rootFile = Join-Path -Path $root -ChildPath 'module.psm1'
-        $listFile = Join-Path -Path $lists -ChildPath 'finding_list.csv'
-        [System.IO.File]::WriteAllText($rootFile, "# fixture`n")
-        [System.IO.File]::WriteAllText($listFile, "ID`n1`n")
-        $items = @(
-            @{ Path = $root; IsDirectory = $true }
-            @{ Path = $lists; IsDirectory = $true }
-            @{ Path = $empty; IsDirectory = $true }
-            @{ Path = $rootFile; IsDirectory = $false }
-            @{ Path = $listFile; IsDirectory = $false }
-        )
-        $expectedSddl = @{}
-        foreach ($item in $items) {
-            $info = if ($item.IsDirectory) { [System.IO.DirectoryInfo]::new($item.Path) } else { [System.IO.FileInfo]::new($item.Path) }
-            $expectedSddl[$item.Path] = [System.IO.FileSystemAclExtensions]::GetAccessControl($info).GetSecurityDescriptorSddlForm([System.Security.AccessControl.AccessControlSections]::Access)
-        }
-
-        $snapshot = @(Get-HardeningKittyAclSnapshot -Path $root)
-        (@($snapshot | ForEach-Object { $_.RelativePath } | Sort-Object) -join '|') | Should -Be '|empty|lists|lists\finding_list.csv|module.psm1'
-
-        $currentSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
-        foreach ($item in @($items | Sort-Object -Property @{ Expression = { $_.Path.Length } } -Descending)) {
-            if ($item.IsDirectory) {
-                $info = [System.IO.DirectoryInfo]::new($item.Path)
-                $acl = [System.Security.AccessControl.DirectorySecurity]::new()
-                $inherit = [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit
-            } else {
-                $info = [System.IO.FileInfo]::new($item.Path)
-                $acl = [System.Security.AccessControl.FileSecurity]::new()
-                $inherit = [System.Security.AccessControl.InheritanceFlags]::None
-            }
-            $acl.SetAccessRuleProtection($true, $false)
-            $acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($currentSid, [System.Security.AccessControl.FileSystemRights]::FullControl, $inherit, [System.Security.AccessControl.PropagationFlags]::None, [System.Security.AccessControl.AccessControlType]::Allow))
-            [System.IO.FileSystemAclExtensions]::SetAccessControl($info, $acl)
-        }
-
-        Set-HardeningKittyAclSnapshot -Path $root -Snapshot $snapshot -Confirm:$false -WhatIf:$false
-
-        foreach ($item in $items) {
-            $info = if ($item.IsDirectory) { [System.IO.DirectoryInfo]::new($item.Path) } else { [System.IO.FileInfo]::new($item.Path) }
-            $actual = [System.IO.FileSystemAclExtensions]::GetAccessControl($info).GetSecurityDescriptorSddlForm([System.Security.AccessControl.AccessControlSections]::Access)
-            $actual | Should -Be $expectedSddl[$item.Path]
-        }
-        Test-Path -LiteralPath (Join-Path -Path $empty -ChildPath 'missing') | Should -BeFalse
-    }
-
     It 'cleans the temporary folder when rollback fails for a newly created destination' {
         Mock Remove-Item {
             if ([string]$LiteralPath -eq $script:Destination) { throw 'injected rollback remove failure' }
@@ -1110,6 +1059,59 @@ try {
                 $process.Dispose()
             }
         }
+    }
+}
+
+Describe 'HardeningKitty destination ACL snapshot' {
+    It 'captures and restores destination folder, file and empty-subfolder ACLs on Windows' -Skip:(-not $IsWindows) {
+        $root = Join-Path -Path $TestDrive -ChildPath ('acl-snapshot-' + [guid]::NewGuid().ToString('N'))
+        $lists = Join-Path -Path $root -ChildPath 'lists'
+        $empty = Join-Path -Path $root -ChildPath 'empty'
+        $null = New-Item -Path $lists, $empty -ItemType Directory -Force
+        $rootFile = Join-Path -Path $root -ChildPath 'module.psm1'
+        $listFile = Join-Path -Path $lists -ChildPath 'finding_list.csv'
+        [System.IO.File]::WriteAllText($rootFile, "# fixture`n")
+        [System.IO.File]::WriteAllText($listFile, "ID`n1`n")
+        $items = @(
+            @{ Path = $root; IsDirectory = $true }
+            @{ Path = $lists; IsDirectory = $true }
+            @{ Path = $empty; IsDirectory = $true }
+            @{ Path = $rootFile; IsDirectory = $false }
+            @{ Path = $listFile; IsDirectory = $false }
+        )
+        $expectedSddl = @{}
+        foreach ($item in $items) {
+            $info = if ($item.IsDirectory) { [System.IO.DirectoryInfo]::new($item.Path) } else { [System.IO.FileInfo]::new($item.Path) }
+            $expectedSddl[$item.Path] = [System.IO.FileSystemAclExtensions]::GetAccessControl($info).GetSecurityDescriptorSddlForm([System.Security.AccessControl.AccessControlSections]::Access)
+        }
+
+        $snapshot = @(Get-HardeningKittyAclSnapshot -Path $root)
+        (@($snapshot | ForEach-Object { $_.RelativePath } | Sort-Object) -join '|') | Should -Be '|empty|lists|lists\finding_list.csv|module.psm1'
+
+        $currentSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+        foreach ($item in @($items | Sort-Object -Property @{ Expression = { $_.Path.Length } } -Descending)) {
+            if ($item.IsDirectory) {
+                $info = [System.IO.DirectoryInfo]::new($item.Path)
+                $acl = [System.Security.AccessControl.DirectorySecurity]::new()
+                $inherit = [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit
+            } else {
+                $info = [System.IO.FileInfo]::new($item.Path)
+                $acl = [System.Security.AccessControl.FileSecurity]::new()
+                $inherit = [System.Security.AccessControl.InheritanceFlags]::None
+            }
+            $acl.SetAccessRuleProtection($true, $false)
+            $acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($currentSid, [System.Security.AccessControl.FileSystemRights]::FullControl, $inherit, [System.Security.AccessControl.PropagationFlags]::None, [System.Security.AccessControl.AccessControlType]::Allow))
+            [System.IO.FileSystemAclExtensions]::SetAccessControl($info, $acl)
+        }
+
+        Set-HardeningKittyAclSnapshot -Path $root -Snapshot $snapshot -Confirm:$false -WhatIf:$false
+
+        foreach ($item in $items) {
+            $info = if ($item.IsDirectory) { [System.IO.DirectoryInfo]::new($item.Path) } else { [System.IO.FileInfo]::new($item.Path) }
+            $actual = [System.IO.FileSystemAclExtensions]::GetAccessControl($info).GetSecurityDescriptorSddlForm([System.Security.AccessControl.AccessControlSections]::Access)
+            $actual | Should -Be $expectedSddl[$item.Path]
+        }
+        Test-Path -LiteralPath (Join-Path -Path $empty -ChildPath 'missing') | Should -BeFalse
     }
 }
 
