@@ -1338,10 +1338,17 @@ Describe 'Invoke-StigMofCompile' {
         }
     }
 
-    It 'removes resources for manual rules and preserves the MOF encoding' {
+    It 'removes resources for manual rules and preserves exact MOF bytes: <Case>' -ForEach @(
+        @{ Case = 'UTF-16 LE'; Encoding = [System.Text.Encoding]::Unicode }
+        @{ Case = 'UTF-8 with BOM'; Encoding = (New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $true) }
+        @{ Case = 'UTF-8 without BOM'; Encoding = (New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false) }
+    ) {
         $path = Join-Path -Path $TestDrive -ChildPath ('manual-' + [guid]::NewGuid().ToString('N') + '.mof')
-        $content = "/* header */`r`ninstance of MSFT_RegistryResource as `$MSFT_RegistryResource1ref`r`n{`r`nResourceID = `"[Registry][V-2][medium][SRG]::[WindowsServer]Baseline`";`r`n ValueName = `"Enabled`";`r`n};`r`ninstance of DSC_CertificateImport as `$DSC_CertificateImport1ref`r`n{`r`nResourceID = `"[CertificateImport][V-1][medium][SRG]::[WindowsServer]Baseline`";`r`n Thumbprint = NULL;`r`n};`r`n"
-        [System.IO.File]::WriteAllText($path, $content, [System.Text.Encoding]::Unicode)
+        $kept = "instance of MSFT_RegistryResource as `$MSFT_RegistryResource1ref`r`n{`r`nResourceID = `"[Registry][V-2][medium][SRG]::[WindowsServer]Baseline`";`r`n ValueName = `"Enabled`";`r`n};`r`n"
+        $manual = "instance of DSC_CertificateImport as `$DSC_CertificateImport1ref`r`n{`r`nResourceID = `"[CertificateImport][V-1][medium][SRG]::[WindowsServer]Baseline`";`r`n Thumbprint = NULL;`r`n};`r`n"
+        $expectedText = "/* header */`r`n$kept"
+        $content = $expectedText + $manual
+        [System.IO.File]::WriteAllText($path, $content, $Encoding)
         $definition = [pscustomobject]@{
             Rules = @(
                 [pscustomobject]@{ Id = 'V-1'; IsManual = $true }
@@ -1353,13 +1360,9 @@ Describe 'Invoke-StigMofCompile' {
             Remove-StigManualRuleResource -MofPath $MofPath -Definition $Definition -Confirm:$false -WhatIf:$false
         }
 
+        $expectedBytes = @($Encoding.GetPreamble()) + @($Encoding.GetBytes($expectedText))
         $bytes = [System.IO.File]::ReadAllBytes($path)
-        $bytes[0] | Should -Be 0xFF
-        $bytes[1] | Should -Be 0xFE
-        $text = [System.IO.File]::ReadAllText($path)
-        $text | Should -Match 'V-2'
-        $text | Should -Not -Match 'V-1'
-        $text | Should -Match '/\* header \*/'
+        $bytes | Should -Be $expectedBytes
     }
     It 'creates and cleans up its temp folder without a second confirmation when ConfirmPreference is Low' {
         # Set-DisaStigSettings asks once for the whole run; the compile's own file operations must
