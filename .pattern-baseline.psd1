@@ -7,15 +7,6 @@
 # without the base branch; pass -BaselineBase in that case. The rules and their defaults live in
 # Tools/Test-ScriptPatterns.ps1.
 @{
-    'Modules/ChromeProfile/ChromeProfile.psm1' = @{
-        'silentlycontinue-comment' = 2
-    }
-    'Modules/ChromeProfile/Public/Backup-ChromeProfile.ps1' = @{
-        'silentlycontinue-comment' = 1
-    }
-    'Modules/ChromeProfile/Public/Get-ChromeExtension.ps1' = @{
-        'silentlycontinue-comment' = 2
-    }
     'Modules/StorageHealth/Public/Enable-SystemDriveRestore.ps1' = @{
         'shouldprocess-try' = 1
     }
@@ -28,9 +19,6 @@
     }
     'Tests/Standards.Tests.ps1' = @{
         'literal-path' = 1
-    }
-    'Tests/Unit/ChromeProfile.Tests.ps1' = @{
-        'silentlycontinue-comment' = 25
     }
     'Tests/Unit/MsiTools.Tests.ps1' = @{
         'literal-path' = 6

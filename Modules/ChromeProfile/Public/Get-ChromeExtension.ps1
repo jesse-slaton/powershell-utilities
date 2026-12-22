@@ -46,19 +46,21 @@ function Get-ChromeExtension {
         [string]$UserProfileRoot
     )
 
-    if (-not $UserProfileRoot) { $UserProfileRoot = Join-Path $env:SystemDrive 'Users' }
+    $usersRoot = if ($UserProfileRoot) { $UserProfileRoot } else { Join-Path -Path $env:SystemDrive -ChildPath 'Users' }
 
-    if (-not (Test-Path -LiteralPath $UserProfileRoot -PathType Container)) {
-        Write-Error -Message "User profile root not found: $UserProfileRoot" -Category ObjectNotFound -TargetObject $UserProfileRoot
+    if (-not (Test-Path -LiteralPath $usersRoot -PathType Container)) {
+        Write-Error -Message "User profile root not found: $usersRoot" -Category ObjectNotFound -TargetObject $usersRoot
         return
     }
 
     # Ignore, not SilentlyContinue: an unreadable or Chrome-less profile is expected, not an error.
-    foreach ($user in @(Get-ChildItem -LiteralPath $UserProfileRoot -Directory -ErrorAction Ignore)) {
+    foreach ($user in @(Get-ChildItem -LiteralPath $usersRoot -Directory -ErrorAction Ignore)) {
         $extensions = [System.IO.Path]::Combine($user.FullName, 'AppData', 'Local', 'Google', 'Chrome', 'User Data', 'Default', 'Extensions')
+        # Ignore, not SilentlyContinue: an unreadable extension folder is expected, not an error.
         foreach ($extension in @(Get-ChildItem -LiteralPath $extensions -Directory -ErrorAction Ignore)) {
+            # Ignore, not SilentlyContinue: an unreadable version folder is expected, not an error.
             foreach ($version in @(Get-ChildItem -LiteralPath $extension.FullName -Directory -ErrorAction Ignore)) {
-                $manifestPath = Join-Path $version.FullName 'manifest.json'
+                $manifestPath = Join-Path -Path $version.FullName -ChildPath 'manifest.json'
                 if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) { continue }
                 try {
                     # UTF8 reads a BOM-less manifest as UTF-8 on 5.1 too (its default is the ANSI code page).
