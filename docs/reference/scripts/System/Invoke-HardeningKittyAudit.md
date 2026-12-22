@@ -8,7 +8,9 @@ Script: [`Scripts/System/Invoke-HardeningKittyAudit.ps1`](https://github.com/jes
 
 ## Description
 
-Runs Invoke-HardeningKitty in Audit mode only and never changes a setting. The script has no parameter that reaches another HardeningKitty mode, passes no write-mode parameter, and calls no command that changes a registry value, a service or a policy. The only files it writes are the JSON result and the HTML report.
+Runs Invoke-HardeningKitty in Audit mode only and never changes a setting. The script has no parameter that reaches another HardeningKitty mode, passes no write-mode parameter, and calls no command that changes a registry value, a service or a policy. Apart from an opt-in -InstallPrerequisites install of the pinned HardeningKitty 0.9.4 release, the only files it writes are the JSON result and the HTML report.
+
+HardeningKitty 0.9.4 must be installed under a PSModulePath folder with its lists folder. Without -InstallPrerequisites, a missing module stops the audit with the manual install steps. With -InstallPrerequisites, the script downloads the pinned v.0.9.4 archive, verifies its SHA256 hash before extraction, and copies HardeningKitty.psd1, HardeningKitty.psm1 and the whole lists folder into \$env:ProgramFiles\\WindowsPowerShell\\Modules\\HardeningKitty\\0.9.4. The install is opt-in and High impact: it asks once before installing, -WhatIf installs nothing, and -Confirm:\$false installs without a prompt. -PrerequisiteSource takes a local copy of the pinned archive instead of downloading it; the caller's file is hash-checked before the prompt, then copied to a private temporary file whose hash is checked again before extraction, so a replacement while the prompt is open cannot be extracted. Installs for the same destination are serialized, and on Windows the temporary staging folder is restricted to the installing identity, Administrators and SYSTEM before any file is written. The module and complete lists folder are copied before the manifest is published last with an atomic rename. A wrong hash or a failed copy leaves the destination as it was and cleans up the temporary folder; if a rollback cannot restore the previous files, the preserved backup path is named in a warning. What was installed is logged to the support logs folder (SUPPORT\_LOGS\_PATH).
 
 The script selects the one HardeningKitty finding list that matches the installed Windows product, release, edition and, for Microsoft server baselines, the server role. Microsoft has no separate standalone list, so a server that is not a domain controller uses the member-server list even when it is workgroup-joined; domain controllers use the DC list. When no list matches exactly, it stops with an error that names the supported releases; it never falls back to the nearest list. Windows 11 is detected by build number (22000 or later), because a Windows 11 registry still reports a Windows 10 ProductName. The CIS Server 2022 entry always selects the newest published benchmark (4.0.0): every Server 2022 build reports release 21H2, while that benchmark is labeled 22H2, so the older 1.0.0 list is never selected.
 
@@ -21,11 +23,11 @@ With no target parameter it runs on this computer. With -ComputerName, -HostName
 ## Syntax
 
 ```powershell
-Invoke-HardeningKittyAudit.ps1 [-Benchmark] <string> [[-Scope] <string>] [[-OutputPath] <string>] [[-HardeningKittyModulePath] <string>] [-WhatIf] [-Confirm] [<CommonParameters>]
-Invoke-HardeningKittyAudit.ps1 [-Benchmark] <string> [[-Scope] <string>] [[-OutputPath] <string>] [[-HardeningKittyModulePath] <string>] -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-Invoke-HardeningKittyAudit.ps1 [-Benchmark] <string> [[-Scope] <string>] [[-OutputPath] <string>] [[-HardeningKittyModulePath] <string>] [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-Invoke-HardeningKittyAudit.ps1 [-Benchmark] <string> [[-Scope] <string>] [[-OutputPath] <string>] [[-HardeningKittyModulePath] <string>] -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-Invoke-HardeningKittyAudit.ps1 [-Benchmark] <string> [[-Scope] <string>] [[-OutputPath] <string>] [[-HardeningKittyModulePath] <string>] -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Invoke-HardeningKittyAudit.ps1 [-Benchmark] <string> [[-Scope] <string>] [[-OutputPath] <string>] [[-HardeningKittyModulePath] <string>] [-InstallPrerequisites] [-PrerequisiteSource <string>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Invoke-HardeningKittyAudit.ps1 [-Benchmark] <string> [[-Scope] <string>] [[-OutputPath] <string>] [[-HardeningKittyModulePath] <string>] -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [-InstallPrerequisites] [-PrerequisiteSource <string>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Invoke-HardeningKittyAudit.ps1 [-Benchmark] <string> [[-Scope] <string>] [[-OutputPath] <string>] [[-HardeningKittyModulePath] <string>] [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-InstallPrerequisites] [-PrerequisiteSource <string>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Invoke-HardeningKittyAudit.ps1 [-Benchmark] <string> [[-Scope] <string>] [[-OutputPath] <string>] [[-HardeningKittyModulePath] <string>] -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [-InstallPrerequisites] [-PrerequisiteSource <string>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Invoke-HardeningKittyAudit.ps1 [-Benchmark] <string> [[-Scope] <string>] [[-OutputPath] <string>] [[-HardeningKittyModulePath] <string>] -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-InstallPrerequisites] [-PrerequisiteSource <string>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ## Parameters
@@ -204,6 +206,26 @@ The most targets to connect to and run on at once. Defaults to 32.
 - Pipeline input: No
 - Parameter sets: ComputerName, SSHComputerName, HostName, Session
 
+### -InstallPrerequisites
+
+Installs the pinned HardeningKitty 0.9.4 release into \$env:ProgramFiles\\WindowsPowerShell\\Modules\\HardeningKitty\\0.9.4 when the module is missing, verifies the archive SHA256 before extraction, and logs the install to the support logs folder. Opt-in and High impact: without it the audit only checks and reports the install steps. -WhatIf installs nothing; -Confirm:\$false installs without a prompt. Needs Windows and an elevated PowerShell 7 session. With a remote target the install runs on the target, and -Confirm:\$false is required unless -WhatIf is given, because a remote session cannot show the High-impact confirmation. An explicit -HardeningKittyModulePath is never repaired by this install: a missing or invalid value there is reported as is without downloading or installing. Never bootstraps anything beyond the pinned archive.
+
+- Type: `switch`
+- Mandatory: No
+- Position: Named
+- Default value: None
+- Pipeline input: No
+
+### -PrerequisiteSource
+
+Path to a local copy of the pinned HardeningKitty v.0.9.4 zip archive, such as one copied to an offline computer. Requires -InstallPrerequisites; the script refuses it without the switch. The archive is still checked against the pinned SHA256 and no download is made. With a remote target it must be a local full path on the target, such as C:\\Packages\\HardeningKitty-v.0.9.4.zip. Empty (the default) downloads the archive from GitHub.
+
+- Type: `string`
+- Mandatory: No
+- Position: Named
+- Default value: None
+- Pipeline input: No
+
 ## Examples
 
 ### Example 1
@@ -239,9 +261,17 @@ Summarises a saved result later without running the audit again.
 
 Audits PC01 and PC02 over WinRM, on their PowerShell.7 endpoint, with the HardeningKitty 0.9.4 installed on each. Each target writes D:\\Audit\\cis.json and D:\\Audit\\cis.html on itself, and every row comes back on the pipeline with PSComputerName set to the target.
 
+### Example 5
+
+```powershell
+.\Invoke-HardeningKittyAudit.ps1 -Benchmark CIS -InstallPrerequisites -Confirm:$false -OutputPath C:\Audit\cis.json
+```
+
+Downloads the pinned HardeningKitty 0.9.4 archive, verifies its SHA256, installs it for all users without a prompt, and runs the CIS machine audit. Add -PrerequisiteSource C:\\Packages\\HardeningKitty-v.0.9.4.zip to install from a local copy of the archive instead of downloading it.
+
 ## Notes
 
-Requires Windows and PowerShell 7.0 or later. HardeningKitty 0.9.4 must be installed under a PSModulePath folder such as %ProgramFiles%\\WindowsPowerShell\\Modules\\HardeningKitty\\0.9.4 with its lists folder; the audit stops with install steps when it is missing. Download the pinned release from <https://github.com/scipag/HardeningKitty/archive/refs/tags/v.0.9.4.zip>.
+Requires Windows and PowerShell 7.0 or later. HardeningKitty 0.9.4 must be installed under a PSModulePath folder such as %ProgramFiles%\\WindowsPowerShell\\Modules\\HardeningKitty\\0.9.4 with its lists folder; without -InstallPrerequisites the audit stops with install steps when it is missing. The pinned release is <https://github.com/scipag/HardeningKitty/archive/refs/tags/v.0.9.4.zip> with SHA256 cb1b9e8ec531de2e22f5dc0d178059e4a4836b54935dcd856ef4414a7ffdc14d. -InstallPrerequisites downloads or reads the pinned archive, verifies that hash, extracts it to a temporary folder that is removed afterward, and installs to the machine module folder, so it needs an elevated session. It refuses a non-Windows or non-elevated run and never bootstraps any other dependency.
 
 NotRead rule: a setting is NotRead when HardeningKitty did not read a value. When HardeningKitty used the finding list's default because the setting is absent or could not be read, that default is never shown as the current value. A failed verdict on such a row stays Failed with a null current value, because a missing setting is a real finding; a passed verdict on such a row becomes NotRead, because a value that was not read is never reported as passed. A finding HardeningKitty skipped (no admin rights or a missing tool), and a secedit finding whose exported value is empty, are NotRead too.
 
@@ -249,4 +279,4 @@ On a non-English system locale some upstream checks parse English tool output (a
 
 The audit is read-only: no setting is changed. Read the saved result later with the BaselineAudit module on PowerShell 7 (Read-BaselineAuditResult, Get-BaselineAuditSummary, Export-BaselineAuditHtml).
 
-Remote targets need the repository's Modules folder next to Scripts on this computer, and PowerShell 7 on each target. Over WinRM, run Enable-PSRemoting in PowerShell 7 on the target, which registers the PowerShell.7 endpoint; SSH needs the powershell SSH subsystem configured on the target. The connecting account must be an administrator on the target, because the Machine scope needs an elevated session there; over WinRM, UAC remote restrictions filter a local administrator's token unless it is the built-in Administrator or a domain account. -Verbose reports where each target wrote its files. HardeningKitty 0.9.4 with its lists folder must already be installed on each target, in a PSModulePath folder or at -HardeningKittyModulePath; this script does not install it, and a target without it reports the install steps as its error.
+Remote targets need the repository's Modules folder next to Scripts on this computer, and PowerShell 7 on each target. Over WinRM, run Enable-PSRemoting in PowerShell 7 on the target, which registers the PowerShell.7 endpoint; SSH needs the powershell SSH subsystem configured on the target. The connecting account must be an administrator on the target, because the Machine scope needs an elevated session there; over WinRM, UAC remote restrictions filter a local administrator's token unless it is the built-in Administrator or a domain account. -Verbose reports where each target wrote its files. HardeningKitty 0.9.4 with its lists folder must be installed on each target, in a PSModulePath folder or at -HardeningKittyModulePath; without -InstallPrerequisites this script does not install it, and a target without it reports the install steps as its error. With -InstallPrerequisites the target installs the missing module itself, but a remote session cannot show the High-impact confirmation, so a remote run with -InstallPrerequisites is refused before any session opens unless -Confirm:\$false is given (or -WhatIf, which installs nothing).
