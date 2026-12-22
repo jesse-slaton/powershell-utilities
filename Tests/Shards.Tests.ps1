@@ -106,7 +106,7 @@ Describe 'Pester shards: Tests/shards.psd1' {
         foreach ($name in 'rest', 'heavy') {
             @($script:ShardList | Where-Object { [string]$_.Name -ceq $name }).Count | Should -Be 1 -Because "the workflow keys coverage on the shard name $name"
         }
-        $script:WorkflowText | Should -Match ([regex]::Escape("`$env:PESTER_SHARD -in @('rest', 'heavy')")) -Because 'coverage must be enabled for every shard that exercises Scripts/ and Modules/'
+        $script:WorkflowText | Should -Match '(?m)^\s*run: Invoke-Build Test .*-Coverage:\(\$env:PESTER_SHARD -in @\(''rest'', ''heavy''\)\)\s*$' -Because 'coverage must be enabled for every shard that exercises Scripts/ and Modules/'
         $script:WorkflowText | Should -Match ([regex]::Escape("matrix.shard == 'rest'")) -Because 'the help coverage report must still be keyed on the rest shard'
     }
 

@@ -10,6 +10,10 @@
 #   standards  111.97 s  Standards.Tests.ps1 alone
 #   rest       136.01 s  remaining files (136.76 s with Shards.Tests.ps1)
 #   heavy      136.75 s  slowest eight files split from rest (137.51 s with Shards.Tests.ps1)
+# PR #371 CI run 51031606989 (13263f7, 2026-12-22 02:15-02:19 PST) then measured heavy at
+# 103.67 s and rest at 176.04 s of suite time, so five more slow rest files moved to heavy:
+#   PatternPolicy 9.21 s, RemoveTableauDesktop 9.13 s, RemoteTargetFunctions 8.61 s,
+#   PathRepair 7.97 s, Invoke-HardeningKittyAudit 7.82 s (42.75 s total).
 @{
     Shards = @(
         @{
@@ -31,8 +35,6 @@
                 './Tests/Encoding.Tests.ps1'
                 './Tests/Install-TestDependencies.Tests.ps1'
                 './Tests/LintTools.Tests.ps1'
-                './Tests/PatternPolicy.Tests.ps1'
-                './Tests/RemoteTargetFunctions.Tests.ps1'
                 './Tests/TestHelpers.Tests.ps1'
                 './Tests/TextCharacters.Tests.ps1'
                 './Tests/Unit/BaselineAudit.Tests.ps1'
@@ -63,15 +65,12 @@
                 './Tests/Unit/GetLastComputerPolicyRefresh.Tests.ps1'
                 './Tests/Unit/GetLocation.Tests.ps1'
                 './Tests/Unit/GetTZConfiguration.Tests.ps1'
-                './Tests/Unit/Invoke-HardeningKittyAudit.Tests.ps1'
                 './Tests/Unit/MsiTools.Tests.ps1'
                 './Tests/Unit/New-MtrWallpaper.Tests.ps1'
                 './Tests/Unit/OfficeC2R.Tests.ps1'
                 './Tests/Unit/PSWindowsUpdateModule-Package.Tests.ps1'
-                './Tests/Unit/PathRepair.Tests.ps1'
                 './Tests/Unit/Read-XmlFile.Tests.ps1'
                 './Tests/Unit/RemoteTarget.Tests.ps1'
-                './Tests/Unit/RemoveTableauDesktop.Tests.ps1'
                 './Tests/Unit/RemoveWSUSSettings.Tests.ps1'
                 './Tests/Unit/Reset-AclInheritance.Tests.ps1'
                 './Tests/Unit/ResetDisplay.Tests.ps1'
@@ -97,11 +96,16 @@
             Paths = @(
                 './Tests/ConfirmCannotAsk.Tests.ps1'
                 './Tests/Modules.Tests.ps1'
+                './Tests/PatternPolicy.Tests.ps1'
                 './Tests/ReferenceDocs.Tests.ps1'
+                './Tests/RemoteTargetFunctions.Tests.ps1'
                 './Tests/RemoteTargetScripts.Tests.ps1'
                 './Tests/Repository.Tests.ps1'
                 './Tests/Smoke.Tests.ps1'
+                './Tests/Unit/Invoke-HardeningKittyAudit.Tests.ps1'
                 './Tests/Unit/Invoke-PowerStigAudit.Tests.ps1'
+                './Tests/Unit/PathRepair.Tests.ps1'
+                './Tests/Unit/RemoveTableauDesktop.Tests.ps1'
                 './Tests/Unit/Set-DisaStigSettings.Tests.ps1'
             )
         }
