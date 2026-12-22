@@ -26,6 +26,17 @@
     With no target parameter it runs on this computer and returns the report object, as before.
     -WhatIf runs every check and then stops before compiling or writing anything; -Confirm asks
     once, at that point.
+
+    With -InstallPrerequisites, when a prerequisite is missing the script installs PowerSTIG 4.30.0
+    and its required modules into $env:ProgramFiles\WindowsPowerShell\Modules (for all users, where
+    the LCM running as SYSTEM searches) before it audits. The install is opt-in and High impact: it
+    asks once before installing, -WhatIf installs nothing, and -Confirm:$false installs without a
+    prompt. Without the switch nothing is ever installed; a missing prerequisite still stops the
+    audit with the install steps. The install uses Install-PSResource (PSResourceGet) and falls back
+    to Install-Module (PowerShellGet v2) where PSResourceGet is absent; -PrerequisiteSource names a
+    registered repository for both, such as an offline one, and empty means the installers' default
+    (PSGallery). What is installed is logged to the support logs folder.
+
     With -ComputerName or -Session it runs the same functions on each target over WinRM through
     Invoke-ScriptOnTarget (Modules/RemoteTarget), which sends this repository's DisaStig module
     into the session, so DisaStig is not installed there. Each target checks its own edition,
@@ -61,6 +72,20 @@
     session that is not WinRM is refused before anything runs.
 .PARAMETER ThrottleLimit
     The most targets to connect to and run on at once. Defaults to 32.
+.PARAMETER InstallPrerequisites
+    Installs PowerSTIG 4.30.0 and its required modules, for all users, when any is missing, before
+    the audit runs. Opt-in and High impact: without it the audit only checks and reports what is
+    missing. -WhatIf installs nothing; -Confirm:$false installs without a prompt. With a remote
+    target the install runs on the target, and -Confirm:$false is required unless -WhatIf is given,
+    because a remote session cannot show the High-impact confirmation. Windows PowerShell 5.1 does
+    not ship PSResourceGet, so where Install-PSResource is absent the Install-Module fallback needs
+    the NuGet package provider and the named repository already installed; the script never
+    bootstraps NuGet or registers a repository.
+.PARAMETER PrerequisiteSource
+    Name of a registered PSResourceGet or PowerShellGet repository to install the prerequisites
+    from, such as an offline repository. Requires -InstallPrerequisites; the script refuses it
+    without the switch. Empty (the default) uses the installers' default repository, normally
+    PSGallery. An offline repository must contain the full package dependency closure.
 .EXAMPLE
     .\Invoke-PowerStigAudit.ps1 -OutputPath C:\Temp\stig-audit.json
 
@@ -81,6 +106,12 @@
 
     Audits SRV01 in a session you opened, then copies the report and checklist back; the session
     stays open.
+.EXAMPLE
+    .\Invoke-PowerStigAudit.ps1 -OutputPath C:\Temp\stig-audit.json -InstallPrerequisites -Confirm:$false
+
+    Installs PowerSTIG 4.30.0 and its required modules, for all users, without a prompt, then runs
+    the audit. Use -PrerequisiteSource LocalPsRepo to install from an offline repository instead of
+    the PowerShell Gallery.
 .NOTES
     Windows PowerShell 5.1 (Desktop edition, 64-bit) only; PowerShell 7 and a 32-bit process on
     64-bit Windows are refused. Requires administrator elevation, a running WinRM service, and
@@ -90,7 +121,9 @@
     versions, and the LCM runs as SYSTEM, which does not see per-user module folders; the check
     accepts only that folder. From an elevated
     PowerShell 7 session, save PowerSTIG and those exact versions listed in the 4.30.0 manifest
-    RequiredModules with Save-PSResource -Path "$env:ProgramFiles\WindowsPowerShell\Modules".
+    RequiredModules with Save-PSResource -Path "$env:ProgramFiles\WindowsPowerShell\Modules", or
+    run this script with -InstallPrerequisites to install them from an elevated 64-bit Windows
+    PowerShell 5.1 session instead.
 
     The DSC Local Configuration Manager runs as SYSTEM and uses the machine-wide execution policy
     (MachinePolicy Group Policy first, then LocalMachine), not the caller's Process or CurrentUser
@@ -112,11 +145,20 @@
     Remote targets: WinRM only, on the default Microsoft.PowerShell endpoint (64-bit Windows
     PowerShell 5.1) unless -ConfigurationName names another; a PowerShell 7 or 32-bit endpoint is
     refused on the target before any change. Every requirement above applies on each target:
-    PowerSTIG 4.30.0 and its required modules installed there (this script does not install them,
-    and a target without them reports what is missing), a running WinRM service and the machine
-    execution policy. The connecting account must be an administrator on the target; over WinRM,
-    UAC remote restrictions filter a local administrator's token unless it is the built-in
-    Administrator or a domain account.
+    PowerSTIG 4.30.0 and its required modules installed there (a target without them reports what
+    is missing unless -InstallPrerequisites installs them there), a running WinRM service and the
+    machine execution policy. The connecting account must be an administrator on the target; over
+    WinRM, UAC remote restrictions filter a local administrator's token unless it is the built-in
+    Administrator or a domain account. With -InstallPrerequisites the target installs the missing
+    modules itself, but a remote session cannot show the High-impact confirmation, so a run against
+    remote targets with -InstallPrerequisites is refused before any session opens unless
+    -Confirm:$false is given (or -WhatIf, which installs nothing).
+
+    Windows PowerShell 5.1 does not ship PSResourceGet. Where Install-PSResource is absent, the
+    script falls back to Install-Module (PowerShellGet v2), which needs the NuGet package provider
+    and the named repository (PSGallery by default) already registered; the script never
+    bootstraps NuGet or registers repositories. An offline repository must contain the package's
+    full dependency closure, including Vmware.vSphereDsc.
 .LINK
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/Invoke-PowerStigAudit/
 #>
@@ -149,7 +191,11 @@ param(
     [Parameter(ParameterSetName = 'ComputerName')]
     [Parameter(ParameterSetName = 'Session')]
     [ValidateRange(1, 2147483647)]
-    [int]$ThrottleLimit
+    [int]$ThrottleLimit,
+    [Parameter()]
+    [switch]$InstallPrerequisites,
+    [Parameter()]
+    [string]$PrerequisiteSource
 )
 Set-StrictMode -Version 3.0
 function Get-StigResultRuleId {
@@ -390,7 +436,7 @@ function Update-StigChecklistStatus {
 }
 function Invoke-StigAudit {
     [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Low')]
-    param([string]$OutputPath, [string]$ChecklistPath)
+    param([string]$OutputPath, [string]$ChecklistPath, [switch]$InstallPrerequisites, [string]$PrerequisiteSource)
     Test-StigAuditHost
     $resolvedOutput = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath)
     $outputParent = Split-Path -Parent $resolvedOutput
@@ -408,6 +454,15 @@ function Invoke-StigAudit {
     if ($remote) {
         # Starting PowerShell as administrator is no remedy for a remote session.
         $missing = @($missing | ForEach-Object { if ("$_" -like 'Administrator elevation*') { "Administrator elevation on $([Environment]::MachineName) (connect with an account that is an administrator on the target: over WinRM, UAC remote restrictions filter a local administrator's token unless it is the built-in Administrator or a domain account)" } else { $_ } })
+    }
+    if ($missing.Count -gt 0 -and $InstallPrerequisites) {
+        # Opt-in install, gated by its own High-impact ShouldProcess inside DisaStig. -WhatIf and an
+        # explicit -Confirm:$false propagate as preferences to the nested call, so -WhatIf installs
+        # nothing and -Confirm:$false never prompts. It stops when a blocker remains or when the
+        # re-check still fails; a declined confirmation returns without installing, so the check
+        # below still reports what is missing.
+        Install-StigPrerequisite -Source $PrerequisiteSource
+        $missing = @(Get-StigMissingPrerequisite)
     }
     if ($missing.Count -gt 0) { throw ('Cannot run the PowerSTIG audit. Missing: ' + ($missing -join '; ')) }
     # Asked after every check, so -WhatIf never describes a run that would be refused; with several
@@ -457,6 +512,9 @@ function Invoke-StigAudit {
         if (Test-Path -LiteralPath $compile.TempDirectory) { Remove-Item -LiteralPath $compile.TempDirectory -Recurse -Force -ErrorAction Continue -WhatIf:$false -Confirm:$false }  # the run was approved once; its cleanup must not ask again
     }
 }
+if (-not [string]::IsNullOrWhiteSpace($PrerequisiteSource) -and -not $InstallPrerequisites) {
+    $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.ArgumentException]::new('-PrerequisiteSource requires -InstallPrerequisites; it names the registered repository to install the missing PowerSTIG modules from.'), 'PrerequisiteSourceRequiresInstall', [System.Management.Automation.ErrorCategory]::InvalidArgument, $null))
+}
 if ($PSCmdlet.ParameterSetName -eq 'Local') {
     # The remote path sends DisaStig with -Module instead, so a target does not need it installed.
     Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/DisaStig/DisaStig.psd1') -ErrorAction Stop
@@ -466,7 +524,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Local') {
     if ($PSBoundParameters.ContainsKey('Confirm')) { $confirmParameter['Confirm'] = [bool]$PSBoundParameters['Confirm'] }
     # The try matters, as in the remote probe: under -ErrorAction SilentlyContinue a throw from a
     # failed check would otherwise carry on into the PowerSTIG import and the compile.
-    try { Invoke-StigAudit -OutputPath $OutputPath -ChecklistPath $ChecklistPath -WhatIf:$WhatIfPreference @confirmParameter } catch { throw }
+    try { Invoke-StigAudit -OutputPath $OutputPath -ChecklistPath $ChecklistPath -InstallPrerequisites:$InstallPrerequisites -PrerequisiteSource $PrerequisiteSource -WhatIf:$WhatIfPreference @confirmParameter } catch { throw }
 } else {
     # Checked before any session opens, and raised with ThrowTerminatingError: a plain throw outside
     # a try does not stop a script run with -ErrorAction SilentlyContinue, which would then open the
@@ -494,6 +552,11 @@ if ($PSCmdlet.ParameterSetName -eq 'Local') {
     # The extension needs nothing from the target, so a wrong one fails here, not once per target.
     if ($null -eq $refusal -and -not [string]::IsNullOrWhiteSpace($ChecklistPath) -and $ChecklistPath -notmatch '\.ckl$') {
         $refusal = "ChecklistPath must end in .ckl: $ChecklistPath"
+    }
+    # The install is High impact and a remote session cannot show its confirmation; require an
+    # explicit -Confirm:$false (or -WhatIf, which installs nothing) before any session opens.
+    if ($null -eq $refusal -and $InstallPrerequisites -and -not $WhatIfPreference -and -not ($PSBoundParameters.ContainsKey('Confirm') -and -not [bool]$PSBoundParameters['Confirm'])) {
+        $refusal = 'With a remote target, -InstallPrerequisites installs the missing PowerSTIG modules on the target with a High-impact confirmation that a remote session cannot show; run with -Confirm:$false to approve the install, or -WhatIf to preview it.'
     }
     if ($null -ne $refusal) {
         $PSCmdlet.ThrowTerminatingError((New-Object -TypeName System.Management.Automation.ErrorRecord -ArgumentList (New-Object -TypeName System.ArgumentException -ArgumentList $refusal), 'RemoteTargetArgumentRefused', ([System.Management.Automation.ErrorCategory]::InvalidArgument), $null))
@@ -527,7 +590,7 @@ if (`$null -ne `$report) { `$report.Results }
     # A blank -ChecklistPath means no checklist, so it is sent as empty rather than refused there.
     $checklistArgument = $ChecklistPath
     if ([string]::IsNullOrWhiteSpace($ChecklistPath)) { $checklistArgument = '' }
-    $arguments = @{ OutputPath = $OutputPath; ChecklistPath = $checklistArgument; WhatIf = [bool]$WhatIfPreference; Confirm = "$ConfirmPreference" -eq 'Low'; ErrorAction = "$ErrorActionPreference"; WarningAction = "$WarningPreference" }
+    $arguments = @{ OutputPath = $OutputPath; ChecklistPath = $checklistArgument; WhatIf = [bool]$WhatIfPreference; Confirm = "$ConfirmPreference" -eq 'Low'; ErrorAction = "$ErrorActionPreference"; WarningAction = "$WarningPreference"; InstallPrerequisites = [bool]$InstallPrerequisites; PrerequisiteSource = $PrerequisiteSource }
     if ("$VerbosePreference" -eq 'Continue') { $arguments['Verbose'] = $true }
     $modules = @(Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/DisaStig/DisaStig.psd1')
     Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/RemoteTarget/RemoteTarget.psd1') -ErrorAction Stop

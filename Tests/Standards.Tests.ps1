@@ -678,6 +678,7 @@ Describe 'PowerShell standards: output, aliases, errors and headers' {
         @{ Fixture = 'Bootstrap.Bad.ps1'; Rule = 'PowerShellGetV2'; Check = 'Get-LegacyViolation' }
         @{ Fixture = 'Tls.Bad.ps1'; Rule = 'TlsAssignment'; Check = 'Get-LegacyViolation' }
         @{ Fixture = 'PowerShellGetV2.DesktopGuard.Bad.ps1'; Rule = 'PowerShellGetV2'; Check = 'Get-LegacyViolation' }
+        @{ Fixture = 'PowerShellGetV2.WrongBranch.Bad.ps1'; Rule = 'PowerShellGetV2'; Check = 'Get-LegacyViolation' }
         @{ Fixture = 'IfChain.Bad.ps1'; Rule = 'IfChain'; Check = 'Get-BranchingViolation' }
         @{ Fixture = 'SwitchNoDefault.Bad.ps1'; Rule = 'SwitchNoDefault'; Check = 'Get-BranchingViolation' }
         @{ Fixture = 'SwitchFallthrough.Bad.ps1'; Rule = 'SwitchCaseFallthrough'; Check = 'Get-BranchingViolation' }
@@ -690,6 +691,7 @@ Describe 'PowerShell standards: output, aliases, errors and headers' {
         @{ Fixture = 'LegacyApi.Good.ps1'; Rule = 'LegacyApi'; Check = 'Get-LegacyViolation' }
         @{ Fixture = 'InvokeExpression.Good.ps1'; Rule = 'LegacyApi'; Check = 'Get-LegacyViolation' }
         @{ Fixture = 'PowerShellGetV2.Good.ps1'; Rule = 'PowerShellGetV2'; Check = 'Get-LegacyViolation' }
+        @{ Fixture = 'PowerShellGetV2.Fallback.Good.ps1'; Rule = 'PowerShellGetV2'; Check = 'Get-LegacyViolation' }
         @{ Fixture = 'IfChain.Good.ps1'; Rule = 'IfChain'; Check = 'Get-BranchingViolation' }
         @{ Fixture = 'SwitchNoDefault.Good.ps1'; Rule = 'SwitchNoDefault'; Check = 'Get-BranchingViolation' }
         @{ Fixture = 'SwitchFallthrough.Good.ps1'; Rule = 'SwitchCaseFallthrough'; Check = 'Get-BranchingViolation' }

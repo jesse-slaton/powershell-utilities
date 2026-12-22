@@ -56,6 +56,30 @@ PowerShell 5.1 session:
 .\Scripts\System\Invoke-PowerStigAudit.ps1 -OutputPath C:\Temp\stig-audit.json
 ```
 
+PowerSTIG 4.30.0 and its required modules must already be installed at their exact versions under
+`$env:ProgramFiles\WindowsPowerShell\Modules` (the DSC Local Configuration Manager runs as SYSTEM
+and searches there). To let the script install them on a clean computer, pass
+`-InstallPrerequisites`. It installs for all users with `Install-PSResource` (PSResourceGet), and
+falls back to `Install-Module` (PowerShellGet v2) where PSResourceGet is absent, asking once first
+because the install is High impact. `-WhatIf` installs nothing, and `-Confirm:$false` installs
+without a prompt. What it installs is logged to the support logs folder (`SUPPORT_LOGS_PATH`).
+`-PrerequisiteSource` names a registered repository for the install, such as an offline one; it
+requires `-InstallPrerequisites`, and empty means the installers' default, the PowerShell Gallery:
+
+```powershell
+.\Scripts\System\Invoke-PowerStigAudit.ps1 -OutputPath C:\Temp\stig-audit.json -InstallPrerequisites -Confirm:$false
+.\Scripts\System\Invoke-PowerStigAudit.ps1 -OutputPath C:\Temp\stig-audit.json -InstallPrerequisites -PrerequisiteSource LocalPsRepo -Confirm:$false
+```
+
+Windows PowerShell 5.1 does not ship PSResourceGet, so on a host without it the `Install-Module`
+fallback needs the NuGet package provider and the named repository (PSGallery by default) already
+registered; the script never bootstraps NuGet or registers a repository. An offline repository must
+contain the package's full dependency closure.
+
+`Vmware.vSphereDsc` is not in the PowerSTIG 4.30.0 manifest `RequiredModules`; it is a
+package-level dependency the repository resolves when PowerSTIG itself is installed, so the audit's
+prerequisite check does not name it.
+
 ## Read a saved result
 
 The `BaselineAudit` module reads a result from either tool. It needs PowerShell 7, but not the

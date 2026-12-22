@@ -706,6 +706,89 @@ function Get-AstViolation {
     }
 }
 
+function Test-InstallModuleFallback {
+    <#
+    .SYNOPSIS
+        True when an Install-Module call is the fallback behind an Install-PSResource availability check.
+
+    .DESCRIPTION
+        STANDARDS.md rule 5 allows Install-Module (PowerShellGet v2) only as the fallback installer in
+        Windows PowerShell 5.1 code, where PSResourceGet is the primary and the legacy cmdlet runs
+        only when Install-PSResource is absent. This walks up from the command: when the command is
+        in an else or later branch of an if/elseif whose earlier condition tests
+        Get-Command -Name Install-PSResource, the call is the fallback and is not flagged.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)]
+        [System.Management.Automation.Language.CommandAst]$Command
+    )
+
+    $testsCondition = {
+        param($Condition)
+        if ($null -eq $Condition) { return $false }
+        foreach ($getCommand in @($Condition.FindAll({ param($inner) $inner -is [System.Management.Automation.Language.CommandAst] -and $inner.GetCommandName() -eq 'Get-Command' }, $true))) {
+            $elements = @($getCommand.CommandElements)
+            for ($index = 0; $index -lt $elements.Count; $index++) {
+                $element = $elements[$index]
+                if ($element -is [System.Management.Automation.Language.CommandParameterAst] -and $element.ParameterName -eq 'Name') {
+                    # Windows PowerShell 5.1 attaches the argument; PowerShell 7 keeps it as the next element.
+                    $argument = $element.Argument
+                    if ($null -eq $argument -and $index + 1 -lt $elements.Count) { $argument = $elements[$index + 1] }
+                    if ($null -ne $argument -and $argument -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $argument.Value -eq 'Install-PSResource') {
+                        return $true
+                    }
+                }
+            }
+        }
+        return $false
+    }
+    $getCondition = {
+        param($Clause)
+        if ($Clause.PSObject.Properties['Condition']) { return $Clause.Condition }
+        if ($Clause.PSObject.Properties['Item1']) { return $Clause.Item1 }
+        return $null
+    }
+    $getBody = {
+        param($Clause)
+        if ($Clause.PSObject.Properties['StatementBlock']) { return $Clause.StatementBlock }
+        if ($Clause.PSObject.Properties['Item2']) { return $Clause.Item2 }
+        return $null
+    }
+
+    $offset = $Command.Extent.StartOffset
+    $node = $Command.Parent
+    while ($null -ne $node) {
+        if ($node -is [System.Management.Automation.Language.IfStatementAst]) {
+            $clauses = @($node.Clauses)
+            $matched = -1
+            for ($index = 0; $index -lt $clauses.Count; $index++) {
+                $body = & $getBody $clauses[$index]
+                if ($null -ne $body -and $offset -ge $body.Extent.StartOffset -and $offset -le $body.Extent.EndOffset) {
+                    $matched = $index
+                    break
+                }
+            }
+            if ($matched -eq 0) {
+                if (& $testsCondition (& $getCondition $clauses[0])) { return $false }
+            } elseif ($matched -gt 0) {
+                for ($index = 0; $index -lt $matched; $index++) {
+                    if (& $testsCondition (& $getCondition $clauses[$index])) { return $true }
+                }
+                return $false
+            } elseif ($null -ne $node.ElseClause -and $offset -ge $node.ElseClause.Extent.StartOffset -and $offset -le $node.ElseClause.Extent.EndOffset) {
+                foreach ($clause in $clauses) {
+                    if (& $testsCondition (& $getCondition $clause)) { return $true }
+                }
+                return $false
+            }
+        }
+        $node = $node.Parent
+    }
+    return $false
+}
+
 function Get-LegacyViolation {
     <#
     .SYNOPSIS
@@ -815,12 +898,21 @@ function Get-LegacyViolation {
                 }
             }
 
-            if ($name -match '^(Install-Module|Find-Module|Update-Module)$') {
+            if ($name -match '^(Find-Module|Update-Module)$') {
                 [pscustomobject]@{
                     Path    = $normalized
                     Line    = $command.Extent.StartLineNumber
                     Rule    = 'PowerShellGetV2'
                     Message = "$name is PowerShellGet v2; use Install-PSResource"
+                }
+            }
+
+            if ($name -eq 'Install-Module' -and -not (Test-InstallModuleFallback -Command $command)) {
+                [pscustomobject]@{
+                    Path    = $normalized
+                    Line    = $command.Extent.StartLineNumber
+                    Rule    = 'PowerShellGetV2'
+                    Message = 'Install-Module is PowerShellGet v2; use Install-PSResource'
                 }
             }
 

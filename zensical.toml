@@ -104,6 +104,7 @@ nav = [
         { "Get-StigDefinition" = "reference/modules/DisaStig/Get-StigDefinition.md" },
         { "Get-StigMissingPrerequisite" = "reference/modules/DisaStig/Get-StigMissingPrerequisite.md" },
         { "Get-StigPowerStigModuleBase" = "reference/modules/DisaStig/Get-StigPowerStigModuleBase.md" },
+        { "Install-StigPrerequisite" = "reference/modules/DisaStig/Install-StigPrerequisite.md" },
         { "Invoke-StigMofCompile" = "reference/modules/DisaStig/Invoke-StigMofCompile.md" },
         { "Resolve-StigAuditDomain" = "reference/modules/DisaStig/Resolve-StigAuditDomain.md" },
         { "Resolve-StigAuditTarget" = "reference/modules/DisaStig/Resolve-StigAuditTarget.md" },

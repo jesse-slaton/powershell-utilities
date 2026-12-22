@@ -167,16 +167,22 @@ Rule: install and update modules with PSResourceGet (`Install-PSResource`, `Find
   PowerShell 7 it stops with an error that names the module, as
   `Tests/Install-TestDependencies.ps1` does.
 
-- PowerShellGet v2 (`Install-Module`, `Find-Module`, `Update-Module`) is banned for new and
-  changed code since #145 dropped Windows PowerShell 5.1; there is no fallback branch. One legacy
-  admin script, `Scripts/System/UpdatePSModules.ps1`, is a tracked exception: its whole job is
-  managing modules installed with PowerShellGet v2, and it is recorded in the standards baseline
-  until it is migrated. The PowerSTIG audit script (#256) runs on Windows PowerShell 5.1 but
-  installs nothing; its prerequisites are saved from an elevated PowerShell 7 session with
-  `Save-PSResource -Path "$env:ProgramFiles\WindowsPowerShell\Modules"` (the LCM runs as SYSTEM
-  and searches there), using the exact module versions in the PowerSTIG 4.30.0 manifest
-  RequiredModules because the composite resources import fixed versions. The script only reports
-  what is missing.
+- PowerShellGet v2 (`Find-Module`, `Update-Module`) is banned for new and changed code since #145
+  dropped Windows PowerShell 5.1. `Install-Module` is banned too, with one narrow exception: the
+  PowerSTIG audit (#256) runs on Windows PowerShell 5.1, which does not ship PSResourceGet, so its
+  DisaStig install helper may fall back to `Install-Module` when `Install-PSResource` is absent. The
+  fallback call must sit in an `else` or later `elseif` branch whose earlier `if` condition tests
+  `Get-Command -Name Install-PSResource` (see `Modules/DisaStig/Private/Install-StigModule.ps1`);
+  the checker exempts only that structure, so any other `Install-Module` is still flagged. One legacy admin script,
+  `Scripts/System/UpdatePSModules.ps1`, is a separate tracked exception: its whole job is managing
+  modules installed with PowerShellGet v2, and it is recorded in the standards baseline until it is
+  migrated. Without `-InstallPrerequisites` the PowerSTIG audit script still installs nothing; its
+  prerequisites are either saved from an elevated PowerShell 7 session with
+  `Save-PSResource -Path "$env:ProgramFiles\WindowsPowerShell\Modules"` (the LCM runs as SYSTEM and
+  searches there), using the exact module versions in the PowerSTIG 4.30.0 manifest RequiredModules
+  because the composite resources import fixed versions, or installed by the script's
+  `-InstallPrerequisites` switch, which uses `Install-PSResource` first and the `Install-Module`
+  fallback above. The script reports what is missing either way.
 - Bootstraps that install the NuGet package provider (`Install-PackageProvider NuGet`) or register
   the gallery (`Register-PSRepository PSGallery`) are banned.
 - Forcing TLS 1.2 is not needed: PowerShell 7 negotiates it.

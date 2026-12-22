@@ -16,6 +16,12 @@ BeforeAll {
     Register-CommandStub -Name New-StigCheckList -Parameter DscResults, XccdfPath, OutputPath
     Register-CommandStub -Name Test-DscConfiguration -Parameter ReferenceConfiguration, ComputerName
     Register-CommandStub -Name Start-DscConfiguration -Parameter Path, ComputerName -Switch Wait, Force
+    Register-CommandStub -Name Install-PSResource -Parameter Name, Version, Scope, Repository -Switch TrustRepository
+    Register-CommandStub -Name Install-Module -Parameter Name, RequiredVersion, Scope, Repository -Switch Force
+    Register-CommandStub -Name Get-PackageProvider -Parameter Name -Switch ListAvailable
+    Register-CommandStub -Name Get-PSRepository -Parameter Name
+    Register-CommandStub -Name Get-PackageProvider -Parameter Name -Switch ListAvailable
+    Register-CommandStub -Name Get-PSRepository -Parameter Name
     $script:ScriptPath = Resolve-ScriptUnderTest -Name $PSCommandPath
     $script:ModuleFolder = Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/DisaStig'
     Import-Module -Name (Join-Path -Path $script:ModuleFolder -ChildPath 'DisaStig.psd1') -Force
@@ -24,7 +30,7 @@ BeforeAll {
 AfterAll {
     # The module may already be gone; cleanup must not fail the run.
     Remove-Module -Name DisaStig -Force -ErrorAction SilentlyContinue
-    Remove-CommandStub -Name Get-CimInstance, Get-DscResource, Get-ExecutionPolicy, Get-Service, Get-Stig, Invoke-DscResource, New-StigCheckList, Test-DscConfiguration, Start-DscConfiguration
+    Remove-CommandStub -Name Get-CimInstance, Get-DscResource, Get-ExecutionPolicy, Get-Service, Get-Stig, Invoke-DscResource, New-StigCheckList, Test-DscConfiguration, Start-DscConfiguration, Install-PSResource, Install-Module, Get-PackageProvider, Get-PSRepository, Get-PackageProvider, Get-PSRepository
 }
 
 Describe 'Invoke-PowerStigAudit source' {
@@ -164,6 +170,15 @@ Describe 'Select-StigRelease' {
     It 'refuses an OS or role with no exact STIG data and does not use another version' {
         { Select-StigRelease -Technology 'WindowsClient' -OsVersion '9' -OsRole '' } | Should -Throw '*no STIG data*'
         { Select-StigRelease -Technology 'WindowsServer' -OsVersion '2025' -OsRole 'XX' } | Should -Throw '*no STIG data*'
+    }
+}
+
+Describe 'Get-StigRequiredModule' {
+    It 'returns the 14 PowerSTIG 4.30.0 manifest RequiredModules and not the package-level VMware dependency' {
+        $required = @(InModuleScope DisaStig { Get-StigRequiredModule })
+        $required.Count | Should -Be 14
+        @($required | Where-Object { $_.Name -eq 'Vmware.vSphereDsc' }).Count | Should -Be 0
+        @($required | Where-Object { $_.Name -eq 'CertificateDsc' }).Version | Should -Be '5.0.0'
     }
 }
 
@@ -400,6 +415,257 @@ Describe 'Get-StigMissingPrerequisite' {
             [pscustomobject]@{ Scope = 'LocalMachine'; ExecutionPolicy = $Policy }
         )
         @(Get-StigMissingPrerequisite).Count | Should -Be 0
+    }
+}
+
+Describe 'Get-StigPrerequisiteLogFolder' {
+    BeforeEach {
+        $script:EnvironmentValues = @{}
+        $script:SystemIdentity = $false
+        Mock Get-StigEnvironmentVariable -ModuleName DisaStig {
+            $key = "$Target/$Name"
+            if ($script:EnvironmentValues.ContainsKey($key)) { $script:EnvironmentValues[$key] } else { $null }
+        }
+        Mock Test-StigSystemIdentity -ModuleName DisaStig { $script:SystemIdentity }
+    }
+    It 'returns the machine SUPPORT_LOGS_PATH when set' {
+        $script:EnvironmentValues['Machine/SUPPORT_LOGS_PATH'] = 'D:\SupportLogs'
+        $script:EnvironmentValues['Process/TEMP'] = 'C:\Users\me\Temp'
+        InModuleScope DisaStig { Get-StigPrerequisiteLogFolder } | Should -Be 'D:\SupportLogs'
+    }
+    It 'ignores a blank machine SUPPORT_LOGS_PATH and returns the user TEMP for an ordinary user' {
+        $script:EnvironmentValues['Machine/SUPPORT_LOGS_PATH'] = '  '
+        $script:EnvironmentValues['Process/TEMP'] = 'C:\Users\me\Temp'
+        InModuleScope DisaStig { Get-StigPrerequisiteLogFolder } | Should -Be 'C:\Users\me\Temp'
+    }
+    It 'returns the machine TEMP under SYSTEM, never the process TEMP' {
+        $script:SystemIdentity = $true
+        $script:EnvironmentValues['Machine/TEMP'] = 'C:\Windows\Temp'
+        $script:EnvironmentValues['Process/TEMP'] = 'C:\Windows\system32\config\systemprofile\AppData\Local\Temp'
+        InModuleScope DisaStig { Get-StigPrerequisiteLogFolder } | Should -Be 'C:\Windows\Temp'
+    }
+    It 'throws under SYSTEM when the machine TEMP is missing' {
+        $script:SystemIdentity = $true
+        { InModuleScope DisaStig { Get-StigPrerequisiteLogFolder } } | Should -Throw '*machine TEMP*'
+    }
+}
+
+Describe 'Write-StigPrerequisiteLog' {
+    It 'creates the logs folder and appends a timestamped plain-ASCII entry' {
+        $folder = Join-Path -Path $TestDrive -ChildPath 'support-logs/nested'
+        Mock Get-StigPrerequisiteLogFolder -ModuleName DisaStig { $folder }
+        InModuleScope DisaStig { Write-StigPrerequisiteLog -Message 'Installed PowerSTIG 4.30.0 with Install-PSResource.' }
+        $file = Join-Path -Path $folder -ChildPath 'Invoke-PowerStigAudit.log'
+        Test-Path -LiteralPath $file -PathType Leaf | Should -BeTrue
+        [System.IO.File]::ReadAllText($file) | Should -Match '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} \[INFO\] DisaStig Installed PowerSTIG 4\.30\.0 with Install-PSResource\.'
+    }
+    It 'warns and does not throw when the log cannot be written' {
+        Mock Get-StigPrerequisiteLogFolder -ModuleName DisaStig { throw 'no logs folder' }
+        $output = InModuleScope DisaStig { Write-StigPrerequisiteLog -Message 'Installed PowerSTIG 4.30.0.' 3>&1 }
+        ($output | Out-String) | Should -Match 'Could not write the PowerSTIG prerequisite install log'
+    }
+}
+
+Describe 'Get-StigMissingModule' {
+    BeforeAll { $script:PreviousProgramFiles = $env:ProgramFiles }
+    AfterAll { $env:ProgramFiles = $script:PreviousProgramFiles }
+    BeforeEach {
+        $env:ProgramFiles = Join-Path -Path $TestDrive -ChildPath 'ProgramFiles'
+        $script:ModuleRoot = Join-Path -Path $env:ProgramFiles -ChildPath 'WindowsPowerShell/Modules'
+        $script:PowerStigVersions = @([version]'4.30.0')
+        $script:InstalledModules = @{}
+        $script:ModuleBaseOverrides = @{}
+        foreach ($item in (InModuleScope DisaStig { Get-StigRequiredModule })) { $script:InstalledModules[$item.Name] = [version]$item.Version }
+        Mock Get-Module -ModuleName DisaStig {
+            if ($Name -eq 'PowerSTIG') {
+                foreach ($v in $script:PowerStigVersions) {
+                    [pscustomobject]@{ Name = 'PowerSTIG'; Version = $v; ModuleBase = (Join-Path -Path (Join-Path -Path $script:ModuleRoot -ChildPath 'PowerSTIG') -ChildPath $v.ToString()) }
+                }
+                return
+            }
+            if ($script:InstalledModules.ContainsKey([string]$Name)) {
+                foreach ($v in @($script:InstalledModules[[string]$Name])) {
+                    $key = '{0}|{1}' -f ([string]$Name), $v.ToString()
+                    $base = Join-Path -Path (Join-Path -Path $script:ModuleRoot -ChildPath ([string]$Name)) -ChildPath $v.ToString()
+                    if ($script:ModuleBaseOverrides.ContainsKey($key)) { $base = $script:ModuleBaseOverrides[$key] }
+                    [pscustomobject]@{ Name = [string]$Name; Version = $v; ModuleBase = $base }
+                }
+            }
+        } -ParameterFilter { $ListAvailable }
+    }
+    It 'returns nothing when PowerSTIG and every required module are present at their exact versions' {
+        @(InModuleScope DisaStig { Get-StigMissingModule }).Count | Should -Be 0
+    }
+    It 'returns PowerSTIG and a required module with their exact versions when they are missing or at the wrong version' {
+        $script:PowerStigVersions = @([version]'4.29.0')
+        $script:InstalledModules['CertificateDsc'] = [version]'6.0.0'
+        $missing = @(InModuleScope DisaStig { Get-StigMissingModule })
+        $missing.Count | Should -Be 2
+        ($missing | Where-Object { $_.Name -eq 'PowerSTIG' }).Version | Should -Be '4.30.0'
+        ($missing | Where-Object { $_.Name -eq 'CertificateDsc' }).Version | Should -Be '5.0.0'
+    }
+    It 'treats an exact version outside the machine module folder as missing' {
+        $script:ModuleBaseOverrides['CertificateDsc|5.0.0'] = Join-Path -Path $TestDrive -ChildPath 'Other/CertificateDsc/5.0.0'
+        $missing = @(InModuleScope DisaStig { Get-StigMissingModule })
+        ($missing | Where-Object { $_.Name -eq 'CertificateDsc' }).Version | Should -Be '5.0.0'
+    }
+}
+
+Describe 'Invoke-StigModuleInstall' {
+    BeforeEach {
+        $script:PsResourceGetPresent = $true
+        $script:PowerShellGetPresent = $true
+        $script:NuGetPresent = $true
+        $script:RepositoryMissing = $false
+        $script:PsResourceArgs = $null
+        $script:ModuleArgs = $null
+        $script:PsResourceRepositoryName = $null
+        $script:RepositoryNameChecked = $null
+        Mock Get-Command -ModuleName DisaStig {
+            if ($Name -eq 'Install-PSResource') { if ($script:PsResourceGetPresent) { [pscustomobject]@{ Name = 'Install-PSResource' } } }
+            elseif ($Name -eq 'Install-Module') { if ($script:PowerShellGetPresent) { [pscustomobject]@{ Name = 'Install-Module' } } }
+        }
+        Mock Get-PackageProvider -ModuleName DisaStig { if ($script:NuGetPresent) { [pscustomobject]@{ Name = 'NuGet' } } } -ParameterFilter { $ListAvailable -and $Name -eq 'NuGet' }
+        Mock Get-PSRepository -ModuleName DisaStig { $script:RepositoryNameChecked = $Name; if ($script:RepositoryMissing) { throw "repository '$Name' was not found" }; [pscustomobject]@{ Name = $Name } }
+        Mock Install-PSResource -ModuleName DisaStig { $script:PsResourceArgs = @{ Name = $Name; Version = $Version; Scope = $Scope; Repository = $Repository; TrustRepository = [bool]$TrustRepository } }
+        Mock Install-Module -ModuleName DisaStig { $script:ModuleArgs = @{ Name = $Name; RequiredVersion = $RequiredVersion; Scope = $Scope; Repository = $Repository; Force = [bool]$Force } }
+        Mock Write-StigPrerequisiteLog -ModuleName DisaStig { }
+    }
+    It 'installs with Install-PSResource for all users when PSResourceGet is present, without a source' {
+        InModuleScope DisaStig { Invoke-StigModuleInstall -Name 'PowerSTIG' -Version '4.30.0' }
+        $script:PsResourceArgs.Name | Should -Be 'PowerSTIG'
+        $script:PsResourceArgs.Version | Should -Be '4.30.0'
+        $script:PsResourceArgs.Scope | Should -Be 'AllUsers'
+        $script:PsResourceArgs.TrustRepository | Should -BeTrue
+        $script:PsResourceArgs.Repository | Should -BeNullOrEmpty
+        Should -Invoke Install-Module -ModuleName DisaStig -Times 0 -Exactly
+        Should -Invoke Write-StigPrerequisiteLog -ModuleName DisaStig -Times 1 -Exactly -ParameterFilter { $Message -like '*PowerSTIG*4.30.0*Install-PSResource*' }
+    }
+    It 'passes -Source to Install-PSResource as -Repository' {
+        InModuleScope DisaStig { Invoke-StigModuleInstall -Name 'PowerSTIG' -Version '4.30.0' -Source 'LocalPsRepo' }
+        $script:PsResourceArgs.Repository | Should -Be 'LocalPsRepo'
+        Should -Invoke Install-Module -ModuleName DisaStig -Times 0 -Exactly
+    }
+    It 'falls back to Install-Module with -RequiredVersion and PSGallery when PSResourceGet is absent' {
+        $script:PsResourceGetPresent = $false
+        InModuleScope DisaStig { Invoke-StigModuleInstall -Name 'CertificateDsc' -Version '5.0.0' }
+        $script:ModuleArgs.Name | Should -Be 'CertificateDsc'
+        $script:ModuleArgs.RequiredVersion | Should -Be '5.0.0'
+        $script:ModuleArgs.Scope | Should -Be 'AllUsers'
+        $script:ModuleArgs.Repository | Should -Be 'PSGallery'
+        $script:ModuleArgs.Force | Should -BeTrue
+        $script:RepositoryNameChecked | Should -Be 'PSGallery'
+        Should -Invoke Get-PackageProvider -ModuleName DisaStig -Times 1 -Exactly
+        Should -Invoke Install-PSResource -ModuleName DisaStig -Times 0 -Exactly
+    }
+    It 'falls back to Install-Module with -RequiredVersion when PSResourceGet is absent, honoring -Source' {
+        $script:PsResourceGetPresent = $false
+        InModuleScope DisaStig { Invoke-StigModuleInstall -Name 'CertificateDsc' -Version '5.0.0' -Source 'LocalPsRepo' }
+        $script:ModuleArgs.Name | Should -Be 'CertificateDsc'
+        $script:ModuleArgs.RequiredVersion | Should -Be '5.0.0'
+        $script:ModuleArgs.Scope | Should -Be 'AllUsers'
+        $script:ModuleArgs.Repository | Should -Be 'LocalPsRepo'
+        $script:ModuleArgs.Force | Should -BeTrue
+        $script:RepositoryNameChecked | Should -Be 'LocalPsRepo'
+        Should -Invoke Install-PSResource -ModuleName DisaStig -Times 0 -Exactly
+    }
+    It 'throws naming both installers when neither is available' {
+        $script:PsResourceGetPresent = $false
+        $script:PowerShellGetPresent = $false
+        { InModuleScope DisaStig { Invoke-StigModuleInstall -Name 'PowerSTIG' -Version '4.30.0' } } | Should -Throw '*both unavailable*'
+    }
+    It 'throws noninteractively when the Install-Module fallback lacks the NuGet provider' {
+        $script:PsResourceGetPresent = $false
+        $script:NuGetPresent = $false
+        { InModuleScope DisaStig { Invoke-StigModuleInstall -Name 'PowerSTIG' -Version '4.30.0' } } | Should -Throw '*NuGet package provider is not installed*'
+        Should -Invoke Install-Module -ModuleName DisaStig -Times 0 -Exactly
+    }
+    It 'throws noninteractively when the Install-Module fallback repository is not registered' {
+        $script:PsResourceGetPresent = $false
+        $script:RepositoryMissing = $true
+        { InModuleScope DisaStig { Invoke-StigModuleInstall -Name 'PowerSTIG' -Version '4.30.0' -Source 'LocalPsRepo' } } | Should -Throw '*repository ''LocalPsRepo'' is not registered*'
+        Should -Invoke Install-Module -ModuleName DisaStig -Times 0 -Exactly
+    }
+    It 'does not fall back to Install-Module when Install-PSResource throws' {
+        Mock Install-PSResource -ModuleName DisaStig { throw 'gallery refused' }
+        { InModuleScope DisaStig { Invoke-StigModuleInstall -Name 'PowerSTIG' -Version '4.30.0' } } | Should -Throw '*gallery refused*'
+        Should -Invoke Install-Module -ModuleName DisaStig -Times 0 -Exactly
+    }
+}
+
+Describe 'Install-StigPrerequisite' {
+    BeforeEach {
+        Mock Get-StigMissingPrerequisite -ModuleName DisaStig { $script:MissingPrereq }
+        Mock Get-StigMissingModule -ModuleName DisaStig { $script:MissingModule }
+        Mock Invoke-StigModuleInstall -ModuleName DisaStig { $script:Installed.Add([string]$Name); $script:Sources.Add([string]$Source) }
+        $script:MissingPrereq = @()
+        $script:MissingModule = @()
+        $script:Installed = [System.Collections.Generic.List[string]]::new()
+        $script:Sources = [System.Collections.Generic.List[string]]::new()
+    }
+    It 'installs nothing when nothing is missing' {
+        InModuleScope DisaStig { Install-StigPrerequisite -Confirm:$false }
+        Should -Invoke Invoke-StigModuleInstall -ModuleName DisaStig -Times 0 -Exactly
+    }
+    It 'installs PowerSTIG first, re-reads, then installs the still-missing module' {
+        $script:ModuleCalls = 0
+        Mock Get-StigMissingModule -ModuleName DisaStig {
+            $script:ModuleCalls++
+            if ($script:ModuleCalls -eq 1) { @([pscustomobject]@{ Name = 'PowerSTIG'; Version = '4.30.0' }, [pscustomobject]@{ Name = 'CertificateDsc'; Version = '5.0.0' }) }
+            else { @([pscustomobject]@{ Name = 'CertificateDsc'; Version = '5.0.0' }) }
+        }
+        InModuleScope DisaStig { Install-StigPrerequisite -Confirm:$false }
+        $script:Installed.ToArray() | Should -Be @('PowerSTIG', 'CertificateDsc')
+    }
+    It 'passes -Source to every install' {
+        $script:ModuleCalls = 0
+        Mock Get-StigMissingModule -ModuleName DisaStig {
+            $script:ModuleCalls++
+            if ($script:ModuleCalls -eq 1) { @([pscustomobject]@{ Name = 'PowerSTIG'; Version = '4.30.0' }, [pscustomobject]@{ Name = 'CertificateDsc'; Version = '5.0.0' }) }
+            else { @([pscustomobject]@{ Name = 'CertificateDsc'; Version = '5.0.0' }) }
+        }
+        InModuleScope DisaStig { Install-StigPrerequisite -Source 'LocalPsRepo' -Confirm:$false }
+        $script:Sources.ToArray() | Should -Be @('LocalPsRepo', 'LocalPsRepo')
+    }
+    It 'refuses a host blocker before installing anything' {
+        $script:MissingPrereq = @('Administrator elevation (run Windows PowerShell 5.1 as Administrator)')
+        $script:MissingModule = @([pscustomobject]@{ Name = 'PowerSTIG'; Version = '4.30.0' })
+        { InModuleScope DisaStig { Install-StigPrerequisite -Confirm:$false } } | Should -Throw '*cannot make*Administrator elevation*'
+        Should -Invoke Invoke-StigModuleInstall -ModuleName DisaStig -Times 0 -Exactly
+    }
+    It 'refuses a shadowing PowerSTIG copy before installing anything (<Case>)' -ForEach @(
+        @{ Case = 'only outside the machine folder'; Message = 'PowerSTIG 4.30.0 (found outside C:\Users\me\Documents\WindowsPowerShell\Modules\PowerSTIG\4.30.0)' }
+        @{ Case = 'another copy outside'; Message = 'PowerSTIG 4.30.0 only in C:\Program Files\WindowsPowerShell\Modules (another copy is at C:\Users\me\Documents\WindowsPowerShell\Modules\PowerSTIG\4.30.0; remove it so the audit cannot load it)' }
+    ) {
+        $script:MissingPrereq = @($Message)
+        $script:MissingModule = @([pscustomobject]@{ Name = 'PowerSTIG'; Version = '4.30.0' })
+        { InModuleScope DisaStig { Install-StigPrerequisite -Confirm:$false } } | Should -Throw '*cannot make*PowerSTIG 4.30.0*'
+        Should -Invoke Invoke-StigModuleInstall -ModuleName DisaStig -Times 0 -Exactly
+    }
+    It 'installs nothing under -WhatIf' {
+        $script:MissingModule = @([pscustomobject]@{ Name = 'PowerSTIG'; Version = '4.30.0' })
+        InModuleScope DisaStig { Install-StigPrerequisite -WhatIf }
+        Should -Invoke Invoke-StigModuleInstall -ModuleName DisaStig -Times 0 -Exactly
+    }
+    It 'throws naming the still-missing prerequisite when the re-check fails' {
+        $script:PrereqCalls = 0
+        $script:ModuleCalls = 0
+        Mock Get-StigMissingPrerequisite -ModuleName DisaStig {
+            $script:PrereqCalls++
+            if ($script:PrereqCalls -eq 1) { @() } else { @('CertificateDsc 5.0.0 (not installed)') }
+        }
+        Mock Get-StigMissingModule -ModuleName DisaStig {
+            $script:ModuleCalls++
+            if ($script:ModuleCalls -eq 1) { @([pscustomobject]@{ Name = 'PowerSTIG'; Version = '4.30.0' }) } else { @() }
+        }
+        { InModuleScope DisaStig { Install-StigPrerequisite -Confirm:$false } } | Should -Throw '*still missing*CertificateDsc 5.0.0 (not installed)*'
+        Should -Invoke Invoke-StigModuleInstall -ModuleName DisaStig -Times 1 -Exactly -ParameterFilter { $Name -eq 'PowerSTIG' }
+    }
+    It 'does not retry PowerSTIG and reports it when it is still missing after the first install' {
+        Mock Get-StigMissingPrerequisite -ModuleName DisaStig { @('PowerSTIG 4.30.0 (not installed)') }
+        Mock Get-StigMissingModule -ModuleName DisaStig { @([pscustomobject]@{ Name = 'PowerSTIG'; Version = '4.30.0' }) }
+        { InModuleScope DisaStig { Install-StigPrerequisite -Confirm:$false } } | Should -Throw '*still missing*PowerSTIG 4.30.0 (not installed)*'
+        Should -Invoke Invoke-StigModuleInstall -ModuleName DisaStig -Times 1 -Exactly -ParameterFilter { $Name -eq 'PowerSTIG' }
     }
 }
 
@@ -1219,6 +1485,30 @@ Describe 'Invoke-StigAudit' {
         Should -Invoke Invoke-StigMofCompile -Times 0 -Exactly
         Should -Invoke Test-DscConfiguration -Times 0 -Exactly
     }
+    It 'installs the missing prerequisites with -InstallPrerequisites and audits once they are satisfied' {
+        $script:MissingCount = 0
+        Mock Get-StigMissingPrerequisite {
+            $script:MissingCount++
+            if ($script:MissingCount -eq 1) { @('PowerSTIG 4.30.0 (not installed)') } else { @() }
+        }
+        Mock Install-StigPrerequisite { $script:InstallSource = $Source }
+        $null = Invoke-StigAudit -OutputPath (Join-Path -Path $TestDrive -ChildPath 'report-install.json') -InstallPrerequisites -PrerequisiteSource 'LocalPsRepo'
+        Should -Invoke Install-StigPrerequisite -Times 1 -Exactly -ParameterFilter { $Source -eq 'LocalPsRepo' }
+        Should -Invoke Invoke-StigMofCompile -Times 1 -Exactly
+    }
+    It 'does not install when -InstallPrerequisites is omitted and still names what is missing' {
+        Mock Get-StigMissingPrerequisite { @('PowerSTIG 4.30.0 (not installed)') }
+        Mock Install-StigPrerequisite { throw 'must not be called without -InstallPrerequisites' }
+        { Invoke-StigAudit -OutputPath (Join-Path -Path $TestDrive -ChildPath 'report-noinstall.json') } | Should -Throw '*Missing: PowerSTIG 4.30.0 (not installed)*'
+        Should -Invoke Install-StigPrerequisite -Times 0 -Exactly
+    }
+    It 'reports a missing prerequisite that remains after a declined install' {
+        Mock Get-StigMissingPrerequisite { @('PowerSTIG 4.30.0 (not installed)') }
+        Mock Install-StigPrerequisite { }
+        { Invoke-StigAudit -OutputPath (Join-Path -Path $TestDrive -ChildPath 'report-declined.json') -InstallPrerequisites } | Should -Throw '*Missing: PowerSTIG 4.30.0 (not installed)*'
+        Should -Invoke Install-StigPrerequisite -Times 1 -Exactly
+        Should -Invoke Invoke-StigMofCompile -Times 0 -Exactly
+    }
     It 'asks for an administrator account on the target when a remote session is not elevated, under <Preference>' -ForEach @(
         @{ Preference = 'Stop' }
         @{ Preference = 'Continue' }
@@ -1590,14 +1880,45 @@ Describe 'Invoke-PowerStigAudit.ps1 on remote targets' {
         $sentArguments[1].ContainsKey('Verbose') | Should -BeFalse
     }
 
+    It 'forwards -InstallPrerequisites and -PrerequisiteSource to the target with -Confirm:$false' {
+        $null = & $script:Harness -ComputerName 'PC01' -OutputPath 'D:\Audit\stig.json' -InstallPrerequisites -PrerequisiteSource 'LocalPsRepo' -Confirm:$false
+
+        $sentArguments[0]['InstallPrerequisites'] | Should -BeTrue
+        $sentArguments[0]['PrerequisiteSource'] | Should -Be 'LocalPsRepo'
+        Should -Invoke Invoke-Command -ModuleName RemoteTarget -Times 1 -Exactly
+    }
+
+    It 'refuses remote -InstallPrerequisites without -Confirm:$false before any session opens under <Preference>' -ForEach @(
+        @{ Preference = 'Stop' }
+        @{ Preference = 'Continue' }
+    ) {
+        $ErrorActionPreference = $Preference
+        { & $script:Harness -ComputerName 'PC01' -OutputPath 'D:\Audit\stig.json' -InstallPrerequisites } | Should -Throw '*High-impact confirmation*Confirm:$false*'
+        Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+    }
+
+    It 'refuses -PrerequisiteSource without -InstallPrerequisites before any session opens under <Preference>' -ForEach @(
+        @{ Preference = 'Stop' }
+        @{ Preference = 'Continue' }
+    ) {
+        $ErrorActionPreference = $Preference
+        { & $script:Harness -ComputerName 'PC01' -OutputPath 'D:\Audit\stig.json' -PrerequisiteSource 'LocalPsRepo' } | Should -Throw '*-PrerequisiteSource requires -InstallPrerequisites*'
+        Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+    }
+
+    It 'refuses -PrerequisiteSource without -InstallPrerequisites on a local run' {
+        { & $script:Harness -OutputPath (Join-Path -Path $targetFolder -ChildPath 'local-source.json') -PrerequisiteSource 'LocalPsRepo' } | Should -Throw '*-PrerequisiteSource requires -InstallPrerequisites*'
+        Should -Invoke Import-Module -Times 0 -Exactly -ParameterFilter { $Name -like '*DisaStig*' }
+    }
+
     It 'keeps -OutputPath and -ChecklistPath at positions 0 and 1 in every parameter set' {
         $command = Get-Command -Name $script:Harness
         @($command.ParameterSets.Name | Sort-Object) | Should -Be @('ComputerName', 'Local', 'Session')
         $common = @([System.Management.Automation.Cmdlet]::CommonParameters) + @([System.Management.Automation.Cmdlet]::OptionalCommonParameters)
         $expectedNames = @{
-            Local = 'ChecklistPath', 'OutputPath'
-            ComputerName = 'ChecklistPath', 'ComputerName', 'ConfigurationName', 'Credential', 'OutputPath', 'Port', 'ThrottleLimit', 'UseSSL'
-            Session = 'ChecklistPath', 'OutputPath', 'Session', 'ThrottleLimit'
+            Local = 'ChecklistPath', 'InstallPrerequisites', 'OutputPath', 'PrerequisiteSource'
+            ComputerName = 'ChecklistPath', 'ComputerName', 'ConfigurationName', 'Credential', 'InstallPrerequisites', 'OutputPath', 'Port', 'PrerequisiteSource', 'ThrottleLimit', 'UseSSL'
+            Session = 'ChecklistPath', 'InstallPrerequisites', 'OutputPath', 'PrerequisiteSource', 'Session', 'ThrottleLimit'
         }
         foreach ($set in $command.ParameterSets) {
             @($set.Parameters.Name | Where-Object { $common -notcontains $_ } | Sort-Object) | Should -Be $expectedNames[$set.Name] -Because "the $($set.Name) set"
@@ -1633,6 +1954,7 @@ Describe 'Invoke-PowerStigAudit.ps1 on remote targets' {
         @{ Case = 'asks once and runs nothing when the approval is declined'; Mode = 'Decline'; Answers = @('N', 'N', 'N') }
         @{ Case = 'asks once and runs the audit when it is approved'; Mode = 'Accept'; Answers = @('Y', 'N', 'N') }
         @{ Case = 'stops a local run at a failed check under -ErrorAction SilentlyContinue outside a try'; Mode = 'LocalSilent'; Answers = @() }
+        @{ Case = 'stops at -PrerequisiteSource without -InstallPrerequisites under -ErrorAction SilentlyContinue outside a try'; Mode = 'SourceSilent'; Answers = @() }
         @{ Case = 'asks once before compiling in a local run at a $ConfirmPreference of Low'; Mode = 'LocalLow'; Answers = @('N', 'N', 'N') }
         @{ Case = 'does not ask in a local run at a $ConfirmPreference of Medium'; Mode = 'LocalMedium'; Answers = @('N', 'N', 'N') }
     ) {
@@ -1675,6 +1997,12 @@ if ($Mode -eq 'LocalSilent') {
     # A local run whose check fails must stop there even when the caller silences errors.
     $global:StandInMissing = 'PowerSTIG 4.30.0 (not installed)'
     & $ScriptPath -OutputPath $local -ErrorAction SilentlyContinue
+    return
+}
+if ($Mode -eq 'SourceSilent') {
+    # The -PrerequisiteSource refusal must stop before importing DisaStig or auditing.
+    $global:StandInMissing = @()
+    & $ScriptPath -OutputPath $local -PrerequisiteSource 'LocalPsRepo' -ErrorAction SilentlyContinue
     return
 }
 if ($Mode -like 'Local*') {
@@ -1735,6 +2063,9 @@ if ($Mode -ne 'WhatIf') {
                 $output | Should -Not -Match 'CALL:import'
             }
             'LocalSilent' {
+                $output | Should -Not -Match 'CALL:import'
+            }
+            'SourceSilent' {
                 $output | Should -Not -Match 'CALL:import'
             }
             'LocalMedium' {
