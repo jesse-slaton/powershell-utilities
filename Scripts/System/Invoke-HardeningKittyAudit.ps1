@@ -29,12 +29,14 @@
     What was installed is logged to the support logs folder (SUPPORT_LOGS_PATH).
 
     The script selects the one HardeningKitty finding list that matches the installed Windows
-    product, release, edition and, for Microsoft server baselines, the server role. When no list
-    matches exactly, it stops with an error that names the supported releases; it never falls back
-    to the nearest list. Windows 11 is detected by build number (22000 or later), because a Windows
-    11 registry still reports a Windows 10 ProductName. The CIS Server 2022 entry always selects
-    the newest published benchmark (4.0.0): every Server 2022 build reports release 21H2, while
-    that benchmark is labeled 22H2, so the older 1.0.0 list is never selected.
+    product, release, edition and, for Microsoft server baselines, the server role. Microsoft has
+    no separate standalone list, so a server that is not a domain controller uses the member-server
+    list even when it is workgroup-joined; domain controllers use the DC list. When no list matches
+    exactly, it stops with an error that names the supported releases; it never falls back to the
+    nearest list. Windows 11 is detected by build number (22000 or later), because a Windows 11
+    registry still reports a Windows 10 ProductName. The CIS Server 2022 entry always selects the
+    newest published benchmark (4.0.0): every Server 2022 build reports release 21H2, while that
+    benchmark is labeled 22H2, so the older 1.0.0 list is never selected.
 
     The result follows the shared baseline audit contract also written by the PowerSTIG audit
     (#256): one UTF-8 JSON file without a byte order mark, with one row per setting. An HTML report
@@ -479,7 +481,11 @@ function Resolve-BaselineAuditFindingList {
         throw "$prefix HardeningKitty 0.9.4 has $Benchmark lists for release: $releases. $suffix"
     }
 
-    $roleRows = @($releaseRows | Where-Object { $_.Role -eq 'Any' -or $_.Role -eq $Target.Role })
+    # Microsoft publishes member-server and DC server baselines but no standalone list. A server
+    # that is not a domain controller uses the member-server baseline, including workgroup servers.
+    $targetRole = $Target.Role
+    if ($Benchmark -eq 'Microsoft' -and $Target.Product -like 'Server*' -and $Target.Role -eq 'Standalone') { $targetRole = 'Member' }
+    $roleRows = @($releaseRows | Where-Object { $_.Role -eq 'Any' -or $_.Role -eq $targetRole })
     if ($roleRows.Count -eq 0) {
         $roles = @($releaseRows | ForEach-Object { $_.Role } | Sort-Object -Unique) -join ', '
         throw "$prefix The $Benchmark lists for this release exist for role: $roles. $suffix"

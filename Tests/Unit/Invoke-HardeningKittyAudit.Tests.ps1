@@ -37,6 +37,8 @@ BeforeDiscovery {
         @{ Benchmark = 'Microsoft'; Product = 'Server2022'; Release = '21H2'; TargetRole = 'Member'; TargetEdition = 'Standard'; Name = 'Microsoft Security Baseline Windows Server 2022 21H2'; Version = 'Final'; File = 'finding_list_msft_security_baseline_windows_server_2022_21h2_member_machine.csv' }
         @{ Benchmark = 'Microsoft'; Product = 'Server2025'; Release = '24H2'; TargetRole = 'DC'; TargetEdition = 'Standard'; Name = 'Microsoft Security Baseline Windows Server 2025 2602'; Version = 'Final'; File = 'finding_list_msft_security_baseline_windows_server_2025_2602_dc_machine.csv' }
         @{ Benchmark = 'Microsoft'; Product = 'Server2025'; Release = '24H2'; TargetRole = 'Member'; TargetEdition = 'Standard'; Name = 'Microsoft Security Baseline Windows Server 2025 2602'; Version = 'Final'; File = 'finding_list_msft_security_baseline_windows_server_2025_2602_member_machine.csv' }
+        @{ Benchmark = 'Microsoft'; Product = 'Server2025'; Release = '24H2'; TargetRole = 'Standalone'; TargetEdition = 'Standard'; Name = 'Microsoft Security Baseline Windows Server 2025 2602'; Version = 'Final'; File = 'finding_list_msft_security_baseline_windows_server_2025_2602_member_machine.csv' }
+        @{ Benchmark = 'Microsoft'; Product = 'Server2022'; Release = '21H2'; TargetRole = 'Standalone'; TargetEdition = 'Standard'; Name = 'Microsoft Security Baseline Windows Server 2022 21H2'; Version = 'Final'; File = 'finding_list_msft_security_baseline_windows_server_2022_21h2_member_machine.csv' }
     )
 }
 
@@ -298,10 +300,12 @@ Describe 'Resolve-BaselineAuditFindingList' {
         { Resolve-BaselineAuditFindingList -Target $target -Benchmark 'Microsoft' -Scope Machine } | Should -Throw -ExpectedMessage '*release*'
     }
 
-    It 'refuses a Microsoft server role with no list' {
+    It 'uses the Microsoft member-server list for a standalone server, not the DC list' {
         $target = New-TestTarget -Product 'Server2025' -Release '24H2' -Role 'Standalone' -Edition 'Standard'
 
-        { Resolve-BaselineAuditFindingList -Target $target -Benchmark 'Microsoft' -Scope Machine } | Should -Throw -ExpectedMessage '*role*'
+        $list = Resolve-BaselineAuditFindingList -Target $target -Benchmark 'Microsoft' -Scope Machine
+
+        $list.ListFile | Should -Be 'finding_list_msft_security_baseline_windows_server_2025_2602_member_machine.csv'
     }
 
     It 'refuses a target with no reported release' {
