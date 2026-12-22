@@ -203,6 +203,7 @@ Set-StrictMode -Version 3.0
 function Test-StigWindowsFeatureNameAvailable {
     param([string]$Name)
     if ([string]::IsNullOrWhiteSpace($Name)) { return $false }
+    # A missing Get-WindowsFeature means client Windows or a non-server host; do not skip the rule.
     if ($null -eq (Get-Command -Name 'Get-WindowsFeature' -ErrorAction SilentlyContinue)) { return $true }
     try {
         $feature = Get-WindowsFeature -Name $Name -ErrorAction Stop
