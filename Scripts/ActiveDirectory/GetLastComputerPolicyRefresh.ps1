@@ -1,3 +1,5 @@
+#Requires -Version 7.0
+
 <#
 .SYNOPSIS
     Reports how long ago Group Policy last finished processing for this computer or remote computers.
@@ -79,8 +81,7 @@
     Checks server01 over SSH. Needs PowerShell 7 here and on server01.
 
 .NOTES
-    Windows PowerShell 5.1 or PowerShell 7 on Windows. Reading the key needs no
-    administrator rights.
+    Requires PowerShell 7.0 on Windows. Reading the key needs no administrator rights.
 
     Remote targets need the repository's Modules folder next to Scripts on this computer.
     Over WinRM, each target needs PowerShell remoting enabled (Enable-PSRemoting) and an

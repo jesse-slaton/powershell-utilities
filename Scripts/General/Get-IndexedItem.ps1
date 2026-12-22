@@ -1,5 +1,6 @@
-﻿
-Function Get-IndexedItem {
+#Requires -Version 7.0
+
+function Get-IndexedItem {
     <#
        .SYNOPSIS
             Gets files which have been indexed by Windows desktop search
@@ -118,7 +119,7 @@ Function Get-IndexedItem {
     #$t=(Get-IndexedItem -Value "title" -filter "kind=recordedtv" -path \\atom-engine\users  -recurse | Select-List -Property title).title
     #start (Get-IndexedItem -filter "kind=recordedtv","title='$t'" -path \\atom-engine\users  -recurse | Select-List -Property ORIGINALBROADCASTDATE,PROGRAMDESCRIPTION)
     [CmdletBinding()]
-    Param ( [Alias("Where", "Include")][String[]]$Filter ,
+    param ( [Alias("Where", "Include")][String[]]$Filter ,
         [String]$Path,
         [Alias("Sort")][String[]]$OrderBy,
         [Alias("Top")][int]$First,
@@ -128,10 +129,12 @@ Function Get-IndexedItem {
         [Switch]$List,
         [Switch]$NoFiles)
 
+    Set-StrictMode -Version 3.0
+
     #Alias definitions take the form  AliasName = "Full.Canonical.Name" ;
     #Any defined here will be accepted as input field names in -filter and -OrderBy parameters
     #and will be added to output objects as AliasProperties.
-    $PropertyAliases = @{Width         ="System.Image.HorizontalSize"; Height        = "System.Image.VerticalSize"; Name    = "System.FileName" ;
+    $propertyAliases = @{Width         ="System.Image.HorizontalSize"; Height        = "System.Image.VerticalSize"; Name    = "System.FileName" ;
         Extension     ="System.FileExtension"       ; CreationTime  = "System.DateCreated"       ; Length  = "System.Size" ;
         LastWriteTime ="System.DateModified"        ; Keyword       = "System.Keywords"          ; Tag     = "System.Keywords"
         CameraMaker  = "System.Photo.Cameramanufacturer"
@@ -143,14 +146,14 @@ Function Get-IndexedItem {
     #Any definitions which don't appear in fields types will be ignored
     #See http://msdn.microsoft.com/en-us/library/dd561977(v=VS.85).aspx for property info.
 
-    $SystemPrefix = "System."            ; $SystemFields = "ItemName|ItemUrl|FileExtension|FileName|FileAttributes|FileOwner|ItemType|ItemTypeText|KindText|Kind|MIMEType|Size|DateModified|DateAccessed|DateImported|DateAcquired|DateCreated|Author|Company|Copyright|Subject|Title|Keywords|Comment|SoftwareUsed|Rating|RatingText"
-    $PhotoPrefix = "System.Photo."      ; $PhotoFields = "fNumber|ExposureTime|FocalLength|IsoSpeed|PeopleNames|DateTaken|Cameramodel|Cameramanufacturer|orientation"
-    $ImagePrefix = "System.Image."      ; $ImageFields = "Dimensions|HorizontalSize|VerticalSize"
-    $MusicPrefix = "System.Music."      ; $MusicFields = "AlbumArtist|AlbumID|AlbumTitle|Artist|BeatsPerMinute|Composer|Conductor|DisplayArtist|Genre|PartOfSet|TrackNumber"
-    $AudioPrefix = "System.Audio."      ; $AudioFields = "ChannelCount|EncodingBitrate|PeakValue|SampleRate|SampleSize"
-    $MediaPrefix = "System.Media."      ; $MediaFields = "Duration|Year"
-    $RecordedTVPrefix = "System.RecordedTV." ; $RecordedTVFields = "ChannelNumber|EpisodeName|OriginalBroadcastDate|ProgramDescription|RecordingTime|StationName"
-    $SearchPrefix = "System.Search."     ; $SearchFields = "AutoSummary|HitCount|Rank|Store"
+    $systemPrefix = "System."            ; $systemFields = "ItemName|ItemUrl|FileExtension|FileName|FileAttributes|FileOwner|ItemType|ItemTypeText|KindText|Kind|MIMEType|Size|DateModified|DateAccessed|DateImported|DateAcquired|DateCreated|Author|Company|Copyright|Subject|Title|Keywords|Comment|SoftwareUsed|Rating|RatingText"
+    $photoPrefix = "System.Photo."      ; $photoFields = "fNumber|ExposureTime|FocalLength|IsoSpeed|PeopleNames|DateTaken|Cameramodel|Cameramanufacturer|orientation"
+    $imagePrefix = "System.Image."      ; $imageFields = "Dimensions|HorizontalSize|VerticalSize"
+    $musicPrefix = "System.Music."      ; $musicFields = "AlbumArtist|AlbumID|AlbumTitle|Artist|BeatsPerMinute|Composer|Conductor|DisplayArtist|Genre|PartOfSet|TrackNumber"
+    $audioPrefix = "System.Audio."      ; $audioFields = "ChannelCount|EncodingBitrate|PeakValue|SampleRate|SampleSize"
+    $mediaPrefix = "System.Media."      ; $mediaFields = "Duration|Year"
+    $recordedTVPrefix = "System.RecordedTV." ; $recordedTVFields = "ChannelNumber|EpisodeName|OriginalBroadcastDate|ProgramDescription|RecordingTime|StationName"
+    $searchPrefix = "System.Search."     ; $searchFields = "AutoSummary|HitCount|Rank|Store"
 
     if ($List) {
         #Output a list of the fields and aliases we currently support.
@@ -158,7 +161,7 @@ Function Get-IndexedItem {
                 (get-variable "$($type)Fields").value -split "\|" | select-object @{n = "FullName" ; e = { (get-variable "$($type)prefix").value + $_ } },
                 @{n = "ShortName"; e = { $_ } }
             }
-        ) + ($PropertyAliases.keys | Select-Object @{name = "FullName" ; expression = { $PropertyAliases[$_] } },
+        ) + ($propertyAliases.keys | Select-Object @{name = "FullName" ; expression = { $propertyAliases[$_] } },
             @{name = "ShortName"; expression = { $_ } }
         ) | Sort-Object -Property @{e = { $_.FullName -split "\.\w+$" } }, "FullName"
         return
@@ -166,10 +169,10 @@ Function Get-IndexedItem {
 
     #Make a giant SELECT clause from the field lists; replace "|" with ", " - field prefixes will be inserted later.
     #There is an extra comma to ensure the last field name is recognized and gets a prefix. This is tidied up later
-    if ($first) { $SQL = "SELECT TOP $first " } else { $SQL = "SELECT " }
-    if ($property) { $SQL += ($property -join ", ") + ", " } else {
+    if ($first) { $sql = "SELECT TOP $first " } else { $sql = "SELECT " }
+    if ($property) { $sql += ($property -join ", ") + ", " } else {
         foreach ($type in $fieldTypes) {
-            $SQL += ((get-variable "$($type)Fields").value -replace "\|", ", " ) + ", "
+            $sql += ((get-variable "$($type)Fields").value -replace "\|", ", " ) + ", "
         }
     }
 
@@ -182,17 +185,17 @@ Function Get-IndexedItem {
 
     if ($Filter) {
         #Convert * to %
-        $Filter = $Filter -replace "(?<=\w)\*", "%"
+        $normalizedFilter = $Filter -replace "(?<=\w)\*", "%"
         #Insert quotes where needed any condition specified as "keywords=stingray" is turned into "Keywords = 'stingray' "
-        $Filter = $Filter -replace "\s*(=|<|>|like)\s*([^\''\d][^\d\s\'']*)$"  , ' $1 ''$2'' '
+        $normalizedFilter = $normalizedFilter -replace "\s*(=|<|>|like)\s*([^\''\d][^\d\s\'']*)$"  , ' $1 ''$2'' '
         # Convert "= 'wildcard'" to "LIKE 'wildcard'"
-        $Filter = $Filter -replace "\s*=\s*(?='.+%'\s*$)" , " LIKE "
+        $normalizedFilter = $normalizedFilter -replace "\s*=\s*(?='.+%'\s*$)" , " LIKE "
         #If a no predicate was specified, use the term in a contains search over all fields.
-        $filter = ($filter | ForEach-Object {
+        $normalizedFilter = ($normalizedFilter | ForEach-Object {
                 if ($_ -match "'|=|<|>|like|contains|freetext") { $_ } else { "Contains(*,'$_')" }
             })
-        #if $filter is an array of single conditions join them together with AND
-        $SQL += $Filter -join " AND "
+        #if $normalizedFilter is an array of single conditions join them together with AND
+        $sql += $normalizedFilter -join " AND "
     }
 
     #If a path was given add SCOPE or DIRECTORY to WHERE depending on whether -recurse was specified.
@@ -208,26 +211,26 @@ Function Get-IndexedItem {
     if ($Value) {
         if ($sql -notmatch "WHERE\s$") { $sql += " AND " }                       #If the SQL statement doesn't end with "WHERE", add "AND"
         $sql += " $Value Like '%'"
-        $sql = $SQL -replace "^SELECT.*?FROM", "SELECT $Value, FROM"
+        $sql = $sql -replace "^SELECT.*?FROM", "SELECT $Value, FROM"
     }
 
     #If the SQL statement Still ends with "WHERE" we'd return everything in the index. Bail out instead
     if ($sql -match "WHERE\s*$") { Write-warning "You need to specify either a path , or a filter." ; return }
 
     #Add any order-by condition(s). Note there is an extra trailing comma to ensure field names are recognised when prefixes are inserted .
-    if ($Value) { $SQL = "GROUP ON $Value, OVER ( $SQL )" } elseif ($OrderBy) { $sql += " ORDER BY " + ($OrderBy -join " , " ) + "," }
+    if ($Value) { $sql = "GROUP ON $Value, OVER ( $sql )" } elseif ($OrderBy) { $sql += " ORDER BY " + ($OrderBy -join " , " ) + "," }
 
     # For each entry in the PROPERTYALIASES Hash table look for the KEY part being used as a field name
     # and replace it with the associated value. The operation becomes
-    # $SQL  -replace "(?<=\s)CreationTime(?=\s*(=|\>|\<|,|Like))","System.DateCreated"
+    # $sql  -replace "(?<=\s)CreationTime(?=\s*(=|\>|\<|,|Like))","System.DateCreated"
     # This translates to "Look for 'CreationTime' preceded by a space and followed by ( optionally ) some spaces, and then
     # any of '=', '>' , '<', ',' or 'Like' (Looking for these prevents matching if the word is a search term, rather than a field name)
     # If you find it, replace it with "System.DateCreated"
 
-    $PropertyAliases.Keys | ForEach-Object { $sql = $SQL -replace "(?<=\s)$($_)(?=\s*(=|>|<|,|Like))", $PropertyAliases.$_ }
+    $propertyAliases.Keys | ForEach-Object { $sql = $sql -replace "(?<=\s)$($_)(?=\s*(=|>|<|,|Like))", $propertyAliases.$_ }
 
     # Now a similar process for all the field prefixes: this time the regular expression becomes for example,
-    # $SQL -replace "(?<!\s)(?=(Dimensions|HorizontalSize|VerticalSize))","System.Image."
+    # $sql -replace "(?<!\s)(?=(Dimensions|HorizontalSize|VerticalSize))","System.Image."
     # This translates to: "Look for a place which is preceded by space and  followed by 'Dimensions' or 'HorizontalSize'
     # just select the place (unlike aliases, don't select the fieldname here) and put the prefix at that point.
     foreach ($type in $fieldTypes) {
@@ -249,12 +252,14 @@ Function Get-IndexedItem {
         foreach ($row in $ds.Tables[0]) {
             #If the dataRow refers to a file output a file obj with extra properties, otherwise output a PSobject
             if ($Value) { $row | Select-Object -Property @{name = $Value; expression = { $_.($ds.Tables[0].columns[0].columnname) } } } else {
-                if (($row."System.ItemUrl" -match "^file:") -and (-not $NoFiles)) {
-                    $obj = (Get-item -force -LiteralPath (($row."System.ItemUrl" -replace "^file:", "") -replace "\/", "\"))
+                # A row only has the columns the provider returned; strict mode refuses a missing property.
+                $itemUrl = if ($row.Table.Columns.Contains('System.ItemUrl')) { $row['System.ItemUrl'] } else { $null }
+                if (($itemUrl -match "^file:") -and (-not $NoFiles)) {
+                    $obj = (Get-item -force -LiteralPath (($itemUrl -replace "^file:", "") -replace "\/", "\"))
                     if (-not $obj) { $obj = New-Object psobject }
                 } else {
-                    if ($row."System.ItemUrl") {
-                        $obj = New-Object psobject -Property @{Path = $row."System.ItemUrl" }
+                    if ($itemUrl) {
+                        $obj = New-Object psobject -Property @{Path = $itemUrl }
                         Add-Member -force -InputObject $obj -Name "ToString" -MemberType "scriptmethod" -Value { $this.path }
                     } else { $obj = New-Object psobject }
                 }
@@ -265,13 +270,19 @@ Function Get-IndexedItem {
                         Add-member -ErrorAction "SilentlyContinue" -InputObject $obj -MemberType NoteProperty -Name (($prop.name -split "\." )[-1]) -Value $row."$($prop.name)"
                     }
                     #Add aliases
-                    foreach ($prop in ($PropertyAliases.Keys | where-object { ($row."$($propertyAliases.$_)" -isnot [system.dbnull] ) -and
-                                ($row."$($propertyAliases.$_)" -ne $null ) })) {
+                    foreach ($prop in ($propertyAliases.Keys | where-object {
+                                $columnName = $propertyAliases[$_]
+                                $row.Table.Columns.Contains($columnName) -and
+                                ($row[$columnName] -isnot [system.dbnull]) -and
+                                ($null -ne $row[$columnName]) })) {
                         # Add-Member fails when a column of that name already exists; the column wins.
                         Add-member -ErrorAction "SilentlyContinue" -InputObject $obj -MemberType AliasProperty -Name $prop -Value ($propertyAliases.$prop -split "\." )[-1]
                     }
                     #Overwrite duration as a timespan not as 100ns ticks
-                    If ($obj.duration) { $obj.duration = ([timespan]::FromMilliseconds($obj.Duration / 10000) ) }
+                    $durationProperty = $obj.PSObject.Properties['duration']
+                    if ($null -ne $durationProperty -and $durationProperty.Value) {
+                        $obj.duration = ([timespan]::FromMilliseconds($durationProperty.Value / 10000) )
+                    }
                     $obj
                 }
             }
