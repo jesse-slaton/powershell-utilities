@@ -308,3 +308,36 @@ function nltest.exe { `$global:LASTEXITCODE = 0; if (`$args[0] -eq '/sc_verify:$
         Invoke-InCleanRunspace -Stub $stub -Script $sent[0].Script -ArgumentList $sent[0].Arguments | Should -BeExactly $true
     }
 }
+
+Describe 'A refusal stops the whole script under SilentlyContinue (#346)' {
+    BeforeAll {
+        $script:Shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+    }
+
+    It 'stops at the refusal and reports it (SilentlyContinue by <_>)' -ForEach @('Parameter', 'Preference') {
+        $mode = $_
+        $root = Join-Path -Path $TestDrive -ChildPath ([guid]::NewGuid())
+        $null = New-Item -ItemType Directory -Path $root
+        $copy = Join-Path -Path $root -ChildPath 'CheckDomainTrust.ps1'
+        [System.IO.File]::WriteAllText($copy, ([System.IO.File]::ReadAllText($script:ScriptPath) + "`n[Console]::Out.WriteLine('CARRIED-ON')`n"))
+        $scriptPath = $copy -replace "'", "''"
+        $call = if ($mode -eq 'Parameter') {
+            "& '$scriptPath' -DomainName 'corp.contoso.com' -ErrorAction SilentlyContinue"
+        } else {
+            "`$ErrorActionPreference = 'SilentlyContinue'`n& '$scriptPath' -DomainName 'corp.contoso.com'"
+        }
+        $child = Join-Path -Path $root -ChildPath 'child.ps1'
+        Set-Content -LiteralPath $child -Value @"
+function global:Resolve-DnsName { [CmdletBinding()] param([string]`$Name, [string]`$Type) [pscustomobject]@{ Type = 'SRV'; NameTarget = 'dc01.corp.contoso.com'; Port = 389 } }
+function global:nltest.exe { `$global:LASTEXITCODE = 5; 'I_NetLogonControl failed: Status = 5 0x5 ERROR_ACCESS_DENIED' }
+`$Error.Clear()
+$call
+[Console]::Out.WriteLine("ERROR:`$(`$Error[0])")
+"@
+        $ErrorActionPreference = 'Continue'
+        $output = @(& $script:Shell -NoProfile -NonInteractive -File $child 2>&1) -join "`n"
+
+        $output | Should -Not -Match 'CARRIED-ON'
+        $output | Should -Match '(?m)^ERROR:.*could not check the secure channel.*ERROR_ACCESS_DENIED'
+    }
+}

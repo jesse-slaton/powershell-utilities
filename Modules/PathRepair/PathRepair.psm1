@@ -2,8 +2,12 @@
 # then Public/*.ps1, and export the Public functions. The manifest's FunctionsToExport
 # and AliasesToExport are the authoritative export lists.
 
-$private = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'Private') -Filter '*.ps1' -File -ErrorAction SilentlyContinue)
-$public = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'Public') -Filter '*.ps1' -File -ErrorAction SilentlyContinue)
+Set-StrictMode -Version 3.0
+
+# A module without helpers is allowed.
+$private = @(Get-ChildItem -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath 'Private') -Filter '*.ps1' -File -ErrorAction SilentlyContinue)
+# A module without commands is allowed.
+$public = @(Get-ChildItem -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath 'Public') -Filter '*.ps1' -File -ErrorAction SilentlyContinue)
 
 foreach ($file in @($private + $public)) {
     . $file.FullName

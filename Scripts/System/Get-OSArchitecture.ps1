@@ -1,3 +1,5 @@
+#Requires -Version 7.0
+
 <#
 .SYNOPSIS
 Reports whether the operating system of this computer, or of remote computers, is 64-bit or 32-bit.
@@ -69,25 +71,26 @@ Checks PC01 and PC02 over WinRM. Each result has PSComputerName set to the targe
 Checks server01 over SSH. Needs PowerShell 7 here and on server01.
 
 .NOTES
-Requires Windows and the CIM cmdlets (Windows PowerShell 3.0 or later, or
-PowerShell 7 on Windows). No admin rights needed on this computer.
+Runs on PowerShell 7 on the initiating computer. Requires Windows and the CIM
+cmdlets. No admin rights needed on this computer.
 
 AddressWidth reports the width the operating system runs at, so a 32-bit Windows
 on a 64-bit processor reports x86. A 64-bit ARM system would also report AMD64,
 because only the address width is checked.
 
 If the CIM query fails, the function throws a terminating error. It ends the
-script, not the PowerShell session; run with powershell.exe -File, the process
-exit code is 1. On a remote target the failure is written as an error for that
-target and the script goes on, so its exit code can be 0; -ErrorAction Stop makes
-the failure end the script.
+script, not the PowerShell session; run with pwsh -File, the process exit code
+is 1. On a remote target the failure is written as an error for that target and
+the script goes on, so its exit code can be 0; -ErrorAction Stop makes the failure
+end the script.
 
-Remote targets need Windows PowerShell 5.1 or PowerShell 7 here, with the repository's
-Modules folder next to Scripts. Over WinRM, each target needs PowerShell remoting
-enabled (Enable-PSRemoting); the default endpoint (Windows PowerShell 5.1) is enough.
-Use an account that is an administrator on the target: membership in Remote Management
-Users opens the session, but the CIM query is then refused with "Access denied". SSH needs PowerShell 7 on both ends, with the
-powershell SSH subsystem configured on the target.
+Remote targets may run Windows PowerShell 5.1 or PowerShell 7, with the
+repository's Modules folder next to Scripts. Over WinRM, each target needs
+PowerShell remoting enabled (Enable-PSRemoting); the default endpoint (Windows
+PowerShell 5.1) is enough. Use an account that is an administrator on the
+target: membership in Remote Management Users opens the session, but the CIM
+query is then refused with "Access denied". SSH needs PowerShell 7 on both
+ends, with the powershell SSH subsystem configured on the target.
 .LINK
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/Get-OSArchitecture/
 #>
@@ -196,7 +199,9 @@ function Get-OSArchitecture {
 }
 
 if ($PSCmdlet.ParameterSetName -eq 'Local') {
-    Get-OSArchitecture
+    # In a try, so that a refusal in the function ends the run: outside a try, a throw does not
+    # stop a script or function run with -ErrorAction SilentlyContinue, and the run carries on.
+    try { Get-OSArchitecture } catch { $PSCmdlet.ThrowTerminatingError($_) }
 } else {
     # The target receives the function as text, so it needs nothing that exists only here.
     $probe = [scriptblock]::Create(@"

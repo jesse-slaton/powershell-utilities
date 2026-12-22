@@ -66,6 +66,7 @@ function Invoke-Wow64CimQuery {
         # Enumerate before the session is closed.
         @($session.QueryInstances('root/cimv2', 'WQL', "SELECT * FROM $ClassName", $options))
     } finally {
+        # The query result is already returned; a teardown failure must not mask it.
         Remove-CimSession -CimSession $session -ErrorAction SilentlyContinue
     }
 }
