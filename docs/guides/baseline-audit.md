@@ -56,10 +56,11 @@ SHA256 before extraction, extracts to a temporary folder that is removed afterwa
 install is opt-in and High impact, so it asks once first; `-WhatIf` installs nothing, and
 `-Confirm:$false` installs without a prompt. A wrong hash or a failed copy leaves the destination
 unchanged. `-PrerequisiteSource` takes a local copy of the same archive, still checked against the
-pinned hash, so no download is made; it requires `-InstallPrerequisites`. What was installed is
-logged to the support logs folder (`SUPPORT_LOGS_PATH`). With a remote target the install runs on
-each target and needs `-Confirm:$false` unless `-WhatIf` is given, because a remote session cannot
-show the High-impact confirmation:
+pinned hash, so no download is made; it requires `-InstallPrerequisites`. The caller's archive is
+hash-checked before the prompt and copied to a private temporary file whose hash is checked again
+before extraction. What was installed is logged to the support logs folder (`SUPPORT_LOGS_PATH`).
+With a remote target the install runs on each target and needs `-Confirm:$false` unless `-WhatIf`
+is given, because a remote session cannot show the High-impact confirmation:
 
 ```powershell
 ./Scripts/System/Invoke-HardeningKittyAudit.ps1 -Benchmark CIS -InstallPrerequisites -Confirm:$false -OutputPath C:\Audit\cis.json
@@ -68,7 +69,9 @@ show the High-impact confirmation:
 
 Without `-InstallPrerequisites`, a missing module still stops the audit with the manual install
 steps. The install needs elevated Windows PowerShell 7 and never bootstraps anything beyond the
-pinned archive.
+pinned archive. The install targets the machine module folder only; an explicit
+`-HardeningKittyModulePath` must already point to HardeningKitty 0.9.4, and an invalid explicit path
+is reported without installing or downloading.
 
 The PowerSTIG audit uses the `DisaStig` module to check the host, find the matching STIG and
 compile a DSC configuration. It then tests the computer with

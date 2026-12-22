@@ -468,7 +468,7 @@ Describe 'Install-HardeningKittyPrerequisite' {
         $env:TMPDIR = $script:TempRoot
         $env:TEMP = $script:TempRoot
         $env:TMP = $script:TempRoot
-        $script:Destination = Join-Path -Path $script:ProgramFiles -ChildPath 'WindowsPowerShell\Modules\HardeningKitty\0.9.4'
+        $script:Destination = [System.IO.Path]::Combine($script:ProgramFiles, 'WindowsPowerShell', 'Modules', 'HardeningKitty', '0.9.4')
         $script:LogFolder = Join-Path -Path $script:InstallRoot -ChildPath 'logs'
         $script:LogPath = Join-Path -Path $script:LogFolder -ChildPath 'Invoke-HardeningKittyAudit.log'
         $script:SourceFolder = Join-Path -Path $script:InstallRoot -ChildPath 'packages'
@@ -483,7 +483,6 @@ Describe 'Install-HardeningKittyPrerequisite' {
         Mock Test-BaselineAuditWindowsHost { $true }
         Mock Test-BaselineAuditElevated { $true }
         Mock Resolve-SupportPath { $script:LogFolder }
-        Mock Write-Warning { $script:LoggedWarning = $Message }
         Mock Get-FileHash { [pscustomobject]@{ Hash = $script:PinnedHash } }
         Mock Invoke-WebRequest { throw 'must not download when -PrerequisiteSource is supplied' }
         Mock Invoke-RestMethod { throw 'must not call Invoke-RestMethod' }
@@ -552,12 +551,15 @@ Describe 'Install-HardeningKittyPrerequisite' {
         @(Get-ChildItem -LiteralPath $script:TempRoot -Directory).Count | Should -Be 0
         Should -Invoke Invoke-WebRequest -Times 0 -Exactly
         Should -Invoke Invoke-RestMethod -Times 0 -Exactly
+        Should -Invoke Get-FileHash -Times 2 -Exactly
         Should -Invoke Get-FileHash -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq $script:SourceArchive -and $Algorithm -eq 'SHA256' }
-        Should -Invoke Expand-Archive -Times 1 -Exactly
-        Should -Invoke Copy-Item -Times 3 -Exactly
-        $script:CopyCalls[0] | Should -Match 'HardeningKitty\.psd1\|.*HardeningKitty\.psd1$'
-        $script:CopyCalls[1] | Should -Match 'HardeningKitty\.psm1\|.*HardeningKitty\.psm1$'
-        $script:CopyCalls[2] | Should -Match 'lists\|'
+        Should -Invoke Get-FileHash -Times 1 -Exactly -ParameterFilter { $LiteralPath -like '*HardeningKitty-source-*.zip' -and $LiteralPath -ne $script:SourceArchive -and $Algorithm -eq 'SHA256' }
+        Should -Invoke Expand-Archive -Times 1 -Exactly -ParameterFilter { $LiteralPath -like '*HardeningKitty-source-*.zip' -and $LiteralPath -ne $script:SourceArchive }
+        Should -Invoke Copy-Item -Times 4 -Exactly
+        $script:CopyCalls[0] | Should -Match 'HardeningKitty-v\.0\.9\.4\.zip\|.*HardeningKitty-source-.*\.zip$'
+        $script:CopyCalls[1] | Should -Match 'HardeningKitty\.psd1\|.*HardeningKitty\.psd1$'
+        $script:CopyCalls[2] | Should -Match 'HardeningKitty\.psm1\|.*HardeningKitty\.psm1$'
+        $script:CopyCalls[3] | Should -Match 'lists\|'
     }
 
     It 'downloads the pinned archive when no local source is supplied' {
@@ -641,14 +643,54 @@ Describe 'Install-HardeningKittyPrerequisite' {
         Should -Invoke Copy-Item -Times 0 -Exactly
     }
 
-    It 'rolls back a partial install and removes the temporary folder when a copy fails' {
-        $script:FailCopyOn = 2
+    It 'rolls back a partial install, removes newly created parent folders, and cleans the temporary folder when a copy fails' {
+        $script:FailCopyOn = 3
 
         { Install-HardeningKittyPrerequisite -Source $script:SourceArchive -Confirm:$false } | Should -Throw '*Could not install HardeningKitty 0.9.4*injected copy failure*'
 
         Test-Path -LiteralPath $script:Destination | Should -BeFalse
+        Test-Path -LiteralPath (Join-Path -Path $script:ProgramFiles -ChildPath 'WindowsPowerShell') | Should -BeFalse
+        Test-Path -LiteralPath (Join-Path -Path $script:ProgramFiles -ChildPath 'WindowsPowerShell/Modules/HardeningKitty') | Should -BeFalse
         @(Get-ChildItem -LiteralPath $script:TempRoot -Directory).Count | Should -Be 0
         Test-Path -LiteralPath $script:LogPath | Should -BeFalse
+    }
+
+    It 'refuses a pre-existing non-directory destination and leaves it unchanged' {
+        $destinationParent = Split-Path -Path $script:Destination -Parent
+        $null = New-Item -Path $destinationParent -ItemType Directory -Force
+        [System.IO.File]::WriteAllText($script:Destination, 'keep me')
+
+        { Install-HardeningKittyPrerequisite -Source $script:SourceArchive -Confirm:$false } | Should -Throw '*exists and is not a folder*'
+
+        Test-Path -LiteralPath $script:Destination -PathType Leaf | Should -BeTrue
+        (Get-Content -LiteralPath $script:Destination -Raw) | Should -Be 'keep me'
+        Should -Invoke Get-FileHash -Times 0 -Exactly
+        Should -Invoke Copy-Item -Times 0 -Exactly
+        @(Get-ChildItem -LiteralPath $script:TempRoot -Directory).Count | Should -Be 0
+    }
+
+    It 'refuses a caller archive replaced after the pre-prompt hash check' {
+        $script:HashPaths = [System.Collections.Generic.List[string]]::new()
+        Mock Get-FileHash {
+            $script:HashPaths.Add($LiteralPath)
+            if ($LiteralPath -eq $script:SourceArchive) {
+                [System.IO.File]::WriteAllText($script:SourceArchive, 'swapped after the pre-prompt hash check')
+                [pscustomobject]@{ Hash = $script:PinnedHash }
+            } else {
+                [pscustomobject]@{ Hash = ('a' * 64) }
+            }
+        }
+
+        { Install-HardeningKittyPrerequisite -Source $script:SourceArchive -Confirm:$false } | Should -Throw '*SHA256*not the pinned hash*'
+
+        $script:HashPaths.Count | Should -Be 2
+        $script:HashPaths[0] | Should -Be $script:SourceArchive
+        $script:HashPaths[1] | Should -Match 'HardeningKitty-source-[0-9a-f]+\.zip$'
+        $script:HashPaths[1] | Should -Not -Be $script:SourceArchive
+        Should -Invoke Copy-Item -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq $script:SourceArchive -and $Destination -like '*HardeningKitty-source-*.zip' }
+        Should -Invoke Expand-Archive -Times 0 -Exactly
+        Test-Path -LiteralPath $script:Destination | Should -BeFalse
+        @(Get-ChildItem -LiteralPath $script:TempRoot -Directory).Count | Should -Be 0
     }
 
     It 'restores an existing destination when a copy fails' {
@@ -659,7 +701,7 @@ Describe 'Install-HardeningKittyPrerequisite' {
         [System.IO.File]::WriteAllText($oldManifest, "@{`n    ModuleVersion = '0.9.0'`n}`n")
         [System.IO.File]::WriteAllText($oldModule, "# old module`n")
         [System.IO.File]::WriteAllText($marker, 'keep')
-        $script:FailCopyOn = 3
+        $script:FailCopyOn = 4
 
         { Install-HardeningKittyPrerequisite -Source $script:SourceArchive -Confirm:$false } | Should -Throw '*Could not install HardeningKitty 0.9.4*injected copy failure*'
 
@@ -673,11 +715,21 @@ Describe 'Install-HardeningKittyPrerequisite' {
 
     It 'does not undo a successful install when the log cannot be written' {
         Mock Resolve-SupportPath { throw 'log folder unavailable' }
+        $warnings = $null
 
-        { Install-HardeningKittyPrerequisite -Source $script:SourceArchive -Confirm:$false } | Should -Not -Throw
+        $null = Install-HardeningKittyPrerequisite -Source $script:SourceArchive -Confirm:$false -WarningAction Continue -WarningVariable warnings
 
         Test-Path -LiteralPath (Join-Path -Path $script:Destination -ChildPath 'HardeningKitty.psd1') -PathType Leaf | Should -BeTrue
-        $script:LoggedWarning | Should -Match 'Could not write the HardeningKitty prerequisite install log'
+        "$warnings" | Should -Match 'Could not write the HardeningKitty prerequisite install log'
+    }
+
+    It 'does not abort a successful install when logging fails under -WarningAction Stop' {
+        Mock Resolve-SupportPath { throw 'log folder unavailable' }
+
+        { Install-HardeningKittyPrerequisite -Source $script:SourceArchive -Confirm:$false -WarningAction Stop } | Should -Not -Throw
+
+        Test-Path -LiteralPath (Join-Path -Path $script:Destination -ChildPath 'HardeningKitty.psd1') -PathType Leaf | Should -BeTrue
+        @(Get-ChildItem -LiteralPath $script:TempRoot -Directory).Count | Should -Be 0
     }
 }
 
@@ -748,7 +800,7 @@ while ($unread -lt 5 -and $Host.UI.ReadLine()) { $unread++ }
 
         $declined | Should -Match 'DONE'
         $declined | Should -Not -Match 'COPY:'
-        Test-Path -LiteralPath (Join-Path -Path $declinedBase -ChildPath 'ProgramFiles/WindowsPowerShell\Modules\HardeningKitty\0.9.4') | Should -BeFalse
+        Test-Path -LiteralPath ([System.IO.Path]::Combine($declinedBase, 'ProgramFiles', 'WindowsPowerShell', 'Modules', 'HardeningKitty', '0.9.4')) | Should -BeFalse
         @(Get-ChildItem -LiteralPath (Join-Path -Path $declinedBase -ChildPath 'temp-root') -Directory).Count | Should -Be 0
         Test-Path -LiteralPath (Join-Path -Path $declinedBase -ChildPath 'logs/Invoke-HardeningKittyAudit.log') | Should -BeFalse
 
@@ -1157,6 +1209,22 @@ Describe 'Invoke-HardeningKittyAuditRun' {
 
         { Invoke-HardeningKittyAuditRun -Benchmark 'CIS' -Scope 'Machine' -OutputPath (Join-Path -Path $TestDrive -ChildPath 'missing.json') } | Should -Throw '*not installed*Download*'
         Should -Invoke Install-HardeningKittyPrerequisite -Times 0 -Exactly
+        Should -Invoke Invoke-HardeningKitty -Times 0 -Exactly
+    }
+
+    It 'rethrows an invalid explicit -HardeningKittyModulePath without installing or downloading' {
+        Mock Invoke-HardeningKitty { }
+        Mock Invoke-WebRequest { throw 'must not download' }
+        Mock Test-BaselineAuditWindowsHost { $true }
+        Mock Test-BaselineAuditElevated { $true }
+        Mock Get-BaselineAuditTarget { New-TestTarget }
+        Mock Resolve-HardeningKittyModule { throw "HardeningKitty 0.9.4 was not found at 'C:\Bad\Path'. Download the release." }
+        Mock Install-HardeningKittyPrerequisite { throw 'must not install for an explicit path' }
+
+        { Invoke-HardeningKittyAuditRun -Benchmark 'CIS' -Scope 'Machine' -OutputPath (Join-Path -Path $TestDrive -ChildPath 'bad-explicit.json') -HardeningKittyModulePath 'C:\Bad\Path' -InstallPrerequisites -Confirm:$false } | Should -Throw "*was not found at 'C:\Bad\Path'*"
+
+        Should -Invoke Install-HardeningKittyPrerequisite -Times 0 -Exactly
+        Should -Invoke Invoke-WebRequest -Times 0 -Exactly
         Should -Invoke Invoke-HardeningKitty -Times 0 -Exactly
     }
 
