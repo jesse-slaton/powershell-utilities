@@ -1268,13 +1268,6 @@ Describe 'Get-StigConfigurationText' {
             { Get-StigConfigurationText -Target $client -StigVersion '2.7' -SkipRule @($null) } | Should -Throw '*not a rule ID*'
         }
     }
-    It 'sets Enforce = $true on the composite only when -Enforce is given' {
-        InModuleScope DisaStig {
-            $client = [pscustomobject]@{ Technology = 'WindowsClient'; OsVersion = '11'; OsRole = '' }
-            Get-StigConfigurationText -Target $client -StigVersion '2.7' | Should -Not -Match 'Enforce'
-            Get-StigConfigurationText -Target $client -StigVersion '2.7' -Enforce | Should -Match 'Enforce = \$true'
-        }
-    }
 }
 
 Describe 'Invoke-StigMofCompile' {
@@ -1318,20 +1311,6 @@ Describe 'Invoke-StigMofCompile' {
             @(Get-ChildItem -LiteralPath $tempRoot -Force).Count | Should -Be 1
         } finally {
             $global:ConfirmPreference = $previousConfirm
-            $env:TEMP = $previousTemp
-        }
-    }
-
-    It 'forwards -Enforce to Get-StigConfigurationText' {
-        $tempRoot = Join-Path -Path $TestDrive -ChildPath ('temp-root-' + [guid]::NewGuid().ToString('N'))
-        $null = New-Item -ItemType Directory -Path $tempRoot -Force
-        $previousTemp = $env:TEMP
-        try {
-            $env:TEMP = $tempRoot
-            Mock Get-StigConfigurationText -ModuleName DisaStig { "function StigAuditConfiguration { param(`$OutputPath) [System.IO.File]::WriteAllText((Join-Path -Path `$OutputPath -ChildPath 'localhost.mof'), 'mof') }" }
-            $null = Invoke-StigMofCompile -Target ([pscustomobject]@{ Technology = 'WindowsClient'; OsVersion = '11'; OsRole = '' }) -StigVersion '2.7' -Enforce
-            Should -Invoke Get-StigConfigurationText -ModuleName DisaStig -Times 1 -Exactly -ParameterFilter { $Enforce }
-        } finally {
             $env:TEMP = $previousTemp
         }
     }

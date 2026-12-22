@@ -158,12 +158,15 @@ With `-Apply` the script applies the reduced configuration on the local computer
 applies anything it writes its own backup of the current value of every chosen setting to
 `-BackupPath` and reads it back, stopping if that fails, and it refuses to run when the DSC Local
 Configuration Manager already has an applied configuration unless you pass
-`-ReplaceExistingDscConfiguration`. It applies once with `Start-DscConfiguration -Wait`, removes
-the DSC documents afterwards so the configuration does not apply itself again, and audits the
-chosen settings again, reporting what changed, what failed and whether a restart is needed.
-`-Enforce` compiles with `Enforce = $true` so settings managed by Group Policy are overwritten.
-Restoring from the backup is not part of this release; keep a snapshot or another recovery point
-before you apply.
+`-ReplaceExistingDscConfiguration`. It applies once with `Start-DscConfiguration -Wait`, then
+audits the chosen settings again, reporting what changed, what failed and whether a restart is
+needed (read from the Local Configuration Manager's `RebootRequested` status). By default it
+removes the DSC documents afterwards so the configuration applies once and does not come back;
+with `-Enforce` it leaves the configuration active in the Local Configuration Manager so it keeps
+enforcing the settings, and only when the apply and the re-audit both succeeded. The script never
+changes the Local Configuration Manager, so its `RebootNodeIfNeeded` setting keeps its current
+value and no automatic reboot is scheduled. Restoring from the backup is not part of this release;
+keep a snapshot or another recovery point before you apply.
 
 ```powershell
 .\Scripts\System\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -RuleId V-253291 -WhatIf

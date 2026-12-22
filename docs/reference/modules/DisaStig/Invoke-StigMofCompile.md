@@ -13,7 +13,7 @@ Writes the configuration from Get-StigConfigurationText to a unique folder under
 ## Syntax
 
 ```powershell
-Invoke-StigMofCompile [[-Target] <object>] [[-StigVersion] <string>] [[-DomainName] <string>] [[-ForestName] <string>] [[-SkipRule] <string[]>] [-Enforce]
+Invoke-StigMofCompile [[-Target] <object>] [[-StigVersion] <string>] [[-DomainName] <string>] [[-ForestName] <string>] [[-SkipRule] <string[]>]
 ```
 
 ## Parameters
@@ -68,16 +68,6 @@ Rule IDs for PowerSTIG to skip, such as 'V-253291'. Empty by default, which comp
 - Default value: `@()`
 - Pipeline input: No
 
-### -Enforce
-
-Sets Enforce \= \$true on the PowerSTIG composite, which makes the DSC resources write the desired value even when another authority such as Group Policy manages it. Off by default.
-
-- Type: `switch`
-- Mandatory: No
-- Position: Named
-- Default value: None
-- Pipeline input: No
-
 ## Examples
 
 ### Example 1
@@ -103,14 +93,6 @@ Invoke-StigMofCompile -Target $target -StigVersion $stigVersion -SkipRule 'V-253
 ```
 
 Compiles the MOF with the two rules turned into PowerSTIG skip resources.
-
-### Example 4
-
-```powershell
-Invoke-StigMofCompile -Target $target -StigVersion $stigVersion -Enforce
-```
-
-Compiles the MOF with Enforce \= \$true, so settings managed by Group Policy are overwritten.
 
 ## Notes
 

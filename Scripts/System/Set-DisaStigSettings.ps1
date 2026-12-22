@@ -33,10 +33,11 @@
     backup back, stopping before anything is applied when the write or the read-back fails. It
     refuses to apply when the DSC Local Configuration Manager already has an applied configuration,
     unless -ReplaceExistingDscConfiguration is given. It applies once with
-    Start-DscConfiguration -Wait, removes the DSC documents afterwards so the configuration does not
-    apply itself again, and audits the chosen settings again with Test-DscConfiguration, reporting
-    what changed, what failed and whether a restart is needed. -Enforce compiles the configuration
-    with Enforce = $true so settings managed by Group Policy are overwritten.
+    Start-DscConfiguration -Wait, then audits the chosen settings again with Test-DscConfiguration,
+    reporting what changed, what failed and whether a restart is needed. By default it removes the
+    DSC documents afterwards so the configuration does not apply itself again; -Enforce instead
+    leaves the applied configuration active in the Local Configuration Manager so it keeps enforcing
+    the settings, and only when the apply and the re-audit both succeeded.
 
     With no target parameter it runs on this computer and returns the plan object, as before.
     With -ComputerName or -Session it runs the same functions on each target over WinRM through
@@ -95,9 +96,12 @@
     chosen settings again. Requires -BackupPath. Local only: it is not available with -ComputerName
     or -Session. Without it the script compiles and inspects only, and changes nothing.
 .PARAMETER Enforce
-    Compiles the configuration with Enforce = $true, so the DSC resources write the desired value
-    even when another authority such as Group Policy manages it. Local only; it forwards to the
-    PowerSTIG composite through Invoke-StigMofCompile.
+    Leaves the applied configuration active in the DSC Local Configuration Manager instead of
+    removing its documents after the apply, so it keeps enforcing the settings. Requires -Apply and
+    -ReplaceExistingDscConfiguration. Local only. It is honored only after a verified successful
+    apply and re-audit; a failed apply still removes the documents. The script never changes the
+    Local Configuration Manager, so its RebootNodeIfNeeded setting keeps its current value (off by
+    default) and no automatic reboot is scheduled.
 .PARAMETER ReplaceExistingDscConfiguration
     Applies even when the DSC Local Configuration Manager already has an applied configuration.
     Requires -Apply. Local only. Without it, an existing configuration refuses the apply and
@@ -132,6 +136,11 @@
     the DSC documents, audits again and reports what changed, what failed and whether a restart is
     needed.
 .EXAMPLE
+    .\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -RuleId V-253291 -Apply -BackupPath C:\Temp\stig-backup.json -Enforce -ReplaceExistingDscConfiguration
+
+    Applies the reduced configuration and leaves it active in the DSC Local Configuration Manager
+    so it keeps enforcing the settings, instead of removing the documents afterwards.
+.EXAMPLE
     .\Set-DisaStigSettings.ps1 -ComputerName PC01, PC02 -AuditPath D:\Audit\stig.json -RuleId V-253291 -Confirm:$false
 
     Compiles the reduced configuration on PC01 and PC02 over WinRM, each from the report at
@@ -159,9 +168,12 @@
     before anything is applied, and refuses to apply when that backup cannot be written or read
     back. Restoring from that backup is not part of this release: the script cannot undo an apply,
     so keep a virtual machine snapshot or another recovery point before you apply. A restart may be
-    needed for some settings to take effect; the report says when the DSC Local Configuration
-    Manager asked for one. -Enforce overwrites values a Group Policy Object manages, which Group
-    Policy can reapply at its next refresh.
+    needed for some settings to take effect; the report reads the reboot request from the DSC Local
+    Configuration Manager's status (RebootRequested). By default the applied configuration is
+    removed from the Local Configuration Manager afterwards, so it applies once and does not come
+    back; with -Enforce the configuration is left active there and keeps enforcing the settings
+    under the Local Configuration Manager's existing mode, which the script does not change. A Group
+    Policy Object that manages a setting can still reapply it at its next refresh.
 
     Not standalone: the script imports this repository's DisaStig module from
     ../../Modules/DisaStig relative to the script, so copy that folder with it. Remote targets
@@ -570,32 +582,40 @@ begin {
         $compile = $null
         try {
             $domain = Resolve-StigAuditDomain -PartOfDomain $hostInfo.PartOfDomain -DomainName $hostInfo.Domain -WarningAction $WarningPreference
-            $compileArguments = @{ Target = $target; StigVersion = $stigVersion; DomainName = $domain.DomainName; ForestName = $domain.ForestName; SkipRule = (Get-StigSkipRule -Definition $definition -SelectedRuleId $selectedIds) }
-            if ($Enforce) { $compileArguments['Enforce'] = $true }
-            $compile = Invoke-StigMofCompile @compileArguments
+            $compile = Invoke-StigMofCompile -Target $target -StigVersion $stigVersion -DomainName $domain.DomainName -ForestName $domain.ForestName -SkipRule (Get-StigSkipRule -Definition $definition -SelectedRuleId $selectedIds)
             $reduced = Get-StigReducedMof -Text ([System.IO.File]::ReadAllText($compile.MofPath)) -Changes $changes -SelectedRuleId $selectedIds
             $result.Compiled = $true; $result.MofText = $reduced.Text; $result.KeptResourceIds = $reduced.Kept; $result.DroppedResourceIds = $reduced.Dropped
             if (-not $Apply) { return $result }
-            # Write the reduced MOF over the compiled one and give it a checksum, so the apply pushes
-            # exactly the selected resources and nothing else.
-            $utf8NoBom = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false
-            [System.IO.File]::WriteAllText($compile.MofPath, $reduced.Text, $utf8NoBom)
-            New-DscChecksum -Path $compile.MofPath -Force
+            # Write the reduced MOF over the compiled one in the compiler's own encoding, then give it
+            # a checksum, so the apply pushes exactly the selected resources and the checksum covers
+            # the same bytes Start-DscConfiguration reads.
+            $mofBytes = [System.IO.File]::ReadAllBytes($compile.MofPath)
+            $mofEncoding = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false
+            if ($mofBytes.Length -ge 2 -and $mofBytes[0] -eq 0xFF -and $mofBytes[1] -eq 0xFE) { $mofEncoding = [System.Text.Encoding]::Unicode }
+            elseif ($mofBytes.Length -ge 3 -and $mofBytes[0] -eq 0xEF -and $mofBytes[1] -eq 0xBB -and $mofBytes[2] -eq 0xBF) { $mofEncoding = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $true }
+            [System.IO.File]::WriteAllText($compile.MofPath, $reduced.Text, $mofEncoding)
+            New-DscChecksum -Path $compile.MofPath -Force -Confirm:$false -WhatIf:$false
             # A configuration already on the node applies itself again at the next consistency check.
             # Refuse it unless the caller said to replace it, before anything is backed up or applied.
-            $existing = @(Get-DscConfigurationStatus)
-            if ($existing.Count -gt 0 -and -not $ReplaceExistingDscConfiguration) {
+            if ((Test-StigExistingDscDocument) -and -not $ReplaceExistingDscConfiguration) {
                 throw 'The DSC Local Configuration Manager already has an applied configuration. Pass -ReplaceExistingDscConfiguration to replace it, or remove it first; nothing was applied.'
             }
             $resolvedBackup = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($BackupPath)
             $result.BackupPath = Write-StigSettingsBackup -Changes $changes -BackupPath $resolvedBackup -ComputerName $result.ComputerName -Benchmark $definition.Benchmark -BenchmarkVersion $definition.BenchmarkVersion
-            $afterRows = $null
+            $afterRows = $null; $applySucceeded = $false; $rebootRequested = $false
             try {
                 Start-DscConfiguration -Wait -Path $compile.TempDirectory
+                $rebootRequested = [bool](Get-StigObjectValue -InputObject (Get-DscConfigurationStatus | Select-Object -First 1) -Name 'RebootRequested')
                 $afterRows = @(Test-StigAppliedSettings -MofPath $compile.MofPath -Changes $changes)
+                $applySucceeded = $true
+            } catch {
+                # A visible failure with the recovery location. The re-audit is all-or-nothing, so a
+                # throw from the apply or the re-audit leaves no per-rule rows to attach.
+                throw ("Applying the selected rules ($($selectedIds -join ', ')) failed: $($_.Exception.Message). The DSC documents were removed; the previous values are in the backup at '$($result.BackupPath)' or a snapshot.")
             } finally {
-                # Leave no configuration that applies itself again; the applied settings stay.
-                Remove-DscConfigurationDocument -Stage Current, Pending, Previous
+                # Leave no configuration that applies itself again, unless -Enforce asked to keep it
+                # and the apply and re-audit both succeeded.
+                if (-not $Enforce -or -not $applySucceeded) { Remove-DscConfigurationDocument -Stage Current, Pending, Previous -Confirm:$false -WhatIf:$false }
             }
             $beforeById = @{}
             foreach ($row in @($report.Results)) { $beforeById[[string]$row.Id] = [string]$row.Result }
@@ -613,10 +633,7 @@ begin {
             $result.AppliedChanges = @($applied)
             $result.Changed = @($changedIds)
             $result.Failed = @($failedIds)
-            # DSC resources signal a required reboot by setting $global:DSCMachineStatus = 1 in the
-            # push-mode process. SilentlyContinue is fine: an absent variable means no restart.
-            $rebootVariable = Get-Variable -Name 'DSCMachineStatus' -Scope Global -ErrorAction SilentlyContinue
-            $result.NeedsRestart = ($null -ne $rebootVariable -and [int]$rebootVariable.Value -eq 1)
+            $result.NeedsRestart = $rebootRequested
             return $result
         } finally {
             if ($null -ne $compile -and (Test-Path -LiteralPath $compile.TempDirectory)) { Remove-Item -LiteralPath $compile.TempDirectory -Recurse -Force -ErrorAction Continue -WhatIf:$false -Confirm:$false }
@@ -646,6 +663,17 @@ begin {
             $kind = $registryKey.GetValueKind($ValueName).ToString()
             return [pscustomobject]@{ Exists = $true; ValueType = $kind; ValueData = $value }
         } finally { $registryKey.Dispose() }
+    }
+    function Test-StigExistingDscDocument {
+        # Detects an applied DSC configuration from the Local Configuration Manager's documents rather
+        # than its consistency history (which survives Remove-DscConfigurationDocument). Windows stores
+        # the current, pending and previous configuration as Current.mof, Pending.mof and Previous.mof
+        # under $env:windir\System32\Configuration; any of them means a configuration is (or was) applied.
+        $configurationFolder = Join-Path -Path $env:windir -ChildPath 'System32\Configuration'
+        foreach ($name in 'Current.mof', 'Pending.mof', 'Previous.mof') {
+            if (Test-Path -LiteralPath (Join-Path -Path $configurationFolder -ChildPath $name) -PathType Leaf) { return $true }
+        }
+        return $false
     }
     function Write-StigSettingsBackup {
         # Writes the script's own JSON backup of the chosen values and reads it back. Stops (throws)

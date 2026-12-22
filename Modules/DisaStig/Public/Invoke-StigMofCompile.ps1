@@ -48,10 +48,6 @@ function Invoke-StigMofCompile {
         baseline. Each ID must match V-<digits> with an optional .<letter> suffix. PowerSTIG skips a
         rule whose full ID, or the part before the dot, is listed; it never matches by prefix.
 
-    .PARAMETER Enforce
-        Sets Enforce = $true on the PowerSTIG composite, which makes the DSC resources write the
-        desired value even when another authority such as Group Policy manages it. Off by default.
-
     .EXAMPLE
         $compile = Invoke-StigMofCompile -Target $target -StigVersion '2.3'
 
@@ -67,25 +63,20 @@ function Invoke-StigMofCompile {
 
         Compiles the MOF with the two rules turned into PowerSTIG skip resources.
 
-    .EXAMPLE
-        Invoke-StigMofCompile -Target $target -StigVersion $stigVersion -Enforce
-
-        Compiles the MOF with Enforce = $true, so settings managed by Group Policy are overwritten.
-
     .NOTES
         Part of the DisaStig module. Needs PowerSTIG 4.30.0 and its required modules. Writes only under
         $env:TEMP.
     .LINK
         https://jesse-slaton.github.io/powershell-utilities/reference/modules/DisaStig/Invoke-StigMofCompile/
     #>
-    param($Target, [string]$StigVersion, [string]$DomainName = '', [string]$ForestName = '', [string[]]$SkipRule = @(), [switch]$Enforce)
+    param($Target, [string]$StigVersion, [string]$DomainName = '', [string]$ForestName = '', [string[]]$SkipRule = @())
     $tempDirectory = Join-Path -Path $env:TEMP -ChildPath ('StigAudit-' + [guid]::NewGuid().ToString('N'))
     $configFile = Join-Path -Path $tempDirectory -ChildPath 'StigAuditConfiguration.ps1'
     $utf8NoBom = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false
     try {
         # Internal scratch files: the caller's single confirmation covers them, so they never prompt.
         $null = New-Item -ItemType Directory -Path $tempDirectory -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false
-        [System.IO.File]::WriteAllText($configFile, (Get-StigConfigurationText -Target $Target -StigVersion $StigVersion -DomainName $DomainName -ForestName $ForestName -SkipRule $SkipRule -Enforce:$Enforce), $utf8NoBom)
+        [System.IO.File]::WriteAllText($configFile, (Get-StigConfigurationText -Target $Target -StigVersion $StigVersion -DomainName $DomainName -ForestName $ForestName -SkipRule $SkipRule), $utf8NoBom)
         . $configFile
         $null = StigAuditConfiguration -OutputPath $tempDirectory
         $mofPath = Join-Path -Path $tempDirectory -ChildPath 'localhost.mof'

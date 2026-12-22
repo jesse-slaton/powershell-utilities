@@ -11,8 +11,8 @@ BeforeAll {
     Register-CommandStub -Name Start-DscConfiguration -Parameter Path, ComputerName -Switch Wait, Force
     Register-CommandStub -Name Test-DscConfiguration -Parameter ReferenceConfiguration, ComputerName
     Register-CommandStub -Name Get-DscConfigurationStatus -Switch All
-    Register-CommandStub -Name Remove-DscConfigurationDocument -Parameter Stage
-    Register-CommandStub -Name New-DscChecksum -Parameter Path -Switch Force
+    Register-CommandStub -Name Remove-DscConfigurationDocument -Parameter Stage -Switch Confirm, WhatIf
+    Register-CommandStub -Name New-DscChecksum -Parameter Path -Switch Force, Confirm, WhatIf
     $script:ScriptPath = Resolve-ScriptUnderTest -Name $PSCommandPath
     Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/DisaStig/DisaStig.psd1') -Force
     . (Get-ScriptFunctionDefinition -Path $script:ScriptPath)
@@ -367,6 +367,7 @@ try { $null = Set-StigSetting -AuditPath 'x' -RuleId 'V-100' -Confirm } catch { 
             $script:BackupPath = Join-Path -Path $TestDrive -ChildPath ('stig-backup-' + [guid]::NewGuid().ToString('N') + '.json')
             Mock Get-StigRegistryValue { [pscustomobject]@{ Exists = $true; ValueType = 'DWord'; ValueData = 0 } }
             Mock Get-DscConfigurationStatus { @() }
+            Mock Test-StigExistingDscDocument { $false }
             Mock New-DscChecksum { }
             Mock Start-DscConfiguration { }
             Mock Remove-DscConfigurationDocument { }
@@ -390,6 +391,18 @@ try { $null = Set-StigSetting -AuditPath 'x' -RuleId 'V-100' -Confirm } catch { 
             Should -Invoke New-DscChecksum -Times 1 -Exactly
             Should -Invoke Test-DscConfiguration -Times 1 -Exactly
             Test-Path -LiteralPath $script:TempDirectory | Should -BeFalse
+        }
+        It 'writes the reduced MOF back in the compiler encoding before checksumming' {
+            $script:MofBom = @()
+            Mock Test-DscConfiguration { [pscustomobject]@{ ResourcesInDesiredState = @([pscustomobject]@{ ResourceId = '[Registry][V-100][high][SRG-OS-1]::[WindowsClient]Baseline' }); ResourcesNotInDesiredState = @() } }
+            # New-DscChecksum runs right after the reduced MOF is written, so it sees those bytes.
+            Mock New-DscChecksum { $bytes = [System.IO.File]::ReadAllBytes($Path); $script:MofBom = @($bytes[0], $bytes[1]) }
+
+            $null = Set-StigSetting -AuditPath $script:AuditPath -RuleId 'V-100' -Apply -BackupPath $script:BackupPath -Confirm:$false
+
+            # The fixture writes the compiled MOF as UTF-16 LE (Unicode), so the reduced MOF keeps that
+            # byte order mark rather than being rewritten as UTF-8 without one.
+            $script:MofBom | Should -Be @(0xFF, 0xFE)
         }
         It 'writes a backup that records every chosen sub-rule before applying' {
             $mofPath = Join-Path -Path $script:TempDirectory -ChildPath 'localhost.mof'
@@ -422,7 +435,7 @@ try { $null = Set-StigSetting -AuditPath 'x' -RuleId 'V-100' -Confirm } catch { 
             Should -Invoke Start-DscConfiguration -Times 0 -Exactly
         }
         It 'refuses an existing DSC configuration unless -ReplaceExistingDscConfiguration is given' {
-            Mock Get-DscConfigurationStatus { @([pscustomobject]@{ Status = 'Success' }) }
+            Mock Test-StigExistingDscDocument { $true }
             Mock Test-DscConfiguration { [pscustomobject]@{ ResourcesInDesiredState = @([pscustomobject]@{ ResourceId = '[Registry][V-100][high][SRG-OS-1]::[WindowsClient]Baseline' }); ResourcesNotInDesiredState = @() } }
 
             { Set-StigSetting -AuditPath $script:AuditPath -RuleId 'V-100' -Apply -BackupPath $script:BackupPath -Confirm:$false } | Should -Throw '*already has an applied configuration*'
@@ -430,7 +443,7 @@ try { $null = Set-StigSetting -AuditPath 'x' -RuleId 'V-100' -Confirm } catch { 
             Test-Path -LiteralPath $script:BackupPath -PathType Leaf | Should -BeFalse
         }
         It 'applies an existing DSC configuration when -ReplaceExistingDscConfiguration is given' {
-            Mock Get-DscConfigurationStatus { @([pscustomobject]@{ Status = 'Success' }) }
+            Mock Test-StigExistingDscDocument { $true }
             Mock Test-DscConfiguration { [pscustomobject]@{ ResourcesInDesiredState = @([pscustomobject]@{ ResourceId = '[Registry][V-100][high][SRG-OS-1]::[WindowsClient]Baseline' }); ResourcesNotInDesiredState = @() } }
 
             $result = Set-StigSetting -AuditPath $script:AuditPath -RuleId 'V-100' -Apply -BackupPath $script:BackupPath -ReplaceExistingDscConfiguration -Confirm:$false
@@ -438,31 +451,38 @@ try { $null = Set-StigSetting -AuditPath 'x' -RuleId 'V-100' -Confirm } catch { 
             $result.Applied | Should -BeTrue
             Should -Invoke Start-DscConfiguration -Times 1 -Exactly
         }
-        It 'forwards -Enforce to the compile' {
-            Mock Test-DscConfiguration { [pscustomobject]@{ ResourcesInDesiredState = @([pscustomobject]@{ ResourceId = '[Registry][V-100][high][SRG-OS-1]::[WindowsClient]Baseline' }); ResourcesNotInDesiredState = @() } }
-
-            $null = Set-StigSetting -AuditPath $script:AuditPath -RuleId 'V-100' -Apply -BackupPath $script:BackupPath -Enforce -Confirm:$false
-
-            Should -Invoke Invoke-StigMofCompile -Times 1 -Exactly -ParameterFilter { $Enforce }
-        }
-        It 'does not forward -Enforce to the compile without the switch' {
+        It 'removes the DSC documents by default after a successful apply' {
             Mock Test-DscConfiguration { [pscustomobject]@{ ResourcesInDesiredState = @([pscustomobject]@{ ResourceId = '[Registry][V-100][high][SRG-OS-1]::[WindowsClient]Baseline' }); ResourcesNotInDesiredState = @() } }
 
             $null = Set-StigSetting -AuditPath $script:AuditPath -RuleId 'V-100' -Apply -BackupPath $script:BackupPath -Confirm:$false
 
-            Should -Invoke Invoke-StigMofCompile -Times 1 -Exactly -ParameterFilter { -not $Enforce }
+            Should -Invoke Remove-DscConfigurationDocument -Times 1 -Exactly
+        }
+        It 'keeps the DSC configuration active with -Enforce after a successful apply' {
+            Mock Test-DscConfiguration { [pscustomobject]@{ ResourcesInDesiredState = @([pscustomobject]@{ ResourceId = '[Registry][V-100][high][SRG-OS-1]::[WindowsClient]Baseline' }); ResourcesNotInDesiredState = @() } }
+
+            $null = Set-StigSetting -AuditPath $script:AuditPath -RuleId 'V-100' -Apply -BackupPath $script:BackupPath -Enforce -Confirm:$false
+
+            Should -Invoke Remove-DscConfigurationDocument -Times 0 -Exactly
+        }
+        It 'still removes the DSC documents with -Enforce when the apply throws' {
+            Mock Test-DscConfiguration { [pscustomobject]@{ ResourcesInDesiredState = @([pscustomobject]@{ ResourceId = '[Registry][V-100][high][SRG-OS-1]::[WindowsClient]Baseline' }); ResourcesNotInDesiredState = @() } }
+            Mock Start-DscConfiguration { throw 'apply boom' }
+
+            { Set-StigSetting -AuditPath $script:AuditPath -RuleId 'V-100' -Apply -BackupPath $script:BackupPath -Enforce -Confirm:$false } | Should -Throw '*apply boom*'
+            Should -Invoke Remove-DscConfigurationDocument -Times 1 -Exactly
+        }
+        It 'names the selected rules and the backup when the apply throws' {
+            Mock Start-DscConfiguration { throw 'apply boom' }
+
+            { Set-StigSetting -AuditPath $script:AuditPath -RuleId 'V-100' -Apply -BackupPath $script:BackupPath -Confirm:$false } | Should -Throw "*Applying the selected rules (V-100) failed*backup at '$($script:BackupPath)'*"
         }
         It 'reports a failed setting and a required restart' {
             Mock Test-DscConfiguration { [pscustomobject]@{ ResourcesInDesiredState = @(); ResourcesNotInDesiredState = @([pscustomobject]@{ ResourceId = '[Registry][V-100][high][SRG-OS-1]::[WindowsClient]Baseline' }) } }
-            # SilentlyContinue is fine: the variable is usually absent, and absence means no restart.
-            $previous = Get-Variable -Name 'DSCMachineStatus' -Scope Global -ErrorAction SilentlyContinue
-            try {
-                $global:DSCMachineStatus = 1
-                $result = Set-StigSetting -AuditPath $script:AuditPath -RuleId 'V-100' -Apply -BackupPath $script:BackupPath -Confirm:$false
-            } finally {
-                # Restore the previous value; SilentlyContinue is fine because a missing variable means it was never set.
-                if ($null -eq $previous) { Remove-Variable -Name 'DSCMachineStatus' -Scope Global -ErrorAction SilentlyContinue } else { Set-Variable -Name 'DSCMachineStatus' -Scope Global -Value $previous.Value }
-            }
+            Mock Get-DscConfigurationStatus { [pscustomobject]@{ RebootRequested = $true } }
+
+            $result = Set-StigSetting -AuditPath $script:AuditPath -RuleId 'V-100' -Apply -BackupPath $script:BackupPath -Confirm:$false
+
             $result.Changed | Should -Be @()
             $result.Failed | Should -Be @('V-100')
             $result.NeedsRestart | Should -BeTrue

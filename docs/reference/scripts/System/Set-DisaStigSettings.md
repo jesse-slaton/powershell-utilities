@@ -12,7 +12,7 @@ Reads a JSON report from Invoke-PowerStigAudit.ps1 and the rule IDs to set, then
 
 The script then prints a warning for each setting that can cut off remote access (WinRM, Remote Desktop, network logon, the firewall, UAC remote token filtering, remote RPC or hardened UNC paths), asks for confirmation once, and compiles the PowerSTIG baseline with every other rule given to SkipRule. PowerSTIG skips a rule whose full ID, or the part before the dot, is in SkipRule; it never matches by prefix, so V-2532 does not skip V-253291. The script reads the compiled MOF and keeps only the selected Registry and RegistryPolicyFile resources and the configuration document. PowerSTIG always adds a RefreshRegistryPolicy resource, which runs gpupdate /force after a RegistryPolicyFile change; it is kept only when a RegistryPolicyFile rule is selected. The script drops PowerSTIG skip resources of unselected rules and stops on any other resource, on a value that differs from the STIG data, or on a missing selected sub-rule. The reduced MOF is parsed and checked again, and returned as text with the list of settings.
 
-With -Apply the script then applies the reduced MOF on the local computer. Before applying it writes its own backup of the current value of every chosen setting to -BackupPath and reads the backup back, stopping before anything is applied when the write or the read-back fails. It refuses to apply when the DSC Local Configuration Manager already has an applied configuration, unless -ReplaceExistingDscConfiguration is given. It applies once with Start-DscConfiguration -Wait, removes the DSC documents afterwards so the configuration does not apply itself again, and audits the chosen settings again with Test-DscConfiguration, reporting what changed, what failed and whether a restart is needed. -Enforce compiles the configuration with Enforce \= \$true so settings managed by Group Policy are overwritten.
+With -Apply the script then applies the reduced MOF on the local computer. Before applying it writes its own backup of the current value of every chosen setting to -BackupPath and reads the backup back, stopping before anything is applied when the write or the read-back fails. It refuses to apply when the DSC Local Configuration Manager already has an applied configuration, unless -ReplaceExistingDscConfiguration is given. It applies once with Start-DscConfiguration -Wait, then audits the chosen settings again with Test-DscConfiguration, reporting what changed, what failed and whether a restart is needed. By default it removes the DSC documents afterwards so the configuration does not apply itself again; -Enforce instead leaves the applied configuration active in the Local Configuration Manager so it keeps enforcing the settings, and only when the apply and the re-audit both succeeded.
 
 With no target parameter it runs on this computer and returns the plan object, as before. With -ComputerName or -Session it runs the same functions on each target over WinRM through Invoke-ScriptOnTarget (Modules/RemoteTarget), which sends this repository's DisaStig module into the session, so DisaStig is not installed there. Each target checks its own edition, architecture and prerequisites (PowerSTIG 4.30.0 and its modules), reads its own audit report at -AuditPath, checks the report against itself, prints the remote access warnings, which reach this console, and compiles, all in one call, so the plan cannot change between the check and the compile. The temp folder is removed on the target, and nothing is applied there. Each target returns a plan with the same properties as a local run, with PSComputerName set to the target: the Changes rows are custom objects, which keep every property across remoting (the remoting serialization depth cuts down only the properties of other object types). A target whose check fails writes an error and the others still run; -ErrorAction Stop makes it stop the run.
 
@@ -139,7 +139,7 @@ Applies the reduced configuration on the local computer after compiling it, then
 
 ### -Enforce
 
-Compiles the configuration with Enforce \= \$true, so the DSC resources write the desired value even when another authority such as Group Policy manages it. Local only; it forwards to the PowerSTIG composite through Invoke-StigMofCompile.
+Leaves the applied configuration active in the DSC Local Configuration Manager instead of removing its documents after the apply, so it keeps enforcing the settings. Requires -Apply and -ReplaceExistingDscConfiguration. Local only. It is honored only after a verified successful apply and re-audit; a failed apply still removes the documents. The script never changes the Local Configuration Manager, so its RebootNodeIfNeeded setting keeps its current value (off by default) and no automatic reboot is scheduled.
 
 - Type: `switch`
 - Mandatory: No
@@ -214,12 +214,20 @@ Backs up the current value, applies the reduced configuration after one confirma
 ### Example 5
 
 ```powershell
+.\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -RuleId V-253291 -Apply -BackupPath C:\Temp\stig-backup.json -Enforce -ReplaceExistingDscConfiguration
+```
+
+Applies the reduced configuration and leaves it active in the DSC Local Configuration Manager so it keeps enforcing the settings, instead of removing the documents afterwards.
+
+### Example 6
+
+```powershell
 .\Set-DisaStigSettings.ps1 -ComputerName PC01, PC02 -AuditPath D:\Audit\stig.json -RuleId V-253291 -Confirm:$false
 ```
 
 Compiles the reduced configuration on PC01 and PC02 over WinRM, each from the report at D:\\Audit\\stig.json on itself, and returns one plan per target with PSComputerName set. -Confirm:\$false is required: a remote session cannot ask.
 
-### Example 6
+### Example 7
 
 ```powershell
 $session = New-PSSession -ComputerName SRV01
@@ -236,7 +244,7 @@ Group Policy can undo these settings. A RegistryPolicyFile rule writes the local
 
 A setting that blocks remote access can lock you out. Keep local console access, such as a hypervisor console or an out-of-band management port, when you apply settings.
 
-Applying records the current value of every chosen setting in the JSON backup at -BackupPath before anything is applied, and refuses to apply when that backup cannot be written or read back. Restoring from that backup is not part of this release: the script cannot undo an apply, so keep a virtual machine snapshot or another recovery point before you apply. A restart may be needed for some settings to take effect; the report says when the DSC Local Configuration Manager asked for one. -Enforce overwrites values a Group Policy Object manages, which Group Policy can reapply at its next refresh.
+Applying records the current value of every chosen setting in the JSON backup at -BackupPath before anything is applied, and refuses to apply when that backup cannot be written or read back. Restoring from that backup is not part of this release: the script cannot undo an apply, so keep a virtual machine snapshot or another recovery point before you apply. A restart may be needed for some settings to take effect; the report reads the reboot request from the DSC Local Configuration Manager's status (RebootRequested). By default the applied configuration is removed from the Local Configuration Manager afterwards, so it applies once and does not come back; with -Enforce the configuration is left active there and keeps enforcing the settings under the Local Configuration Manager's existing mode, which the script does not change. A Group Policy Object that manages a setting can still reapply it at its next refresh.
 
 Not standalone: the script imports this repository's DisaStig module from ../../Modules/DisaStig relative to the script, so copy that folder with it. Remote targets also need ../../Modules/RemoteTarget on this computer.
 
