@@ -1,5 +1,5 @@
 BeforeAll {
-    $script:ScriptPath = Join-Path $PSScriptRoot 'Install-TestDependencies.ps1'
+    $script:ScriptPath = Join-Path -Path $PSScriptRoot -ChildPath 'Install-TestDependencies.ps1'
 
     # Mock needs the command to exist, and older PowerShell 7 releases do not ship
     # Install-PSResource (PSResourceGet). Register-CommandStub stands in for it.
@@ -66,6 +66,7 @@ Describe 'Install-TestDependencies.ps1' {
                     'Pester' { [pscustomobject]@{ Name = 'Pester'; Version = [version]'5.6.1' } }
                     'PSScriptAnalyzer' { [pscustomobject]@{ Name = 'PSScriptAnalyzer'; Version = [version]'1.23.0' } }
                     'InvokeBuild' { [pscustomobject]@{ Name = 'InvokeBuild'; Version = [version]'5.14.23' } }
+                    default { $null }
                 }
             }
             $script:Output = Invoke-Installer
@@ -95,6 +96,7 @@ Describe 'Install-TestDependencies.ps1' {
                         'Pester' { [pscustomobject]@{ Name = 'Pester'; Version = [version]'5.6.1' } }
                         'PSScriptAnalyzer' { [pscustomobject]@{ Name = 'PSScriptAnalyzer'; Version = [version]'1.23.0' } }
                         'InvokeBuild' { [pscustomobject]@{ Name = 'InvokeBuild'; Version = [version]'5.14.23' } }
+                        default { $null }
                     }
                 }
                 { Invoke-Installer } | Should -Not -Throw

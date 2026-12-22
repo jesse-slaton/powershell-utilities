@@ -3,25 +3,26 @@
 
 BeforeDiscovery {
     $repoRoot = Split-Path -Parent $PSScriptRoot
-    $unitTests = Get-ChildItem -Path (Join-Path $repoRoot 'Tests/Unit') -Filter '*.Tests.ps1' -File -ErrorAction SilentlyContinue
-    $script:testCases = foreach ($test in $unitTests) {
+    # A missing Tests/Unit folder yields no files, which the test below reports.
+    $unitTests = Get-ChildItem -Path (Join-Path -Path $repoRoot -ChildPath 'Tests/Unit') -Filter '*.Tests.ps1' -File -ErrorAction SilentlyContinue
+    $script:TestCases = foreach ($test in $unitTests) {
         @{ TestFile = $test.Name; TargetName = $test.Name -replace '\.Tests\.ps1$', '' }
     }
 }
 
 BeforeAll {
     $repoRoot = Split-Path -Parent $PSScriptRoot
-    $script:targetNames = @(
-        Get-ChildItem -Path (Join-Path $repoRoot 'Scripts'), (Join-Path $repoRoot 'Modules') -Recurse -File -Include '*.ps1', '*.psm1' |
+    $script:TargetNames = @(
+        Get-ChildItem -Path (Join-Path -Path $repoRoot -ChildPath 'Scripts'), (Join-Path -Path $repoRoot -ChildPath 'Modules') -Recurse -File -Include '*.ps1', '*.psm1' |
             Where-Object { $_.Name -notmatch '\.Tests\.psm?1$' } |
             ForEach-Object { [System.IO.Path]::GetFileNameWithoutExtension($_.Name) }
     )
 }
 
 Describe 'Tests/Unit has no orphaned test files' {
-    It '<TestFile> targets an existing file under Scripts/ or Modules/' -TestCases $script:testCases {
+    It '<TestFile> targets an existing file under Scripts/ or Modules/' -TestCases $script:TestCases {
         param($TestFile, $TargetName)
-        $script:targetNames | Should -Contain $TargetName -Because "$TestFile has no matching .ps1 or .psm1 under Scripts/ or Modules/; delete the test or restore the script"
+        $script:TargetNames | Should -Contain $TargetName -Because "$TestFile has no matching .ps1 or .psm1 under Scripts/ or Modules/; delete the test or restore the script"
     }
 }
 
@@ -96,34 +97,34 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
     # paths resolve against the manifest's folder. 'using module .\x.psm1' resolves against the
     # script's folder, so it is not a load site either. Scripts are parsed, never run.
     BeforeAll {
-        $script:maxDepth = 8
-        $script:anchorVariables = @('PSScriptRoot', 'PSCommandPath')
-        $script:absoluteVariables = @('PSHOME', 'HOME')
-        $script:environmentRoots = @('windir', 'SystemRoot', 'SystemDrive', 'ProgramFiles', 'ProgramFiles(x86)',
+        $script:MaxDepth = 8
+        $script:AnchorVariables = @('PSScriptRoot', 'PSCommandPath')
+        $script:AbsoluteVariables = @('PSHOME', 'HOME')
+        $script:EnvironmentRoots = @('windir', 'SystemRoot', 'SystemDrive', 'ProgramFiles', 'ProgramFiles(x86)',
             'ProgramW6432', 'CommonProgramFiles', 'CommonProgramFiles(x86)', 'CommonProgramW6432', 'ProgramData',
             'ALLUSERSPROFILE', 'PUBLIC', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP', 'HOME')
-        $script:scriptExtensions = @('ps1', 'psm1', 'psd1')
-        $script:moduleFileExtension = '\.(ps1|psm1|psd1|dll)$'
-        $script:importCommands = @('Import-Module', 'ipmo')
-        $script:fileImportAliases = @()
-        $script:aliasCommands = @('Set-Alias', 'New-Alias', 'sal', 'nal')
-        $script:aliasParameters = @('Name', 'Value', 'Description', 'Option', 'Scope')
-        $script:itemCommands = @('Get-ChildItem', 'gci', 'dir', 'ls', 'Get-Item', 'gi')
-        $script:filterCommands = @('Where-Object', 'where', '?', 'Sort-Object', 'sort')
-        $script:forEachCommands = @('ForEach-Object', 'foreach', '%')
+        $script:ScriptExtensions = @('ps1', 'psm1', 'psd1')
+        $script:ModuleFileExtension = '\.(ps1|psm1|psd1|dll)$'
+        $script:ImportCommands = @('Import-Module', 'ipmo')
+        $script:FileImportAliases = @()
+        $script:AliasCommands = @('Set-Alias', 'New-Alias', 'sal', 'nal')
+        $script:AliasParameters = @('Name', 'Value', 'Description', 'Option', 'Scope')
+        $script:ItemCommands = @('Get-ChildItem', 'gci', 'dir', 'ls', 'Get-Item', 'gi')
+        $script:FilterCommands = @('Where-Object', 'where', '?', 'Sort-Object', 'sort')
+        $script:ForEachCommands = @('ForEach-Object', 'foreach', '%')
         # Parameters that take a value. Any parameter not listed is read as a switch.
-        $script:commonValueParameters = @('ErrorAction', 'WarningAction', 'InformationAction', 'ProgressAction', 'ErrorVariable', 'WarningVariable', 'InformationVariable', 'OutVariable', 'OutBuffer', 'PipelineVariable')
-        $script:commonValueAliases = @{ ea = 'ErrorAction'; wa = 'WarningAction'; infa = 'InformationAction'; proga = 'ProgressAction'; ev = 'ErrorVariable'; wv = 'WarningVariable'; iv = 'InformationVariable'; ov = 'OutVariable'; ob = 'OutBuffer'; pv = 'PipelineVariable' }
-        $script:importParameters = @('Name', 'FullyQualifiedName', 'Assembly', 'ModuleInfo', 'Prefix', 'Function', 'Cmdlet', 'Variable', 'Alias', 'ArgumentList', 'MinimumVersion', 'MaximumVersion', 'RequiredVersion', 'PSSession', 'CimSession', 'CimResourceUri', 'CimNamespace', 'Scope')
-        $script:importAliases = @{ Args = 'ArgumentList'; Version = 'MinimumVersion' }
-        $script:joinPathParameters = @('Path', 'ChildPath', 'AdditionalChildPath', 'Credential', 'Extension')
-        $script:joinPathAliases = @{ PSPath = 'Path' }
-        $script:splitPathParameters = @('Path', 'LiteralPath', 'Credential')
-        $script:splitPathAliases = @{ PSPath = 'LiteralPath'; LP = 'LiteralPath' }
+        $script:CommonValueParameters = @('ErrorAction', 'WarningAction', 'InformationAction', 'ProgressAction', 'ErrorVariable', 'WarningVariable', 'InformationVariable', 'OutVariable', 'OutBuffer', 'PipelineVariable')
+        $script:CommonValueAliases = @{ ea = 'ErrorAction'; wa = 'WarningAction'; infa = 'InformationAction'; proga = 'ProgressAction'; ev = 'ErrorVariable'; wv = 'WarningVariable'; iv = 'InformationVariable'; ov = 'OutVariable'; ob = 'OutBuffer'; pv = 'PipelineVariable' }
+        $script:ImportParameters = @('Name', 'FullyQualifiedName', 'Assembly', 'ModuleInfo', 'Prefix', 'Function', 'Cmdlet', 'Variable', 'Alias', 'ArgumentList', 'MinimumVersion', 'MaximumVersion', 'RequiredVersion', 'PSSession', 'CimSession', 'CimResourceUri', 'CimNamespace', 'Scope')
+        $script:ImportAliases = @{ Args = 'ArgumentList'; Version = 'MinimumVersion' }
+        $script:JoinPathParameters = @('Path', 'ChildPath', 'AdditionalChildPath', 'Credential', 'Extension')
+        $script:JoinPathAliases = @{ PSPath = 'Path' }
+        $script:SplitPathParameters = @('Path', 'LiteralPath', 'Credential')
+        $script:SplitPathAliases = @{ PSPath = 'LiteralPath'; LP = 'LiteralPath' }
         # Split-Path switches that return something other than the containing folder.
-        $script:splitPathNonRootSwitches = @('Leaf', 'LeafBase', 'Extension', 'Qualifier', 'NoQualifier', 'IsAbsolute')
-        $script:itemParameters = @('Path', 'LiteralPath', 'Filter', 'Include', 'Exclude', 'Depth', 'Attributes', 'Credential', 'Stream')
-        $script:itemAliases = @{ PSPath = 'LiteralPath'; LP = 'LiteralPath' }
+        $script:SplitPathNonRootSwitches = @('Leaf', 'LeafBase', 'Extension', 'Qualifier', 'NoQualifier', 'IsAbsolute')
+        $script:ItemParameters = @('Path', 'LiteralPath', 'Filter', 'Include', 'Exclude', 'Depth', 'Attributes', 'Credential', 'Stream')
+        $script:ItemAliases = @{ PSPath = 'LiteralPath'; LP = 'LiteralPath' }
 
         function Get-UnwrappedElement {
             # Strips the syntactic wrappers that do not change a value, recursively: ( ), $( ) and
@@ -165,12 +166,12 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
             # The canonical name of a value-taking parameter written as $Name (exact, alias, or an
             # unambiguous prefix; on ambiguity the first listed wins), or $null for a switch.
             param([string]$Name, [string[]]$ValueParameters, [hashtable]$Aliases)
-            $all = @($ValueParameters) + $script:commonValueParameters
+            $all = @($ValueParameters) + $script:CommonValueParameters
             foreach ($candidate in $all) { if ($candidate -eq $Name) { return $candidate } }
-            foreach ($key in @($Aliases.Keys) + @($script:commonValueAliases.Keys)) {
+            foreach ($key in @($Aliases.Keys) + @($script:CommonValueAliases.Keys)) {
                 if ($key -eq $Name) {
                     if ($Aliases.ContainsKey($key)) { return $Aliases[$key] }
-                    return $script:commonValueAliases[$key]
+                    return $script:CommonValueAliases[$key]
                 }
             }
             if ($Name.Length -eq 0) { return $null }
@@ -215,7 +216,7 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
         function Get-JoinPathPart {
             # Join-Path's parent (-Path when named, else the first positional) and its last child.
             param([System.Management.Automation.Language.CommandAst]$Command)
-            $binding = Get-CommandBinding -Command $Command -ValueParameters $script:joinPathParameters -Aliases $script:joinPathAliases
+            $binding = Get-CommandBinding -Command $Command -ValueParameters $script:JoinPathParameters -Aliases $script:JoinPathAliases
             $positional = @($binding.Positional)
             $parent = $binding.Named['Path']
             if ($null -eq $parent -and $positional.Count -gt 0) {
@@ -272,12 +273,12 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
             # between them as ASTs. "lib\$x.ps1" is 'lib\', $x, '.ps1'; 'a' + $b is the operands.
             # Returns $null when the element is not a built string.
             param($Element)
-            $Element = Get-UnwrappedElement -Element $Element
+            $unwrapped = Get-UnwrappedElement -Element $Element
             $parts = New-Object System.Collections.Generic.List[object]
-            if ($Element -is [System.Management.Automation.Language.ExpandableStringExpressionAst]) {
-                $value = $Element.Value
+            if ($unwrapped -is [System.Management.Automation.Language.ExpandableStringExpressionAst]) {
+                $value = $unwrapped.Value
                 $cursor = 0
-                foreach ($nested in @($Element.NestedExpressions)) {
+                foreach ($nested in @($unwrapped.NestedExpressions)) {
                     $index = $value.IndexOf($nested.Extent.Text, $cursor)
                     if ($index -lt 0) { return $null }
                     if ($index -gt $cursor) { $parts.Add($value.Substring($cursor, $index - $cursor)) }
@@ -287,10 +288,10 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
                 if ($cursor -lt $value.Length) { $parts.Add($value.Substring($cursor)) }
                 return , $parts.ToArray()
             }
-            if ($Element -is [System.Management.Automation.Language.BinaryExpressionAst] -and
-                $Element.Operator -eq [System.Management.Automation.Language.TokenKind]::Plus) {
+            if ($unwrapped -is [System.Management.Automation.Language.BinaryExpressionAst] -and
+                $unwrapped.Operator -eq [System.Management.Automation.Language.TokenKind]::Plus) {
                 $stack = New-Object System.Collections.Generic.List[object]
-                $node = $Element
+                $node = $unwrapped
                 while ($node -is [System.Management.Automation.Language.BinaryExpressionAst] -and
                     $node.Operator -eq [System.Management.Automation.Language.TokenKind]::Plus) {
                     $stack.Insert(0, $node.Right)
@@ -310,18 +311,18 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
             # Every value the expression can have, when all of them are known from the file
             # ('a', "$x-y" with $x assigned constants, 'Helper.ps' + '1'); $null otherwise.
             param($Element, [System.Management.Automation.Language.Ast]$Ast, [int]$Depth = 0)
-            $Element = Get-UnwrappedElement -Element $Element
-            if ($null -eq $Element -or $Depth -gt $script:maxDepth) { return $null }
+            $unwrapped = Get-UnwrappedElement -Element $Element
+            if ($null -eq $unwrapped -or $Depth -gt $script:MaxDepth) { return $null }
             $next = $Depth + 1
-            if ($Element -is [System.Management.Automation.Language.ConstantExpressionAst]) { return , @([string]$Element.Value) }
-            if ($Element -is [System.Management.Automation.Language.BinaryExpressionAst]) {
+            if ($unwrapped -is [System.Management.Automation.Language.ConstantExpressionAst]) { return , @([string]$unwrapped.Value) }
+            if ($unwrapped -is [System.Management.Automation.Language.BinaryExpressionAst]) {
                 # A + chain is string concatenation only when it starts with a string.
-                $first = Get-UnwrappedElement -Element $Element.Left
+                $first = Get-UnwrappedElement -Element $unwrapped.Left
                 while ($first -is [System.Management.Automation.Language.BinaryExpressionAst]) { $first = Get-UnwrappedElement -Element $first.Left }
                 if ($first -is [System.Management.Automation.Language.ConstantExpressionAst] -and
                     $first -isnot [System.Management.Automation.Language.StringConstantExpressionAst]) { return $null }
             }
-            $parts = Get-ConcatenationPart -Element $Element
+            $parts = Get-ConcatenationPart -Element $unwrapped
             if ($null -ne $parts) {
                 $values = @('')
                 foreach ($part in $parts) {
@@ -334,8 +335,8 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
                 }
                 return , $values
             }
-            if ($Element -is [System.Management.Automation.Language.VariableExpressionAst]) {
-                $writes = @(Get-AssignedValue -Ast $Ast -Name (Get-NormalizedVariableName -Variable $Element))
+            if ($unwrapped -is [System.Management.Automation.Language.VariableExpressionAst]) {
+                $writes = @(Get-AssignedValue -Ast $Ast -Name (Get-NormalizedVariableName -Variable $unwrapped))
                 if ($writes.Count -eq 0) { return $null }
                 $values = New-Object System.Collections.Generic.List[string]
                 foreach ($write in $writes) {
@@ -363,7 +364,7 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
             # True when the text's file extension is known and is not a script's.
             param([string]$Text)
             $extension = Get-FileExtension -Text $Text
-            return ($null -ne $extension -and $extension.Length -gt 0 -and $script:scriptExtensions -notcontains $extension)
+            return ($null -ne $extension -and $extension.Length -gt 0 -and $script:ScriptExtensions -notcontains $extension)
         }
 
         function Test-KnownNonScript {
@@ -371,31 +372,31 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
             # .psd1. The extension is read from the completed trailing text: in 'Helper.ps' + '1'
             # and "$PWD\Helper.$ext" ($ext = 'ps1') it is ps1.
             param($Element, [System.Management.Automation.Language.Ast]$Ast, [int]$Depth = 0)
-            $Element = Get-UnwrappedElement -Element $Element
-            if ($null -eq $Element -or $Depth -gt $script:maxDepth) { return $false }
+            $unwrapped = Get-UnwrappedElement -Element $Element
+            if ($null -eq $unwrapped -or $Depth -gt $script:MaxDepth) { return $false }
             $next = $Depth + 1
-            $values = Get-StaticValue -Element $Element -Ast $Ast -Depth $next
+            $values = Get-StaticValue -Element $unwrapped -Ast $Ast -Depth $next
             if ($null -ne $values) {
                 foreach ($value in $values) { if (-not (Test-NonScriptText -Text $value)) { return $false } }
                 return $true
             }
-            if ($Element -is [System.Management.Automation.Language.VariableExpressionAst]) {
-                $writes = @(Get-AssignedValue -Ast $Ast -Name (Get-NormalizedVariableName -Variable $Element))
+            if ($unwrapped -is [System.Management.Automation.Language.VariableExpressionAst]) {
+                $writes = @(Get-AssignedValue -Ast $Ast -Name (Get-NormalizedVariableName -Variable $unwrapped))
                 if ($writes.Count -eq 0) { return $false }
                 foreach ($write in $writes) {
                     if ($write.Kind -ne 'Value' -or -not (Test-KnownNonScript -Element $write.Value -Ast $Ast -Depth $next)) { return $false }
                 }
                 return $true
             }
-            if ($Element -is [System.Management.Automation.Language.CommandAst] -and (Get-BaseCommandName -Command $Element) -eq 'Join-Path') {
+            if ($unwrapped -is [System.Management.Automation.Language.CommandAst] -and (Get-BaseCommandName -Command $unwrapped) -eq 'Join-Path') {
                 # Join-Path -Extension replaces the child's extension, so the child no longer decides.
-                $binding = Get-CommandBinding -Command $Element -ValueParameters $script:joinPathParameters -Aliases $script:joinPathAliases
+                $binding = Get-CommandBinding -Command $unwrapped -ValueParameters $script:JoinPathParameters -Aliases $script:JoinPathAliases
                 if ($binding.Named.ContainsKey('Extension')) { return $false }
-                $last = (Get-JoinPathPart -Command $Element).LastChild
+                $last = (Get-JoinPathPart -Command $unwrapped).LastChild
                 if ($null -eq $last) { return $false }
                 return (Test-KnownNonScript -Element $last -Ast $Ast -Depth $next)
             }
-            $parts = Get-ConcatenationPart -Element $Element
+            $parts = Get-ConcatenationPart -Element $unwrapped
             if ($null -eq $parts) { return $false }
             # Walk back from the end, joining every known part, until a part is unknown.
             $suffixes = @('')
@@ -430,31 +431,31 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
             # of an allowed path, optionally piped through Where-Object or Sort-Object, a variable
             # holding one, or $_ inside ForEach-Object fed by one.
             param($Element, [System.Management.Automation.Language.Ast]$Ast, [int]$Depth = 0)
-            $Element = Get-UnwrappedElement -Element $Element
-            if ($null -eq $Element -or $Depth -gt $script:maxDepth) { return $false }
+            $unwrapped = Get-UnwrappedElement -Element $Element
+            if ($null -eq $unwrapped -or $Depth -gt $script:MaxDepth) { return $false }
             $next = $Depth + 1
-            if ($Element -is [System.Management.Automation.Language.PipelineAst]) {
-                return (Test-PipelinePrefixItemSource -Pipeline $Element -Count $Element.PipelineElements.Count -Ast $Ast -Depth $next)
+            if ($unwrapped -is [System.Management.Automation.Language.PipelineAst]) {
+                return (Test-PipelinePrefixItemSource -Pipeline $unwrapped -Count $unwrapped.PipelineElements.Count -Ast $Ast -Depth $next)
             }
-            if ($Element -is [System.Management.Automation.Language.CommandAst]) {
-                if ($script:itemCommands -notcontains (Get-BaseCommandName -Command $Element)) { return $false }
-                $binding = Get-CommandBinding -Command $Element -ValueParameters $script:itemParameters -Aliases $script:itemAliases
+            if ($unwrapped -is [System.Management.Automation.Language.CommandAst]) {
+                if ($script:ItemCommands -notcontains (Get-BaseCommandName -Command $unwrapped)) { return $false }
+                $binding = Get-CommandBinding -Command $unwrapped -ValueParameters $script:ItemParameters -Aliases $script:ItemAliases
                 $path = $binding.Named['Path']
                 if ($null -eq $path) { $path = $binding.Named['LiteralPath'] }
                 if ($null -eq $path -and @($binding.Positional).Count -gt 0) { $path = @($binding.Positional)[0] }
                 if ($null -eq $path) { return $false }
                 return (Test-RootElement -Element $path -Ast $Ast -Depth $next)
             }
-            if ($Element -is [System.Management.Automation.Language.VariableExpressionAst]) {
-                $name = Get-NormalizedVariableName -Variable $Element
+            if ($unwrapped -is [System.Management.Automation.Language.VariableExpressionAst]) {
+                $name = Get-NormalizedVariableName -Variable $unwrapped
                 if ($name -eq '_' -or $name -eq 'PSItem') {
                     # $_ in ForEach-Object { }: the items piped into that ForEach-Object.
-                    $block = $Element.Parent
+                    $block = $unwrapped.Parent
                     while ($null -ne $block -and $block -isnot [System.Management.Automation.Language.ScriptBlockAst]) { $block = $block.Parent }
                     if ($null -eq $block -or $block.Parent -isnot [System.Management.Automation.Language.ScriptBlockExpressionAst]) { return $false }
                     $command = $block.Parent.Parent
                     if ($command -isnot [System.Management.Automation.Language.CommandAst] -or
-                        $script:forEachCommands -notcontains (Get-BaseCommandName -Command $command)) { return $false }
+                        $script:ForEachCommands -notcontains (Get-BaseCommandName -Command $command)) { return $false }
                     $pipeline = $command.Parent
                     if ($pipeline -isnot [System.Management.Automation.Language.PipelineAst]) { return $false }
                     $index = $pipeline.PipelineElements.IndexOf($command)
@@ -470,8 +471,8 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
             }
             # @($private + $public), @($a, $b): every operand must be an item source.
             $operands = $null
-            if ($Element -is [System.Management.Automation.Language.BinaryExpressionAst] -and
-                $Element.Operator -eq [System.Management.Automation.Language.TokenKind]::Plus) { $operands = @($Element.Left, $Element.Right) } elseif ($Element -is [System.Management.Automation.Language.ArrayLiteralAst]) { $operands = $Element.Elements }
+            if ($unwrapped -is [System.Management.Automation.Language.BinaryExpressionAst] -and
+                $unwrapped.Operator -eq [System.Management.Automation.Language.TokenKind]::Plus) { $operands = @($unwrapped.Left, $unwrapped.Right) } elseif ($unwrapped -is [System.Management.Automation.Language.ArrayLiteralAst]) { $operands = $unwrapped.Elements }
             if ($null -ne $operands) {
                 foreach ($operand in $operands) {
                     if (-not (Test-RootItemSource -Element $operand -Ast $Ast -Depth $next)) { return $false }
@@ -489,7 +490,7 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
             if ($Count -lt 1) { return $false }
             for ($i = 1; $i -lt $Count; $i++) {
                 if ($elements[$i] -isnot [System.Management.Automation.Language.CommandAst] -or
-                    $script:filterCommands -notcontains (Get-BaseCommandName -Command $elements[$i])) { return $false }
+                    $script:FilterCommands -notcontains (Get-BaseCommandName -Command $elements[$i])) { return $false }
             }
             return (Test-RootItemSource -Element $elements[0] -Ast $Ast -Depth $Depth)
         }
@@ -499,21 +500,21 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
             # root. Only the leading element counts: "$PSScriptRoot\x" passes, "lib\$PSScriptRoot\x"
             # does not. -AllowBareDrive accepts C: (a Join-Path parent: Join-Path C: x is C:\x).
             param($Element, [System.Management.Automation.Language.Ast]$Ast, [int]$Depth = 0, [switch]$AllowBareDrive)
-            $Element = Get-UnwrappedElement -Element $Element
-            if ($null -eq $Element -or $Depth -gt $script:maxDepth) { return $false }
+            $unwrapped = Get-UnwrappedElement -Element $Element
+            if ($null -eq $unwrapped -or $Depth -gt $script:MaxDepth) { return $false }
             $next = $Depth + 1
-            $values = Get-StaticValue -Element $Element -Ast $Ast -Depth $next
+            $values = Get-StaticValue -Element $unwrapped -Ast $Ast -Depth $next
             if ($null -ne $values) {
                 foreach ($value in $values) {
                     if (-not ((Test-AbsoluteText -Text $value) -or ($AllowBareDrive -and $value -match '^[A-Za-z]:$'))) { return $false }
                 }
                 return $true
             }
-            if ($Element -is [System.Management.Automation.Language.VariableExpressionAst]) {
-                if ($Element.VariablePath.DriveName -eq 'env' -and
-                    $script:environmentRoots -contains ($Element.VariablePath.UserPath -replace '^env:', '')) { return $true }
-                $name = Get-NormalizedVariableName -Variable $Element
-                if ($script:anchorVariables -contains $name -or $script:absoluteVariables -contains $name) { return $true }
+            if ($unwrapped -is [System.Management.Automation.Language.VariableExpressionAst]) {
+                if ($unwrapped.VariablePath.DriveName -eq 'env' -and
+                    $script:EnvironmentRoots -contains ($unwrapped.VariablePath.UserPath -replace '^env:', '')) { return $true }
+                $name = Get-NormalizedVariableName -Variable $unwrapped
+                if ($script:AnchorVariables -contains $name -or $script:AbsoluteVariables -contains $name) { return $true }
                 $writes = @(Get-AssignedValue -Ast $Ast -Name $name)
                 if ($writes.Count -eq 0) { return $false }
                 foreach ($write in $writes) {
@@ -521,25 +522,25 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
                 }
                 return $true
             }
-            $parts = Get-ConcatenationPart -Element $Element
+            $parts = Get-ConcatenationPart -Element $unwrapped
             if ($null -ne $parts) {
                 if ($parts.Count -eq 0) { return $false }
                 $first = $parts[0]
                 if ($first -is [string]) { return (Test-AbsoluteText -Text $first) }
                 return (Test-RootElement -Element $first -Ast $Ast -Depth $next)
             }
-            if ($Element -is [System.Management.Automation.Language.CommandAst]) {
-                $command = Get-BaseCommandName -Command $Element
+            if ($unwrapped -is [System.Management.Automation.Language.CommandAst]) {
+                $command = Get-BaseCommandName -Command $unwrapped
                 if ($command -eq 'Join-Path') {
-                    return (Test-RootElement -Element (Get-JoinPathPart -Command $Element).Parent -Ast $Ast -Depth $next -AllowBareDrive)
+                    return (Test-RootElement -Element (Get-JoinPathPart -Command $unwrapped).Parent -Ast $Ast -Depth $next -AllowBareDrive)
                 }
                 if ($command -eq 'Split-Path') {
-                    foreach ($parameter in @($Element.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] })) {
-                        foreach ($switch in $script:splitPathNonRootSwitches) {
+                    foreach ($parameter in @($unwrapped.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] })) {
+                        foreach ($switch in $script:SplitPathNonRootSwitches) {
                             if ($switch.StartsWith($parameter.ParameterName, [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
                         }
                     }
-                    $binding = Get-CommandBinding -Command $Element -ValueParameters $script:splitPathParameters -Aliases $script:splitPathAliases
+                    $binding = Get-CommandBinding -Command $unwrapped -ValueParameters $script:SplitPathParameters -Aliases $script:SplitPathAliases
                     $path = $binding.Named['Path']
                     if ($null -eq $path) { $path = $binding.Named['LiteralPath'] }
                     if ($null -eq $path -and @($binding.Positional).Count -gt 0) { $path = @($binding.Positional)[0] }
@@ -547,21 +548,21 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
                 }
                 return $false
             }
-            if ($Element -is [System.Management.Automation.Language.InvokeMemberExpressionAst]) {
+            if ($unwrapped -is [System.Management.Automation.Language.InvokeMemberExpressionAst]) {
                 # [Environment]::GetFolderPath(...)
-                return ($Element.Static -and $Element.Expression -is [System.Management.Automation.Language.TypeExpressionAst] -and
-                    @('Environment', 'System.Environment') -contains $Element.Expression.TypeName.FullName -and
-                    $Element.Member.Extent.Text -eq 'GetFolderPath')
+                return ($unwrapped.Static -and $unwrapped.Expression -is [System.Management.Automation.Language.TypeExpressionAst] -and
+                    @('Environment', 'System.Environment') -contains $unwrapped.Expression.TypeName.FullName -and
+                    $unwrapped.Member.Extent.Text -eq 'GetFolderPath')
             }
-            if ($Element -is [System.Management.Automation.Language.MemberExpressionAst]) {
-                $member = $Element.Member.Extent.Text
-                if ($Element.Static) {
+            if ($unwrapped -is [System.Management.Automation.Language.MemberExpressionAst]) {
+                $member = $unwrapped.Member.Extent.Text
+                if ($unwrapped.Static) {
                     # [Environment]::SystemDirectory
-                    return ($Element.Expression -is [System.Management.Automation.Language.TypeExpressionAst] -and
-                        @('Environment', 'System.Environment') -contains $Element.Expression.TypeName.FullName -and
+                    return ($unwrapped.Expression -is [System.Management.Automation.Language.TypeExpressionAst] -and
+                        @('Environment', 'System.Environment') -contains $unwrapped.Expression.TypeName.FullName -and
                         $member -eq 'SystemDirectory')
                 }
-                $base = Get-UnwrappedElement -Element $Element.Expression
+                $base = Get-UnwrappedElement -Element $unwrapped.Expression
                 # $MyInvocation.MyCommand.Path / .Definition, $MyInvocation.PSScriptRoot / .PSCommandPath.
                 if ($base -is [System.Management.Automation.Language.VariableExpressionAst] -and $base.VariablePath.UserPath -eq 'MyInvocation' -and
                     @('PSScriptRoot', 'PSCommandPath') -contains $member) { return $true }
@@ -576,8 +577,8 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
                 }
                 return $false
             }
-            if ($Element -is [System.Management.Automation.Language.ArrayLiteralAst]) {
-                foreach ($item in $Element.Elements) {
+            if ($unwrapped -is [System.Management.Automation.Language.ArrayLiteralAst]) {
+                foreach ($item in $unwrapped.Elements) {
                     if (-not (Test-RootElement -Element $item -Ast $Ast -Depth $next -AllowBareDrive:$AllowBareDrive)) { return $false }
                 }
                 return $true
@@ -591,7 +592,7 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
             param([string]$Value, [string]$Mode)
             if (Test-AbsoluteText -Text $Value) { return $true }
             if ($Mode -eq 'Module') {
-                return ($Value -match '^[A-Za-z0-9_][\w.-]*$' -and $Value -notmatch $script:moduleFileExtension)
+                return ($Value -match '^[A-Za-z0-9_][\w.-]*$' -and $Value -notmatch $script:ModuleFileExtension)
             }
             if ($Value -match '^[^\\/:]+$' -and $Value -notmatch '^\.+$') { return $true }
             if ($Value -match '^[A-Za-z][\w.-]*\\[A-Za-z]\w*-\w+$') { return $true }
@@ -602,31 +603,31 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
             # The allowlist: true only when the path expression, used as $Mode, is one of the
             # forms in the header. Anything else, including anything unknown, is false.
             param($Element, [System.Management.Automation.Language.Ast]$Ast, [string]$Mode, [int]$Depth = 0)
-            $Element = Get-UnwrappedElement -Element $Element
-            if ($null -eq $Element -or $Depth -gt $script:maxDepth) { return $false }
+            $unwrapped = Get-UnwrappedElement -Element $Element
+            if ($null -eq $unwrapped -or $Depth -gt $script:MaxDepth) { return $false }
             $next = $Depth + 1
-            $values = Get-StaticValue -Element $Element -Ast $Ast -Depth $next
+            $values = Get-StaticValue -Element $unwrapped -Ast $Ast -Depth $next
             if ($null -ne $values) {
                 foreach ($value in $values) { if (-not (Test-AllowedConstant -Value $value -Mode $Mode)) { return $false } }
                 return $true
             }
             if ($Mode -eq 'Command') {
-                if ($Element -is [System.Management.Automation.Language.ScriptBlockExpressionAst]) { return $true }
-                if (Test-KnownNonScript -Element $Element -Ast $Ast -Depth $next) { return $true }
+                if ($unwrapped -is [System.Management.Automation.Language.ScriptBlockExpressionAst]) { return $true }
+                if (Test-KnownNonScript -Element $unwrapped -Ast $Ast -Depth $next) { return $true }
             }
-            if (Test-RootElement -Element $Element -Ast $Ast -Depth $next) { return $true }
-            if ($Element -is [System.Management.Automation.Language.VariableExpressionAst]) {
-                $writes = @(Get-AssignedValue -Ast $Ast -Name (Get-NormalizedVariableName -Variable $Element))
+            if (Test-RootElement -Element $unwrapped -Ast $Ast -Depth $next) { return $true }
+            if ($unwrapped -is [System.Management.Automation.Language.VariableExpressionAst]) {
+                $writes = @(Get-AssignedValue -Ast $Ast -Name (Get-NormalizedVariableName -Variable $unwrapped))
                 if ($writes.Count -eq 0) { return $false }
                 foreach ($write in $writes) {
                     if ($write.Kind -eq 'Unknown' -or -not (Test-AllowedPath -Element $write.Value -Ast $Ast -Mode $Mode -Depth $next)) { return $false }
                 }
                 return $true
             }
-            if ($Element -is [System.Management.Automation.Language.HashtableAst]) {
+            if ($unwrapped -is [System.Management.Automation.Language.HashtableAst]) {
                 # A ModuleSpecification: @{ ModuleName = 'Pester'; ModuleVersion = '5.0' }.
                 if ($Mode -ne 'Module') { return $false }
-                $moduleName = @($Element.KeyValuePairs | Where-Object { [string]$_.Item1.Value -eq 'ModuleName' })
+                $moduleName = @($unwrapped.KeyValuePairs | Where-Object { [string]$_.Item1.Value -eq 'ModuleName' })
                 if ($moduleName.Count -eq 0) { return $false }
                 foreach ($pair in $moduleName) {
                     if (-not (Test-AllowedPath -Element $pair.Item2 -Ast $Ast -Mode $Mode -Depth $next)) { return $false }
@@ -634,8 +635,8 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
                 return $true
             }
             $items = $null
-            if ($Element -is [System.Management.Automation.Language.ArrayLiteralAst]) { $items = $Element.Elements } elseif ($Element -is [System.Management.Automation.Language.ArrayExpressionAst] -or
-                $Element -is [System.Management.Automation.Language.SubExpressionAst]) { $items = $Element.SubExpression.Statements }
+            if ($unwrapped -is [System.Management.Automation.Language.ArrayLiteralAst]) { $items = $unwrapped.Elements } elseif ($unwrapped -is [System.Management.Automation.Language.ArrayExpressionAst] -or
+                $unwrapped -is [System.Management.Automation.Language.SubExpressionAst]) { $items = $unwrapped.SubExpression.Statements }
             if ($null -ne $items) {
                 foreach ($item in $items) {
                     if (-not (Test-AllowedPath -Element $item -Ast $Ast -Mode $Mode -Depth $next)) { return $false }
@@ -649,7 +650,7 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
             # The hashtables and arrays a splatted variable can hold, following variable-to-variable
             # copies ($copy = $original). $null when any write is unknown or not a literal.
             param([string]$Name, [System.Management.Automation.Language.Ast]$Ast, [int]$Depth = 0)
-            if ($Depth -gt $script:maxDepth) { return $null }
+            if ($Depth -gt $script:MaxDepth) { return $null }
             $writes = @(Get-AssignedValue -Ast $Ast -Name $Name)
             if ($writes.Count -eq 0) { return $null }
             $sources = New-Object System.Collections.Generic.List[object]
@@ -697,7 +698,7 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
             # True when every module an Import-Module call can load is allowed: -Name,
             # -FullyQualifiedName, every positional argument, splatted values, and pipeline input.
             param([System.Management.Automation.Language.CommandAst]$Command, [System.Management.Automation.Language.Ast]$Ast)
-            $binding = Get-CommandBinding -Command $Command -ValueParameters $script:importParameters -Aliases $script:importAliases
+            $binding = Get-CommandBinding -Command $Command -ValueParameters $script:ImportParameters -Aliases $script:ImportAliases
             $candidates = New-Object System.Collections.Generic.List[object]
             foreach ($key in @('Name', 'FullyQualifiedName')) { if ($binding.Named.ContainsKey($key)) { $candidates.Add($binding.Named[$key]) } }
             foreach ($element in @($binding.Positional)) { $candidates.Add($element) }
@@ -716,7 +717,7 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
                             $keyValues = Get-StaticValue -Element $pair.Item1 -Ast $Ast
                             if ($null -eq $keyValues) { return $false }
                             foreach ($keyValue in $keyValues) {
-                                $key = Resolve-ParameterName -Name $keyValue -ValueParameters $script:importParameters -Aliases $script:importAliases
+                                $key = Resolve-ParameterName -Name $keyValue -ValueParameters $script:ImportParameters -Aliases $script:ImportAliases
                                 if ($key -eq 'Name' -or $key -eq 'FullyQualifiedName') { $candidates.Add($pair.Item2) }
                             }
                         }
@@ -742,8 +743,8 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
             param([System.Management.Automation.Language.Ast]$Ast)
             $commands = $Ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true)
             foreach ($command in $commands) {
-                if ($script:aliasCommands -notcontains (Get-BaseCommandName -Command $command)) { continue }
-                $binding = Get-CommandBinding -Command $command -ValueParameters $script:aliasParameters -Aliases @{}
+                if ($script:AliasCommands -notcontains (Get-BaseCommandName -Command $command)) { continue }
+                $binding = Get-CommandBinding -Command $command -ValueParameters $script:AliasParameters -Aliases @{}
                 $positional = @($binding.Positional)
                 $nameElement = $binding.Named['Name']
                 if ($null -eq $nameElement -and $positional.Count -gt 0) {
@@ -770,7 +771,7 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
             # whose target cannot be resolved counts too, so the check fails closed.
             param([object[]]$Definitions)
             $importNames = New-Object System.Collections.Generic.List[string]
-            foreach ($command in $script:importCommands) { $importNames.Add($command) }
+            foreach ($command in $script:ImportCommands) { $importNames.Add($command) }
             $found = New-Object System.Collections.Generic.List[string]
             do {
                 $added = $false
@@ -793,8 +794,8 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
             # script path typed as the command name (.\x.ps1 -Arg).
             param([System.Management.Automation.Language.CommandAst]$Command, [System.Management.Automation.Language.Ast]$Ast)
             if (-not (Test-AllowedPath -Element $Command.CommandElements[0] -Ast $Ast -Mode 'Command')) { return $false }
-            $importNames = @($script:importCommands) + @($script:fileImportAliases)
-            if ($script:aliasCommands -contains (Get-BaseCommandName -Command $Command)) {
+            $importNames = @($script:ImportCommands) + @($script:FileImportAliases)
+            if ($script:AliasCommands -contains (Get-BaseCommandName -Command $Command)) {
                 # An import alias whose name cannot be resolved could be any command: fail.
                 foreach ($definition in @(Get-AliasDefinition -Ast $Command)) {
                     if ($definition.Command -ne $Command -or $null -ne $definition.Names) { continue }
@@ -833,7 +834,7 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
             # whose path is not allowed and not suppressed, and 'file:line: parse error ...' for
             # unparsable files.
             param([string]$Root)
-            $folders = @('Scripts', 'Modules') | ForEach-Object { Join-Path $Root $_ } | Where-Object { Test-Path -LiteralPath $_ }
+            $folders = @('Scripts', 'Modules') | ForEach-Object { Join-Path -Path $Root -ChildPath $_ } | Where-Object { Test-Path -LiteralPath $_ }
             if (-not $folders) { return }
             $files = Get-ChildItem -Path $folders -Recurse -File -Include '*.ps1', '*.psm1'
             foreach ($file in $files) {
@@ -847,7 +848,7 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
                     continue
                 }
                 $suppressed = @(Get-SuppressedLine -Tokens $tokens -Lines ($ast.Extent.Text -split "`r?`n"))
-                $script:fileImportAliases = @(Get-ImportAlias -Definitions @(Get-AliasDefinition -Ast $ast))
+                $script:FileImportAliases = @(Get-ImportAlias -Definitions @(Get-AliasDefinition -Ast $ast))
                 $commands = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true)
                 foreach ($command in $commands) {
                     if ($suppressed -contains $command.Extent.StartLineNumber) { continue }
@@ -861,9 +862,9 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
         function Invoke-FixtureScan {
             # Writes $Code to Scripts/Case.ps1 under a fresh root and returns the offenders.
             param([string]$Code)
-            $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
-            New-Item -ItemType Directory -Path (Join-Path $root 'Scripts') -Force | Out-Null
-            Set-Content -LiteralPath (Join-Path $root 'Scripts/Case.ps1') -Value $Code -Encoding UTF8
+            $root = Join-Path -Path $TestDrive -ChildPath ([guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path (Join-Path -Path $root -ChildPath 'Scripts') -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path -Path $root -ChildPath 'Scripts/Case.ps1') -Value $Code -Encoding UTF8
             return @(Get-RelativeImportOffender -Root $root)
         }
     }
@@ -1140,9 +1141,9 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
         }
 
         It 'does not scan module manifests, whose paths resolve against the manifest folder' {
-            $root = Join-Path $TestDrive 'manifest'
-            New-Item -ItemType Directory -Path (Join-Path $root 'Modules/M') -Force | Out-Null
-            Set-Content -LiteralPath (Join-Path $root 'Modules/M/M.psd1') -Value "@{ RootModule = '.\M.psm1'; NestedModules = @('.\Sub.psm1'); ScriptsToProcess = @('.\Init.ps1') }" -Encoding UTF8
+            $root = Join-Path -Path $TestDrive -ChildPath 'manifest'
+            New-Item -ItemType Directory -Path (Join-Path -Path $root -ChildPath 'Modules/M') -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path -Path $root -ChildPath 'Modules/M/M.psd1') -Value "@{ RootModule = '.\M.psm1'; NestedModules = @('.\Sub.psm1'); ScriptsToProcess = @('.\Init.ps1') }" -Encoding UTF8
             @(Get-RelativeImportOffender -Root $root) | Should -BeNullOrEmpty
         }
     }
@@ -1150,10 +1151,11 @@ Describe 'No script loads a dependency from a working-directory-relative path' {
 
 Describe 'Tests/README.md lists every test file' {
     It 'names each file directly under Tests/ in its Layout table' {
-        $testsRoot = Join-Path (Split-Path -Parent $PSScriptRoot) 'Tests'
-        $readme = Get-Content -LiteralPath (Join-Path $testsRoot 'README.md') -Raw
+        $testsRoot = Join-Path -Path (Split-Path -Parent $PSScriptRoot) -ChildPath 'Tests'
+        $readme = Get-Content -LiteralPath (Join-Path -Path $testsRoot -ChildPath 'README.md') -Raw
         # Tracked files only, so a stray untracked file (a test-results.xml, an editor backup) cannot fail this.
         $names = $null
+        # git may be absent, or this may not be a work tree; the fallback below lists the files.
         if (Get-Command git -CommandType Application -ErrorAction SilentlyContinue) {
             $raw = & git -C (Split-Path -Parent $PSScriptRoot) ls-files -z -- Tests/ 2>$null
             if ($LASTEXITCODE -eq 0) {

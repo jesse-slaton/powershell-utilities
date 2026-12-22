@@ -5,31 +5,34 @@
 
 BeforeDiscovery {
     $repoRoot = Split-Path -Parent $PSScriptRoot
-    $modulesRoot = Join-Path $repoRoot 'Modules'
-    $script:moduleCases = @(
+    $modulesRoot = Join-Path -Path $repoRoot -ChildPath 'Modules'
+    $script:ModuleCases = @(
+        # A missing Modules/ folder yields no folders, which the test below reports.
         Get-ChildItem -Path $modulesRoot -Directory -ErrorAction SilentlyContinue | ForEach-Object {
-            @{ Name = $_.Name; ModuleFolder = $_.FullName; ManifestPath = Join-Path $_.FullName "$($_.Name).psd1" }
+            @{ Name = $_.Name; ModuleFolder = $_.FullName; ManifestPath = Join-Path -Path $_.FullName -ChildPath "$($_.Name).psd1" }
         }
     )
 }
 
 Describe 'Modules/ contains only module folders' {
     It 'contains at least one module, so the per-module checks below cannot pass vacuously' {
-        $root = Join-Path (Split-Path -Parent $PSScriptRoot) 'Modules'
+        $root = Join-Path -Path (Split-Path -Parent $PSScriptRoot) -ChildPath 'Modules'
+        # A missing Modules/ folder yields no folders, which the test below reports.
         $manifests = @(Get-ChildItem -Path $root -Directory -ErrorAction SilentlyContinue |
-                Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName "$($_.Name).psd1") })
+                Where-Object { Test-Path -LiteralPath (Join-Path -Path $_.FullName -ChildPath "$($_.Name).psd1") })
         $manifests.Count | Should -BeGreaterThan 0 -Because 'Modules/<Name>/<Name>.psd1 must exist for at least one module'
     }
 
     It 'has no loose files' {
-        $root = Join-Path (Split-Path -Parent $PSScriptRoot) 'Modules'
+        $root = Join-Path -Path (Split-Path -Parent $PSScriptRoot) -ChildPath 'Modules'
+        # An empty Modules/ folder is the expected pass, not an error.
         Get-ChildItem -Path $root -File -ErrorAction SilentlyContinue |
             ForEach-Object { $_.Name } |
             Should -BeNullOrEmpty -Because 'scripts belong under Scripts/<Category>/ and every module lives in Modules/<Name>/'
     }
 }
 
-Describe 'Module <Name>' -ForEach $script:moduleCases {
+Describe 'Module <Name>' -ForEach $script:ModuleCases {
     BeforeAll {
         $manifestExists = Test-Path -LiteralPath $ManifestPath
         $data = if ($manifestExists) { Import-PowerShellDataFile -Path $ManifestPath } else { @{} }
@@ -38,7 +41,7 @@ Describe 'Module <Name>' -ForEach $script:moduleCases {
     }
 
     AfterAll {
-        Remove-Module -Name $Name -Force -ErrorAction SilentlyContinue
+        Remove-Module -Name $Name -Force -ErrorAction SilentlyContinue # nothing to remove when the import failed
     }
 
     It 'has a manifest named after its folder' {
@@ -68,14 +71,16 @@ Describe 'Module <Name>' -ForEach $script:moduleCases {
     }
 
     It 'lists every Public/*.ps1 in FunctionsToExport' {
-        $publicNames = @(Get-ChildItem -Path (Join-Path $ModuleFolder 'Public') -Filter '*.ps1' -File -ErrorAction SilentlyContinue |
+        # A module with no Public/ folder exports nothing, which the test below reports.
+        $publicNames = @(Get-ChildItem -Path (Join-Path -Path $ModuleFolder -ChildPath 'Public') -Filter '*.ps1' -File -ErrorAction SilentlyContinue |
                 ForEach-Object { $_.BaseName } | Sort-Object)
         ($publicNames -join ', ') | Should -Be ($declaredFunctions -join ', ')
     }
 
     It 'defines exactly one top-level function, named after the file, in each Public/*.ps1' {
         # Parsed only, never dot-sourced or run. Helpers nested inside the function are allowed.
-        foreach ($file in @(Get-ChildItem -Path (Join-Path $ModuleFolder 'Public') -Filter '*.ps1' -File -ErrorAction SilentlyContinue)) {
+        # A module with no Public/ folder yields nothing, so the test below passes vacuously.
+        foreach ($file in @(Get-ChildItem -Path (Join-Path -Path $ModuleFolder -ChildPath 'Public') -Filter '*.ps1' -File -ErrorAction SilentlyContinue)) {
             $tokens = $null
             $parseErrors = $null
             $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$parseErrors)
@@ -102,16 +107,16 @@ Describe 'Module <Name>' -ForEach $script:moduleCases {
     It 'exports the same functions when imported from a folder whose path has brackets' {
         # A clone under, say, C:\work\repo[1] must still load: the loader lists Private/ and
         # Public/ literally, never as a wildcard pattern.
-        $copyRoot = Join-Path $TestDrive ('repo[1]-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        $copyRoot = Join-Path -Path $TestDrive -ChildPath ('repo[1]-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
         $null = [System.IO.Directory]::CreateDirectory($copyRoot)
         # Sibling modules come along because a module may import one by a relative path.
-        Copy-Item -Path (Join-Path (Split-Path -Path $ModuleFolder -Parent) '*') -Destination $copyRoot -Recurse
-        $copyManifest = [System.Management.Automation.WildcardPattern]::Escape((Join-Path (Join-Path $copyRoot $Name) "$Name.psd1"))
+        Copy-Item -Path (Join-Path -Path (Split-Path -Path $ModuleFolder -Parent) -ChildPath '*') -Destination $copyRoot -Recurse
+        $copyManifest = [System.Management.Automation.WildcardPattern]::Escape((Join-Path -Path (Join-Path -Path $copyRoot -ChildPath $Name) -ChildPath "$Name.psd1"))
         try {
             $module = Import-Module -Name $copyManifest -Force -PassThru -ErrorAction Stop
             (@($module.ExportedFunctions.Keys | Sort-Object) -join ', ') | Should -Be ($declaredFunctions -join ', ')
         } finally {
-            Remove-Module -Name $Name -Force -ErrorAction SilentlyContinue
+            Remove-Module -Name $Name -Force -ErrorAction SilentlyContinue # nothing to remove when the import failed
         }
     }
 }
