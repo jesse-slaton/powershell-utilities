@@ -354,6 +354,10 @@ Describe 'ConvertFrom-SmartVendorSpecific (private)' {
     It 'returns nothing for an empty buffer' {
         InModuleScope StorageHealth { ConvertFrom-SmartVendorSpecific -VendorSpecific @() } | Should -BeNullOrEmpty
     }
+
+    It 'returns nothing for a null buffer without throwing under strict mode' {
+        InModuleScope StorageHealth { ConvertFrom-SmartVendorSpecific -VendorSpecific $null } | Should -BeNullOrEmpty
+    }
 }
 
 Describe 'Get-SmartAttribute' {
@@ -415,6 +419,15 @@ Describe 'Get-DriveHealth -Source Wmi' {
     It 'returns objects only for listed bus types with SMART data' {
         @(Get-DriveHealth | ForEach-Object SerialNumber) | Should -Be @('SN-A', 'SN-B')
     }
+
+    It 'skips a disk whose <Case> without throwing under strict mode' -ForEach @(
+        @{ Case = 'Path is null'; Disk = [pscustomobject]@{ FriendlyName = 'NoPath'; BusType = 'SATA'; Path = $null } }
+        @{ Case = 'Path is short'; Disk = [pscustomobject]@{ FriendlyName = 'Short'; BusType = 'SATA'; Path = 'scsi#disk' } }
+        @{ Case = 'Path is missing'; Disk = [pscustomobject]@{ FriendlyName = 'Missing'; BusType = 'SATA' } }
+    ) {
+        Mock Get-Disk -ModuleName StorageHealth { $Disk }
+        @(Get-DriveHealth).Count | Should -Be 0
+    }
 }
 
 Describe 'Get-DriveHealth -Source Smartctl' {
@@ -450,6 +463,21 @@ Describe 'Get-DriveHealth -Source Smartctl' {
         $result = @(Get-DriveHealth -Source Smartctl)
         @($result.DriveLetter) | Should -Be @('C:', 'D:')
         Should -Invoke Get-CimInstance -ModuleName StorageHealth -Times 1 -Exactly -ParameterFilter { $Filter -eq 'DriveType=3' }
+    }
+
+    It 'reports null disk details when a partition or disk is missing instead of throwing under strict mode' -ForEach @(
+        @{ Case = 'no partition'; Partition = $null; Disk = $null }
+        @{ Case = 'partition but no disk'; Partition = [pscustomobject]@{ DiskNumber = 0 }; Disk = $null }
+    ) {
+        Mock Get-CimInstance -ModuleName StorageHealth -ParameterFilter { $ClassName -eq 'Win32_LogicalDisk' } {
+            [pscustomobject]@{ DeviceID = 'C:' }
+        }
+        Mock Get-Partition -ModuleName StorageHealth { $Partition }
+        Mock Get-Disk -ModuleName StorageHealth { $Disk }
+        $result = @(Get-DriveHealth -Source Smartctl)
+        $result.Count | Should -Be 1
+        @($result[0].FriendlyName, $result[0].SerialNumber, $result[0].BusType, $result[0].FirmwareVersion) | Should -Be @($null, $null, $null, $null)
+        $result[0].ReallocatedSectorsCount | Should -Be 100
     }
 
     It 'reads the VALUE column of each attribute and the disk details once per drive' {
@@ -671,5 +699,16 @@ Describe 'ConvertTo-DriveHealthRecord (private)' {
         $result.DriveLetter | Should -BeNullOrEmpty
         $result.ReallocatedSectorsCount | Should -Be 80
         $result.ReportedUncorrectableErrors | Should -BeNullOrEmpty
+    }
+
+    It 'leaves every disk detail null when the disk is null under strict mode' {
+        $values = @{ 5 = 80 }
+        $result = InModuleScope StorageHealth -Parameters @{ Values = $values } {
+            param($Values)
+            ConvertTo-DriveHealthRecord -DriveLetter 'C:' -Disk $null -Values $Values
+        }
+        $result.DriveLetter | Should -Be 'C:'
+        @($result.FriendlyName, $result.SerialNumber, $result.BusType, $result.FirmwareVersion) | Should -Be @($null, $null, $null, $null)
+        $result.ReallocatedSectorsCount | Should -Be 80
     }
 }
