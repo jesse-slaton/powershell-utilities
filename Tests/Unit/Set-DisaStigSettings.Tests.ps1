@@ -392,17 +392,22 @@ try { $null = Set-StigSetting -AuditPath 'x' -RuleId 'V-100' -Confirm } catch { 
             Should -Invoke Test-DscConfiguration -Times 1 -Exactly
             Test-Path -LiteralPath $script:TempDirectory | Should -BeFalse
         }
-        It 'writes the reduced MOF back in the compiler encoding before checksumming' {
-            $script:MofBom = @()
+        It 'writes the reduced MOF back in the compiler encoding before checksumming: <Case>' -ForEach @(
+            @{ Case = 'UTF-16 LE'; Encoding = [System.Text.Encoding]::Unicode }
+            @{ Case = 'UTF-8 with BOM'; Encoding = (New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $true) }
+            @{ Case = 'UTF-8 without BOM'; Encoding = (New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false) }
+        ) {
+            $script:MofBytes = $null
             Mock Test-DscConfiguration { [pscustomobject]@{ ResourcesInDesiredState = @([pscustomobject]@{ ResourceId = '[Registry][V-100][high][SRG-OS-1]::[WindowsClient]Baseline' }); ResourcesNotInDesiredState = @() } }
             # New-DscChecksum runs right after the reduced MOF is written, so it sees those bytes.
-            Mock New-DscChecksum { $bytes = [System.IO.File]::ReadAllBytes($Path); $script:MofBom = @($bytes[0], $bytes[1]) }
+            Mock New-DscChecksum { $script:MofBytes = [System.IO.File]::ReadAllBytes($Path) }
+            $mofPath = Join-Path -Path $script:TempDirectory -ChildPath 'localhost.mof'
+            [System.IO.File]::WriteAllText($mofPath, (New-TestMof -Instance $script:SkipScript, $script:Registry, $script:Refresh, $script:Document), $Encoding)
 
-            $null = Set-StigSetting -AuditPath $script:AuditPath -RuleId 'V-100' -Apply -BackupPath $script:BackupPath -Confirm:$false
+            $result = Set-StigSetting -AuditPath $script:AuditPath -RuleId 'V-100' -Apply -BackupPath $script:BackupPath -Confirm:$false
 
-            # The fixture writes the compiled MOF as UTF-16 LE (Unicode), so the reduced MOF keeps that
-            # byte order mark rather than being rewritten as UTF-8 without one.
-            $script:MofBom | Should -Be @(0xFF, 0xFE)
+            $expected = @($Encoding.GetPreamble()) + @($Encoding.GetBytes($result.MofText))
+            $script:MofBytes | Should -Be $expected
         }
         It 'writes a backup that records every chosen sub-rule before applying' {
             $mofPath = Join-Path -Path $script:TempDirectory -ChildPath 'localhost.mof'
@@ -699,6 +704,7 @@ Describe 'Set-DisaStigSettings.ps1 apply refusals' {
             @{ Preference = $preference; Case = '-Apply without -BackupPath'; Extra = @{ Apply = $true }; Message = '*-Apply needs -BackupPath*' }
             @{ Preference = $preference; Case = '-BackupPath without -Apply'; Extra = @{ BackupPath = 'C:\Temp\backup.json' }; Message = '*-BackupPath needs -Apply*' }
             @{ Preference = $preference; Case = '-ReplaceExistingDscConfiguration without -Apply'; Extra = @{ ReplaceExistingDscConfiguration = $true }; Message = '*-ReplaceExistingDscConfiguration needs -Apply*' }
+            @{ Preference = $preference; Case = '-Enforce without -Apply'; Extra = @{ Enforce = $true }; Message = '*-Enforce needs -Apply*' }
         }
     ) {
         $given = @{ AuditPath = 'C:\Temp\stig-audit.json'; RuleId = 'V-100'; Confirm = $false }

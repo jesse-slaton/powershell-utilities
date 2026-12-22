@@ -37,7 +37,7 @@
     reporting what changed, what failed and whether a restart is needed. By default it removes the
     DSC documents afterwards so the configuration does not apply itself again; -Enforce instead
     leaves the applied configuration active in the Local Configuration Manager so it keeps enforcing
-    the settings, and only when the apply and the re-audit both succeeded.
+    the settings, and only when the apply and the re-audit both complete without error.
 
     With no target parameter it runs on this computer and returns the plan object, as before.
     With -ComputerName or -Session it runs the same functions on each target over WinRM through
@@ -97,10 +97,11 @@
     or -Session. Without it the script compiles and inspects only, and changes nothing.
 .PARAMETER Enforce
     Leaves the applied configuration active in the DSC Local Configuration Manager instead of
-    removing its documents after the apply, so it keeps enforcing the settings. Requires -Apply and
-    -ReplaceExistingDscConfiguration. Local only. It is honored only after a verified successful
-    apply and re-audit; a failed apply still removes the documents. The script never changes the
-    Local Configuration Manager, so its RebootNodeIfNeeded setting keeps its current value (off by
+    removing its documents after the apply, so it keeps enforcing the settings. Requires -Apply;
+    when an existing DSC configuration is present, -ReplaceExistingDscConfiguration is also
+    required. Local only. The switch is honored only when the apply and the re-audit complete
+    without error; a failed apply still removes the documents. The script never changes the Local
+    Configuration Manager, so its RebootNodeIfNeeded setting keeps its current value (off by
     default) and no automatic reboot is scheduled.
 .PARAMETER ReplaceExistingDscConfiguration
     Applies even when the DSC Local Configuration Manager already has an applied configuration.
@@ -765,6 +766,9 @@ end {
         }
         if (-not $Apply -and $ReplaceExistingDscConfiguration) {
             $PSCmdlet.ThrowTerminatingError((& $applyError '-ReplaceExistingDscConfiguration needs -Apply: nothing is applied or replaced when the script only compiles and inspects.' 'ReplaceNeedsApply'))
+        }
+        if (-not $Apply -and $Enforce) {
+            $PSCmdlet.ThrowTerminatingError((& $applyError '-Enforce needs -Apply: it keeps a configuration applied by -Apply active, and nothing is applied when the script only compiles and inspects.' 'EnforceNeedsApply'))
         }
         # The remote path sends DisaStig with -Module instead, so a target does not need it installed.
         Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/DisaStig/DisaStig.psd1') -ErrorAction Stop

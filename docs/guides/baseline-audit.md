@@ -163,7 +163,9 @@ audits the chosen settings again, reporting what changed, what failed and whethe
 needed (read from the Local Configuration Manager's `RebootRequested` status). By default it
 removes the DSC documents afterwards so the configuration applies once and does not come back;
 with `-Enforce` it leaves the configuration active in the Local Configuration Manager so it keeps
-enforcing the settings, and only when the apply and the re-audit both succeeded. The script never
+enforcing the settings, and only when the apply and the re-audit both complete without error.
+`-Enforce` requires `-Apply`, and when an existing configuration is present it requires
+`-ReplaceExistingDscConfiguration` as well. The script never
 changes the Local Configuration Manager, so its `RebootNodeIfNeeded` setting keeps its current
 value and no automatic reboot is scheduled. Restoring from the backup is not part of this release;
 keep a snapshot or another recovery point before you apply.
