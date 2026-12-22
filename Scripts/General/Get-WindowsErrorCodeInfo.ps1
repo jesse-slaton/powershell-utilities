@@ -24,8 +24,9 @@
     Looks up two exit codes from the pipeline.
 
 .NOTES
-    Needs network access to gist.githubusercontent.com unless -Path is
-    used. The old names -LocalJSONFilePath and -GithubJSONUrl still work as aliases. Works in Windows PowerShell 5.1 and PowerShell 7. No admin rights needed.
+    Requires PowerShell 7.0. Needs network access to gist.githubusercontent.com unless
+    -Path is used. The old names -LocalJSONFilePath and -GithubJSONUrl still work as
+    aliases. No admin rights needed.
 .LINK
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/General/Get-WindowsErrorCodeInfo/
 #>
@@ -79,6 +80,8 @@ function Get-WindowsErrorCodeInfo {
     )
 
     begin {
+        Set-StrictMode -Version 3.0
+        $json = $null
         try {
 
             if ($Path) {
@@ -97,12 +100,14 @@ function Get-WindowsErrorCodeInfo {
     }
 
     process {
-        foreach ($item in $ExitCode) {
-            if ($item) {
-                $json.PSObject.BaseObject | Where-Object { $_.exitCode -eq $item }
-            } else {
-                $json.PSObject.BaseObject
-                break;
+        if ($null -ne $json) {
+            foreach ($item in $ExitCode) {
+                if ($item) {
+                    $json.PSObject.BaseObject | Where-Object { $_.exitCode -eq $item }
+                } else {
+                    $json.PSObject.BaseObject
+                    break;
+                }
             }
         }
     }

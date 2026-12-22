@@ -111,6 +111,18 @@ Describe 'Get-Weather' {
         Mock Invoke-WebRequest { [pscustomobject]@{ StatusCode = 200; Content = 'not json' } }
         Get-Weather -ZipCode 10001 -Country US | Should -BeNullOrEmpty
     }
+
+    It 'returns the weather object under strict mode' {
+        $weather = & { Set-StrictMode -Version 3.0; Get-Weather -ZipCode 10001 -Country US }
+        $weather.City | Should -Be 'Springfield'
+        $weather.Temp | Should -Be 72
+        $weather.WindDirection | Should -Be 'E'
+    }
+
+    It 'returns nothing under strict mode when the request fails' {
+        Mock Invoke-WebRequest { throw 'name resolution failed' }
+        @(& { Set-StrictMode -Version 3.0; Get-Weather -ZipCode 10001 -Country US }) | Should -BeNullOrEmpty
+    }
 }
 
 Describe 'Get-Weather.ps1' {
@@ -121,5 +133,14 @@ Describe 'Get-Weather.ps1' {
 
     It 'only defines Get-Weather and runs nothing else' {
         $script:Top | Should -BeNullOrEmpty
+    }
+    It 'sets strict mode inside Get-Weather' {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
+        $function = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-Weather' }, $true)
+        $statements = @()
+        foreach ($block in @($function.Body.BeginBlock, $function.Body.ProcessBlock, $function.Body.EndBlock)) {
+            if ($block) { $statements += @($block.Statements) }
+        }
+        @($statements | Where-Object { $_.Extent.Text -match '^Set-StrictMode -Version 3\.0' }).Count | Should -Be 1
     }
 }

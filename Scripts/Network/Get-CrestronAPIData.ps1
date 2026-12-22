@@ -73,8 +73,8 @@ function Get-CrestronXioData {
     $devices = Invoke-RestMethod "$rootUrl/device/accountid/$AccountId/devices" -Headers $headers -TimeoutSec $TimeoutSeconds
     $groups = Invoke-RestMethod "$rootUrl/group/accountid/$AccountId/groups" -Headers $headers -TimeoutSec $TimeoutSeconds
     # Read the property through PSObject so strict mode does not fail when the account has no devices.
-    $deviceCidProperty = $devices.PSObject.Properties['device-cid']
-    $deviceCids = if ($null -ne $deviceCidProperty) { @($deviceCidProperty.Value) } else { @() }
+    $deviceCidProperty = if ($null -ne $devices) { $devices.PSObject.Properties['device-cid'] } else { $null }
+    $deviceCids = if ($null -ne $deviceCidProperty -and $null -ne $deviceCidProperty.Value) { @($deviceCidProperty.Value) } else { @() }
     $deviceStatus = foreach ($deviceCid in $deviceCids) {
         Invoke-RestMethod "$rootUrl/device/accountid/$AccountId/devicecid/$deviceCid/status" -Headers $headers -TimeoutSec $TimeoutSeconds
         Start-Sleep -Seconds $StatusDelaySeconds

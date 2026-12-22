@@ -129,6 +129,8 @@ function Get-IndexedItem {
         [Switch]$List,
         [Switch]$NoFiles)
 
+    Set-StrictMode -Version 3.0
+
     #Alias definitions take the form  AliasName = "Full.Canonical.Name" ;
     #Any defined here will be accepted as input field names in -filter and -OrderBy parameters
     #and will be added to output objects as AliasProperties.
@@ -250,12 +252,14 @@ function Get-IndexedItem {
         foreach ($row in $ds.Tables[0]) {
             #If the dataRow refers to a file output a file obj with extra properties, otherwise output a PSobject
             if ($Value) { $row | Select-Object -Property @{name = $Value; expression = { $_.($ds.Tables[0].columns[0].columnname) } } } else {
-                if (($row."System.ItemUrl" -match "^file:") -and (-not $NoFiles)) {
-                    $obj = (Get-item -force -LiteralPath (($row."System.ItemUrl" -replace "^file:", "") -replace "\/", "\"))
+                # A row only has the columns the provider returned; strict mode refuses a missing property.
+                $itemUrl = if ($row.Table.Columns.Contains('System.ItemUrl')) { $row['System.ItemUrl'] } else { $null }
+                if (($itemUrl -match "^file:") -and (-not $NoFiles)) {
+                    $obj = (Get-item -force -LiteralPath (($itemUrl -replace "^file:", "") -replace "\/", "\"))
                     if (-not $obj) { $obj = New-Object psobject }
                 } else {
-                    if ($row."System.ItemUrl") {
-                        $obj = New-Object psobject -Property @{Path = $row."System.ItemUrl" }
+                    if ($itemUrl) {
+                        $obj = New-Object psobject -Property @{Path = $itemUrl }
                         Add-Member -force -InputObject $obj -Name "ToString" -MemberType "scriptmethod" -Value { $this.path }
                     } else { $obj = New-Object psobject }
                 }
@@ -266,13 +270,19 @@ function Get-IndexedItem {
                         Add-member -ErrorAction "SilentlyContinue" -InputObject $obj -MemberType NoteProperty -Name (($prop.name -split "\." )[-1]) -Value $row."$($prop.name)"
                     }
                     #Add aliases
-                    foreach ($prop in ($propertyAliases.Keys | where-object { ($row."$($propertyAliases.$_)" -isnot [system.dbnull] ) -and
-                                ($row."$($propertyAliases.$_)" -ne $null ) })) {
+                    foreach ($prop in ($propertyAliases.Keys | where-object {
+                                $columnName = $propertyAliases[$_]
+                                $row.Table.Columns.Contains($columnName) -and
+                                ($row[$columnName] -isnot [system.dbnull]) -and
+                                ($null -ne $row[$columnName]) })) {
                         # Add-Member fails when a column of that name already exists; the column wins.
                         Add-member -ErrorAction "SilentlyContinue" -InputObject $obj -MemberType AliasProperty -Name $prop -Value ($propertyAliases.$prop -split "\." )[-1]
                     }
                     #Overwrite duration as a timespan not as 100ns ticks
-                    if ($obj.duration) { $obj.duration = ([timespan]::FromMilliseconds($obj.Duration / 10000) ) }
+                    $durationProperty = $obj.PSObject.Properties['duration']
+                    if ($null -ne $durationProperty -and $durationProperty.Value) {
+                        $obj.duration = ([timespan]::FromMilliseconds($durationProperty.Value / 10000) )
+                    }
                     $obj
                 }
             }

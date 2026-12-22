@@ -119,6 +119,12 @@ Describe 'Get-UserCredentials' {
         Should -Invoke Read-Host -Times 2 -Exactly -ParameterFilter { $Prompt -eq 'Please enter your domain\username' }
         $script:DirectoryCalls.Count | Should -Be 1
     }
+
+    It 'returns the credential under strict mode' {
+        $credential = & { Set-StrictMode -Version 3.0; Get-UserCredentials }
+        $credential.UserName | Should -Be 'CORP\jsmith'
+        $credential.GetNetworkCredential().Password | Should -Be 'secret'
+    }
 }
 
 Describe 'Get-ServiceNowUserList' {
@@ -160,6 +166,12 @@ Describe 'Get-ServiceNowUserList' {
 
     It 'requires the ServiceNow host name' {
         { Get-ServiceNowUserList -ServiceNowUrl '' } | Should -Throw
+    }
+
+    It 'returns the records under strict mode' {
+        $users = @(& { Set-StrictMode -Version 3.0; Get-ServiceNowUserList -ServiceNowUrl 'example.service-now.com' })
+        $users.Count | Should -Be 2
+        ($users.user_name) | Should -Be @('jsmith', 'adoe')
     }
 }
 

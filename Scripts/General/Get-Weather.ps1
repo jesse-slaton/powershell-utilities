@@ -19,9 +19,9 @@
     Dot-sources the script, sets the API key for the session, and gets the weather.
 
 .NOTES
-    Needs network access to api.openweathermap.org and an OpenWeatherMap API key in
-    the WEATHER_API_TOKEN environment variable. Works in Windows PowerShell 5.1 and
-    PowerShell 7. No admin rights needed.
+    Requires PowerShell 7.0. Needs network access to api.openweathermap.org and an
+    OpenWeatherMap API key in the WEATHER_API_TOKEN environment variable. No admin
+    rights needed.
 .LINK
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/General/Get-Weather/
 #>
@@ -70,6 +70,8 @@ function Get-Weather {
         , [Parameter(Mandatory = $true)] [ValidateNotNullOrEmpty()] [string] $Country
         , [Parameter(Mandatory = $false)] [ValidateSet('metric', 'imperial')] [string] $Units = 'imperial'
     )
+
+    Set-StrictMode -Version 3.0
 
     $countryCode = $country.ToLower()
     $apiToken = "$env:WEATHER_API_TOKEN"

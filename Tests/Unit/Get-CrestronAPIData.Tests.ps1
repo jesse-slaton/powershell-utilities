@@ -66,6 +66,52 @@ Describe 'Get-CrestronXioData' {
         Should -Invoke Start-Sleep -Times 0 -Exactly
     }
 
+    It 'makes no status call under strict mode when the account has no devices' {
+        Mock Invoke-RestMethod {
+            switch -Wildcard ($Uri) {
+                '*/account' { [pscustomobject]@{ Kind = 'account' }; break }
+                '*/devices' { [pscustomobject]@{ Kind = 'no devices' }; break }
+                '*/groups' { [pscustomobject]@{ Kind = 'groups' }; break }
+                default { throw "unexpected Uri $Uri" }
+            }
+        }
+        $data = & { Set-StrictMode -Version 3.0; Get-CrestronXioData -AccountId 'acct-9' -ApiKey $script:Key -StatusDelaySeconds 0 }
+        $data.DeviceStatus | Should -BeNullOrEmpty
+        Should -Invoke Invoke-RestMethod -Times 3 -Exactly
+        Should -Invoke Start-Sleep -Times 0 -Exactly
+    }
+
+    It 'makes no status call under strict mode when the devices endpoint returns null' {
+        Mock Invoke-RestMethod {
+            switch -Wildcard ($Uri) {
+                '*/account' { [pscustomobject]@{ Kind = 'account' }; break }
+                '*/devices' { $null; break }
+                '*/groups' { [pscustomobject]@{ Kind = 'groups' }; break }
+                default { throw "unexpected Uri $Uri" }
+            }
+        }
+        $data = & { Set-StrictMode -Version 3.0; Get-CrestronXioData -AccountId 'acct-9' -ApiKey $script:Key -StatusDelaySeconds 0 }
+        $data.Devices | Should -BeNullOrEmpty
+        $data.DeviceStatus | Should -BeNullOrEmpty
+        Should -Invoke Invoke-RestMethod -Times 3 -Exactly
+        Should -Invoke Start-Sleep -Times 0 -Exactly
+    }
+
+    It 'makes no status call under strict mode when device-cid is null' {
+        Mock Invoke-RestMethod {
+            switch -Wildcard ($Uri) {
+                '*/account' { [pscustomobject]@{ Kind = 'account' }; break }
+                '*/devices' { [pscustomobject]@{ 'device-cid' = $null }; break }
+                '*/groups' { [pscustomobject]@{ Kind = 'groups' }; break }
+                default { throw "unexpected Uri $Uri" }
+            }
+        }
+        $data = & { Set-StrictMode -Version 3.0; Get-CrestronXioData -AccountId 'acct-9' -ApiKey $script:Key -StatusDelaySeconds 0 }
+        $data.DeviceStatus | Should -BeNullOrEmpty
+        Should -Invoke Invoke-RestMethod -Times 3 -Exactly
+        Should -Invoke Start-Sleep -Times 0 -Exactly
+    }
+
     It 'gives every request a timeout, 60 seconds unless told otherwise, so a hung endpoint cannot stall the run' {
         $null = Get-CrestronXioData -AccountId 'acct-9' -ApiKey $script:Key -StatusDelaySeconds 0
         Should -Invoke Invoke-RestMethod -Times 5 -Exactly -ParameterFilter { $TimeoutSec -eq 60 }
@@ -94,14 +140,16 @@ Describe 'Get-CrestronAPIData.ps1' {
         $text | Should -Match '-ApiKey \$env:CRESTRON_XIO_API_KEY'
     }
 
-    It 'publishes $Account, $Devices, $Groups and $DeviceStatus so a dot-sourced run leaves them in the session' {
+    It 'publishes $Account, $Devices, $Groups and $DeviceStatus from the fetched data so a dot-sourced run leaves them in the session' {
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
-        $assigned = @($ast.EndBlock.Statements |
-                Where-Object { $_ -is [System.Management.Automation.Language.AssignmentStatementAst] } |
-                ForEach-Object { $_.Left.VariablePath.UserPath -replace '^Script:', '' })
-        $assigned | Should -Contain 'Account'
-        $assigned | Should -Contain 'Devices'
-        $assigned | Should -Contain 'Groups'
-        $assigned | Should -Contain 'DeviceStatus'
+        $assignments = @{}
+        foreach ($statement in $ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.AssignmentStatementAst] }) {
+            $name = $statement.Left.VariablePath.UserPath -replace '^Script:', ''
+            $assignments[$name] = $statement.Right.Extent.Text
+        }
+        $assignments['Account'] | Should -Be '$crestronData.Account'
+        $assignments['Devices'] | Should -Be '$crestronData.Devices'
+        $assignments['Groups'] | Should -Be '$crestronData.Groups'
+        $assignments['DeviceStatus'] | Should -Be '$crestronData.DeviceStatus'
     }
 }
