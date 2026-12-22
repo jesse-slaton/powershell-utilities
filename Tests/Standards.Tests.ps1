@@ -94,7 +94,9 @@ BeforeAll {
 
         $repository = Join-Path -Path $TestDrive -ChildPath $Name
         New-Item -ItemType Directory -Path $repository -Force | Out-Null
-        Copy-Item -LiteralPath (Join-Path -Path $script:FixturePath -ChildPath $Fixture) -Destination $repository
+        $destination = Join-Path -Path $repository -ChildPath $Fixture
+        $null = New-Item -ItemType Directory -Path (Split-Path -Path $destination -Parent) -Force
+        Copy-Item -LiteralPath (Join-Path -Path $script:FixturePath -ChildPath $Fixture) -Destination $destination
         & git -C $repository init --quiet
         & git -C $repository add --all
 
@@ -678,6 +680,7 @@ Describe 'PowerShell standards: output, aliases, errors and headers' {
         @{ Fixture = 'Bootstrap.Bad.ps1'; Rule = 'PowerShellGetV2'; Check = 'Get-LegacyViolation' }
         @{ Fixture = 'Tls.Bad.ps1'; Rule = 'TlsAssignment'; Check = 'Get-LegacyViolation' }
         @{ Fixture = 'PowerShellGetV2.DesktopGuard.Bad.ps1'; Rule = 'PowerShellGetV2'; Check = 'Get-LegacyViolation' }
+        @{ Fixture = 'PowerShellGetV2.WrongBranch.Bad.ps1'; Rule = 'PowerShellGetV2'; Check = 'Get-LegacyViolation' }
         @{ Fixture = 'IfChain.Bad.ps1'; Rule = 'IfChain'; Check = 'Get-BranchingViolation' }
         @{ Fixture = 'SwitchNoDefault.Bad.ps1'; Rule = 'SwitchNoDefault'; Check = 'Get-BranchingViolation' }
         @{ Fixture = 'SwitchFallthrough.Bad.ps1'; Rule = 'SwitchCaseFallthrough'; Check = 'Get-BranchingViolation' }
@@ -690,12 +693,131 @@ Describe 'PowerShell standards: output, aliases, errors and headers' {
         @{ Fixture = 'LegacyApi.Good.ps1'; Rule = 'LegacyApi'; Check = 'Get-LegacyViolation' }
         @{ Fixture = 'InvokeExpression.Good.ps1'; Rule = 'LegacyApi'; Check = 'Get-LegacyViolation' }
         @{ Fixture = 'PowerShellGetV2.Good.ps1'; Rule = 'PowerShellGetV2'; Check = 'Get-LegacyViolation' }
+        @{ Fixture = 'Modules/DisaStig/Private/Install-StigModule.ps1'; Rule = 'PowerShellGetV2'; Check = 'Get-LegacyViolation' }
         @{ Fixture = 'IfChain.Good.ps1'; Rule = 'IfChain'; Check = 'Get-BranchingViolation' }
         @{ Fixture = 'SwitchNoDefault.Good.ps1'; Rule = 'SwitchNoDefault'; Check = 'Get-BranchingViolation' }
         @{ Fixture = 'SwitchFallthrough.Good.ps1'; Rule = 'SwitchCaseFallthrough'; Check = 'Get-BranchingViolation' }
         @{ Fixture = 'SwitchFallthroughComment.Good.ps1'; Rule = 'SwitchCaseFallthrough'; Check = 'Get-BranchingViolation' }
     ) {
         Get-RuleFromFixture -Fixture $Fixture -Check $Check | Should -Not -Contain $Rule
+    }
+
+    It 'exempts only a positive Install-PSResource check inside Invoke-StigModuleInstall (<Case>)' -ForEach @(
+        @{
+            Case = 'direct fallback'
+            File = 'Modules/DisaStig/Private/Install-StigModule.ps1'
+            Flagged = $false
+            Body = @'
+function Invoke-StigModuleInstall {
+    if (Get-Command -Name 'Install-PSResource' -ErrorAction SilentlyContinue) {
+        Install-PSResource -Name Pester
+    } else {
+        Install-Module -Name Pester
+    }
+}
+'@
+        }
+        @{
+            Case = 'inner unrelated branch'
+            File = 'Modules/DisaStig/Private/Install-StigModule.ps1'
+            Flagged = $false
+            Body = @'
+function Invoke-StigModuleInstall {
+    if (Get-Command -Name 'Install-PSResource' -ErrorAction SilentlyContinue) {
+        Install-PSResource -Name Pester
+    } else {
+        if ($allUsers) {
+            Install-PSResource -Name Pester
+        } else {
+            Install-Module -Name Pester
+        }
+    }
+}
+'@
+        }
+        @{
+            Case = 'nested elseif fallback'
+            File = 'Modules/DisaStig/Private/Install-StigModule.ps1'
+            Flagged = $false
+            Body = @'
+function Invoke-StigModuleInstall {
+    if (Get-Command -Name 'Install-PSResource' -ErrorAction SilentlyContinue) {
+        Install-PSResource -Name Pester
+    } elseif (Get-Command -Name 'Install-Module' -ErrorAction SilentlyContinue) {
+        if ($allUsers) {
+            Install-Module -Name Pester
+        }
+    }
+}
+'@
+        }
+        @{
+            Case = 'negated condition'
+            File = 'Modules/DisaStig/Private/Install-StigModule.ps1'
+            Flagged = $true
+            Body = @'
+function Invoke-StigModuleInstall {
+    if (-not (Get-Command -Name 'Install-PSResource' -ErrorAction SilentlyContinue)) {
+        throw 'missing'
+    } else {
+        Install-Module -Name Pester
+    }
+}
+'@
+        }
+        @{
+            Case = 'compound condition'
+            File = 'Modules/DisaStig/Private/Install-StigModule.ps1'
+            Flagged = $true
+            Body = @'
+function Invoke-StigModuleInstall {
+    if ((Get-Command -Name 'Install-PSResource' -ErrorAction SilentlyContinue) -or $true) {
+        Install-PSResource -Name Pester
+    } else {
+        Install-Module -Name Pester
+    }
+}
+'@
+        }
+        @{
+            Case = 'wrong helper'
+            File = 'Modules/DisaStig/Private/Install-StigModule.ps1'
+            Flagged = $true
+            Body = @'
+function Install-Other {
+    if (Get-Command -Name 'Install-PSResource' -ErrorAction SilentlyContinue) {
+        Install-PSResource -Name Pester
+    } else {
+        Install-Module -Name Pester
+    }
+}
+'@
+        }
+        @{
+            Case = 'wrong file'
+            File = 'Modules/DisaStig/Private/Install-Other.ps1'
+            Flagged = $true
+            Body = @'
+function Invoke-StigModuleInstall {
+    if (Get-Command -Name 'Install-PSResource' -ErrorAction SilentlyContinue) {
+        Install-PSResource -Name Pester
+    } else {
+        Install-Module -Name Pester
+    }
+}
+'@
+        }
+    ) {
+        $repository = Join-Path -Path $TestDrive -ChildPath ('fallback-' + [guid]::NewGuid().ToString('N'))
+        $path = Join-Path -Path $repository -ChildPath $File
+        $null = New-Item -ItemType Directory -Path (Split-Path -Path $path -Parent) -Force
+        Write-LfFile -Path $path -Text $Body
+        & git -C $repository init --quiet
+        & git -C $repository add --all
+        $rules = @(Get-LegacyViolation -RepositoryRoot $repository | ForEach-Object { $_.Rule })
+        if ($Flagged) { $rules | Should -Contain 'PowerShellGetV2' } else { $rules | Should -Not -Contain 'PowerShellGetV2' }
+        # Best effort cleanup of the disposable test repository.
+        Remove-Item -LiteralPath $repository -Recurse -Force -ErrorAction SilentlyContinue
     }
 
     It 'flags <Fixture> with <Rule>' -ForEach @(

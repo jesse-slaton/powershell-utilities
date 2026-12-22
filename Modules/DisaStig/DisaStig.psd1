@@ -7,7 +7,7 @@
     PowerShellVersion    = '5.1'
     CompatiblePSEditions = @('Desktop')
     RequiredModules      = @()
-    FunctionsToExport    = @('Get-StigAuditOperatingSystem', 'Get-StigDefinition', 'Get-StigMissingPrerequisite', 'Get-StigPowerStigModuleBase', 'Invoke-StigMofCompile', 'Resolve-StigAuditDomain', 'Resolve-StigAuditTarget', 'Select-StigRelease', 'Test-StigAuditHost')
+    FunctionsToExport    = @('Get-StigAuditOperatingSystem', 'Get-StigDefinition', 'Get-StigMissingPrerequisite', 'Get-StigPowerStigModuleBase', 'Install-StigPrerequisite', 'Invoke-StigMofCompile', 'Resolve-StigAuditDomain', 'Resolve-StigAuditTarget', 'Select-StigRelease', 'Test-StigAuditHost')
     CmdletsToExport      = @()
     VariablesToExport    = @()
     AliasesToExport      = @()
