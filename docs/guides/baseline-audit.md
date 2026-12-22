@@ -32,7 +32,8 @@ flowchart TB
   reader --> summary["Get-BaselineAuditSummary"]
   reader --> html["Export-BaselineAuditHtml: HTML report"]
   json -->|"PowerSTIG results only"| set["Set-DisaStigSettings.ps1"]
-  set --> plan["Reduced MOF and list of settings, nothing applied"]
+  set --> plan["Reduced MOF and list of settings"]
+  set -.->|"-Apply"| apply["Backup, apply once, audit again"]
 ```
 
 ## Run an audit
@@ -150,9 +151,34 @@ The tool still decides `Passed` and `Failed`; the operator only explains the rec
 `Set-DisaStigSettings.ps1` takes a PowerSTIG result and the rule IDs to set. It checks that the
 result came from the same computer and STIG, and that each rule is an automated registry setting
 it can handle. It then compiles PowerSTIG again with every other rule skipped and keeps only the
-selected settings. This release returns the reduced configuration and the list of settings. It
-applies nothing, and `-WhatIf` lists the settings without compiling.
+selected settings. It returns the reduced configuration and the list of settings, and applies
+nothing unless you pass `-Apply`. `-WhatIf` lists the settings without compiling.
+
+With `-Apply` the script applies the reduced configuration on the local computer only. Before it
+applies anything it writes its own backup of the current value of every chosen setting to
+`-BackupPath` and reads it back, stopping if that fails. The file at `-BackupPath` is overwritten
+if it already exists, so use a distinct path for each apply if you need to keep earlier backups.
+It refuses to run when the DSC Local Configuration Manager already has an applied configuration
+unless you pass `-ReplaceExistingDscConfiguration`. It applies once with
+`Start-DscConfiguration -Wait`, then audits the chosen settings again, reporting what changed,
+what failed and whether a restart is needed (read from the Local Configuration Manager's
+`RebootRequested` status). By default it removes the DSC documents afterward so the configuration
+applies once and does not come back; with `-Enforce` it retains the configuration active in the
+Local Configuration Manager only when the apply and the re-audit both complete without error. That
+retains the configuration under the Local Configuration Manager's existing mode; it does not
+enable automatic correction: `ApplyOnly` does not check later drift, `ApplyAndMonitor` detects
+drift without correcting it, and automatic correction requires `ApplyAndAutoCorrect` (the script
+does not set it). `-Enforce` requires `-Apply`, and when an existing configuration is present it
+requires `-ReplaceExistingDscConfiguration` as well. The script never changes the Local
+Configuration Manager, so its `RebootNodeIfNeeded` setting keeps its current value; if that value
+is already true, DSC can reboot automatically when a setting requests a restart, and the report
+includes the request as `NeedsRestart`. The JSON backup records only the selected effective
+`HKEY_LOCAL_MACHINE` registry values: it does not preserve prior `Registry.pol` entries, other
+Group Policy or registry state, or the DSC configuration documents removed after the apply.
+Restoring from the backup is not part of this release; keep a snapshot or another recovery point
+before you apply.
 
 ```powershell
 .\Scripts\System\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -RuleId V-253291 -WhatIf
+.\Scripts\System\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -RuleId V-253291 -Apply -BackupPath C:\Temp\stig-backup-v253291.json
 ```
