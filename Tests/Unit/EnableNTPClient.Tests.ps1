@@ -96,3 +96,45 @@ Describe 'EnableNTPClient.ps1 in a local run' {
         Should -Invoke Set-Service -Times 1 -Exactly -ParameterFilter { $PesterBoundParameters['Confirm'] -eq $false }
     }
 }
+
+Describe 'A refusal stops the whole script under SilentlyContinue (#346)' {
+    BeforeAll {
+        # A throw outside a try does not stop a script under -ErrorAction SilentlyContinue, so a
+        # Pester test (which runs inside a try) cannot prove the guard. Run the whole script at the
+        # top level of a non-interactive child process; stand-ins make the refusal happen on any
+        # platform and print a marker when the code after the refusal runs.
+        $script:Shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+    }
+
+    It 'stops at the refusal and reports it (SilentlyContinue by <_>)' -ForEach @('Parameter', 'Preference') {
+        $mode = $_
+        $arguments = '-Confirm:$false'
+        $setup = @'
+function global:Set-ItemProperty { [CmdletBinding(SupportsShouldProcess)] param($Path, $Name, $Value, $Type) if ($Name -eq 'NtpServer') { throw 'Stand-in: access denied.' }; [Console]::Out.WriteLine('CARRIED-ON') }
+function global:Set-Service { [Console]::Out.WriteLine('CARRIED-ON') }
+'@
+        $refusal = 'Stand-in: access denied'
+        $root = Join-Path -Path $TestDrive -ChildPath ([guid]::NewGuid())
+        $null = New-Item -ItemType Directory -Path $root
+        $scriptPath = $script:ScriptPath -replace "'", "''"
+        $call = if ($mode -eq 'Parameter') {
+            "& '$scriptPath' $arguments -ErrorAction SilentlyContinue"
+        } else {
+            "`$ErrorActionPreference = 'SilentlyContinue'`n& '$scriptPath' $arguments"
+        }
+        # No try around the call: inside one, a throw would always stop and the test would prove nothing.
+        $child = Join-Path -Path $root -ChildPath 'child.ps1'
+        Set-Content -LiteralPath $child -Value @"
+$setup
+`$Error.Clear()
+$call
+[Console]::Out.WriteLine("ERROR:`$(`$Error[0])")
+"@
+        $ErrorActionPreference = 'Continue'
+        $output = @(& $script:Shell -NoProfile -NonInteractive -File $child 2>&1) -join "`n"
+
+        $output | Should -Not -Match 'CARRIED-ON'
+        # The refusal is the last error: nothing ran after it to add another.
+        $output | Should -Match "(?m)^ERROR:.*($refusal)"
+    }
+}

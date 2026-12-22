@@ -415,12 +415,18 @@ function Initialize-SupportPath {
 }
 
 if ($PSCmdlet.ParameterSetName -eq 'Local') {
-    Initialize-SupportPath @PSBoundParameters
+    # In a try, so that a refusal in the function ends the run: outside a try, a throw does not
+    # stop a script or function run with -ErrorAction SilentlyContinue, and the run carries on.
+    try { Initialize-SupportPath @PSBoundParameters } catch { $PSCmdlet.ThrowTerminatingError($_) }
 } else {
     foreach ($name in 'Path', 'LogsPath') {
         # On a target, the current location is the connecting user's own folder.
         if ($PSBoundParameters.ContainsKey($name) -and $PSBoundParameters[$name] -notmatch '^[A-Za-z]:[\\/]') {
-            throw "With a remote target, -$name must be a full path on the target, such as D:\Support, not '$($PSBoundParameters[$name])'."
+            $message = "With a remote target, -$name must be a full path on the target, such as D:\Support, not '$($PSBoundParameters[$name])'."
+            # Not throw: checked before any session opens, and a plain throw would not stop a run
+            # with -ErrorAction SilentlyContinue, which would then connect with the refused path.
+            $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new(
+                    [System.ArgumentException]::new($message), 'RemotePathNotQualified', [System.Management.Automation.ErrorCategory]::InvalidArgument, $PSBoundParameters[$name]))
         }
     }
     if ($PSBoundParameters.ContainsKey('ComputerName') -and -not $SSHTransport -and -not $PSBoundParameters.ContainsKey('ConfigurationName')) {
