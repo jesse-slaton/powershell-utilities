@@ -206,7 +206,6 @@
     }
     'Scripts/ActiveDirectory/GetLastComputerPolicyRefresh.ps1' = @{
         'FileName' = 1
-        'MissingRequires' = 1
     }
     'Scripts/Application/RemoveTableauDesktop.ps1' = @{
         'FileName' = 1
@@ -235,34 +234,16 @@
         'SilentPreference' = 1
     }
     'Scripts/General/Get-IndexedItem.ps1' = @{
-        'KeywordCase' = 3
-        'LocalCasing' = 26
         'MissingParamBlock' = 1
-        'MissingRequires' = 1
         'MissingStrictMode' = 1
-        'ParameterShadow' = 1
-    }
-    'Scripts/General/Get-ServiceNowUserList.ps1' = @{
-        'LocalCasing' = 4
-        'MissingCmdletBinding' = 1
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-        'PositionalArgument' = 3
     }
     'Scripts/General/Get-Weather.ps1' = @{
-        'KeywordCase' = 3
-        'LocalCasing' = 5
         'MissingParamBlock' = 1
-        'MissingRequires' = 1
         'MissingStrictMode' = 1
     }
     'Scripts/General/Get-WindowsErrorCodeInfo.ps1' = @{
-        'KeywordCase' = 11
-        'LocalCasing' = 3
         'MissingParamBlock' = 1
-        'MissingRequires' = 1
         'MissingStrictMode' = 1
-        'PSAvoidUsingCmdletAliases' = 1
     }
     'Scripts/General/ConvertTo-TextCase.ps1' = @{
         'MissingParamBlock' = 1
@@ -296,11 +277,6 @@
     'Scripts/Network/EnableTimeZoneUpdate.ps1' = @{
         'FileName' = 1
     }
-    'Scripts/Network/Get-CrestronAPIData.ps1' = @{
-        'LocalCasing' = 5
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
-    }
     'Scripts/Network/GetLocation.ps1' = @{
         'FileName' = 1
         'LocalCasing' = 14
@@ -317,11 +293,8 @@
         'FileName' = 1
     }
     'Scripts/Office/Get-PowerShellType.ps1' = @{
-        'LocalCasing' = 5
         'MissingParamBlock' = 1
-        'MissingRequires' = 1
         'MissingStrictMode' = 1
-        'SwitchNoDefault' = 1
     }
     'Scripts/Office/Test-Command.ps1' = @{
         'LocalCasing' = 1
@@ -344,8 +317,6 @@
         'FileName' = 1
     }
     'Scripts/System/Reset-AclInheritance.ps1' = @{
-        'KeywordCase' = 1
-        'LocalCasing' = 2
         'MissingParamBlock' = 1
         'MissingStrictMode' = 1
     }

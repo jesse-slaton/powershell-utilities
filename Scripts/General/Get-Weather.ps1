@@ -1,3 +1,5 @@
+#Requires -Version 7.0
+
 <#
 .SYNOPSIS
     Defines Get-Weather, which returns the current weather for a postal code from OpenWeatherMap.
@@ -25,7 +27,7 @@
 #>
 
 # The comment-based help above describes this script, not the function below.
-Function Get-Weather {
+function Get-Weather {
     <#
     .SYNOPSIS
         Returns the current weather for a postal code from the OpenWeatherMap API.
@@ -69,37 +71,37 @@ Function Get-Weather {
         , [Parameter(Mandatory = $false)] [ValidateSet('metric', 'imperial')] [string] $Units = 'imperial'
     )
 
-    $Country = $country.ToLower()
-    $ApiToken = "$env:WEATHER_API_TOKEN"
-    $Direction = "N", "NE", "E", "SE", "S", "SW", "W", "NW", "N"
-    $url = "https://api.openweathermap.org/data/2.5/weather?zip=$($ZipCode),$($Country)&appid=$($ApiToken)&units=$($Units)"
+    $countryCode = $country.ToLower()
+    $apiToken = "$env:WEATHER_API_TOKEN"
+    $direction = "N", "NE", "E", "SE", "S", "SW", "W", "NW", "N"
+    $url = "https://api.openweathermap.org/data/2.5/weather?zip=$($ZipCode),$($countryCode)&appid=$($apiToken)&units=$($Units)"
 
-    Try {
-        $Webrequest = Invoke-WebRequest -Uri $url -Method Get -TimeoutSec 60 -ErrorAction Stop
+    try {
+        $webRequest = Invoke-WebRequest -Uri $url -Method Get -TimeoutSec 60 -ErrorAction Stop
 
-        if ($Webrequest.StatusCode -eq 200) {
+        if ($webRequest.StatusCode -eq 200) {
 
-            $json = ConvertFrom-Json -InputObject $($Webrequest.Content)
+            $json = ConvertFrom-Json -InputObject $($webRequest.Content)
 
             $date = Get-Date "1/1/1970"
             $date = $date.AddSeconds($($json.timezone))
 
-            $Weatherobject = [PSCustomObject]@{
+            $weatherObject = [PSCustomObject]@{
                 City      = "$($json.name)"
                 Sunrise   = [System.DateTimeOffset]::FromUnixTimeSeconds($json.sys.sunrise + $json.timezone).DateTime
                 Sunset    = [System.DateTimeOffset]::FromUnixTimeSeconds($json.sys.sunset + $json.timezone).DateTime
                 Temp      = [math]::Round($json.main.temp)
                 Condition = "$($json.weather.main) ($($json.weather.description))"
                 WindSpeed = $json.wind.speed
-                WindDirection = $Direction[[Math]::Round($json.wind.deg / 45)]
+                WindDirection = $direction[[Math]::Round($json.wind.deg / 45)]
             }
 
-            return $Weatherobject
+            return $weatherObject
         } else {
-            Write-Verbose "HTTP CODE : $($Webrequest.StatusCode)"
+            Write-Verbose "HTTP CODE : $($webRequest.StatusCode)"
             return $Null
         }
-    } Catch {
+    } catch {
         Write-Verbose "ERROR: $($_)"
         return $NULL
     }

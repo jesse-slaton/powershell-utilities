@@ -1,3 +1,5 @@
+#Requires -Version 7.0
+
 <#
 .SYNOPSIS
     Reports how long ago Group Policy last finished processing for this computer or remote computers.

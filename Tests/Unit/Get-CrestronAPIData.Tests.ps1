@@ -98,7 +98,7 @@ Describe 'Get-CrestronAPIData.ps1' {
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
         $assigned = @($ast.EndBlock.Statements |
                 Where-Object { $_ -is [System.Management.Automation.Language.AssignmentStatementAst] } |
-                ForEach-Object { $_.Left.VariablePath.UserPath })
+                ForEach-Object { $_.Left.VariablePath.UserPath -replace '^Script:', '' })
         $assigned | Should -Contain 'Account'
         $assigned | Should -Contain 'Devices'
         $assigned | Should -Contain 'Groups'

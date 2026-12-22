@@ -1,3 +1,5 @@
+#Requires -Version 7.0
+
 <#
 .SYNOPSIS
     Reads account, device, group and device status data from the Crestron XiO Cloud API into variables.
@@ -34,6 +36,8 @@
 [CmdletBinding()]
 param ()
 
+Set-StrictMode -Version 3.0
+
 function Get-CrestronXioData {
     <#
     .SYNOPSIS
@@ -68,7 +72,10 @@ function Get-CrestronXioData {
     $account = Invoke-RestMethod "$rootUrl/account/accountid/$AccountId/account" -Headers $headers -TimeoutSec $TimeoutSeconds
     $devices = Invoke-RestMethod "$rootUrl/device/accountid/$AccountId/devices" -Headers $headers -TimeoutSec $TimeoutSeconds
     $groups = Invoke-RestMethod "$rootUrl/group/accountid/$AccountId/groups" -Headers $headers -TimeoutSec $TimeoutSeconds
-    $deviceStatus = foreach ($deviceCid in $devices.'device-cid') {
+    # Read the property through PSObject so strict mode does not fail when the account has no devices.
+    $deviceCidProperty = $devices.PSObject.Properties['device-cid']
+    $deviceCids = if ($null -ne $deviceCidProperty) { @($deviceCidProperty.Value) } else { @() }
+    $deviceStatus = foreach ($deviceCid in $deviceCids) {
         Invoke-RestMethod "$rootUrl/device/accountid/$AccountId/devicecid/$deviceCid/status" -Headers $headers -TimeoutSec $TimeoutSeconds
         Start-Sleep -Seconds $StatusDelaySeconds
     }
@@ -80,8 +87,8 @@ function Get-CrestronXioData {
     }
 }
 
-$CrestronData = Get-CrestronXioData -AccountId $env:CRESTRON_XIO_ACCOUNT_ID -ApiKey $env:CRESTRON_XIO_API_KEY
-$Account = $CrestronData.Account
-$Devices = $CrestronData.Devices
-$Groups = $CrestronData.Groups
-$DeviceStatus = $CrestronData.DeviceStatus
+$crestronData = Get-CrestronXioData -AccountId $env:CRESTRON_XIO_ACCOUNT_ID -ApiKey $env:CRESTRON_XIO_API_KEY
+$Script:Account = $crestronData.Account
+$Script:Devices = $crestronData.Devices
+$Script:Groups = $crestronData.Groups
+$Script:DeviceStatus = $crestronData.DeviceStatus

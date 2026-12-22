@@ -1,4 +1,6 @@
-﻿<#
+#Requires -Version 7.0
+
+<#
 .SYNOPSIS
     Defines Get-WindowsErrorCodeInfo, which looks up Windows error codes in a downloaded JSON list.
 
@@ -29,7 +31,7 @@
 #>
 
 # The comment-based help above describes this script, not the function below.
-Function Get-WindowsErrorCodeInfo {
+function Get-WindowsErrorCodeInfo {
     <#
 .SYNOPSIS
     Looks up Windows error (exit) codes in a JSON list downloaded from a GitHub gist.
@@ -70,41 +72,41 @@ Function Get-WindowsErrorCodeInfo {
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/General/Get-WindowsErrorCodeInfo/
 #>
     [cmdletbinding()]
-    Param(
+    param(
         [Parameter(ValueFromPipeline = $true)][String]$ExitCode,
         [Alias('LocalJSONFilePath')][String]$Path,
         [Alias('GithubJSONUrl')][String]$Uri = "https://gist.githubusercontent.com/PrateekKumarSingh/72e5deda930831f0bb41a3518d2464e1/raw/ce98cc4120066b53ae738abf7d38668980cbaafd/WindowsErrorCode.JSON"
     )
 
-    Begin {
-        Try {
+    begin {
+        try {
 
-            If ($Path) {
+            if ($Path) {
                 $jsonFile = $Path
                 if (-not (Test-Path -LiteralPath $jsonFile -PathType Leaf)) {
                     Write-Warning "'$Path' is not a file; reading .\ErrorCodes.json instead. Pass the file path to -Path."
                     $jsonFile = '.\ErrorCodes.json'
                 }
-                $JSON = Get-Content -LiteralPath $jsonFile -Raw | ConvertFrom-Json
-            } ElseIf ($Uri) {
-                $JSON = (Invoke-WebRequest -Uri $Uri -TimeoutSec 60).content | ConvertFrom-Json
+                $json = Get-Content -LiteralPath $jsonFile -Raw | ConvertFrom-Json
+            } elseif ($Uri) {
+                $json = (Invoke-WebRequest -Uri $Uri -TimeoutSec 60).content | ConvertFrom-Json
             }
-        } Catch {
+        } catch {
             "Something went wrong! please try running the script again."
         }
     }
 
-    Process {
-        Foreach ($Item in $ExitCode) {
-            If ($Item) {
-                $JSON.PSObject.BaseObject | Where { $_.exitCode -eq $Item }
+    process {
+        foreach ($item in $ExitCode) {
+            if ($item) {
+                $json.PSObject.BaseObject | Where-Object { $_.exitCode -eq $item }
             } else {
-                $JSON.PSObject.BaseObject
+                $json.PSObject.BaseObject
                 break;
             }
         }
     }
 
-    End
+    end
     {}
 }

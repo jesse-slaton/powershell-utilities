@@ -1,4 +1,5 @@
-﻿#Requires -Modules @{ ModuleName = 'ServiceNow'; ModuleVersion = '5.0.0' }
+#Requires -Version 7.0
+#Requires -Modules @{ ModuleName = 'ServiceNow'; ModuleVersion = '5.0.0' }
 
 <#
 .SYNOPSIS
@@ -39,10 +40,13 @@
 .LINK
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/General/Get-ServiceNowUserList/
 #>
+[CmdletBinding()]
 param(
     # ServiceNow instance host name, without https://.
     [string]$ServiceNowUrl = 'contoso.service-now.com'
 )
+
+Set-StrictMode -Version 3.0
 
 function Get-UserCredentials {
     $counter = 0
@@ -55,18 +59,18 @@ function Get-UserCredentials {
         }
 
         # Collect the username and password and store in credential object.
-        $Script:userName = Read-Host -Prompt 'Please enter your domain\username'
-        $Script:password = Read-Host -AsSecureString -Prompt 'Please enter your password'
+        $Script:UserName = Read-Host -Prompt 'Please enter your domain\username'
+        $Script:Password = Read-Host -AsSecureString -Prompt 'Please enter your password'
 
         try {
-            $credential = New-Object System.Management.Automation.PSCredential $userName, $password
+            $credential = New-Object -TypeName System.Management.Automation.PSCredential -ArgumentList $userName, $password
 
             # Build the current domain
             $currentDomain = 'LDAP://{0}' -f $credential.GetNetworkCredential().Domain
 
             # Get the user\password. The GetNetworkCredential only works for the password because the current user
             # is the one who entered it.  Shouldn't be accessible to anything\one else.
-            $Script:userName = $credential.GetNetworkCredential().UserName
+            $Script:UserName = $credential.GetNetworkCredential().UserName
 
             $password2 = $credential.GetNetworkCredential().Password
         } catch {
@@ -75,7 +79,7 @@ function Get-UserCredentials {
         }
 
         # Do a quick query against the domain to authenticate the user.
-        $dom = New-Object System.DirectoryServices.DirectoryEntry($currentDomain, $userName, $password2)
+        $dom = New-Object -TypeName System.DirectoryServices.DirectoryEntry -ArgumentList $currentDomain, $userName, $password2
         # If we get a result back with a name property then we're good to go and we can store the credential.
         if ($dom.name) {
             Write-Output $credential
@@ -106,11 +110,11 @@ function Get-ServiceNowUserList {
     Get-UserCredentials | Out-Null
 
     # ServiceNow gets the username without the domain, as the former hand-built Basic header did.
-    $serviceNowCredential = New-Object System.Management.Automation.PSCredential $Script:userName, $Script:password
+    $serviceNowCredential = New-Object -TypeName System.Management.Automation.PSCredential -ArgumentList $Script:UserName, $Script:Password
     $null = New-ServiceNowSession -Url $ServiceNowUrl -Credential $serviceNowCredential
 
     # Without -IncludeTotalCount the module returns only the first 10 records.
     Get-ServiceNowRecord -Table sys_user -IncludeTotalCount
 }
 
-$Users = Get-ServiceNowUserList -ServiceNowUrl $ServiceNowUrl
+$Script:Users = Get-ServiceNowUserList -ServiceNowUrl $ServiceNowUrl
