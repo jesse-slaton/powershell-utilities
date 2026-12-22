@@ -3,9 +3,9 @@
 
 <#
 .SYNOPSIS
-    Checks chosen DISA STIG registry rules against an audit report, compiles a reduced PowerSTIG
-    configuration for them and, with -Apply, applies it and audits again, on the local computer or
-    over WinRM.
+    Checks chosen DISA STIG registry rules against an audit report and compiles a reduced PowerSTIG
+    configuration for them, on the local computer or over WinRM; with -Apply it applies and audits
+    them again on the local computer only.
 .DESCRIPTION
     Reads a JSON report from Invoke-PowerStigAudit.ps1 and the rule IDs to set, then checks the
     report against the local computer: schema 1, PowerSTIG 4.30.0, the same computer name, OS
@@ -36,8 +36,11 @@
     Start-DscConfiguration -Wait, then audits the chosen settings again with Test-DscConfiguration,
     reporting what changed, what failed and whether a restart is needed. By default it removes the
     DSC documents afterward so the configuration does not apply itself again; -Enforce instead
-    leaves the applied configuration active in the Local Configuration Manager so it keeps enforcing
-    the settings, and only when the apply and the re-audit both complete without error.
+    leaves the applied configuration active in the Local Configuration Manager when the apply and
+    the re-audit both complete without error. That retains the configuration under the LCM's
+    existing mode: ApplyOnly does not check later drift, ApplyAndMonitor detects drift without
+    correcting it, and automatic correction requires ApplyAndAutoCorrect, which the script does not
+    set.
 
     With no target parameter it runs on this computer and returns the plan object, as before.
     With -ComputerName or -Session it runs the same functions on each target over WinRM through
@@ -97,9 +100,12 @@
     or -Session. Without it the script compiles and inspects only, and changes nothing.
 .PARAMETER Enforce
     Leaves the applied configuration active in the DSC Local Configuration Manager instead of
-    removing its documents after the apply, so it keeps enforcing the settings. Requires -Apply;
-    when an existing DSC configuration is present, -ReplaceExistingDscConfiguration is also
-    required. Local only. The switch is honored only when the apply and the re-audit complete
+    removing its documents after the apply. This retains the configuration under the Local
+    Configuration Manager's existing mode; automatic correction is not enabled by this switch:
+    ApplyOnly does not check later drift, ApplyAndMonitor detects drift without correcting it, and
+    automatic correction requires ApplyAndAutoCorrect, which the script does not set. Requires
+    -Apply; when an existing DSC configuration is present, -ReplaceExistingDscConfiguration is
+    also required. Local only. The switch is honored only when the apply and the re-audit complete
     without error; a failed apply still removes the documents. The script never changes the Local
     Configuration Manager, so its RebootNodeIfNeeded setting keeps its current value. If that value
     is already true, DSC can still reboot automatically when a setting requests a restart; the
@@ -109,11 +115,12 @@
     Requires -Apply. Local only. Without it, an existing configuration refuses the apply and
     changes nothing.
 .PARAMETER BackupPath
-    Path of the JSON backup the script writes before applying. It records the current value of every
-    chosen HKEY_LOCAL_MACHINE setting only; it does not preserve prior Registry.pol entries, other
-    Group Policy or registry state, or the DSC configuration documents removed after the apply.
-    Restoring from the backup is not part of this release. Required with -Apply and refused without
-    it. Local only.
+    Path of the JSON backup the script writes before applying. It overwrites an existing file at
+    this path, so use a distinct path for each apply if you need to keep earlier backups. It records
+    the current value of every chosen HKEY_LOCAL_MACHINE setting only; it does not preserve prior
+    Registry.pol entries, other Group Policy or registry state, or the DSC configuration documents
+    removed after the apply. Restoring from the backup is not part of this release. Required with
+    -Apply and refused without it. Local only.
 .INPUTS
     System.String
     Rule IDs, or objects with an Id or RuleId property such as the Results rows of an
@@ -134,16 +141,17 @@
 
     Pipes two report rows in. Both rules are checked and listed together, with one confirmation.
 .EXAMPLE
-    .\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -RuleId V-253291 -Apply -BackupPath C:\Temp\stig-backup.json
+    .\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -RuleId V-253291 -Apply -BackupPath C:\Temp\stig-backup-v253291.json
 
     Backs up the current value, applies the reduced configuration after one confirmation, removes
     the DSC documents, audits again and reports what changed, what failed and whether a restart is
     needed.
 .EXAMPLE
-    .\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -RuleId V-253291 -Apply -BackupPath C:\Temp\stig-backup.json -Enforce -ReplaceExistingDscConfiguration
+    .\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -RuleId V-253291 -Apply -BackupPath C:\Temp\stig-backup-enforce.json -Enforce -ReplaceExistingDscConfiguration
 
-    Applies the reduced configuration and leaves it active in the DSC Local Configuration Manager
-    so it keeps enforcing the settings, instead of removing the documents afterward.
+    Applies the reduced configuration and retains it in the DSC Local Configuration Manager under
+    that manager's existing mode instead of removing the documents afterward; automatic correction
+    depends on the Local Configuration Manager mode and is not enabled by this script.
 .EXAMPLE
     .\Set-DisaStigSettings.ps1 -ComputerName PC01, PC02 -AuditPath D:\Audit\stig.json -RuleId V-253291 -Confirm:$false
 
@@ -172,17 +180,20 @@
     before anything is applied, and refuses to apply when that backup cannot be written or read
     back. The backup covers only those selected effective HKEY_LOCAL_MACHINE values: it does not
     preserve prior Registry.pol entries, other Group Policy or registry state, or the DSC
-    configuration documents removed after the apply. Restoring from that backup is not part of
-    this release: the script cannot undo an apply, so keep a virtual machine snapshot or another
-    recovery point before you apply. A restart may be needed for some settings to take effect;
+    configuration documents removed after the apply. The file at -BackupPath is overwritten if it
+    already exists. Restoring from that backup is not part of this release: the script cannot undo
+    an apply, so keep a virtual machine snapshot or another recovery point before you apply. A
+    restart may be needed for some settings to take effect;
     the report reads the reboot request from the DSC Local Configuration Manager's status
     (RebootRequested). The script does not change the Local Configuration Manager, so its
     RebootNodeIfNeeded setting keeps its current value; if that value is already true, DSC can
     reboot automatically when a setting requests a restart. By default the applied configuration
     is removed from the Local Configuration Manager afterward, so it applies once and does not
-    come back; with -Enforce the configuration is left active there and keeps enforcing the
-    settings under the Local Configuration Manager's existing mode. A Group Policy Object that
-    manages a setting can still reapply it at its next refresh.
+    come back; with -Enforce the configuration is retained there under the Local Configuration
+    Manager's existing mode (ApplyOnly does not check later drift, ApplyAndMonitor detects drift
+    without correcting it, and automatic correction requires ApplyAndAutoCorrect, which the script
+    does not set). A Group Policy Object that manages a setting can still reapply it at its next
+    refresh.
 
     Not standalone: the script imports this repository's DisaStig module from
     ../../Modules/DisaStig relative to the script, so copy that folder with it. Remote targets
@@ -622,15 +633,17 @@ begin {
                 $applySucceeded = $true
             } catch {
                 $applyFailure = $_
-            }
-            # Leave no configuration that applies itself again, unless -Enforce asked to keep it
-            # and the apply and re-audit both completed without error.
-            if (-not $Enforce -or -not $applySucceeded) {
-                try {
-                    Remove-DscConfigurationDocument -Stage Current, Pending, Previous -Confirm:$false -WhatIf:$false -ErrorAction Stop
-                    if (Test-StigDscDocumentPresent) { throw 'The DSC configuration documents are still present after removal' }
-                } catch {
-                    $cleanupFailure = $_
+            } finally {
+                # Leave no configuration that applies itself again, unless -Enforce asked to keep it
+                # and the apply and re-audit both completed without error. This stays in finally so
+                # pipeline cancellation still attempts cleanup.
+                if (-not $Enforce -or -not $applySucceeded) {
+                    try {
+                        Remove-DscConfigurationDocument -Stage Current, Pending, Previous -Confirm:$false -WhatIf:$false -ErrorAction Stop
+                        if (Test-StigDscDocumentPresent) { throw 'The DSC configuration documents are still present after removal' }
+                    } catch {
+                        $cleanupFailure = $_
+                    }
                 }
             }
             if ($null -ne $applyFailure) {

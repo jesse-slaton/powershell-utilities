@@ -433,6 +433,20 @@ try { $null = Set-StigSetting -AuditPath 'x' -RuleId 'V-100' -Confirm } catch { 
             $result.AppliedChanges[0].After | Should -Be 'Passed'
             $result.Changed | Should -Be @()
         }
+        It 'still removes DSC documents when the post-apply re-audit throws' {
+            $script:ReauditCalls = 0
+            Mock Test-DscConfiguration {
+                $script:ReauditCalls++
+                if ($script:ReauditCalls -eq 1) {
+                    return [pscustomobject]@{ ResourcesInDesiredState = @(); ResourcesNotInDesiredState = @([pscustomobject]@{ ResourceId = '[Registry][V-100][high][SRG-OS-1]::[WindowsClient]Baseline' }) }
+                }
+                throw 'reaudit boom'
+            }
+
+            { Set-StigSetting -AuditPath $script:AuditPath -RuleId 'V-100' -Apply -BackupPath $script:BackupPath -Confirm:$false } | Should -Throw '*reaudit boom*'
+            Should -Invoke Start-DscConfiguration -Times 1 -Exactly
+            Should -Invoke Remove-DscConfigurationDocument -Times 1 -Exactly
+        }
         It 'handles null DSC result resource lists before and after applying' {
             $script:DscNullCalls = 0
             Mock Test-DscConfiguration {
