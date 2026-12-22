@@ -51,19 +51,19 @@ function Restore-ChromeBookmark {
         [string]$ProfilePath
     )
 
-    if (-not $ProfilePath) { $ProfilePath = Get-ChromeDefaultProfilePath }
+    $profileFolder = if ($ProfilePath) { $ProfilePath } else { Get-ChromeDefaultProfilePath }
 
-    $copy = Join-Path $Path 'Chrome-Bookmarks'
+    $copy = Join-Path -Path $Path -ChildPath 'Chrome-Bookmarks'
     if (-not (Test-Path -LiteralPath $copy -PathType Leaf)) {
         Write-Error -Message "Chrome bookmarks backup not found: $copy" -Category ObjectNotFound -TargetObject $copy
         return
     }
-    if (-not (Test-Path -LiteralPath $ProfilePath -PathType Container)) {
-        Write-Error -Message "Chrome profile folder not found: $ProfilePath" -Category ObjectNotFound -TargetObject $ProfilePath
+    if (-not (Test-Path -LiteralPath $profileFolder -PathType Container)) {
+        Write-Error -Message "Chrome profile folder not found: $profileFolder" -Category ObjectNotFound -TargetObject $profileFolder
         return
     }
 
-    $bookmarks = Join-Path $ProfilePath 'Bookmarks'
+    $bookmarks = Join-Path -Path $profileFolder -ChildPath 'Bookmarks'
     try {
         Copy-Item -LiteralPath $copy -Destination $bookmarks -Force -PassThru -ErrorAction Stop
     } catch {

@@ -16,47 +16,11 @@
     'Analyze-HelpCoverage.ps1' = @{
         'FileName' = 1
     }
-    'Modules/ChromeProfile/ChromeProfile.psm1' = @{
-        'MissingStrictMode' = 1
-        'PositionalArgument' = 2
-        'SilentPreference' = 2
-    }
     'Modules/ChromeProfile/Private/ChromeBackupZip.ps1' = @{
         'FileName' = 1
-        'MissingStrictMode' = 1
-        'PSUseShouldProcessForStateChangingFunctions' = 1
     }
     'Modules/ChromeProfile/Private/ChromePaths.ps1' = @{
         'FileName' = 1
-        'MissingStrictMode' = 1
-        'PositionalArgument' = 1
-    }
-    'Modules/ChromeProfile/Public/Backup-ChromeBookmark.ps1' = @{
-        'LocalCasing' = 1
-        'MissingStrictMode' = 1
-        'PositionalArgument' = 2
-    }
-    'Modules/ChromeProfile/Public/Backup-ChromeProfile.ps1' = @{
-        'LocalCasing' = 4
-        'MissingStrictMode' = 1
-        'PositionalArgument' = 2
-        'SilentPreference' = 1
-    }
-    'Modules/ChromeProfile/Public/Get-ChromeExtension.ps1' = @{
-        'LocalCasing' = 1
-        'MissingStrictMode' = 1
-        'PositionalArgument' = 2
-        'SilentPreference' = 2
-    }
-    'Modules/ChromeProfile/Public/Restore-ChromeBookmark.ps1' = @{
-        'LocalCasing' = 1
-        'MissingStrictMode' = 1
-        'PositionalArgument' = 2
-    }
-    'Modules/ChromeProfile/Public/Restore-ChromeProfile.ps1' = @{
-        'LocalCasing' = 5
-        'MissingStrictMode' = 1
-        'PositionalArgument' = 1
     }
     'Modules/MsiTools/MsiTools.psm1' = @{
         'MissingStrictMode' = 1
@@ -237,11 +201,6 @@
     }
     'Scripts/Utilities/GPOAudit.ps1' = @{
         'FileName' = 1
-    }
-    'Tests/Unit/ChromeProfile.Tests.ps1' = @{
-        'LocalCasing' = 2
-        'PositionalArgument' = 145
-        'SilentPreference' = 27
     }
     'Tests/Unit/MsiTools.Tests.ps1' = @{
         'LocalCasing' = 2

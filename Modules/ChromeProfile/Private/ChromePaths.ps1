@@ -47,7 +47,7 @@ function Get-ChromeDefaultBackupFolder {
     [OutputType([string])]
     param ()
 
-    Join-Path $env:USERPROFILE 'ChromeBackup'
+    Join-Path -Path $env:USERPROFILE -ChildPath 'ChromeBackup'
 }
 
 function Resolve-ChromeFileSystemPath {
