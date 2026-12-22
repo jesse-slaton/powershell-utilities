@@ -179,7 +179,7 @@ Describe 'Get-ServiceNowUserList.ps1' {
     BeforeAll {
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
         $script:Ast = $ast
-        $script:Top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] -and $_.Extent.Text -notlike 'Set-StrictMode*' })
+        $script:Top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
     }
 
     It 'takes the ServiceNow host name as a parameter that defaults to a placeholder' {
@@ -190,7 +190,7 @@ Describe 'Get-ServiceNowUserList.ps1' {
 
     It 'keeps the records in $Users, so dot-sourcing the script leaves them in the session' {
         $script:Top.Count | Should -Be 1
-        "$($script:Top[0])" | Should -BeExactly '$Script:Users = Get-ServiceNowUserList -ServiceNowUrl $ServiceNowUrl'
+        "$($script:Top[0])" | Should -BeExactly '$Users = Get-ServiceNowUserList -ServiceNowUrl $ServiceNowUrl'
     }
 
     It 'requires the ServiceNow module, version 5.0.0 or later' {

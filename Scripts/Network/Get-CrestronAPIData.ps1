@@ -36,8 +36,6 @@
 [CmdletBinding()]
 param ()
 
-Set-StrictMode -Version 3.0
-
 function Get-CrestronXioData {
     <#
     .SYNOPSIS
@@ -66,6 +64,7 @@ function Get-CrestronXioData {
         [int]$TimeoutSeconds = 60
     )
 
+    Set-StrictMode -Version 3.0
     $rootUrl = 'https://api.crestron.io/api/V1'
     $headers = New-Object 'System.Collections.Generic.Dictionary[[String],[String]]'
     $headers.Add('XiO-subscription-key', "$ApiKey")
@@ -73,8 +72,11 @@ function Get-CrestronXioData {
     $devices = Invoke-RestMethod "$rootUrl/device/accountid/$AccountId/devices" -Headers $headers -TimeoutSec $TimeoutSeconds
     $groups = Invoke-RestMethod "$rootUrl/group/accountid/$AccountId/groups" -Headers $headers -TimeoutSec $TimeoutSeconds
     # Read the property through PSObject so strict mode does not fail when the account has no devices.
-    $deviceCidProperty = if ($null -ne $devices) { $devices.PSObject.Properties['device-cid'] } else { $null }
-    $deviceCids = if ($null -ne $deviceCidProperty -and $null -ne $deviceCidProperty.Value) { @($deviceCidProperty.Value) } else { @() }
+    $deviceCids = @(foreach ($device in @($devices)) {
+            if ($null -eq $device) { continue }
+            $deviceCidProperty = $device.PSObject.Properties['device-cid']
+            if ($null -ne $deviceCidProperty -and $null -ne $deviceCidProperty.Value) { $deviceCidProperty.Value }
+        })
     $deviceStatus = foreach ($deviceCid in $deviceCids) {
         Invoke-RestMethod "$rootUrl/device/accountid/$AccountId/devicecid/$deviceCid/status" -Headers $headers -TimeoutSec $TimeoutSeconds
         Start-Sleep -Seconds $StatusDelaySeconds
@@ -88,7 +90,7 @@ function Get-CrestronXioData {
 }
 
 $crestronData = Get-CrestronXioData -AccountId $env:CRESTRON_XIO_ACCOUNT_ID -ApiKey $env:CRESTRON_XIO_API_KEY
-$Script:Account = $crestronData.Account
-$Script:Devices = $crestronData.Devices
-$Script:Groups = $crestronData.Groups
-$Script:DeviceStatus = $crestronData.DeviceStatus
+$Account = $crestronData.Account
+$Devices = $crestronData.Devices
+$Groups = $crestronData.Groups
+$DeviceStatus = $crestronData.DeviceStatus

@@ -88,14 +88,17 @@ function Get-Weather {
             $date = Get-Date "1/1/1970"
             $date = $date.AddSeconds($($json.timezone))
 
+            $wind = if ($null -ne $json.PSObject.Properties['wind']) { $json.wind } else { $null }
+            $windSpeed = if ($null -ne $wind -and $null -ne $wind.PSObject.Properties['speed']) { $wind.speed } else { $null }
+            $windDeg = if ($null -ne $wind -and $null -ne $wind.PSObject.Properties['deg']) { $wind.deg } else { $null }
             $weatherObject = [PSCustomObject]@{
                 City      = "$($json.name)"
                 Sunrise   = [System.DateTimeOffset]::FromUnixTimeSeconds($json.sys.sunrise + $json.timezone).DateTime
                 Sunset    = [System.DateTimeOffset]::FromUnixTimeSeconds($json.sys.sunset + $json.timezone).DateTime
                 Temp      = [math]::Round($json.main.temp)
                 Condition = "$($json.weather.main) ($($json.weather.description))"
-                WindSpeed = $json.wind.speed
-                WindDirection = $direction[[Math]::Round($json.wind.deg / 45)]
+                WindSpeed = $windSpeed
+                WindDirection = $direction[[Math]::Round($windDeg / 45)]
             }
 
             return $weatherObject

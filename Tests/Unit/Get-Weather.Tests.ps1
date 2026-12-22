@@ -119,6 +119,24 @@ Describe 'Get-Weather' {
         $weather.WindDirection | Should -Be 'E'
     }
 
+    It 'keeps the weather object under strict mode when wind deg is omitted' {
+        Mock Invoke-WebRequest {
+            $body = [ordered]@{
+                name     = 'Springfield'
+                timezone = -18000
+                sys      = [ordered]@{ sunrise = 1700000000; sunset = 1700040000 }
+                main     = [ordered]@{ temp = 71.6 }
+                weather  = @([ordered]@{ main = 'Clouds'; description = 'broken clouds' })
+                wind     = [ordered]@{ speed = 5.5 }
+            }
+            [pscustomobject]@{ StatusCode = 200; Content = ($body | ConvertTo-Json -Depth 5) }
+        }
+        $weather = & { Set-StrictMode -Version 3.0; Get-Weather -ZipCode 10001 -Country US }
+        $weather | Should -Not -BeNullOrEmpty
+        $weather.WindSpeed | Should -Be 5.5
+        $weather.WindDirection | Should -Be 'N'
+    }
+
     It 'returns nothing under strict mode when the request fails' {
         Mock Invoke-WebRequest { throw 'name resolution failed' }
         @(& { Set-StrictMode -Version 3.0; Get-Weather -ZipCode 10001 -Country US }) | Should -BeNullOrEmpty

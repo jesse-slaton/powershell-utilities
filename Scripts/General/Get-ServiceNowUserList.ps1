@@ -46,9 +46,8 @@ param(
     [string]$ServiceNowUrl = 'contoso.service-now.com'
 )
 
-Set-StrictMode -Version 3.0
-
 function Get-UserCredentials {
+    Set-StrictMode -Version 3.0
     $counter = 0
     $more = $true
     while ($more) {
@@ -107,6 +106,7 @@ function Get-ServiceNowUserList {
         [string]$ServiceNowUrl
     )
 
+    Set-StrictMode -Version 3.0
     Get-UserCredentials | Out-Null
 
     # ServiceNow gets the username without the domain, as the former hand-built Basic header did.
@@ -117,4 +117,4 @@ function Get-ServiceNowUserList {
     Get-ServiceNowRecord -Table sys_user -IncludeTotalCount
 }
 
-$Script:Users = Get-ServiceNowUserList -ServiceNowUrl $ServiceNowUrl
+$Users = Get-ServiceNowUserList -ServiceNowUrl $ServiceNowUrl

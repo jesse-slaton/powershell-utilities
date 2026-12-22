@@ -237,6 +237,10 @@
         'MissingParamBlock' = 1
         'MissingStrictMode' = 1
     }
+    'Scripts/General/Get-ServiceNowUserList.ps1' = @{
+        'LocalCasing' = 1
+        'MissingStrictMode' = 1
+    }
     'Scripts/General/Get-Weather.ps1' = @{
         'MissingParamBlock' = 1
         'MissingStrictMode' = 1
@@ -276,6 +280,10 @@
     }
     'Scripts/Network/EnableTimeZoneUpdate.ps1' = @{
         'FileName' = 1
+    }
+    'Scripts/Network/Get-CrestronAPIData.ps1' = @{
+        'LocalCasing' = 4
+        'MissingStrictMode' = 1
     }
     'Scripts/Network/GetLocation.ps1' = @{
         'FileName' = 1

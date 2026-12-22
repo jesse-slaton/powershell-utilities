@@ -53,6 +53,28 @@ Describe 'Get-CrestronXioData' {
         Should -Invoke Start-Sleep -Times 2 -Exactly -ParameterFilter { $Seconds -eq 120 }
     }
 
+    It 'enumerates device-cid from each device when /devices returns an array' {
+        Mock Invoke-RestMethod {
+            switch -Wildcard ($Uri) {
+                '*/account' { [pscustomobject]@{ Kind = 'account' }; break }
+                '*/devices' {
+                    @(
+                        [pscustomobject]@{ 'device-cid' = 'cid-1' }
+                        [pscustomobject]@{ 'device-cid' = 'cid-2' }
+                    )
+                    break
+                }
+                '*/groups' { [pscustomobject]@{ Kind = 'groups' }; break }
+                '*/status' { [pscustomobject]@{ Kind = 'status'; Uri = $Uri }; break }
+                default { throw "unexpected Uri $Uri" }
+            }
+        }
+        $data = Get-CrestronXioData -AccountId 'acct-9' -ApiKey $script:Key -StatusDelaySeconds 0
+        Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter { $Uri -eq "$script:Root/device/accountid/acct-9/devicecid/cid-1/status" }
+        Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter { $Uri -eq "$script:Root/device/accountid/acct-9/devicecid/cid-2/status" }
+        @($data.DeviceStatus).Count | Should -Be 2
+    }
+
     It 'makes no status call and does not wait when the account has no devices' {
         Mock Invoke-RestMethod {
             switch -Wildcard ($Uri) {
@@ -140,16 +162,21 @@ Describe 'Get-CrestronAPIData.ps1' {
         $text | Should -Match '-ApiKey \$env:CRESTRON_XIO_API_KEY'
     }
 
-    It 'publishes $Account, $Devices, $Groups and $DeviceStatus from the fetched data so a dot-sourced run leaves them in the session' {
+    It 'publishes $Account, $Devices, $Groups and $DeviceStatus from the fetched data in the caller scope' {
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
         $assignments = @{}
         foreach ($statement in $ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.AssignmentStatementAst] }) {
-            $name = $statement.Left.VariablePath.UserPath -replace '^Script:', ''
-            $assignments[$name] = $statement.Right.Extent.Text
+            $assignments[$statement.Left.VariablePath.UserPath] = $statement.Right.Extent.Text
         }
         $assignments['Account'] | Should -Be '$crestronData.Account'
         $assignments['Devices'] | Should -Be '$crestronData.Devices'
         $assignments['Groups'] | Should -Be '$crestronData.Groups'
         $assignments['DeviceStatus'] | Should -Be '$crestronData.DeviceStatus'
+    }
+
+    It 'does not enable strict mode in a dot-source caller' {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
+        $topLevelStrict = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] -and $_.Extent.Text -like 'Set-StrictMode*' })
+        $topLevelStrict | Should -BeNullOrEmpty
     }
 }
