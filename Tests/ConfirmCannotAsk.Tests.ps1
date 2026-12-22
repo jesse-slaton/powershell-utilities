@@ -101,7 +101,7 @@ function Resolve-StigRuleSelection { [pscustomobject]@{ RuleId = 'V-100'; SubRul
             Changes = @('Remove-DscConfigurationDocument', 'Restore-StigPolicyEntry', 'Invoke-StigPolicyRefresh', 'Restore-StigRegistryValue')
             Setup = @'
 foreach ($name in 'Test-StigAuditHost', 'Get-StigAuditOperatingSystem', 'Assert-StigRestoreHost', 'Test-StigExistingDscDocument', 'Get-StigPolicyFilePath', 'Read-StigPolicyFile') { Set-Item -Path "function:$name" -Value { } }
-foreach ($name in 'Test-StigRestoreElevated', 'Test-StigPolicyModulePresent') { Set-Item -Path "function:$name" -Value { $true } }
+function Test-StigRestoreElevated { $true }
 function Get-StigRegistryValue { [pscustomobject]@{ Exists = $false; ValueType = ''; ValueData = $null } }
 function Get-StigPolicyEntry { [pscustomobject]@{ Exists = $false; ValueType = ''; ValueData = $null } }
 function Read-StigSettingsBackup { [pscustomobject]@{ ComputerName = 'HOST01'; Values = @([pscustomobject]@{ RuleId = 'V-200'; SubRuleId = 'V-200'; ResourceName = 'RegistryPolicyFile'; Key = 'K'; ValueName = 'N'; ValueType = 'DWord'; StigValueData = '1'; Existed = $false; CurrentValueType = ''; ValueData = $null; PolicyEntryExisted = $false; PolicyEntryType = ''; PolicyEntryData = $null }) } }

@@ -210,20 +210,57 @@ earlier `HKEY_LOCAL_MACHINE` value and, for a `RegistryPolicyFile` rule, the ear
 local policy file (`Registry.pol`). Keep a snapshot or another recovery point before you apply:
 the backup does not hold everything an apply can change.
 
+Keep the backup in a folder that only administrators can write to, not in `C:\Temp`. A restore runs
+elevated and writes the values in the file, so anyone who can change the file can choose them.
+Create such a folder once, from an elevated session. The two IDs are the Administrators group and
+the SYSTEM account:
+
+```powershell
+New-Item -ItemType Directory -Path C:\StigBackup
+icacls C:\StigBackup /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F'
+```
+
+Then list the settings and apply them:
+
 ```powershell
 .\Scripts\System\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -RuleId V-253291 -WhatIf
-.\Scripts\System\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -RuleId V-253291 -Apply -BackupPath C:\Temp\stig-backup-v253291.json
+.\Scripts\System\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -RuleId V-253291 -Apply -BackupPath C:\StigBackup\v253291.json
 ```
+
+### Computers that `-Apply` refuses
+
+A `RegistryPolicyFile` rule is written by `GPRegistryPolicyDsc` 1.3.1, which writes the whole local
+policy file (`Registry.pol`) again and cannot keep every entry in it. When such a rule is chosen,
+`-Apply` checks the file first. If any entry would change, or the file cannot be read, the script
+stops with an error before it asks, compiles, backs up or applies anything, also with `-WhatIf`.
+The error names the first 20 entries at risk and says why, without their data.
+
+These entries stop the apply:
+
+- binary values, and types such as `REG_NONE` that hold data
+- empty strings, and strings or lists of strings without the usual end mark
+- a `DWORD` that is not 4 bytes, or a `QWORD` that is not 8
+- text, keys or value names outside ASCII, and a semicolon in a key or value name
+- an empty key or value name, and an unknown type
+- any byte above `0x7F`, when the system code page has characters of more than one byte, as on
+  Japanese Windows or with the UTF-8 option on
+
+Expect this on some computers. Certificate and Encrypting File System policies, for example, are
+stored as binary values. There is no switch to go on anyway. Do not delete the entries to get past
+the check, because they belong to other policies. Choose only `Registry` rules for `-Apply` on that
+computer, and set the `RegistryPolicyFile` rules in the Local Group Policy Editor or a domain Group
+Policy Object. `ResourceName` in the `Changes` list of a run without `-Apply` shows which kind each
+rule is.
 
 ## Restore STIG settings
 
 `Set-DisaStigSettings.ps1 -Restore` puts back every value in a backup that `-Apply` wrote. It runs
-on the local computer only, elevated, and takes no audit result or rule IDs. List the changes with
-`-WhatIf` first:
+on the local computer only, elevated, and takes no audit result or rule IDs. It does not need
+PowerSTIG. List the changes with `-WhatIf` first, and check every row:
 
 ```powershell
-.\Scripts\System\Set-DisaStigSettings.ps1 -Restore -BackupPath C:\Temp\stig-backup-v253291.json -WhatIf | Select-Object -ExpandProperty Values
-.\Scripts\System\Set-DisaStigSettings.ps1 -Restore -BackupPath C:\Temp\stig-backup-v253291.json
+.\Scripts\System\Set-DisaStigSettings.ps1 -Restore -BackupPath C:\StigBackup\v253291.json -WhatIf | Select-Object -ExpandProperty Values
+.\Scripts\System\Set-DisaStigSettings.ps1 -Restore -BackupPath C:\StigBackup\v253291.json
 ```
 
 The script checks the whole backup before it changes anything. The backup must be schema 2 and
@@ -242,11 +279,16 @@ about a value that changed after the apply, and restores it too. A setting is li
 only when everything reads back as recorded. One that does not is in `Failed` with the reason, and
 the script writes an error for it.
 
+If the policy refresh fails, for example because a domain laptop cannot reach a domain controller,
+or if `Registry.pol` cannot be edited, every `RegistryPolicyFile` setting is in `Failed`. Windows can
+still change those values. Fix the cause, then run the same `-Restore` again. After a failed edit the
+script puts the earlier file back. If it cannot, it keeps the copies and the error names their paths.
+
 A restore is not a full undo. It cannot undo:
 
 - other Group Policy or registry state
-- entries of other policies in `Registry.pol` that the apply changed: `GPRegistryPolicyDsc` 1.3.1
-  writes the whole file again, and that changes binary values
+- entries of other policies in `Registry.pol` that an apply changed before the script checked for
+  them
 - a domain Group Policy Object, which sets its values again at the next refresh
 - registry keys that the apply created
 - DSC documents that were removed or replaced

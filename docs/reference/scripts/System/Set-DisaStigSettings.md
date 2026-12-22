@@ -14,9 +14,11 @@ The script then prints a warning for each setting that can cut off remote access
 
 With -Apply the script then applies the reduced MOF on the local computer. Before applying it writes its own backup of the current value of every chosen setting to -BackupPath and reads the backup back, stopping before anything is applied when the write or the read-back fails. It refuses to apply when the DSC Local Configuration Manager already has an applied configuration, unless -ReplaceExistingDscConfiguration is given. It applies once with Start-DscConfiguration -Wait, then audits the chosen settings again with Test-DscConfiguration, reporting what changed, what failed and whether a restart is needed. By default it removes the DSC documents afterward so the configuration does not apply itself again; -Enforce instead leaves the applied configuration active in the Local Configuration Manager when the apply and the re-audit both complete without error. That retains the configuration under the LCM's existing mode: ApplyOnly does not check later drift, ApplyAndMonitor detects drift without correcting it, and automatic correction requires ApplyAndAutoCorrect, which the script does not set.
 
+-Apply with a RegistryPolicyFile rule first checks the local policy file (Registry.pol). GPRegistryPolicyDsc 1.3.1, which PowerSTIG uses for these rules, writes the whole file again and cannot keep every entry. If any entry would change, or the file cannot be read, the script stops with an error before it asks, backs up, compiles or applies anything, also with -WhatIf. The error names the entries at risk, never their data. Entries that stop it include binary values, empty strings, text or names outside ASCII, a semicolon in a name, and data that does not fit its type. Some computers are refused for this reason, for example when certificate or Encrypting File System policies are set locally. There is no switch to go on anyway. Choose only Registry rules for -Apply on such a computer, and set the RegistryPolicyFile rules in the Local Group Policy Editor or a domain Group Policy Object. Compiling without -Apply is not affected.
+
 With -Restore the script puts back every value recorded in a backup that -Apply wrote, on the local computer only. It first checks the whole backup: the tool, schema 2, this computer's name, OS version and OS build, and that every value is a known kind under HKEY\_LOCAL\_MACHINE with data that fits. A schema 1 backup is refused, because it does not record the local policy file. It also stops when the Local Configuration Manager has an applied configuration, unless -ReplaceExistingDscConfiguration is given. It warns about a value that changed after the apply, then asks once for the whole restore. -WhatIf changes nothing and returns the plan in Values: the current value, the recorded value and the action for each setting.
 
-The restore removes the DSC documents if asked, puts back or removes the recorded entries in the local policy file (Registry.pol) without changing its other entries, refreshes the machine policy once with gpupdate, and writes the registry values. A value that did not exist before the apply is deleted. Then it reads everything back. A setting is in Restored only when its registry value, and its policy file entry if it has one, match the backup. A setting that failed does not stop the others: it is in Failed with the reason, and the script writes an error for it. PolicyRefresh has the result of the policy refresh.
+The restore removes the DSC documents if asked, puts back or removes the recorded entries in the local policy file (Registry.pol) without changing its other entries, refreshes the machine policy once with gpupdate, and writes the registry values. A value that did not exist before the apply is deleted. Then it reads everything back. A setting is in Restored only when its registry value, and its policy file entry if it has one, match the backup. A setting that failed does not stop the others: it is in Failed with the reason, and the script writes an error for it. PolicyRefresh has the result of the policy refresh. When the refresh fails, or the policy file cannot be edited, every RegistryPolicyFile setting is in Failed, because Windows can still change its value: fix the cause, then run the same -Restore again. PolicyFileCopy is empty unless the earlier policy file, which is kept beside the new one during the edit, could not be deleted afterwards; it then has that path.
 
 With no target parameter it runs on this computer and returns the plan object, as before. With -ComputerName or -Session it runs the same functions on each target over WinRM through Invoke-ScriptOnTarget (Modules/RemoteTarget), which sends this repository's DisaStig module into the session, so DisaStig is not installed there. Each target checks its own edition, architecture and prerequisites (PowerSTIG 4.30.0 and its modules), reads its own audit report at -AuditPath, checks the report against itself, prints the remote access warnings, which reach this console, and compiles, all in one call, so the plan cannot change between the check and the compile. The temp folder is removed on the target, and nothing is applied there. Each target returns a plan with the same properties as a local run, with PSComputerName set to the target: the Changes rows are custom objects, which keep every property across remoting (the remoting serialization depth cuts down only the properties of other object types). A target whose check fails writes an error and the others still run; -ErrorAction Stop makes it stop the run.
 
@@ -168,7 +170,7 @@ With -Apply, applies even when the DSC Local Configuration Manager already has a
 
 ### -BackupPath
 
-Path of the script's own JSON backup. With -Apply the script writes it before applying; it overwrites an existing file at this path, so use a distinct path for each apply if you need to keep earlier backups. With -Restore the script reads it and does not change it. Required with both. Local only.
+Path of the script's own JSON backup. With -Apply the script writes it before applying; it overwrites an existing file at this path, so use a distinct path for each apply if you need to keep earlier backups. With -Restore the script reads it and does not change it. Required with both. Local only. Keep it in a folder that only administrators can write to: a restore writes what the file says to HKEY\_LOCAL\_MACHINE.
 
 - Type: `string`
 - Mandatory: No in Local, Yes in Restore
@@ -179,7 +181,7 @@ Path of the script's own JSON backup. With -Apply the script writes it before ap
 
 ### -Restore
 
-Restores every value in the backup at -BackupPath. It does not accept -AuditPath, -RuleId or pipeline input. Local only: it is not available with -ComputerName or -Session. It needs administrator elevation, but not PowerSTIG; only a backup with a RegistryPolicyFile setting needs GPRegistryPolicyDsc 1.3.1.
+Restores every value in the backup at -BackupPath. It does not accept -AuditPath, -RuleId or pipeline input. Local only: it is not available with -ComputerName or -Session. It needs administrator elevation, but not PowerSTIG or its modules. Check the list from -WhatIf first.
 
 - Type: `switch`
 - Mandatory: Yes
@@ -224,15 +226,15 @@ Pipes two report rows in. Both rules are checked and listed together, with one c
 ### Example 4
 
 ```powershell
-.\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -RuleId V-253291 -Apply -BackupPath C:\Temp\stig-backup-v253291.json
+.\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -RuleId V-253291 -Apply -BackupPath C:\StigBackup\v253291.json
 ```
 
-Backs up the current value, applies the reduced configuration after one confirmation, removes the DSC documents, audits again and reports what changed, what failed and whether a restart is needed.
+Backs up the current value, applies the reduced configuration after one confirmation, removes the DSC documents, audits again and reports what changed, what failed and whether a restart is needed. C:\\StigBackup must exist, and only administrators should be able to write to it.
 
 ### Example 5
 
 ```powershell
-.\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -RuleId V-253291 -Apply -BackupPath C:\Temp\stig-backup-enforce.json -Enforce -ReplaceExistingDscConfiguration
+.\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -RuleId V-253291 -Apply -BackupPath C:\StigBackup\enforce.json -Enforce -ReplaceExistingDscConfiguration
 ```
 
 Applies the reduced configuration and retains it in the DSC Local Configuration Manager under that manager's existing mode instead of removing the documents afterward; automatic correction depends on the Local Configuration Manager mode and is not enabled by this script.
@@ -257,15 +259,15 @@ Checks both rules against the report and SRV01 in a session you opened, prints t
 ### Example 8
 
 ```powershell
-.\Set-DisaStigSettings.ps1 -Restore -BackupPath C:\Temp\stig-backup-v253291.json -WhatIf | Select-Object -ExpandProperty Values
-.\Set-DisaStigSettings.ps1 -Restore -BackupPath C:\Temp\stig-backup-v253291.json
+.\Set-DisaStigSettings.ps1 -Restore -BackupPath C:\StigBackup\v253291.json -WhatIf | Select-Object -ExpandProperty Values
+.\Set-DisaStigSettings.ps1 -Restore -BackupPath C:\StigBackup\v253291.json
 ```
 
 Lists what a restore would change, then puts the recorded values back after one confirmation and reports what was restored and what failed.
 
 ## Notes
 
-Windows PowerShell 5.1 (Desktop edition, 64-bit) only, elevated, with the same PowerSTIG 4.30.0 prerequisites as Invoke-PowerStigAudit.ps1. Run the audit first on the same computer.
+Windows PowerShell 5.1 (Desktop edition, 64-bit) only, elevated. Checking, compiling and applying also need the same PowerSTIG 4.30.0 prerequisites as Invoke-PowerStigAudit.ps1, and its audit report from the same computer. -Restore needs neither.
 
 Group Policy can undo these settings. A RegistryPolicyFile rule writes the local policy file (Registry.pol); a domain Group Policy Object that sets the same value wins at the next Group Policy refresh, and a Registry rule under a Policies key can be overwritten the same way. Change the Group Policy Object instead when one manages the setting.
 
@@ -273,11 +275,13 @@ A setting that blocks remote access can lock you out. Keep local console access,
 
 Applying records the current value of every chosen setting in the JSON backup at -BackupPath before anything is applied, and refuses to apply when that backup cannot be written or read back. For each setting the backup records the STIG value, the HKEY\_LOCAL\_MACHINE value before the apply and, for a RegistryPolicyFile rule, the entry in the local policy file. Keep a virtual machine snapshot or another recovery point before you apply: -Restore is not a full undo.
 
+Keep the backup in a folder that only administrators can write to, not in C:\\Temp. A restore runs elevated and writes the values in the file, so anyone who can change the file can choose them. Run the restore with -WhatIf first and check every row.
+
 ```text
 A restore cannot undo:
 - other Group Policy or registry state, such as the version count in gpt.ini
-- entries of other policies in Registry.pol that the apply changed: GPRegistryPolicyDsc 1.3.1
-  writes the whole file again, and that changes binary values
+- entries of other policies in Registry.pol that an apply changed before this script checked
+  for them
 - a domain Group Policy Object, which sets its values again at the next refresh
 - registry keys the apply created: a key left empty stays, and so does an empty policy file
 - DSC documents that the apply or the restore removed or replaced

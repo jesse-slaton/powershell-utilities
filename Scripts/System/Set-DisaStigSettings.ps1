@@ -43,6 +43,17 @@
     correcting it, and automatic correction requires ApplyAndAutoCorrect, which the script does not
     set.
 
+    -Apply with a RegistryPolicyFile rule first checks the local policy file (Registry.pol).
+    GPRegistryPolicyDsc 1.3.1, which PowerSTIG uses for these rules, writes the whole file again and
+    cannot keep every entry. If any entry would change, or the file cannot be read, the script
+    stops with an error before it asks, backs up, compiles or applies anything, also with -WhatIf.
+    The error names the entries at risk, never their data. Entries that stop it include binary
+    values, empty strings, text or names outside ASCII, a semicolon in a name, and data that does
+    not fit its type. Some computers are refused for this reason, for example when certificate or
+    Encrypting File System policies are set locally. There is no switch to go on anyway. Choose only
+    Registry rules for -Apply on such a computer, and set the RegistryPolicyFile rules in the Local
+    Group Policy Editor or a domain Group Policy Object. Compiling without -Apply is not affected.
+
     With -Restore the script puts back every value recorded in a backup that -Apply wrote, on the
     local computer only. It first checks the whole backup: the tool, schema 2, this computer's name,
     OS version and OS build, and that every value is a known kind under HKEY_LOCAL_MACHINE with data
@@ -58,7 +69,11 @@
     apply is deleted. Then it reads everything back. A setting is in Restored only when its registry
     value, and its policy file entry if it has one, match the backup. A setting that failed does not
     stop the others: it is in Failed with the reason, and the script writes an error for it.
-    PolicyRefresh has the result of the policy refresh.
+    PolicyRefresh has the result of the policy refresh. When the refresh fails, or the policy file
+    cannot be edited, every RegistryPolicyFile setting is in Failed, because Windows can still
+    change its value: fix the cause, then run the same -Restore again. PolicyFileCopy is empty
+    unless the earlier policy file, which is kept beside the new one during the edit, could not be
+    deleted afterwards; it then has that path.
 
     With no target parameter it runs on this computer and returns the plan object, as before.
     With -ComputerName or -Session it runs the same functions on each target over WinRM through
@@ -139,12 +154,12 @@
     Path of the script's own JSON backup. With -Apply the script writes it before applying; it
     overwrites an existing file at this path, so use a distinct path for each apply if you need to
     keep earlier backups. With -Restore the script reads it and does not change it. Required with
-    both. Local only.
+    both. Local only. Keep it in a folder that only administrators can write to: a restore writes
+    what the file says to HKEY_LOCAL_MACHINE.
 .PARAMETER Restore
     Restores every value in the backup at -BackupPath. It does not accept -AuditPath, -RuleId or
     pipeline input. Local only: it is not available with -ComputerName or -Session. It needs
-    administrator elevation, but not PowerSTIG; only a backup with a RegistryPolicyFile setting
-    needs GPRegistryPolicyDsc 1.3.1.
+    administrator elevation, but not PowerSTIG or its modules. Check the list from -WhatIf first.
 .INPUTS
     System.String
     Rule IDs, or objects with an Id or RuleId property such as the Results rows of an
@@ -165,13 +180,13 @@
 
     Pipes two report rows in. Both rules are checked and listed together, with one confirmation.
 .EXAMPLE
-    .\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -RuleId V-253291 -Apply -BackupPath C:\Temp\stig-backup-v253291.json
+    .\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -RuleId V-253291 -Apply -BackupPath C:\StigBackup\v253291.json
 
     Backs up the current value, applies the reduced configuration after one confirmation, removes
     the DSC documents, audits again and reports what changed, what failed and whether a restart is
-    needed.
+    needed. C:\StigBackup must exist, and only administrators should be able to write to it.
 .EXAMPLE
-    .\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -RuleId V-253291 -Apply -BackupPath C:\Temp\stig-backup-enforce.json -Enforce -ReplaceExistingDscConfiguration
+    .\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -RuleId V-253291 -Apply -BackupPath C:\StigBackup\enforce.json -Enforce -ReplaceExistingDscConfiguration
 
     Applies the reduced configuration and retains it in the DSC Local Configuration Manager under
     that manager's existing mode instead of removing the documents afterward; automatic correction
@@ -189,14 +204,15 @@
     Checks both rules against the report and SRV01 in a session you opened, prints the warnings,
     and returns the settings list without compiling; the session stays open.
 .EXAMPLE
-    .\Set-DisaStigSettings.ps1 -Restore -BackupPath C:\Temp\stig-backup-v253291.json -WhatIf | Select-Object -ExpandProperty Values
-    .\Set-DisaStigSettings.ps1 -Restore -BackupPath C:\Temp\stig-backup-v253291.json
+    .\Set-DisaStigSettings.ps1 -Restore -BackupPath C:\StigBackup\v253291.json -WhatIf | Select-Object -ExpandProperty Values
+    .\Set-DisaStigSettings.ps1 -Restore -BackupPath C:\StigBackup\v253291.json
 
     Lists what a restore would change, then puts the recorded values back after one confirmation
     and reports what was restored and what failed.
 .NOTES
-    Windows PowerShell 5.1 (Desktop edition, 64-bit) only, elevated, with the same PowerSTIG 4.30.0
-    prerequisites as Invoke-PowerStigAudit.ps1. Run the audit first on the same computer.
+    Windows PowerShell 5.1 (Desktop edition, 64-bit) only, elevated. Checking, compiling and applying
+    also need the same PowerSTIG 4.30.0 prerequisites as Invoke-PowerStigAudit.ps1, and its audit
+    report from the same computer. -Restore needs neither.
 
     Group Policy can undo these settings. A RegistryPolicyFile rule writes the local policy file
     (Registry.pol); a domain Group Policy Object that sets the same value wins at the next Group
@@ -212,10 +228,14 @@
     the apply and, for a RegistryPolicyFile rule, the entry in the local policy file. Keep a virtual
     machine snapshot or another recovery point before you apply: -Restore is not a full undo.
 
+    Keep the backup in a folder that only administrators can write to, not in C:\Temp. A restore
+    runs elevated and writes the values in the file, so anyone who can change the file can choose
+    them. Run the restore with -WhatIf first and check every row.
+
     A restore cannot undo:
     - other Group Policy or registry state, such as the version count in gpt.ini
-    - entries of other policies in Registry.pol that the apply changed: GPRegistryPolicyDsc 1.3.1
-      writes the whole file again, and that changes binary values
+    - entries of other policies in Registry.pol that an apply changed before this script checked
+      for them
     - a domain Group Policy Object, which sets its values again at the next refresh
     - registry keys the apply created: a key left empty stays, and so does an empty policy file
     - DSC documents that the apply or the restore removed or replaced
@@ -638,6 +658,8 @@ begin {
         } finally { $global:WhatIfPreference = $whatIf }
         Assert-StigReportHost -Report $report -HostInfo $hostInfo -Definition $definition
         $changes = @(Resolve-StigRuleSelection -RuleId $RuleId -Report $report -Definition $definition)
+        # Before the prompt, so a policy file that the apply would damage stops the run, -WhatIf included.
+        if ($Apply -and @($changes | Where-Object { $_.ResourceName -eq 'RegistryPolicyFile' }).Count -gt 0) { Assert-StigPolicyRewritable -Path (Get-StigPolicyFilePath) }
         $selectedIds = @($changes | ForEach-Object { $_.RuleId } | Select-Object -Unique)
         foreach ($warning in @(Get-StigCutOffWarning -Changes $changes)) { Write-Warning -Message $warning }
         $result = [pscustomobject][ordered]@{
@@ -856,11 +878,6 @@ begin {
         }
         return @($rows)
     }
-    function Test-StigPolicyModulePresent {
-        # GPRegistryPolicyDsc 1.3.1 is the policy module PowerSTIG 4.30.0 pins, and the one that wrote
-        # the policy entries a restore puts back.
-        return (@(Get-Module -ListAvailable -Name GPRegistryPolicyDsc | Where-Object { $_.Version -eq [version]'1.3.1' }).Count -gt 0)
-    }
     function Get-StigPolicyFilePath {
         # The file GPRegistryPolicyDsc writes for TargetType ComputerConfiguration.
         return (Join-Path -Path $env:SystemRoot -ChildPath 'System32\GroupPolicy\Machine\registry.pol')
@@ -884,7 +901,7 @@ begin {
         param([string]$Path)
         $bytes = $null
         try { $bytes = [System.IO.File]::ReadAllBytes($Path) } catch [System.IO.FileNotFoundException], [System.IO.DirectoryNotFoundException] { return [pscustomobject]@{ Exists = $false; Bytes = [byte[]]@(); Entries = @() } }
-        if ($bytes.Length -lt 8 -or [System.Text.Encoding]::ASCII.GetString($bytes, 0, 4) -cne 'PReg' -or [System.BitConverter]::ToInt32($bytes, 4) -ne 1) { throw "The policy file '$Path' does not start with a PReg version 1 header; it was not changed." }
+        if ($bytes.Length -lt 8 -or [System.Text.Encoding]::ASCII.GetString($bytes, 0, 4) -cne 'PReg' -or [System.BitConverter]::ToInt32($bytes, 4) -ne 1) { throw "The policy file '$Path' does not start with a PReg version 1 header." }
         $entries = New-Object -TypeName System.Collections.Generic.List[object]
         $index = 8
         try {
@@ -904,9 +921,9 @@ begin {
                 if ($size -lt 0 -or $size -gt $bytes.Length - $index) { throw 'data that runs past the end of the file.' }
                 $dataStart = $index; $index += $size
                 Assert-StigPolicyMark -Bytes $bytes -Index $index -Mark ']'; $index += 2
-                $entries.Add([pscustomobject]@{ Target = (ConvertTo-StigRegistryTarget -Key $key -ValueName $valueName); Type = $type; DataStart = $dataStart; Size = $size; Start = $start; End = $index })
+                $entries.Add([pscustomobject]@{ Key = $key; ValueName = $valueName; Target = (ConvertTo-StigRegistryTarget -Key $key -ValueName $valueName); Type = $type; DataStart = $dataStart; Size = $size; Start = $start; End = $index })
             }
-        } catch { throw "The policy file '$Path' is malformed at byte ${index}; it was not changed. $($_.Exception.Message)" }
+        } catch { throw "The policy file '$Path' is malformed at byte ${index}: $($_.Exception.Message)" }
         return [pscustomobject]@{ Exists = $true; Bytes = $bytes; Entries = $entries.ToArray() }
     }
     function Get-StigPolicyEntry {
@@ -931,6 +948,55 @@ begin {
         }
         return $result
     }
+    function Get-StigPolicyRewriteRisk {
+        # Returns the entries that GPRegistryPolicyDsc 1.3.1 cannot read and write back unchanged,
+        # with the reason. Everything not known to survive is a risk. The module decodes the file
+        # as text in the system code page, so text must be ASCII, and with a code page that uses
+        # more than one byte per character no byte of an entry may be above 0x7F.
+        param($Policy, [bool]$SingleByteText = [System.Text.Encoding]::Default.IsSingleByte)
+        $types = 'REG_NONE', 'REG_SZ', 'REG_EXPAND_SZ', 'REG_BINARY', 'REG_DWORD', 'REG_DWORD_BIG_ENDIAN', 'REG_LINK', 'REG_MULTI_SZ', 'REG_RESOURCE_LIST', 'REG_FULL_RESOURCE_DESCRIPTOR', 'REG_RESOURCE_REQUIREMENTS_LIST', 'REG_QWORD'
+        foreach ($entry in $Policy.Entries) {
+            $typeName = if ($entry.Type -ge 0 -and $entry.Type -lt $types.Count) { $types[$entry.Type] } else { "type $($entry.Type)" }
+            $text = ''; $reason = ''
+            if (@(1, 2, 7) -contains $entry.Type) { $text = [System.Text.Encoding]::Unicode.GetString($Policy.Bytes, $entry.DataStart, $entry.Size) }
+            $badText = $entry.Size -lt 4 -or $entry.Size % 2 -ne 0 -or -not $text.EndsWith([string][char]0, [System.StringComparison]::Ordinal)
+            switch ($typeName) {
+                'REG_DWORD' { if ($entry.Size -ne 4) { $reason = 'its data is not 4 bytes' } }
+                'REG_QWORD' { if ($entry.Size -ne 8) { $reason = 'its data is not 8 bytes' } }
+                'REG_SZ' { if ($badText) { $reason = 'its text is empty or has no end mark' } }
+                'REG_EXPAND_SZ' { if ($badText) { $reason = 'its text is empty or has no end mark' } }
+                'REG_MULTI_SZ' { if ($entry.Size % 2 -ne 0 -or $text -cnotmatch '\A(\x00\x00|[\s\S]*[^\x00]\x00\x00)\z') { $reason = 'its list of strings does not end in the one form that is kept' } }
+                'REG_BINARY' { $reason = 'binary data is written back as text' }
+                default { if ($entry.Type -lt 0 -or $entry.Type -ge $types.Count) { $reason = 'its type is unknown' } elseif ($entry.Size -ne 0) { $reason = 'data of this type is dropped' } }
+            }
+            if ($text -cmatch '[^\x00-\x7F]') { $reason = 'its text has characters outside ASCII' }
+            if (-not $entry.Key -or -not $entry.ValueName) { $reason = 'its key or value name is empty' }
+            elseif ("$($entry.Key)$($entry.ValueName)" -cmatch '[^\x01-\x7F]|;') { $reason = 'its key or value name has a semicolon or characters outside ASCII' }
+            if (-not $reason -and -not $SingleByteText) {
+                for ($i = $entry.Start; $i -lt $entry.End; $i++) { if ($Policy.Bytes[$i] -gt 0x7F) { $reason = 'it has bytes above 0x7F, which the system code page reads as parts of longer characters'; break } }
+            }
+            if ($reason) { [pscustomobject]@{ Key = $entry.Key; ValueName = $entry.ValueName; Type = $typeName; Reason = $reason } }
+        }
+    }
+    function Assert-StigPolicyRewritable {
+        # Refuses an apply that would damage entries of other policies. The entry data is never
+        # printed, because it can hold a secret.
+        [CmdletBinding()]
+        param([string]$Path)
+        $message = ''
+        try {
+            $policy = Read-StigPolicyFile -Path $Path
+            $risks = @(Get-StigPolicyRewriteRisk -Policy $policy)
+            if ($risks.Count -gt 0) {
+                $lines = @($risks | Select-Object -First 20 | ForEach-Object { ("- $($_.Key)\$(if ($_.ValueName) { $_.ValueName } else { '(no value name)' }) ($($_.Type)): $($_.Reason)") -replace '[\x00-\x1F\x7F-\x9F]', '?' })
+                if ($risks.Count -gt 20) { $lines += "- and $($risks.Count - 20) more" }
+                $message = "$($risks.Count) of the $($policy.Entries.Count) entries in the local policy file '$Path' would be changed or lost, because GPRegistryPolicyDsc 1.3.1 writes the whole file again for a RegistryPolicyFile rule and cannot keep them:`n$($lines -join "`n")`n"
+            }
+        } catch { $message = "The local policy file could not be checked, and GPRegistryPolicyDsc 1.3.1 writes the whole file again for a RegistryPolicyFile rule. $($_.Exception.Message) " }
+        if (-not $message) { return }
+        $message += 'Nothing was applied. Set the RegistryPolicyFile rules in the Local Group Policy Editor or a domain Group Policy Object instead, and use -Apply for Registry rules only.'
+        $PSCmdlet.ThrowTerminatingError((New-Object -TypeName System.Management.Automation.ErrorRecord -ArgumentList (New-Object -TypeName System.InvalidOperationException -ArgumentList $message), 'PolicyFileNotRewritable', ([System.Management.Automation.ErrorCategory]::InvalidData), $Path))
+    }
     function ConvertTo-StigPolicyEntry {
         # Encodes one entry as [key;name;type;size;data], the layout of MS-GPREG.
         param([string]$Key, [string]$ValueName, [string]$ValueType, $ValueData)
@@ -951,10 +1017,48 @@ begin {
         foreach ($part in $parts) { $stream.Write([byte[]]$part, 0, $part.Length) }
         return , $stream.ToArray()
     }
+    function Switch-StigPolicyFile {
+        # Replace keeps the permissions of the old file, and leaves that file at Saved.
+        param([string]$New, [string]$Path, [string]$Saved)
+        [System.IO.File]::Replace($New, $Path, $Saved)
+    }
+    function Test-StigFileContent {
+        # True only when the file can be read and holds exactly these bytes.
+        param([string]$Path, [byte[]]$Bytes)
+        try { return [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($Path)) -ceq [Convert]::ToBase64String($Bytes) } catch { return $false }
+    }
+    function Clear-StigPolicyCopy {
+        # Deletes the given files and returns the paths of those it could not delete.
+        param([string[]]$Path)
+        foreach ($item in $Path) { try { [System.IO.File]::Delete($item) } catch { $item } }
+    }
+    function Repair-StigPolicyFile {
+        # After a failed swap: puts a missing policy file back, deletes the copies only when the
+        # policy file is proven to hold its earlier bytes, and returns what the state is. ReplaceFile
+        # can fail with the old file already renamed to Saved (Windows error 1177).
+        param([string]$Path, [byte[]]$Bytes, [string]$Saved, [string]$New, [byte[]]$NewBytes)
+        $usedNew = $false
+        if (-not [System.IO.File]::Exists($Path)) {
+            try { [System.IO.File]::Move($Saved, $Path) } catch {
+                # The last resort, and only when the new file was written whole.
+                if (Test-StigFileContent -Path $New -Bytes $NewBytes) { try { [System.IO.File]::Move($New, $Path); $usedNew = $true } catch { $usedNew = $false } }
+            }
+        }
+        if (Test-StigFileContent -Path $Path -Bytes $Bytes) {
+            $left = @(Clear-StigPolicyCopy -Path $Saved, $New)
+            return "The policy file was not changed.$(if ($left.Count -gt 0) { " These copies could not be deleted: $($left -join ', ')." })"
+        }
+        $copies = @($Saved, $New | Where-Object { [System.IO.File]::Exists($_) })
+        $kept = if ($copies.Count -gt 0) { "These copies were kept: $($copies -join ', ')." } else { 'No other copy was found.' }
+        if ($usedNew) { return "The original policy file could not be put back, so the new file is now at '$Path'. $kept" }
+        if (-not [System.IO.File]::Exists($Path)) { return "The policy file '$Path' is missing and could not be put back. $kept Put it back by hand before the next policy refresh." }
+        return "The policy file '$Path' could not be read or does not have its earlier content. $kept"
+    }
     function Restore-StigPolicyEntry {
         # Puts the recorded state of the given rows back in Registry.pol in one write. The bytes of
         # every other entry are copied as they are. The new file is written beside the old one and
-        # then takes its place, so a failed write leaves the old file whole.
+        # then takes its place. The old file is kept beside it until that worked; its path is
+        # returned when it could not be deleted afterwards.
         param([string]$Path, [object[]]$Rows)
         $policy = Read-StigPolicyFile -Path $Path
         $wanted = @{}
@@ -967,13 +1071,23 @@ begin {
         if ($policy.Exists) { $stream.Write($policy.Bytes, 0, 8) } else { $stream.Write([byte[]](0x50, 0x52, 0x65, 0x67, 1, 0, 0, 0), 0, 8) }
         foreach ($entry in $policy.Entries) { if (-not $wanted.ContainsKey($entry.Target)) { $stream.Write($policy.Bytes, $entry.Start, $entry.End - $entry.Start) } }
         foreach ($row in $Rows) { if ($null -ne $wanted[$row.Target]) { $stream.Write([byte[]]$wanted[$row.Target], 0, $wanted[$row.Target].Length) } }
-        $temporary = "$Path.$([guid]::NewGuid().ToString('N')).tmp"
+        $newBytes = $stream.ToArray()
+        $temporary = "$Path.$([guid]::NewGuid().ToString('N')).tmp"; $saved = [System.IO.Path]::ChangeExtension($temporary, 'bak')
         try {
             if (-not $policy.Exists) { $null = [System.IO.Directory]::CreateDirectory((Split-Path -Path $Path -Parent)) }
-            [System.IO.File]::WriteAllBytes($temporary, $stream.ToArray())
-            # Replace keeps the permissions of the old file.
-            if ($policy.Exists) { [System.IO.File]::Replace($temporary, $Path, [System.Management.Automation.Language.NullString]::Value) } else { [System.IO.File]::Move($temporary, $Path) }
-        } finally { if ([System.IO.File]::Exists($temporary)) { [System.IO.File]::Delete($temporary) } }
+            [System.IO.File]::WriteAllBytes($temporary, $newBytes)
+            if ($policy.Exists) { Switch-StigPolicyFile -New $temporary -Path $Path -Saved $saved } else { [System.IO.File]::Move($temporary, $Path) }
+        } catch {
+            $failure = $_.Exception.Message
+            if ($policy.Exists) { $state = Repair-StigPolicyFile -Path $Path -Bytes $policy.Bytes -Saved $saved -New $temporary -NewBytes $newBytes }
+            else {
+                # There was no policy file, so the new file is no one's last copy.
+                $left = @(Clear-StigPolicyCopy -Path $temporary)
+                $state = "$(if ([System.IO.File]::Exists($Path)) { "There is now a policy file at '$Path' that this restore did not write." } else { 'No policy file was created.' })$(if ($left.Count -gt 0) { " This copy could not be deleted: $($left -join ', ')." })"
+            }
+            throw "$failure $state"
+        }
+        if ($policy.Exists) { Clear-StigPolicyCopy -Path $saved }
     }
     function Open-StigRegistryKey {
         param([string]$Key, [switch]$Create)
@@ -1136,12 +1250,11 @@ begin {
         $backup = Read-StigSettingsBackup -Path $resolvedBackup
         Assert-StigRestoreHost -Backup $backup -HostInfo (Get-StigAuditOperatingSystem)
         $policyRows = @($backup.Values | Where-Object { $_.ResourceName -eq 'RegistryPolicyFile' })
-        if ($policyRows.Count -gt 0 -and -not (Test-StigPolicyModulePresent)) { throw 'The backup has RegistryPolicyFile settings, and restoring them needs GPRegistryPolicyDsc 1.3.1 (installed with PowerSTIG 4.30.0), which was not found. Nothing was restored.' }
         $removeDocuments = Test-StigExistingDscDocument
         if ($removeDocuments -and -not $ReplaceExistingDscConfiguration) { throw 'The DSC Local Configuration Manager has an applied configuration, which could set the values again. Pass -ReplaceExistingDscConfiguration to remove it first; nothing was restored.' }
         # A policy file that cannot be read stops the run here, before anything changes.
         $policy = $null
-        if ($policyRows.Count -gt 0) { $policy = Read-StigPolicyFile -Path (Get-StigPolicyFilePath) }
+        if ($policyRows.Count -gt 0) { try { $policy = Read-StigPolicyFile -Path (Get-StigPolicyFilePath) } catch { throw "$($_.Exception.Message) Nothing was restored." } }
         $plan = @()
         foreach ($row in $backup.Values) {
             $current = Get-StigRegistryValue -Key $row.Key -ValueName $row.ValueName
@@ -1167,7 +1280,7 @@ begin {
         foreach ($warning in @(Get-StigCutOffWarning -Changes $warningRows -Restore)) { Write-Warning -Message $warning }
         $result = [pscustomobject][ordered]@{
             ComputerName = $backup.ComputerName; BackupPath = $resolvedBackup; Values = $plan
-            Restored = @(); Failed = @(); PolicyRefresh = $(if ($policyRows.Count -gt 0) { 'NotRun' } else { 'NotNeeded' }); DscDocumentsRemoved = $false
+            Restored = @(); Failed = @(); PolicyRefresh = $(if ($policyRows.Count -gt 0) { 'NotRun' } else { 'NotNeeded' }); PolicyFileCopy = ''; DscDocumentsRemoved = $false
         }
         # As in Set-StigSetting: a prompt that cannot ask throws, and must not go on to the restore.
         $proceed = $false
@@ -1175,21 +1288,27 @@ begin {
             $proceed = $PSCmdlet.ShouldProcess($result.ComputerName, "$(if ($removeDocuments) { 'Remove the DSC configuration documents and restore' } else { 'Restore' }) $($plan.Count) $(if ($plan.Count -eq 1) { 'setting' } else { 'settings' }) from '$resolvedBackup'")
         } catch { throw "The restore did not start because the confirmation prompt failed: $($_.Exception.Message)" }
         if (-not $proceed) { return $result }
+        # From here on nothing may end the run early: a warning that stops it would lose the result.
         if ($removeDocuments) {
             try {
-                Remove-DscConfigurationDocument -Stage Current, Pending, Previous -Confirm:$false -WhatIf:$false -ErrorAction Stop
+                Remove-DscConfigurationDocument -Stage Current, Pending, Previous -Confirm:$false -WhatIf:$false -ErrorAction Stop -WarningAction Continue
                 if (Test-StigDscDocumentPresent) { throw 'The documents are still present after removal.' }
             } catch { throw "Removing the DSC configuration documents failed, so no value was restored: $($_.Exception.Message)" }
             $result.DscDocumentsRemoved = $true
         }
         $policyFailure = ''
         if ($policyRows.Count -gt 0) {
-            try { Restore-StigPolicyEntry -Path (Get-StigPolicyFilePath) -Rows $policyRows } catch { $policyFailure = "The policy file was not changed: $($_.Exception.Message)" }
-            # Before the registry values: the refresh removes values whose policy entry is gone.
-            try {
-                $refresh = Invoke-StigPolicyRefresh
-                $result.PolicyRefresh = if ($refresh.ExitCode -eq 0) { 'Succeeded' } else { "Failed: gpupdate exit code $($refresh.ExitCode). $($refresh.Output)" }
-            } catch { $result.PolicyRefresh = "Failed: $($_.Exception.Message)" }
+            try { $result.PolicyFileCopy = [string](Restore-StigPolicyEntry -Path (Get-StigPolicyFilePath) -Rows $policyRows) } catch { $policyFailure = "Editing the policy file failed: $($_.Exception.Message)" }
+            if ($policyFailure) {
+                # A refresh now would apply a policy file in an unknown state, or a missing one.
+                $result.PolicyRefresh = 'Skipped: editing the policy file failed.'
+            } else {
+                # Before the registry values: the refresh removes values whose policy entry is gone.
+                try {
+                    $refresh = Invoke-StigPolicyRefresh
+                    $result.PolicyRefresh = if ($refresh.ExitCode -eq 0) { 'Succeeded' } else { "Failed: gpupdate exit code $($refresh.ExitCode). $($refresh.Output)" }
+                } catch { $result.PolicyRefresh = "Failed: $($_.Exception.Message)" }
+            }
         }
         $writeFailure = @{}
         foreach ($row in $backup.Values) {
@@ -1209,19 +1328,20 @@ begin {
             } catch { $reasons += "The registry value could not be read back: $($_.Exception.Message)" }
             if ($isPolicy) {
                 if ($policyFailure) { $reasons += $policyFailure }
+                # Windows has not processed the edited policy file yet, and can still change the value.
+                if ($result.PolicyRefresh -like 'Failed*') { $reasons += "The machine policy refresh failed, so a later refresh can still change this value. $($result.PolicyRefresh)" }
                 try {
                     if ($policyReadFailure) { throw $policyReadFailure }
                     $entry = Get-StigPolicyEntry -Policy $policy -Key $row.Key -ValueName $row.ValueName
                     if ((Get-StigValueText -Exists $entry.Exists -Kind $entry.ValueType -Data $entry.ValueData) -cne (Get-StigValueText -Exists $row.PolicyEntryExisted -Kind $row.PolicyEntryType -Data $row.PolicyEntryData)) { $reasons += 'The policy file entry does not match the recorded state after the restore.' }
                 } catch { $reasons += "The policy file entry could not be read back: $($_.Exception.Message)" }
             }
+            if ($isPolicy -and ($policyFailure -or $result.PolicyRefresh -like 'Failed*')) { $reasons += 'Fix the cause, then run the same -Restore again.' }
             $plan[$i].Outcome = if ($reasons.Count -gt 0) { 'Failed' } else { 'Restored' }
             $plan[$i].Reason = $reasons -join ' '
         }
         $result.Restored = @($plan | Where-Object { $_.Outcome -eq 'Restored' } | ForEach-Object { $_.SubRuleId })
         $result.Failed = @($plan | Where-Object { $_.Outcome -eq 'Failed' } | Select-Object -Property RuleId, SubRuleId, Reason)
-        # Last, so -WarningAction Stop cannot end the run between two changes.
-        if ($result.PolicyRefresh -like 'Failed*') { Write-Warning -Message "The machine policy refresh did not succeed, so a later refresh can still change the restored values. Run gpupdate /target:computer /force, then check them. $($result.PolicyRefresh)" }
         return $result
     }
     # The rule ID refusals below are raised with ThrowTerminatingError: under -ErrorAction
@@ -1284,7 +1404,11 @@ end {
         Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/DisaStig/DisaStig.psd1') -ErrorAction Stop
         # The try matters, as in the remote probe: under -ErrorAction SilentlyContinue a throw from a
         # failed check would otherwise carry on to the next step.
-        try { Set-StigSetting -AuditPath $AuditPath -RuleId $collectedRuleIds.ToArray() -Apply:$Apply -Enforce:$Enforce -ReplaceExistingDscConfiguration:$ReplaceExistingDscConfiguration -BackupPath $BackupPath } catch { throw }
+        try { Set-StigSetting -AuditPath $AuditPath -RuleId $collectedRuleIds.ToArray() -Apply:$Apply -Enforce:$Enforce -ReplaceExistingDscConfiguration:$ReplaceExistingDscConfiguration -BackupPath $BackupPath } catch {
+            # Under -ErrorAction SilentlyContinue the plain throw would end the run without a word.
+            if ($_.FullyQualifiedErrorId -like 'PolicyFileNotRewritable*') { $PSCmdlet.ThrowTerminatingError($_) }
+            throw
+        }
         return
     }
     # Checked before any session opens, and raised with ThrowTerminatingError: a plain throw outside

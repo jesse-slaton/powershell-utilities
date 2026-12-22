@@ -85,6 +85,22 @@ Describe 'Set-DisaStigSettings source' {
         $text | Should -Match 'Get-DscConfigurationStatus -ErrorAction Stop'
         $text | Should -Match 'Remove-DscConfigurationDocument -Stage Current, Pending, Previous -Confirm:\$false -WhatIf:\$false -ErrorAction Stop'
     }
+    It 'keeps the Windows calls that no mock can run: <Name>' -ForEach @(
+        # The restore depends on /force, because it does not raise the version in gpt.ini.
+        @{ Name = 'Invoke-StigPolicyRefresh'; Expected = "'System32\gpupdate.exe') /target:computer /force)" }
+        @{ Name = 'Invoke-StigPolicyRefresh'; Expected = 'ExitCode = $LASTEXITCODE;' }
+        @{ Name = 'Open-StigRegistryKey'; Expected = 'if ($Create) { return [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey($subKey) }' }
+        @{ Name = 'Open-StigRegistryKey'; Expected = 'return [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($subKey, $true)' }
+        @{ Name = 'Test-StigRestoreElevated'; Expected = 'return (New-Object -TypeName Security.Principal.WindowsPrincipal -ArgumentList ([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)' }
+        @{ Name = 'Switch-StigPolicyFile'; Expected = '[System.IO.File]::Replace($New, $Path, $Saved)' }
+        @{ Name = 'Get-StigPolicyFilePath'; Expected = 'return (Join-Path -Path $env:SystemRoot -ChildPath ''System32\GroupPolicy\Machine\registry.pol'')' }
+    ) {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
+        $function = @($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) | Where-Object { $_.Name -eq $Name })
+        # Code only: a comment must not satisfy the check.
+        $code = @("$($function[0].Body)" -split '\r?\n' | Where-Object { $_ -notmatch '^\s*#' }) -join "`n"
+        $code.Contains($Expected) | Should -BeTrue
+    }
     It 'binds only RuleId from the pipeline, by value and by the Id and RuleId names' {
         $tokens = $null; $errors = $null
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$tokens, [ref]$errors)
@@ -111,7 +127,11 @@ Describe 'Set-DisaStigSettings source' {
         $calls.Count | Should -Be 1
         # The local call sits in a try that rethrows, as the remote probe does. Set-StigSetting's own
         # try/finally already stops a failed check today, so only the source shows a lost guard.
-        "$($calls[0].Parent.Parent.Parent)" | Should -BeExactly 'try { Set-StigSetting -AuditPath $AuditPath -RuleId $collectedRuleIds.ToArray() -Apply:$Apply -Enforce:$Enforce -ReplaceExistingDscConfiguration:$ReplaceExistingDscConfiguration -BackupPath $BackupPath } catch { throw }'
+        $try = $calls[0].Parent.Parent.Parent
+        $try | Should -BeOfType ([System.Management.Automation.Language.TryStatementAst])
+        "$($try.Body)" | Should -BeExactly '{ Set-StigSetting -AuditPath $AuditPath -RuleId $collectedRuleIds.ToArray() -Apply:$Apply -Enforce:$Enforce -ReplaceExistingDscConfiguration:$ReplaceExistingDscConfiguration -BackupPath $BackupPath }'
+        $try.CatchClauses.Count | Should -Be 1
+        "$($try.CatchClauses[0].Body.Statements[-1])" | Should -BeExactly 'throw'
     }
 }
 
@@ -637,9 +657,26 @@ try { $null = Set-StigSetting -AuditPath 'x' -RuleId 'V-100' -Confirm } catch { 
             It 'stops before anything changes when the policy file cannot be read' {
                 [System.IO.File]::WriteAllText($script:PolicyPath, 'not a policy file')
 
-                { Set-StigSetting @script:ApplyBoth } | Should -Throw '*PReg*'
+                { Set-StigSetting @script:ApplyBoth } | Should -Throw '*could not be checked*PReg*Nothing was applied*'
+                Should -Invoke Invoke-StigMofCompile -Times 0 -Exactly
                 Should -Invoke Start-DscConfiguration -Times 0 -Exactly
                 Test-Path -LiteralPath $script:BackupPath | Should -BeFalse
+            }
+            It 'refuses a policy file that the apply would damage, before the prompt, the compile and the backup: <Case>' -ForEach @(@{ Case = '-Confirm:$false'; Extra = @{ Confirm = $false } }, @{ Case = '-WhatIf'; Extra = @{ WhatIf = $true } }) {
+                $bytes = New-TestPolicyFile -Entry (, (New-TestPolicyEntry -Key 'SOFTWARE\Certs' -Name 'Blob' -Type 3 -Data 1, 2))
+                [System.IO.File]::WriteAllBytes($script:PolicyPath, $bytes)
+                $script:ApplyBoth.Remove('Confirm')
+
+                { Set-StigSetting @script:ApplyBoth @Extra } | Should -Throw '*1 of the 1 entries*SOFTWARE\Certs\Blob (REG_BINARY)*Nothing was applied*'
+                Should -Invoke Write-Warning -Times 0 -Exactly
+                Should -Invoke Invoke-StigMofCompile -Times 0 -Exactly
+                Should -Invoke Start-DscConfiguration -Times 0 -Exactly
+                Test-Path -LiteralPath $script:BackupPath | Should -BeFalse
+                [BitConverter]::ToString([System.IO.File]::ReadAllBytes($script:PolicyPath)) | Should -BeExactly ([BitConverter]::ToString($bytes))
+            }
+            It 'does not check the policy file when it only compiles' {
+                [System.IO.File]::WriteAllText($script:PolicyPath, 'not a policy file')
+                (Set-StigSetting -AuditPath $script:AuditPath -RuleId 'V-100', 'V-200' -Confirm:$false).Compiled | Should -BeTrue
             }
             It 'does not read the policy file when no RegistryPolicyFile rule is chosen' {
                 [System.IO.File]::WriteAllText($script:PolicyPath, 'not a policy file')
@@ -854,6 +891,100 @@ try { & $Script -AuditPath $Audit -Confirm:$false } catch { "CAUGHT: $($_.Except
     }
 }
 
+Describe 'Registry.pol entries that GPRegistryPolicyDsc cannot keep' {
+    BeforeAll {
+        function Get-TestRisk {
+            param([object[]]$Entry, [bool]$SingleByteText = $true)
+            $path = Join-Path -Path $TestDrive -ChildPath 'risk.pol'
+            [System.IO.File]::WriteAllBytes($path, (New-TestPolicyFile -Entry $Entry))
+            Get-StigPolicyRewriteRisk -Policy (Read-StigPolicyFile -Path $path) -SingleByteText $SingleByteText
+        }
+    }
+    It 'allows <Case>' -ForEach @(
+        @{ Case = 'a DWord'; Type = 4; Data = 255, 255, 255, 255 }
+        @{ Case = 'a QWord'; Type = 11; Data = 1, 0, 0, 0, 0, 0, 0, 255 }
+        @{ Case = 'text'; Type = 1; Data = 97, 0, 59, 0, 93, 0, 0, 0 }
+        @{ Case = 'one character'; Type = 1; Data = 97, 0, 0, 0 }
+        @{ Case = 'expandable text'; Type = 2; Data = 37, 0, 97, 0, 37, 0, 0, 0 }
+        @{ Case = 'two strings'; Type = 7; Data = 97, 0, 0, 0, 98, 0, 0, 0, 0, 0 }
+        @{ Case = 'an empty string inside a list'; Type = 7; Data = 97, 0, 0, 0, 0, 0, 98, 0, 0, 0, 0, 0 }
+        @{ Case = 'an empty list of 4 bytes'; Type = 7; Data = 0, 0, 0, 0 }
+        @{ Case = 'REG_NONE without data'; Type = 0; Data = @() }
+        @{ Case = 'type 10 without data'; Type = 10; Data = @() }
+        @{ Case = 'a **del. entry'; Name = '**del.Mode'; Type = 1; Data = 32, 0, 0, 0 }
+        @{ Case = 'a **delvals. entry'; Name = '**delvals.'; Type = 1; Data = 32, 0, 0, 0 }
+        @{ Case = 'brackets in a name'; Name = 'a[]b'; Type = 4; Data = 1, 0, 0, 0 }
+    ) {
+        $valueName = if ($_.ContainsKey('Name')) { $_.Name } else { 'N' }
+        @(Get-TestRisk -Entry (, (New-TestPolicyEntry -Key 'SOFTWARE\K' -Name $valueName -Type $Type -Data $Data))) | Should -BeNullOrEmpty
+    }
+    It 'refuses <Case>' -ForEach @(
+        @{ Case = 'binary data'; Type = 3; Data = 1, 2; Kind = 'REG_BINARY' }
+        @{ Case = 'binary without data'; Type = 3; Data = @(); Kind = 'REG_BINARY' }
+        @{ Case = 'a DWord without data'; Type = 4; Data = @(); Kind = 'REG_DWORD' }
+        @{ Case = 'a DWord of 8 bytes'; Type = 4; Data = 1, 0, 0, 0, 0, 0, 0, 0; Kind = 'REG_DWORD' }
+        @{ Case = 'a QWord of 4 bytes'; Type = 11; Data = 1, 0, 0, 0; Kind = 'REG_QWORD' }
+        @{ Case = 'an empty string'; Type = 1; Data = 0, 0; Kind = 'REG_SZ' }
+        @{ Case = 'an empty expandable string'; Type = 2; Data = 0, 0; Kind = 'REG_EXPAND_SZ' }
+        @{ Case = 'text without data'; Type = 1; Data = @(); Kind = 'REG_SZ' }
+        @{ Case = 'expandable text without data'; Type = 2; Data = @(); Kind = 'REG_EXPAND_SZ' }
+        @{ Case = 'text without an end mark'; Type = 1; Data = 97, 0, 98, 0; Kind = 'REG_SZ' }
+        @{ Case = 'text of an odd size'; Type = 1; Data = 97, 0, 0, 0, 0; Kind = 'REG_SZ' }
+        @{ Case = 'a list without data'; Type = 7; Data = @(); Kind = 'REG_MULTI_SZ' }
+        @{ Case = 'an empty list of 2 bytes'; Type = 7; Data = 0, 0; Kind = 'REG_MULTI_SZ' }
+        @{ Case = 'a list with one end mark'; Type = 7; Data = 97, 0, 0, 0; Kind = 'REG_MULTI_SZ' }
+        @{ Case = 'a list that ends in an empty string'; Type = 7; Data = 97, 0, 0, 0, 0, 0, 0, 0; Kind = 'REG_MULTI_SZ' }
+        @{ Case = 'a list of an odd size'; Type = 7; Data = 97, 0, 0, 0, 0, 0, 0; Kind = 'REG_MULTI_SZ' }
+        @{ Case = 'REG_NONE with data'; Type = 0; Data = 1, 2; Kind = 'REG_NONE' }
+        @{ Case = 'type 5 with data'; Type = 5; Data = 0, 0, 0, 1; Kind = 'REG_DWORD_BIG_ENDIAN' }
+        @{ Case = 'type 6 with data'; Type = 6; Data = 97, 0; Kind = 'REG_LINK' }
+        @{ Case = 'type 8 with data'; Type = 8; Data = 1, 2; Kind = 'REG_RESOURCE_LIST' }
+        @{ Case = 'type 9 with data'; Type = 9; Data = 1, 2; Kind = 'REG_FULL_RESOURCE_DESCRIPTOR' }
+        @{ Case = 'type 10 with data'; Type = 10; Data = 1, 2; Kind = 'REG_RESOURCE_REQUIREMENTS_LIST' }
+        @{ Case = 'type 12 without data'; Type = 12; Data = @(); Kind = 'type 12' }
+        @{ Case = 'type -1 without data'; Type = -1; Data = @(); Kind = 'type -1' }
+        @{ Case = 'an empty value name'; Name = ''; Type = 4; Data = 1, 0, 0, 0; Kind = 'REG_DWORD' }
+        @{ Case = 'an empty key'; Key = ''; Type = 4; Data = 1, 0, 0, 0; Kind = 'REG_DWORD' }
+        @{ Case = 'a semicolon in the value name'; Name = 'a;b'; Type = 4; Data = 1, 0, 0, 0; Kind = 'REG_DWORD' }
+        @{ Case = 'a semicolon in the key'; Key = 'SOFTWARE\a;b'; Type = 4; Data = 1, 0, 0, 0; Kind = 'REG_DWORD' }
+        @{ Case = 'U+013B in the value name'; Name = "a$([char]0x13B)"; Type = 4; Data = 1, 0, 0, 0; Kind = 'REG_DWORD' }
+        @{ Case = 'U+00E9 in the key'; Key = "a$([char]0xE9)"; Type = 4; Data = 1, 0, 0, 0; Kind = 'REG_DWORD' }
+        @{ Case = 'U+0180 in text'; Type = 1; Data = 0x80, 1, 0, 0; Kind = 'REG_SZ' }
+        @{ Case = 'U+00E9 in a list'; Type = 7; Data = 0xE9, 0, 0, 0, 0, 0; Kind = 'REG_MULTI_SZ' }
+    ) {
+        $keyName = if ($_.ContainsKey('Key')) { $_.Key } else { 'SOFTWARE\K' }
+        $valueName = if ($_.ContainsKey('Name')) { $_.Name } else { 'N' }
+        $good = New-TestPolicyEntry -Key 'SOFTWARE\Good' -Name 'N' -Type 4 -Data 1, 0, 0, 0
+        $risk = @(Get-TestRisk -Entry $good, (New-TestPolicyEntry -Key $keyName -Name $valueName -Type $Type -Data $Data), $good)
+        $risk.Count | Should -Be 1
+        $risk[0].Key | Should -BeExactly $keyName
+        $risk[0].ValueName | Should -BeExactly $valueName
+        $risk[0].Type | Should -BeExactly $Kind
+        $risk[0].Reason | Should -Not -BeNullOrEmpty
+    }
+    It 'refuses bytes above 0x7F only when the system code page has characters of more than one byte' {
+        $entry = , (New-TestPolicyEntry -Key 'SOFTWARE\K' -Name 'N' -Type 4 -Data 255, 255, 255, 255)
+        @(Get-TestRisk -Entry $entry -SingleByteText $true).Count | Should -Be 0
+        @(Get-TestRisk -Entry $entry -SingleByteText $false).Count | Should -Be 1
+        @(Get-TestRisk -Entry (, (New-TestPolicyEntry -Key 'SOFTWARE\K' -Name 'N' -Type 4 -Data 127, 0, 0, 0)) -SingleByteText $false).Count | Should -Be 0
+    }
+    It 'passes a missing file and an ordinary file, and names the first 20 of 25 entries without their data' {
+        $path = Join-Path -Path $TestDrive -ChildPath ([guid]::NewGuid().ToString('N'))
+        { Assert-StigPolicyRewritable -Path $path } | Should -Not -Throw
+        [System.IO.File]::WriteAllBytes($path, (New-TestPolicyFile -Entry (New-TestPolicyEntry -Key 'SOFTWARE\K' -Name 'N' -Type 4 -Data 1, 0, 0, 0), (New-TestPolicyEntry -Key 'SOFTWARE\K' -Name '**del.M' -Type 1 -Data 32, 0, 0, 0)))
+        { Assert-StigPolicyRewritable -Path $path } | Should -Not -Throw
+
+        $secret = [System.Text.Encoding]::Unicode.GetBytes('SECRET')
+        [System.IO.File]::WriteAllBytes($path, (New-TestPolicyFile -Entry @(1..25 | ForEach-Object { , (New-TestPolicyEntry -Key 'SOFTWARE\K' -Name "N$_`n" -Type 1 -Data $secret) })))
+        $message = ''
+        try { Assert-StigPolicyRewritable -Path $path } catch { $message = $_.Exception.Message }
+        $message | Should -BeLike '25 of the 25 entries*'
+        [regex]::Matches($message, '(?m)^- SOFTWARE\\K\\N\d+\? \(REG_SZ\): ').Count | Should -Be 20
+        $message | Should -BeLike '*N20[?]*and 5 more*Nothing was applied*'
+        $message | Should -Not -Match 'SECRET|N21'
+    }
+}
+
 Describe 'Registry.pol editing' {
     BeforeAll {
         # Entries that GPRegistryPolicyDsc 1.3.1 changes, drops or refuses, and that must survive.
@@ -938,7 +1069,7 @@ Describe 'Registry.pol editing' {
         $bytes = [byte[]](& $Edit (New-TestPolicyFile -Entry (, $script:Target)))
         [System.IO.File]::WriteAllBytes($script:PolicyPath, $bytes)
 
-        { Restore-StigPolicyEntry -Path $script:PolicyPath -Rows (New-TestPolicyRow -Existed $false) } | Should -Throw '*it was not changed*'
+        { Restore-StigPolicyEntry -Path $script:PolicyPath -Rows (New-TestPolicyRow -Existed $false) } | Should -Throw '*policy file*registry.pol*'
         [BitConverter]::ToString([System.IO.File]::ReadAllBytes($script:PolicyPath)) | Should -BeExactly ([BitConverter]::ToString($bytes))
         @(Get-ChildItem -LiteralPath $script:PolicyFolder).Count | Should -Be 1
     }
@@ -955,6 +1086,55 @@ Describe 'Registry.pol editing' {
         Mock Split-Path { $null = New-Item -ItemType Directory -Path $script:PolicyPath; $script:PolicyFolder }
         { Restore-StigPolicyEntry -Path $script:PolicyPath -Rows (New-TestPolicyRow -Existed $true -Kind 'DWord' -Data 2) } | Should -Throw
         @(Get-ChildItem -LiteralPath $script:PolicyFolder).Name | Should -Be 'registry.pol'
+    }
+    Context 'when the swap fails' {
+        BeforeEach {
+            $script:Before = New-TestPolicyFile -Entry (@(, $script:Target) + $script:Unrelated)
+            [System.IO.File]::WriteAllBytes($script:PolicyPath, $script:Before)
+            $script:After = [BitConverter]::ToString((New-TestPolicyFile -Entry $script:Unrelated))
+            function Get-TestSwapError { try { $null = Restore-StigPolicyEntry -Path $script:PolicyPath -Rows (New-TestPolicyRow -Existed $false); '' } catch { $_.Exception.Message } }
+            function Get-TestHex { param($Path) [BitConverter]::ToString([System.IO.File]::ReadAllBytes($Path)) }
+        }
+        It 'leaves the original in place and no copies for <Case>' -ForEach @(
+            # The states Microsoft documents for ReplaceFile when it is given a backup name.
+            @{ Case = 'error 1176, where both files keep their names'; Swap = { throw 'error 1176' }; Code = 1176 }
+            @{ Case = 'error 1177, where the original has the backup name'; Swap = { [System.IO.File]::Move($Path, $Saved); throw 'error 1177' }; Code = 1177 }
+        ) {
+            Mock Switch-StigPolicyFile $Swap
+            Get-TestSwapError | Should -BeExactly "error $Code The policy file was not changed."
+            Get-TestHex $script:PolicyPath | Should -BeExactly ([BitConverter]::ToString($script:Before))
+            @(Get-ChildItem -LiteralPath $script:PolicyFolder).Name | Should -Be 'registry.pol'
+        }
+        It 'uses the new file as the last resort when the original is gone, and says so' {
+            Mock Switch-StigPolicyFile { [System.IO.File]::Delete($Path); throw 'gone' }
+            Get-TestSwapError | Should -BeLike 'gone The original policy file could not be put back, so the new file is now at*'
+            Get-TestHex $script:PolicyPath | Should -BeExactly $script:After
+        }
+        It 'does not use a new file that is not whole, keeps it, and names it' {
+            Mock Switch-StigPolicyFile { [System.IO.File]::Delete($Path); [System.IO.File]::WriteAllText($New, 'part'); throw 'gone' }
+            $message = Get-TestSwapError
+            $left = @(Get-ChildItem -LiteralPath $script:PolicyFolder)
+            $left.Count | Should -Be 1
+            $left[0].Name | Should -Match '\.tmp$'
+            $message | Should -BeLike 'gone The policy file * is missing and could not be put back*'
+            $message.Contains($left[0].FullName) | Should -BeTrue
+        }
+        It 'keeps and names every copy when the policy file has other content' {
+            Mock Switch-StigPolicyFile { [System.IO.File]::Move($Path, $Saved); [System.IO.File]::WriteAllText($Path, 'other'); throw 'odd' }
+            $message = Get-TestSwapError
+            $message | Should -Not -BeLike '*not changed*'
+            $copies = @(Get-ChildItem -LiteralPath $script:PolicyFolder | Where-Object { $_.Name -ne 'registry.pol' })
+            $copies.Count | Should -Be 2
+            foreach ($copy in $copies) { $message.Contains($copy.FullName) | Should -BeTrue }
+            Get-TestHex @($copies | Where-Object { $_.Name -like '*.bak' })[0].FullName | Should -BeExactly ([BitConverter]::ToString($script:Before))
+        }
+        It 'returns the path of the earlier file when it cannot be deleted after a good swap' {
+            Mock Clear-StigPolicyCopy { $Path }
+            $left = Restore-StigPolicyEntry -Path $script:PolicyPath -Rows (New-TestPolicyRow -Existed $false)
+            $left | Should -BeLike "$($script:PolicyPath).*.bak"
+            Get-TestHex $left | Should -BeExactly ([BitConverter]::ToString($script:Before))
+            Get-TestHex $script:PolicyPath | Should -BeExactly $script:After
+        }
     }
     It 'refuses to record an entry of <Case>' -ForEach @(@{ Case = 'an unknown type'; Type = 0; Data = 1, 2 }, @{ Case = 'a DWord with 2 bytes'; Type = 4; Data = 1, 2 }) {
         [System.IO.File]::WriteAllBytes($script:PolicyPath, (New-TestPolicyFile -Entry (, (New-TestPolicyEntry -Key 'SOFTWARE\K' -Name 'N' -Type $Type -Data $Data))))
@@ -992,7 +1172,6 @@ Describe 'Restore-StigSetting' {
 
         Mock Test-StigAuditHost { }
         Mock Test-StigRestoreElevated { $true }
-        Mock Test-StigPolicyModulePresent { $true }
         Mock Get-StigAuditOperatingSystem { [pscustomobject]@{ CSName = 'HOST01'; Version = '10.0.26100'; BuildNumber = 26100 } }
         Mock Get-StigPolicyFilePath { $script:PolicyPath }
         Mock Test-StigDscDocumentPresent { $script:DscPresent }
@@ -1053,7 +1232,6 @@ Describe 'Restore-StigSetting' {
     }
     It 'does not touch or ask for the policy file when the backup has only Registry rows' {
         $script:Backup.Values = @($script:Backup.Values[0], $script:Backup.Values[2]); Save-TestBackup
-        Mock Test-StigPolicyModulePresent { $false }
         Mock Get-StigPolicyFilePath { throw 'the policy file must not be used' }
 
         $result = Restore-StigSetting -BackupPath $script:BackupPath -Confirm:$false
@@ -1131,9 +1309,8 @@ Describe 'Restore-StigSetting' {
     It 'refuses <Case> and changes nothing' -ForEach @(
         @{ Case = 'an unsupported host'; Setup = { Mock Test-StigAuditHost { throw 'wrong host' } }; Message = '*wrong host*' }
         @{ Case = 'a run that is not elevated'; Setup = { Mock Test-StigRestoreElevated { $false } }; Message = '*elevation*' }
-        @{ Case = 'policy rows without GPRegistryPolicyDsc'; Setup = { Mock Test-StigPolicyModulePresent { $false } }; Message = '*GPRegistryPolicyDsc 1.3.1*' }
         @{ Case = 'an applied DSC configuration'; Setup = { $script:DscPresent = $true }; Message = '*-ReplaceExistingDscConfiguration*' }
-        @{ Case = 'a malformed policy file'; Setup = { $script:Applied = [byte[]](1, 2, 3); [System.IO.File]::WriteAllBytes($script:PolicyPath, $script:Applied) }; Message = '*PReg*' }
+        @{ Case = 'a malformed policy file'; Setup = { $script:Applied = [byte[]](1, 2, 3); [System.IO.File]::WriteAllBytes($script:PolicyPath, $script:Applied) }; Message = '*PReg*Nothing was restored*' }
         @{ Case = 'a missing backup'; Setup = { [System.IO.File]::Delete($script:BackupPath) }; Message = '*not found*' }
         @{ Case = 'a backup that is not JSON'; Setup = { [System.IO.File]::WriteAllText($script:BackupPath, '{ no') }; Message = '*not valid JSON*' }
     ) {
@@ -1197,17 +1374,53 @@ Describe 'Restore-StigSetting' {
         Mock Restore-StigPolicyEntry { throw 'file in use' }
         $result = Restore-StigSetting -BackupPath $script:BackupPath -Confirm:$false
         $result.Restored | Should -Be @('V-100', 'V-300')
-        $result.Failed[0].Reason | Should -BeLike '*file in use*policy file entry does not match*'
+        $result.Failed[0].Reason | Should -BeLike 'Editing the policy file failed: file in use*policy file entry does not match*run the same -Restore again.'
+        $result.Failed[0].Reason | Should -Not -BeLike '*not changed*'
+        # A refresh would apply the policy file in whatever state the failed edit left it.
+        $result.PolicyRefresh | Should -BeExactly 'Skipped: editing the policy file failed.'
+        Should -Invoke Invoke-StigPolicyRefresh -Times 0 -Exactly
     }
-    It 'reports a failed policy refresh (<Case>), warns, and still restores the values' -ForEach @(
+    It 'reports the earlier policy file that could not be deleted' {
+        Mock Restore-StigPolicyEntry { 'C:\left.bak' }
+        (Restore-StigSetting -BackupPath $script:BackupPath -Confirm:$false).PolicyFileCopy | Should -BeExactly 'C:\left.bak'
+    }
+    It 'fails the policy rows when the policy refresh fails (<Case>), and a second run restores them' -ForEach @(
         @{ Case = 'exit code'; Refresh = { [pscustomobject]@{ ExitCode = 1; Output = 'no domain controller' } }; Expected = 'Failed: gpupdate exit code 1. no domain controller' }
         @{ Case = 'gpupdate missing'; Refresh = { throw 'gpupdate not found' }; Expected = 'Failed: gpupdate not found' }
     ) {
-        Mock Invoke-StigPolicyRefresh $Refresh
+        # The value existed without a policy entry: a later refresh would delete what was restored.
+        $row = $script:Backup.Values[1]
+        $row.Existed = $true; $row.CurrentValueType = 'DWord'; $row.ValueData = 5; Save-TestBackup
+        $script:Broken = $true; $script:BrokenRefresh = $Refresh
+        Mock Invoke-StigPolicyRefresh {
+            if ($script:Broken) { return (& $script:BrokenRefresh) }
+            $script:Hive.Remove('software\policies\test|mode')
+            [pscustomobject]@{ ExitCode = 0; Output = '' }
+        }
         $result = Restore-StigSetting -BackupPath $script:BackupPath -Confirm:$false
         $result.PolicyRefresh | Should -BeExactly $Expected
-        $result.Restored.Count | Should -Be 3
-        $script:Log[-1] | Should -BeLike 'warning:The machine policy refresh did not succeed*'
+        $result.Restored | Should -Be @('V-100', 'V-300')
+        $result.Failed.SubRuleId | Should -Be 'V-200.a'
+        $result.Failed[0].Reason | Should -BeExactly "The machine policy refresh failed, so a later refresh can still change this value. $Expected Fix the cause, then run the same -Restore again."
+        $result.Values[1].Outcome | Should -BeExactly 'Failed'
+        @($script:Log | Where-Object { $_ -like 'warning:*' }) | Should -BeNullOrEmpty
+
+        $script:Broken = $false
+        $again = Restore-StigSetting -BackupPath $script:BackupPath -Confirm:$false
+        $again.Restored | Should -Be @('V-100', 'V-200.a', 'V-300')
+        $again.Failed | Should -BeNullOrEmpty
+        $script:Hive['software\policies\test|mode'].Data | Should -Be 5
+        Get-TestPolicyHex | Should -BeExactly ([BitConverter]::ToString((New-TestPolicyFile -Entry (, $script:Kept))))
+        @($script:Log | Where-Object { $_ -like 'warning:*' }) | Should -BeNullOrEmpty
+    }
+    It 'returns the result under -WarningAction Stop when the refresh fails after the changes' {
+        $script:DscPresent = $true
+        Mock Write-Warning { throw "stopped by a warning: $Message" }
+        Mock Invoke-StigPolicyRefresh { [pscustomobject]@{ ExitCode = 1; Output = '' } }
+        Mock Remove-DscConfigurationDocument { if ("$($PesterBoundParameters['WarningAction'])" -ne 'Continue') { throw 'a warning from DSC would stop the run' }; $script:DscPresent = $false }
+        $result = Restore-StigSetting -BackupPath $script:BackupPath -ReplaceExistingDscConfiguration -Confirm:$false -WarningAction Stop
+        $result.DscDocumentsRemoved | Should -BeTrue
+        $result.Failed.SubRuleId | Should -Be 'V-200.a'
     }
     It 'warns about drift in the <Case>, and restores it anyway' -ForEach @(
         @{ Case = 'registry value'; Id = 'V-300'; Setup = { $script:Hive['software\other|level'].Data = 'Medium' } }
@@ -1242,7 +1455,6 @@ Import-Module $Helpers
 . (Get-ScriptFunctionDefinition -Path $Script)
 function Test-StigAuditHost { }
 function Test-StigRestoreElevated { $true }
-function Test-StigPolicyModulePresent { $true }
 function Get-StigAuditOperatingSystem { [pscustomobject]@{ CSName = 'HOST01'; Version = '10.0.26100'; BuildNumber = 26100 } }
 function Get-StigPolicyFilePath { Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ([guid]::NewGuid()) }
 function Get-StigRegistryValue { [pscustomobject]@{ Exists = $false; ValueType = ''; ValueData = $null } }
@@ -1367,6 +1579,50 @@ function global:Import-Module { [Console]::Out.WriteLine('CALL:import') }
         $output = @(& $shell -NoProfile -NonInteractive -File $child $script:ApplyHarness 2>&1) -join "`n"
         $output | Should -Match 'needs -BackupPath'
         $output | Should -Not -Match 'CALL:import'
+    }
+}
+
+Describe 'Set-DisaStigSettings.ps1 -Apply with a policy file it would damage' {
+    It 'stops with a visible error at the top level under -ErrorAction SilentlyContinue: <Mode>' -ForEach @(@{ Mode = 'Apply' }, @{ Mode = 'WhatIf' }) {
+        $harness = Join-Path -Path $TestDrive -ChildPath 'Set-DisaStigSettings-policy.ps1'
+        [System.IO.File]::WriteAllText($harness, ([System.IO.File]::ReadAllText($script:ScriptPath) -replace '(?m)^#Requires[^\r\n]*\r?\n', ''))
+        $root = Join-Path -Path $TestDrive -ChildPath 'windows'
+        $folder = New-Item -ItemType Directory -Force -Path (Join-Path -Path $root -ChildPath 'System32/GroupPolicy/Machine')
+        [System.IO.File]::WriteAllBytes((Join-Path -Path $folder.FullName -ChildPath 'registry.pol'), (New-TestPolicyFile -Entry (, (New-TestPolicyEntry -Key 'SOFTWARE\Certs' -Name 'Blob' -Type 3 -Data 1, 2))))
+        $audit = Join-Path -Path $TestDrive -ChildPath 'policy-audit.json'
+        [System.IO.File]::WriteAllText($audit, (ConvertTo-Json -InputObject (New-TestReport) -Depth 5))
+        $definition = Join-Path -Path $TestDrive -ChildPath 'policy-definition.xml'
+        New-TestDefinition | Export-Clixml -LiteralPath $definition -Depth 6
+        $child = Join-Path -Path $TestDrive -ChildPath 'policy-child.ps1'
+        Set-Content -LiteralPath $child -Value @'
+param($Script, $Audit, $Definition, $Root, $Backup, $Mode)
+$global:DefinitionPath = $Definition
+function global:Import-Module { }
+function global:Test-StigAuditHost { }
+function global:Get-StigMissingPrerequisite { @() }
+function global:Get-StigPowerStigModuleBase { 'C:\fake' }
+function global:Get-StigAuditOperatingSystem { [pscustomobject]@{ Caption = ''; Version = '10.0.26100'; BuildNumber = 26100; ProductType = 1; DomainRole = 1; OperatingSystemSKU = 4; CSName = 'HOST01'; PartOfDomain = $false; Domain = '' } }
+function global:Resolve-StigAuditTarget { [pscustomobject]@{ Technology = 'WindowsClient'; OsVersion = '11'; OsRole = '' } }
+function global:Select-StigRelease { '2.7' }
+function global:Get-StigDefinition { Import-Clixml -LiteralPath $global:DefinitionPath }
+function global:Resolve-StigAuditDomain { [Console]::Out.WriteLine('CALL:afterprompt'); throw 'stop' }
+$env:SystemRoot = $Root
+$splat = @{ AuditPath = $Audit; RuleId = 'V-200'; Apply = $true; BackupPath = $Backup; ErrorAction = 'SilentlyContinue' }
+if ($Mode -eq 'WhatIf') { $splat.WhatIf = $true } else { $splat.Confirm = $false }
+& $Script @splat
+[Console]::Out.WriteLine("ID:$($Error[0].FullyQualifiedErrorId)")
+'@
+        $ErrorActionPreference = 'Continue'
+        $shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+        $backup = Join-Path -Path $TestDrive -ChildPath 'policy-backup.json'
+        $records = @(& $shell -NoProfile -NonInteractive -File $child $harness $audit $definition $root $backup $Mode 2>&1)
+        # The error text itself, not only the error list, so a caller sees it.
+        $shown = @($records | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] }) -join ' '
+        $shown | Should -Match 'REG_BINARY'
+        $output = $records -join "`n"
+        $output | Should -Match 'ID:PolicyFileNotRewritable'
+        $output | Should -Not -Match 'CALL:afterprompt|What if'
+        Test-Path -LiteralPath $backup | Should -BeFalse
     }
 }
 
