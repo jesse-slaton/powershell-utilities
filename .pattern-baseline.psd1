@@ -7,9 +7,6 @@
 # without the base branch; pass -BaselineBase in that case. The rules and their defaults live in
 # Tools/Test-ScriptPatterns.ps1.
 @{
-    'Analyze-HelpCoverage.ps1' = @{
-        'literal-path' = 2
-    }
     'Modules/ChromeProfile/ChromeProfile.psm1' = @{
         'silentlycontinue-comment' = 2
     }
@@ -49,12 +46,6 @@
     'Scripts/General/Get-COMObject.ps1' = @{
         'literal-path' = 1
         'silentlycontinue-comment' = 1
-    }
-    'Scripts/Network/GetLocation.ps1' = @{
-        'web-timeout' = 2
-    }
-    'Tests/Analyze-HelpCoverage.Tests.ps1' = @{
-        'literal-path' = 1
     }
     'Tests/Standards.Tests.ps1' = @{
         'literal-path' = 1

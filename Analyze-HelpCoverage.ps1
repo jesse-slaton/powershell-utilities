@@ -70,7 +70,7 @@
     Tests/Test-PowerShellStandards.ps1 dot-sources this file and calls Get-HelpCoverage, so the
     grading rules have one implementation and the gate fails on a grade below Complete (#156).
 #>
-[CmdletBinding()]
+[CmdletBinding(SupportsShouldProcess)]
 param(
     [string]$RepoRoot = $PSScriptRoot,
 
@@ -171,7 +171,7 @@ function Get-HelpCoverage {
     )
 
     $root = (Resolve-Path -LiteralPath $RepoRoot -ErrorAction Stop).ProviderPath.TrimEnd('\', '/')
-    $scanRoots = @('Scripts', 'Modules') | ForEach-Object { Join-Path $root $_ } | Where-Object { Test-Path $_ }
+    $scanRoots = @('Scripts', 'Modules') | ForEach-Object { Join-Path -Path $root -ChildPath $_ } | Where-Object { Test-Path -LiteralPath $_ }
     if (@($scanRoots).Count -eq 0) {
         return [pscustomobject]@{ FilesScanned = 0; Items = @(); UngradedNestedHelpers = @(); StaleNestedHelperEntries = @() }
     }
@@ -314,8 +314,9 @@ function Get-HelpCoverage {
 if ($MyInvocation.InvocationName -ne '.') {
     $repositoryRoot = (Resolve-Path -LiteralPath $RepoRoot -ErrorAction Stop).ProviderPath.TrimEnd('\', '/')
 
+    $reportPath = $OutputPath
     if (-not $PSBoundParameters.ContainsKey('OutputPath')) {
-        $OutputPath = Join-Path $repositoryRoot 'help-coverage-report.json'
+        $reportPath = Join-Path -Path $repositoryRoot -ChildPath 'help-coverage-report.json'
     }
 
     $coverage = Get-HelpCoverage -RepoRoot $repositoryRoot
@@ -326,19 +327,19 @@ if ($MyInvocation.InvocationName -ne '.') {
 
     $total = $items.Count
     $byGrade = @{}
-    foreach ($grade in 'Complete', 'Partial', 'None') { $byGrade[$grade] = @($items | Where-Object Grade -EQ $grade) }
+    foreach ($grade in 'Complete', 'Partial', 'None') { $byGrade[$grade] = @($items | Where-Object { $_.Grade -eq $grade }) }
 
     function Format-Percent([int]$Count) { if ($total) { [math]::Round($Count / $total * 100, 1) } else { 0 } }
 
-    Write-Host "`n=== Comment-based help coverage (Scripts/ and Modules/) ===" -ForegroundColor Cyan
-    Write-Host "Files scanned: $($filesScanned)   Items graded: $total (one per .ps1 or .ps1 library function, one per exported .psm1 function)"
-    Write-Host "Complete: $($byGrade.Complete.Count) ($(Format-Percent $byGrade.Complete.Count)%)" -ForegroundColor Green
-    Write-Host "Partial:  $($byGrade.Partial.Count) ($(Format-Percent $byGrade.Partial.Count)%)" -ForegroundColor Yellow
-    Write-Host "None:     $($byGrade.None.Count) ($(Format-Percent $byGrade.None.Count)%)" -ForegroundColor Red
+    Write-Output "`n=== Comment-based help coverage (Scripts/ and Modules/) ==="
+    Write-Output "Files scanned: $($filesScanned)   Items graded: $total (one per .ps1 or .ps1 library function, one per exported .psm1 function)"
+    Write-Output "Complete: $($byGrade.Complete.Count) ($(Format-Percent $byGrade.Complete.Count)%)"
+    Write-Output "Partial:  $($byGrade.Partial.Count) ($(Format-Percent $byGrade.Partial.Count)%)"
+    Write-Output "None:     $($byGrade.None.Count) ($(Format-Percent $byGrade.None.Count)%)"
 
-    Write-Host "`n=== Items without help, by folder ===" -ForegroundColor Yellow
+    Write-Output "`n=== Items without help, by folder ==="
     $byGrade.None | Group-Object { ($_.File -split '/')[0..1] -join '/' } | Sort-Object Count -Descending |
-        ForEach-Object { Write-Host ("{0}: {1}" -f $_.Name, $_.Count) -ForegroundColor Yellow }
+        ForEach-Object { Write-Output ("{0}: {1}" -f $_.Name, $_.Count) }
 
     Write-Output "`n=== Ungraded nested helpers ==="
     if ($nestedHelpers.Count -eq 0) {
@@ -358,19 +359,28 @@ if ($MyInvocation.InvocationName -ne '.') {
         }
     }
 
-    if ($OutputPath) {
-        [ordered]@{
-            Standard              = 'README.md#comment-based-help-standard'
-            FilesScanned          = $filesScanned
-            ItemsGraded           = $total
-            Complete              = $byGrade.Complete.Count
-            Partial               = $byGrade.Partial.Count
-            None                  = $byGrade.None.Count
-            UngradedNestedHelpers = $nestedHelpers
-            StaleNestedHelperEntries = $staleEntries
-            Items                 = $items
-        } | ConvertTo-Json -Depth 4 | Set-Content -Path $OutputPath -Encoding UTF8
-        Write-Host "`nReport written to: $OutputPath" -ForegroundColor Green
+    if ($reportPath) {
+        $writeReport = $false
+        try {
+            $writeReport = $PSCmdlet.ShouldProcess($reportPath, 'write the help-coverage report')
+        } catch {
+            # A non-interactive -Confirm cannot prompt; skip writing the report.
+            $writeReport = $false
+        }
+        if ($writeReport) {
+            [ordered]@{
+                Standard              = 'README.md#comment-based-help-standard'
+                FilesScanned          = $filesScanned
+                ItemsGraded           = $total
+                Complete              = $byGrade.Complete.Count
+                Partial               = $byGrade.Partial.Count
+                None                  = $byGrade.None.Count
+                UngradedNestedHelpers = $nestedHelpers
+                StaleNestedHelperEntries = $staleEntries
+                Items                 = $items
+            } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $reportPath -Encoding UTF8 -Confirm:$false
+            Write-Output "`nReport written to: $reportPath"
+        }
     }
 
     $incomplete = $byGrade.Partial.Count + $byGrade.None.Count
