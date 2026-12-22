@@ -303,7 +303,7 @@ Describe 'Analyze-HelpCoverage.ps1' {
         $previous = $ErrorActionPreference
         $ErrorActionPreference = 'Continue'
         try {
-            $null = & $script:HostExecutable -NoProfile -File $script:Analyzer -RepoRoot $script:CleanFixtureRoot -OutputPath $reportPath $switch 2>&1
+            $null = & $script:HostExecutable -NoProfile -NonInteractive -File $script:Analyzer -RepoRoot $script:CleanFixtureRoot -OutputPath $reportPath $switch 2>&1
             $exitCode = $LASTEXITCODE
         } finally {
             $ErrorActionPreference = $previous

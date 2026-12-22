@@ -378,7 +378,7 @@ if ($MyInvocation.InvocationName -ne '.') {
                 UngradedNestedHelpers = $nestedHelpers
                 StaleNestedHelperEntries = $staleEntries
                 Items                 = $items
-            } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $reportPath -Encoding UTF8
+            } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $reportPath -Encoding UTF8 -Confirm:$false
             Write-Output "`nReport written to: $reportPath"
         }
     }
