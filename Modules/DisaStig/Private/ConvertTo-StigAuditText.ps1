@@ -131,6 +131,10 @@ function Get-StigConfigurationText {
         is not exactly V-<ASCII digits> with an optional .<letter> suffix, so no other text reaches
         the configuration.
 
+    .PARAMETER Enforce
+        Sets Enforce = $true on the PowerSTIG composite, which makes the DSC resources write the
+        desired value even when another authority such as Group Policy manages it. Off by default.
+
     .EXAMPLE
         Get-StigConfigurationText -Target $target -StigVersion '2.3'
 
@@ -141,10 +145,15 @@ function Get-StigConfigurationText {
 
         Returns the configuration text with the domain and forest names.
 
+    .EXAMPLE
+        Get-StigConfigurationText -Target $target -StigVersion '2.3' -Enforce
+
+        Returns the configuration text with Enforce = $true, so settings managed by Group Policy are overwritten.
+
     .NOTES
         Private to DisaStig; Invoke-StigMofCompile is the only caller. Returns text only.
     #>
-    param($Target, [string]$StigVersion, [string]$PowerStigVersion = '4.30.0', [string]$DomainName = '', [string]$ForestName = '', [string[]]$SkipRule = @())
+    param($Target, [string]$StigVersion, [string]$PowerStigVersion = '4.30.0', [string]$DomainName = '', [string]$ForestName = '', [string[]]$SkipRule = @(), [switch]$Enforce)
     $skipLine = ''
     if ($null -ne $SkipRule -and @($SkipRule).Count -gt 0) {
         foreach ($id in $SkipRule) {
@@ -154,9 +163,11 @@ function Get-StigConfigurationText {
     }
     $osRoleLine = ''
     if ($Target.Technology -eq 'WindowsServer') { $osRoleLine = "            OsRole = '$($Target.OsRole)'`n" }
+    $enforceLine = ''
+    if ($Enforce) { $enforceLine = "            Enforce = `$true`n" }
     $domainLines = ''
     if ($DomainName -and $ForestName) {
         $domainLines = "            DomainName = '{0}'`n            ForestName = '{1}'`n" -f ($DomainName -replace "'", "''"), ($ForestName -replace "'", "''")
     }
-    return "configuration StigAuditConfiguration`n{`n    Import-DscResource -ModuleName PowerSTIG -ModuleVersion $PowerStigVersion`n    Node localhost`n    {`n        $($Target.Technology) Baseline`n        {`n            OsVersion = '$($Target.OsVersion)'`n$osRoleLine            StigVersion = '$StigVersion'`n$domainLines$skipLine        }`n    }`n}`n"
+    return "configuration StigAuditConfiguration`n{`n    Import-DscResource -ModuleName PowerSTIG -ModuleVersion $PowerStigVersion`n    Node localhost`n    {`n        $($Target.Technology) Baseline`n        {`n            OsVersion = '$($Target.OsVersion)'`n$osRoleLine            StigVersion = '$StigVersion'`n$enforceLine$domainLines$skipLine        }`n    }`n}`n"
 }

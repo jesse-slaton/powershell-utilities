@@ -2,7 +2,7 @@
 
 <!-- Generated from the comment-based help in Scripts/System/Set-DisaStigSettings.ps1. Edit the help there, not this page. -->
 
-Checks chosen DISA STIG registry rules against an audit report and compiles a reduced PowerSTIG configuration for them, on the local computer or on remote computers over WinRM. This release changes no settings.
+Checks chosen DISA STIG registry rules against an audit report, compiles a reduced PowerSTIG configuration for them and, with -Apply, applies it and audits again, on the local computer or over WinRM.
 
 Script: [`Scripts/System/Set-DisaStigSettings.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/System/Set-DisaStigSettings.ps1)
 
@@ -12,16 +12,16 @@ Reads a JSON report from Invoke-PowerStigAudit.ps1 and the rule IDs to set, then
 
 The script then prints a warning for each setting that can cut off remote access (WinRM, Remote Desktop, network logon, the firewall, UAC remote token filtering, remote RPC or hardened UNC paths), asks for confirmation once, and compiles the PowerSTIG baseline with every other rule given to SkipRule. PowerSTIG skips a rule whose full ID, or the part before the dot, is in SkipRule; it never matches by prefix, so V-2532 does not skip V-253291. The script reads the compiled MOF and keeps only the selected Registry and RegistryPolicyFile resources and the configuration document. PowerSTIG always adds a RefreshRegistryPolicy resource, which runs gpupdate /force after a RegistryPolicyFile change; it is kept only when a RegistryPolicyFile rule is selected. The script drops PowerSTIG skip resources of unselected rules and stops on any other resource, on a value that differs from the STIG data, or on a missing selected sub-rule. The reduced MOF is parsed and checked again, and returned as text with the list of settings.
 
-This release compiles and inspects only. It never calls Start-DscConfiguration and writes nothing outside the temp folder, which it removes. Applying the reduced MOF, saving a backup of the current values and auditing again come in a later release.
+With -Apply the script then applies the reduced MOF on the local computer. Before applying it writes its own backup of the current value of every chosen setting to -BackupPath and reads the backup back, stopping before anything is applied when the write or the read-back fails. It refuses to apply when the DSC Local Configuration Manager already has an applied configuration, unless -ReplaceExistingDscConfiguration is given. It applies once with Start-DscConfiguration -Wait, removes the DSC documents afterwards so the configuration does not apply itself again, and audits the chosen settings again with Test-DscConfiguration, reporting what changed, what failed and whether a restart is needed. -Enforce compiles the configuration with Enforce \= \$true so settings managed by Group Policy are overwritten.
 
 With no target parameter it runs on this computer and returns the plan object, as before. With -ComputerName or -Session it runs the same functions on each target over WinRM through Invoke-ScriptOnTarget (Modules/RemoteTarget), which sends this repository's DisaStig module into the session, so DisaStig is not installed there. Each target checks its own edition, architecture and prerequisites (PowerSTIG 4.30.0 and its modules), reads its own audit report at -AuditPath, checks the report against itself, prints the remote access warnings, which reach this console, and compiles, all in one call, so the plan cannot change between the check and the compile. The temp folder is removed on the target, and nothing is applied there. Each target returns a plan with the same properties as a local run, with PSComputerName set to the target: the Changes rows are custom objects, which keep every property across remoting (the remoting serialization depth cuts down only the properties of other object types). A target whose check fails writes an error and the others still run; -ErrorAction Stop makes it stop the run.
 
-A remote session cannot show the confirmation prompt, so a run against remote targets is refused before any session opens unless -Confirm:\$false is given; -WhatIf runs every check on each target and returns the plan with the settings list, compiling nothing.
+A remote session cannot show the confirmation prompt, so a run against remote targets is refused before any session opens unless -Confirm:\$false is given; -WhatIf runs every check on each target and returns the plan with the settings list, compiling nothing. Applying is supported only on the local computer: -Apply, -Enforce, -ReplaceExistingDscConfiguration and -BackupPath are local-only parameters, so a remote target always compiles and inspects, never applies.
 
 ## Syntax
 
 ```powershell
-Set-DisaStigSettings.ps1 [-AuditPath] <string> [-RuleId] <string[]> [-WhatIf] [-Confirm] [<CommonParameters>]
+Set-DisaStigSettings.ps1 [-AuditPath] <string> [-RuleId] <string[]> [-Apply] [-Enforce] [-ReplaceExistingDscConfiguration] [-BackupPath <string>] [-WhatIf] [-Confirm] [<CommonParameters>]
 Set-DisaStigSettings.ps1 [-AuditPath] <string> [-RuleId] <string[]> -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
 Set-DisaStigSettings.ps1 [-AuditPath] <string> [-RuleId] <string[]> -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
@@ -126,6 +126,50 @@ The most targets to connect to and run on at once. Defaults to 32.
 - Pipeline input: No
 - Parameter sets: ComputerName, Session
 
+### -Apply
+
+Applies the reduced configuration on the local computer after compiling it, then audits the chosen settings again. Requires -BackupPath. Local only: it is not available with -ComputerName or -Session. Without it the script compiles and inspects only, and changes nothing.
+
+- Type: `switch`
+- Mandatory: No
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: Local
+
+### -Enforce
+
+Compiles the configuration with Enforce \= \$true, so the DSC resources write the desired value even when another authority such as Group Policy manages it. Local only; it forwards to the PowerSTIG composite through Invoke-StigMofCompile.
+
+- Type: `switch`
+- Mandatory: No
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: Local
+
+### -ReplaceExistingDscConfiguration
+
+Applies even when the DSC Local Configuration Manager already has an applied configuration. Requires -Apply. Local only. Without it, an existing configuration refuses the apply and changes nothing.
+
+- Type: `switch`
+- Mandatory: No
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: Local
+
+### -BackupPath
+
+Path of the JSON backup the script writes before applying, recording the current value of every chosen setting so a later release can restore them. Required with -Apply and refused without it. Local only.
+
+- Type: `string`
+- Mandatory: No
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: Local
+
 ## Inputs
 
 System.String Rule IDs, or objects with an Id or RuleId property such as the Results rows of an Invoke-PowerStigAudit.ps1 report.
@@ -162,12 +206,20 @@ Pipes two report rows in. Both rules are checked and listed together, with one c
 ### Example 4
 
 ```powershell
+.\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -RuleId V-253291 -Apply -BackupPath C:\Temp\stig-backup.json
+```
+
+Backs up the current value, applies the reduced configuration after one confirmation, removes the DSC documents, audits again and reports what changed, what failed and whether a restart is needed.
+
+### Example 5
+
+```powershell
 .\Set-DisaStigSettings.ps1 -ComputerName PC01, PC02 -AuditPath D:\Audit\stig.json -RuleId V-253291 -Confirm:$false
 ```
 
 Compiles the reduced configuration on PC01 and PC02 over WinRM, each from the report at D:\\Audit\\stig.json on itself, and returns one plan per target with PSComputerName set. -Confirm:\$false is required: a remote session cannot ask.
 
-### Example 5
+### Example 6
 
 ```powershell
 $session = New-PSSession -ComputerName SRV01
@@ -182,8 +234,10 @@ Windows PowerShell 5.1 (Desktop edition, 64-bit) only, elevated, with the same P
 
 Group Policy can undo these settings. A RegistryPolicyFile rule writes the local policy file (Registry.pol); a domain Group Policy Object that sets the same value wins at the next Group Policy refresh, and a Registry rule under a Policies key can be overwritten the same way. Change the Group Policy Object instead when one manages the setting.
 
-A setting that blocks remote access can lock you out. Keep local console access, such as a hypervisor console or an out-of-band management port, when you apply settings later.
+A setting that blocks remote access can lock you out. Keep local console access, such as a hypervisor console or an out-of-band management port, when you apply settings.
+
+Applying records the current value of every chosen setting in the JSON backup at -BackupPath before anything is applied, and refuses to apply when that backup cannot be written or read back. Restoring from that backup is not part of this release: the script cannot undo an apply, so keep a virtual machine snapshot or another recovery point before you apply. A restart may be needed for some settings to take effect; the report says when the DSC Local Configuration Manager asked for one. -Enforce overwrites values a Group Policy Object manages, which Group Policy can reapply at its next refresh.
 
 Not standalone: the script imports this repository's DisaStig module from ../../Modules/DisaStig relative to the script, so copy that folder with it. Remote targets also need ../../Modules/RemoteTarget on this computer.
 
-Remote targets: WinRM only, on the default Microsoft.PowerShell endpoint (64-bit Windows PowerShell 5.1) unless -ConfigurationName names another; a PowerShell 7 or 32-bit endpoint is refused on the target before any work. -Confirm:\$false is required (or -WhatIf), because a remote session cannot show the confirmation prompt. The audit report must be on the target, written there by Invoke-PowerStigAudit.ps1 (its -ComputerName runs do that). PowerSTIG 4.30.0 and its required modules must be installed on each target; this script does not install them, and a target without them reports what is missing. The connecting account must be an administrator on the target. Nothing is applied on a target: the MOF is compiled, checked and returned as text, as in a local run.
+Remote targets: WinRM only, on the default Microsoft.PowerShell endpoint (64-bit Windows PowerShell 5.1) unless -ConfigurationName names another; a PowerShell 7 or 32-bit endpoint is refused on the target before any work. -Confirm:\$false is required (or -WhatIf), because a remote session cannot show the confirmation prompt. The audit report must be on the target, written there by Invoke-PowerStigAudit.ps1 (its -ComputerName runs do that). PowerSTIG 4.30.0 and its required modules must be installed on each target; this script does not install them, and a target without them reports what is missing. The connecting account must be an administrator on the target. Nothing is applied on a target: the MOF is compiled, checked and returned as text, as in a local run; -Apply is local-only and cannot be combined with a remote target.

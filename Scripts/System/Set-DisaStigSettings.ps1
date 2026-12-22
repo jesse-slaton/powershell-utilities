@@ -3,9 +3,9 @@
 
 <#
 .SYNOPSIS
-    Checks chosen DISA STIG registry rules against an audit report and compiles a reduced PowerSTIG
-    configuration for them, on the local computer or on remote computers over WinRM. This release
-    changes no settings.
+    Checks chosen DISA STIG registry rules against an audit report, compiles a reduced PowerSTIG
+    configuration for them and, with -Apply, applies it and audits again, on the local computer or
+    over WinRM.
 .DESCRIPTION
     Reads a JSON report from Invoke-PowerStigAudit.ps1 and the rule IDs to set, then checks the
     report against the local computer: schema 1, PowerSTIG 4.30.0, the same computer name, OS
@@ -28,9 +28,15 @@
     other resource, on a value that differs from the STIG data, or on a missing selected sub-rule.
     The reduced MOF is parsed and checked again, and returned as text with the list of settings.
 
-    This release compiles and inspects only. It never calls Start-DscConfiguration and writes
-    nothing outside the temp folder, which it removes. Applying the reduced MOF, saving a backup of
-    the current values and auditing again come in a later release.
+    With -Apply the script then applies the reduced MOF on the local computer. Before applying it
+    writes its own backup of the current value of every chosen setting to -BackupPath and reads the
+    backup back, stopping before anything is applied when the write or the read-back fails. It
+    refuses to apply when the DSC Local Configuration Manager already has an applied configuration,
+    unless -ReplaceExistingDscConfiguration is given. It applies once with
+    Start-DscConfiguration -Wait, removes the DSC documents afterwards so the configuration does not
+    apply itself again, and audits the chosen settings again with Test-DscConfiguration, reporting
+    what changed, what failed and whether a restart is needed. -Enforce compiles the configuration
+    with Enforce = $true so settings managed by Group Policy are overwritten.
 
     With no target parameter it runs on this computer and returns the plan object, as before.
     With -ComputerName or -Session it runs the same functions on each target over WinRM through
@@ -48,7 +54,10 @@
 
     A remote session cannot show the confirmation prompt, so a run against remote targets is
     refused before any session opens unless -Confirm:$false is given; -WhatIf runs every check on
-    each target and returns the plan with the settings list, compiling nothing.
+    each target and returns the plan with the settings list, compiling nothing. Applying is
+    supported only on the local computer: -Apply, -Enforce, -ReplaceExistingDscConfiguration and
+    -BackupPath are local-only parameters, so a remote target always compiles and inspects, never
+    applies.
 .PARAMETER AuditPath
     Path of the JSON report that Invoke-PowerStigAudit.ps1 wrote on this computer. With a remote
     target it is the report on that target, and must be a local full path there, such as
@@ -81,6 +90,22 @@
     session that is not WinRM is refused before anything runs.
 .PARAMETER ThrottleLimit
     The most targets to connect to and run on at once. Defaults to 32.
+.PARAMETER Apply
+    Applies the reduced configuration on the local computer after compiling it, then audits the
+    chosen settings again. Requires -BackupPath. Local only: it is not available with -ComputerName
+    or -Session. Without it the script compiles and inspects only, and changes nothing.
+.PARAMETER Enforce
+    Compiles the configuration with Enforce = $true, so the DSC resources write the desired value
+    even when another authority such as Group Policy manages it. Local only; it forwards to the
+    PowerSTIG composite through Invoke-StigMofCompile.
+.PARAMETER ReplaceExistingDscConfiguration
+    Applies even when the DSC Local Configuration Manager already has an applied configuration.
+    Requires -Apply. Local only. Without it, an existing configuration refuses the apply and
+    changes nothing.
+.PARAMETER BackupPath
+    Path of the JSON backup the script writes before applying, recording the current value of every
+    chosen setting so a later release can restore them. Required with -Apply and refused without it.
+    Local only.
 .INPUTS
     System.String
     Rule IDs, or objects with an Id or RuleId property such as the Results rows of an
@@ -100,6 +125,12 @@
         .\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -WhatIf
 
     Pipes two report rows in. Both rules are checked and listed together, with one confirmation.
+.EXAMPLE
+    .\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -RuleId V-253291 -Apply -BackupPath C:\Temp\stig-backup.json
+
+    Backs up the current value, applies the reduced configuration after one confirmation, removes
+    the DSC documents, audits again and reports what changed, what failed and whether a restart is
+    needed.
 .EXAMPLE
     .\Set-DisaStigSettings.ps1 -ComputerName PC01, PC02 -AuditPath D:\Audit\stig.json -RuleId V-253291 -Confirm:$false
 
@@ -122,7 +153,15 @@
     the Group Policy Object instead when one manages the setting.
 
     A setting that blocks remote access can lock you out. Keep local console access, such as a
-    hypervisor console or an out-of-band management port, when you apply settings later.
+    hypervisor console or an out-of-band management port, when you apply settings.
+
+    Applying records the current value of every chosen setting in the JSON backup at -BackupPath
+    before anything is applied, and refuses to apply when that backup cannot be written or read
+    back. Restoring from that backup is not part of this release: the script cannot undo an apply,
+    so keep a virtual machine snapshot or another recovery point before you apply. A restart may be
+    needed for some settings to take effect; the report says when the DSC Local Configuration
+    Manager asked for one. -Enforce overwrites values a Group Policy Object manages, which Group
+    Policy can reapply at its next refresh.
 
     Not standalone: the script imports this repository's DisaStig module from
     ../../Modules/DisaStig relative to the script, so copy that folder with it. Remote targets
@@ -136,7 +175,8 @@
     and its required modules must be installed on each target; this script does not install them,
     and a target without them reports what is missing. The connecting account must be an
     administrator on the target. Nothing is applied on a target: the MOF is compiled, checked and
-    returned as text, as in a local run.
+    returned as text, as in a local run; -Apply is local-only and cannot be combined with a remote
+    target.
 .LINK
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/Set-DisaStigSettings/
 #>
@@ -176,7 +216,17 @@ param(
     [Parameter(ParameterSetName = 'ComputerName')]
     [Parameter(ParameterSetName = 'Session')]
     [ValidateRange(1, 2147483647)]
-    [int]$ThrottleLimit
+    [int]$ThrottleLimit,
+    # Applying is local-only: these parameters exist only in the Local set, so a remote run never
+    # binds them and cannot apply.
+    [Parameter(ParameterSetName = 'Local')]
+    [switch]$Apply,
+    [Parameter(ParameterSetName = 'Local')]
+    [switch]$Enforce,
+    [Parameter(ParameterSetName = 'Local')]
+    [switch]$ReplaceExistingDscConfiguration,
+    [Parameter(ParameterSetName = 'Local')]
+    [string]$BackupPath
 )
 begin {
     Set-StrictMode -Version 3.0
@@ -476,7 +526,7 @@ begin {
     }
     function Set-StigSetting {
         [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
-        param([string]$AuditPath, [string[]]$RuleId)
+        param([string]$AuditPath, [string[]]$RuleId, [switch]$Apply, [switch]$Enforce, [switch]$ReplaceExistingDscConfiguration, [string]$BackupPath)
         # Modules read the global preference; with -File -WhatIf, the modules loaded here would print
         # What if lines for their own Set-Alias calls. The preflight only reads, and ShouldProcess below
         # still sees -WhatIf.
@@ -505,31 +555,156 @@ begin {
             ComputerName = [string]$report.ComputerName; Benchmark = $definition.Benchmark; BenchmarkVersion = $definition.BenchmarkVersion
             RuleIds = $selectedIds; Changes = @($changes | Select-Object -Property RuleId, SubRuleId, ResourceName, Key, ValueName, ValueType, ValueData)
             Compiled = $false; MofText = ''; KeptResourceIds = @(); DroppedResourceIds = @()
+            Applied = $false; BackupPath = ''; AppliedChanges = @(); Changed = @(); Failed = @(); NeedsRestart = $false
         }
         # A prompt that cannot ask throws. The catch keeps that from going on to the compile under
         # -ErrorAction SilentlyContinue, where a throw in a catch does not stop the function.
+        $verb = if ($Apply) { 'Apply' } else { 'Compile a reduced STIG configuration for' }
         $proceed = $false
         try {
-            $proceed = $PSCmdlet.ShouldProcess($result.ComputerName, "Compile a reduced STIG configuration for $($changes.Count) $(if ($changes.Count -eq 1) { 'setting' } else { 'settings' }) in $($selectedIds -join ', ')")
+            $proceed = $PSCmdlet.ShouldProcess($result.ComputerName, "$verb $($changes.Count) $(if ($changes.Count -eq 1) { 'setting' } else { 'settings' }) in $($selectedIds -join ', ')")
         } catch {
-            throw "The compile did not start because the confirmation prompt failed: $($_.Exception.Message)"
+            throw "The run did not start because the confirmation prompt failed: $($_.Exception.Message)"
         }
         if (-not $proceed) { return $result }
         $compile = $null
         try {
             $domain = Resolve-StigAuditDomain -PartOfDomain $hostInfo.PartOfDomain -DomainName $hostInfo.Domain -WarningAction $WarningPreference
-            $compile = Invoke-StigMofCompile -Target $target -StigVersion $stigVersion -DomainName $domain.DomainName -ForestName $domain.ForestName -SkipRule (Get-StigSkipRule -Definition $definition -SelectedRuleId $selectedIds)
+            $compileArguments = @{ Target = $target; StigVersion = $stigVersion; DomainName = $domain.DomainName; ForestName = $domain.ForestName; SkipRule = (Get-StigSkipRule -Definition $definition -SelectedRuleId $selectedIds) }
+            if ($Enforce) { $compileArguments['Enforce'] = $true }
+            $compile = Invoke-StigMofCompile @compileArguments
             $reduced = Get-StigReducedMof -Text ([System.IO.File]::ReadAllText($compile.MofPath)) -Changes $changes -SelectedRuleId $selectedIds
             $result.Compiled = $true; $result.MofText = $reduced.Text; $result.KeptResourceIds = $reduced.Kept; $result.DroppedResourceIds = $reduced.Dropped
+            if (-not $Apply) { return $result }
+            # Write the reduced MOF over the compiled one and give it a checksum, so the apply pushes
+            # exactly the selected resources and nothing else.
+            $utf8NoBom = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false
+            [System.IO.File]::WriteAllText($compile.MofPath, $reduced.Text, $utf8NoBom)
+            New-DscChecksum -Path $compile.MofPath -Force
+            # A configuration already on the node applies itself again at the next consistency check.
+            # Refuse it unless the caller said to replace it, before anything is backed up or applied.
+            $existing = @(Get-DscConfigurationStatus)
+            if ($existing.Count -gt 0 -and -not $ReplaceExistingDscConfiguration) {
+                throw 'The DSC Local Configuration Manager already has an applied configuration. Pass -ReplaceExistingDscConfiguration to replace it, or remove it first; nothing was applied.'
+            }
+            $resolvedBackup = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($BackupPath)
+            $result.BackupPath = Write-StigSettingsBackup -Changes $changes -BackupPath $resolvedBackup -ComputerName $result.ComputerName -Benchmark $definition.Benchmark -BenchmarkVersion $definition.BenchmarkVersion
+            $afterRows = $null
+            try {
+                Start-DscConfiguration -Wait -Path $compile.TempDirectory
+                $afterRows = @(Test-StigAppliedSettings -MofPath $compile.MofPath -Changes $changes)
+            } finally {
+                # Leave no configuration that applies itself again; the applied settings stay.
+                Remove-DscConfigurationDocument -Stage Current, Pending, Previous
+            }
+            $beforeById = @{}
+            foreach ($row in @($report.Results)) { $beforeById[[string]$row.Id] = [string]$row.Result }
+            $applied = @(); $changedIds = @(); $failedIds = @()
+            foreach ($selectedId in $selectedIds) {
+                $before = 'NotRead'
+                if ($beforeById.ContainsKey($selectedId)) { $before = $beforeById[$selectedId] }
+                $ruleAfter = @($afterRows | Where-Object { $_.RuleId -eq $selectedId })
+                $afterState = 'Passed'
+                if (@($ruleAfter | Where-Object { $_.After -ne 'Passed' }).Count -gt 0) { $afterState = 'Failed' }
+                $applied += [pscustomobject]@{ RuleId = $selectedId; Before = $before; After = $afterState }
+                if ($afterState -ne 'Passed') { $failedIds += $selectedId } elseif ($before -ne 'Passed') { $changedIds += $selectedId }
+            }
+            $result.Applied = $true
+            $result.AppliedChanges = @($applied)
+            $result.Changed = @($changedIds)
+            $result.Failed = @($failedIds)
+            # DSC resources signal a required reboot by setting $global:DSCMachineStatus = 1 in the
+            # push-mode process. SilentlyContinue is fine: an absent variable means no restart.
+            $rebootVariable = Get-Variable -Name 'DSCMachineStatus' -Scope Global -ErrorAction SilentlyContinue
+            $result.NeedsRestart = ($null -ne $rebootVariable -and [int]$rebootVariable.Value -eq 1)
             return $result
         } finally {
             if ($null -ne $compile -and (Test-Path -LiteralPath $compile.TempDirectory)) { Remove-Item -LiteralPath $compile.TempDirectory -Recurse -Force -ErrorAction Continue -WhatIf:$false -Confirm:$false }
         }
     }
+    function Get-StigResourceRuleId {
+        # Maps a DSC result entry's ResourceId to its sub-rule ID (V-253291 or V-253291.a). Returns
+        # an empty string for the configuration document and RefreshRegistryPolicy, which no rule owns.
+        param($Resource)
+        $property = $Resource.PSObject.Properties | Where-Object { $_.Name -ieq 'ResourceId' } | Select-Object -First 1
+        if ($null -eq $property) { return '' }
+        $match = [regex]::Match([string]$property.Value, '\[(V-\d+(?:\.[a-z])?)\]')
+        if ($match.Success) { return $match.Groups[1].Value }
+        return ''
+    }
+    function Get-StigRegistryValue {
+        # Reads the current value of a chosen setting from the registry for the backup. Registry keys
+        # are full HKEY_LOCAL_MACHINE paths; a RegistryPolicyFile key is relative to HKEY_LOCAL_MACHINE.
+        param([string]$Key, [string]$ValueName)
+        $subKey = $Key
+        if ($subKey -match '^HKEY_LOCAL_MACHINE\\(?<rest>.+)$') { $subKey = $Matches['rest'] }
+        $registryKey = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($subKey)
+        if ($null -eq $registryKey) { return [pscustomobject]@{ Exists = $false; ValueType = ''; ValueData = $null } }
+        try {
+            if (@($registryKey.GetValueNames()) -notcontains $ValueName) { return [pscustomobject]@{ Exists = $false; ValueType = ''; ValueData = $null } }
+            $value = $registryKey.GetValue($ValueName, $null, [Microsoft.Win32.RegistryValueOptions]::None)
+            $kind = $registryKey.GetValueKind($ValueName).ToString()
+            return [pscustomobject]@{ Exists = $true; ValueType = $kind; ValueData = $value }
+        } finally { $registryKey.Dispose() }
+    }
+    function Write-StigSettingsBackup {
+        # Writes the script's own JSON backup of the chosen values and reads it back. Stops (throws)
+        # when the write or the read-back fails, so the caller never applies without a verified backup.
+        param([object[]]$Changes, [string]$BackupPath, [string]$ComputerName, [string]$Benchmark, [string]$BenchmarkVersion)
+        $values = @()
+        foreach ($change in @($Changes)) {
+            $current = Get-StigRegistryValue -Key $change.Key -ValueName $change.ValueName
+            $values += [pscustomobject]@{ RuleId = $change.RuleId; SubRuleId = $change.SubRuleId; ResourceName = $change.ResourceName; Key = $change.Key; ValueName = $change.ValueName; ValueType = $change.ValueType; Existed = $current.Exists; CurrentValueType = $current.ValueType; ValueData = $current.ValueData }
+        }
+        $backup = [pscustomobject][ordered]@{
+            Tool = 'Set-DisaStigSettings'; SchemaVersion = 1; ComputerName = $ComputerName
+            Benchmark = $Benchmark; BenchmarkVersion = $BenchmarkVersion
+            CreatedUtc = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
+            Values = @($values)
+        }
+        $json = ConvertTo-Json -InputObject $backup -Depth 5
+        $utf8NoBom = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false
+        [System.IO.File]::WriteAllText($BackupPath, $json, $utf8NoBom)
+        # Verify the backup by reading it back: a chosen setting missing from it stops the apply.
+        try {
+            $check = Get-Content -LiteralPath $BackupPath -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        } catch {
+            throw "The backup at '$BackupPath' could not be read back; nothing was applied. $($_.Exception.Message)"
+        }
+        $recorded = @{}
+        foreach ($entry in @($check.Values)) { $recorded[[string]$entry.SubRuleId] = $true }
+        foreach ($change in @($Changes)) {
+            if (-not $recorded.ContainsKey($change.SubRuleId)) { throw "The backup at '$BackupPath' does not record sub-rule $($change.SubRuleId); nothing was applied." }
+        }
+        return $BackupPath
+    }
+    function Test-StigAppliedSettings {
+        # Audits the chosen settings again against the reduced MOF and returns one row per sub-rule
+        # with its After state (Passed or Failed). A sub-rule with no DSC result entry is Failed.
+        param([string]$MofPath, [object[]]$Changes)
+        $dscResult = Test-DscConfiguration -ReferenceConfiguration $MofPath -ErrorAction Stop
+        $states = @{}
+        foreach ($resource in @($dscResult.ResourcesInDesiredState)) {
+            $id = Get-StigResourceRuleId -Resource $resource
+            if ($id -and -not $states.ContainsKey($id)) { $states[$id] = 'Passed' }
+        }
+        foreach ($resource in @($dscResult.ResourcesNotInDesiredState)) {
+            $id = Get-StigResourceRuleId -Resource $resource
+            if ($id) { $states[$id] = 'Failed' }
+        }
+        $rows = @()
+        foreach ($change in @($Changes)) {
+            $after = 'Failed'
+            if ($states.ContainsKey($change.SubRuleId)) { $after = $states[$change.SubRuleId] }
+            $rows += [pscustomobject]@{ RuleId = $change.RuleId; SubRuleId = $change.SubRuleId; After = $after }
+        }
+        return @($rows)
+    }
     # The rule ID refusals below are raised with ThrowTerminatingError: under -ErrorAction
     # SilentlyContinue a plain throw in the process block moves on to the next piped record, and the
     # end block would then run, or send to the targets, the IDs that remain.
     $ruleIdError = { param([string]$Message, [string]$ErrorId) New-Object -TypeName System.Management.Automation.ErrorRecord -ArgumentList (New-Object -TypeName System.ArgumentException -ArgumentList $Message), $ErrorId, ([System.Management.Automation.ErrorCategory]::InvalidArgument), $null }
+    $applyError = { param([string]$Message, [string]$ErrorId) New-Object -TypeName System.Management.Automation.ErrorRecord -ArgumentList (New-Object -TypeName System.ArgumentException -ArgumentList $Message), $ErrorId, ([System.Management.Automation.ErrorCategory]::InvalidArgument), $null }
     $collectedRuleIds = New-Object -TypeName System.Collections.Generic.List[string]
     $seenRuleIds = New-Object -TypeName System.Collections.Generic.HashSet[string] -ArgumentList ([System.StringComparer]::OrdinalIgnoreCase)
 }
@@ -552,11 +727,22 @@ end {
         $PSCmdlet.ThrowTerminatingError((& $ruleIdError 'RuleId is empty. Give at least one rule ID such as V-253291.' 'RuleIdEmpty'))
     }
     if ($PSCmdlet.ParameterSetName -eq 'Local') {
+        # Apply refusals raised before any work, with ThrowTerminatingError so -ErrorAction
+        # SilentlyContinue cannot carry on into the apply.
+        if ($Apply -and [string]::IsNullOrWhiteSpace($BackupPath)) {
+            $PSCmdlet.ThrowTerminatingError((& $applyError '-Apply needs -BackupPath: the script writes its own backup of the chosen values before applying, and it refuses to apply without a place to write it.' 'ApplyNeedsBackupPath'))
+        }
+        if (-not $Apply -and $PSBoundParameters.ContainsKey('BackupPath') -and -not [string]::IsNullOrWhiteSpace($BackupPath)) {
+            $PSCmdlet.ThrowTerminatingError((& $applyError '-BackupPath needs -Apply: nothing is backed up when the script only compiles and inspects.' 'BackupPathNeedsApply'))
+        }
+        if (-not $Apply -and $ReplaceExistingDscConfiguration) {
+            $PSCmdlet.ThrowTerminatingError((& $applyError '-ReplaceExistingDscConfiguration needs -Apply: nothing is applied or replaced when the script only compiles and inspects.' 'ReplaceNeedsApply'))
+        }
         # The remote path sends DisaStig with -Module instead, so a target does not need it installed.
         Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/DisaStig/DisaStig.psd1') -ErrorAction Stop
         # The try matters, as in the remote probe: under -ErrorAction SilentlyContinue a throw from a
         # failed check would otherwise carry on to the next step.
-        try { Set-StigSetting -AuditPath $AuditPath -RuleId $collectedRuleIds.ToArray() } catch { throw }
+        try { Set-StigSetting -AuditPath $AuditPath -RuleId $collectedRuleIds.ToArray() -Apply:$Apply -Enforce:$Enforce -ReplaceExistingDscConfiguration:$ReplaceExistingDscConfiguration -BackupPath $BackupPath } catch { throw }
         return
     }
     # Checked before any session opens, and raised with ThrowTerminatingError: a plain throw outside

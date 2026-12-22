@@ -32,7 +32,8 @@ flowchart TB
   reader --> summary["Get-BaselineAuditSummary"]
   reader --> html["Export-BaselineAuditHtml: HTML report"]
   json -->|"PowerSTIG results only"| set["Set-DisaStigSettings.ps1"]
-  set --> plan["Reduced MOF and list of settings, nothing applied"]
+  set --> plan["Reduced MOF and list of settings"]
+  set -.->|"-Apply"| apply["Backup, apply once, audit again"]
 ```
 
 ## Run an audit
@@ -150,9 +151,21 @@ The tool still decides `Passed` and `Failed`; the operator only explains the rec
 `Set-DisaStigSettings.ps1` takes a PowerSTIG result and the rule IDs to set. It checks that the
 result came from the same computer and STIG, and that each rule is an automated registry setting
 it can handle. It then compiles PowerSTIG again with every other rule skipped and keeps only the
-selected settings. This release returns the reduced configuration and the list of settings. It
-applies nothing, and `-WhatIf` lists the settings without compiling.
+selected settings. It returns the reduced configuration and the list of settings, and applies
+nothing unless you pass `-Apply`. `-WhatIf` lists the settings without compiling.
+
+With `-Apply` the script applies the reduced configuration on the local computer only. Before it
+applies anything it writes its own backup of the current value of every chosen setting to
+`-BackupPath` and reads it back, stopping if that fails, and it refuses to run when the DSC Local
+Configuration Manager already has an applied configuration unless you pass
+`-ReplaceExistingDscConfiguration`. It applies once with `Start-DscConfiguration -Wait`, removes
+the DSC documents afterwards so the configuration does not apply itself again, and audits the
+chosen settings again, reporting what changed, what failed and whether a restart is needed.
+`-Enforce` compiles with `Enforce = $true` so settings managed by Group Policy are overwritten.
+Restoring from the backup is not part of this release; keep a snapshot or another recovery point
+before you apply.
 
 ```powershell
 .\Scripts\System\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -RuleId V-253291 -WhatIf
+.\Scripts\System\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -RuleId V-253291 -Apply -BackupPath C:\Temp\stig-backup.json
 ```

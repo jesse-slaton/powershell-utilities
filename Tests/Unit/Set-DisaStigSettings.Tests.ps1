@@ -9,6 +9,10 @@ BeforeAll {
     Register-CommandStub -Name Get-Service -Parameter Name
     Register-CommandStub -Name Get-Stig -Parameter Technology
     Register-CommandStub -Name Start-DscConfiguration -Parameter Path, ComputerName -Switch Wait, Force
+    Register-CommandStub -Name Test-DscConfiguration -Parameter ReferenceConfiguration, ComputerName
+    Register-CommandStub -Name Get-DscConfigurationStatus -Switch All
+    Register-CommandStub -Name Remove-DscConfigurationDocument -Parameter Stage
+    Register-CommandStub -Name New-DscChecksum -Parameter Path -Switch Force
     $script:ScriptPath = Resolve-ScriptUnderTest -Name $PSCommandPath
     Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/DisaStig/DisaStig.psd1') -Force
     . (Get-ScriptFunctionDefinition -Path $script:ScriptPath)
@@ -39,11 +43,11 @@ BeforeAll {
 AfterAll {
     # The module may already be gone; cleanup must not fail the run.
     Remove-Module -Name DisaStig -Force -ErrorAction SilentlyContinue
-    Remove-CommandStub -Name Get-CimInstance, Get-DscResource, Get-ExecutionPolicy, Get-Service, Get-Stig, Start-DscConfiguration
+    Remove-CommandStub -Name Get-CimInstance, Get-DscResource, Get-ExecutionPolicy, Get-Service, Get-Stig, Start-DscConfiguration, Test-DscConfiguration, Get-DscConfigurationStatus, Remove-DscConfigurationDocument, New-DscChecksum
 }
 
 Describe 'Set-DisaStigSettings source' {
-    It 'needs Desktop 5.1, asks before compiling and calls no command that applies or changes settings' {
+    It 'needs Desktop 5.1, asks before compiling, and never calls a command that changes settings except the gated apply path' {
         $tokens = $null; $errors = $null
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$tokens, [ref]$errors)
         $errors | Should -BeNullOrEmpty
@@ -51,7 +55,12 @@ Describe 'Set-DisaStigSettings source' {
         $text | Should -Match '#Requires -PSEdition Desktop'
         $text | Should -Match "SupportsShouldProcess = \`$true, ConfirmImpact = 'High'"
         $commands = @($ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() })
-        $banned = 'Start-DscConfiguration', 'Invoke-DscResource', 'Set-DscLocalConfigurationManager', 'Remove-DscConfigurationDocument', 'Set-ItemProperty', 'New-ItemProperty', 'Set-Content', 'Out-File'
+        # Invoke-DscResource would apply one setting outside Start-DscConfiguration,
+        # Set-DscLocalConfigurationManager changes the LCM itself, and the property and file
+        # write commands would bypass DSC. The apply path may call Start-DscConfiguration,
+        # Remove-DscConfigurationDocument, New-DscChecksum, Test-DscConfiguration and
+        # Get-DscConfigurationStatus, but only when -Apply is given.
+        $banned = 'Invoke-DscResource', 'Set-DscLocalConfigurationManager', 'Set-ItemProperty', 'New-ItemProperty', 'Set-Content', 'Out-File'
         @($commands | Where-Object { $banned -contains $_ }) | Should -BeNullOrEmpty
     }
     It 'keeps its #Requires lines' {
@@ -63,7 +72,7 @@ Describe 'Set-DisaStigSettings source' {
         $tokens = $null; $errors = $null
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$tokens, [ref]$errors)
         $parameters = @($ast.ParamBlock.Parameters)
-        $parameters.Name.VariablePath.UserPath | Should -Be @('AuditPath', 'RuleId', 'ComputerName', 'Credential', 'Port', 'UseSSL', 'ConfigurationName', 'Session', 'ThrottleLimit')
+        $parameters.Name.VariablePath.UserPath | Should -Be @('AuditPath', 'RuleId', 'ComputerName', 'Credential', 'Port', 'UseSSL', 'ConfigurationName', 'Session', 'ThrottleLimit', 'Apply', 'Enforce', 'ReplaceExistingDscConfiguration', 'BackupPath')
         $pipelineArguments = {
             param($Parameter)
             @($Parameter.Attributes | Where-Object { $_.TypeName.Name -eq 'Parameter' } | ForEach-Object { $_.NamedArguments } | Where-Object { $_.ArgumentName -like 'ValueFromPipeline*' })
@@ -85,7 +94,7 @@ Describe 'Set-DisaStigSettings source' {
         $calls.Count | Should -Be 1
         # The local call sits in a try that rethrows, as the remote probe does. Set-StigSetting's own
         # try/finally already stops a failed check today, so only the source shows a lost guard.
-        "$($calls[0].Parent.Parent.Parent)" | Should -BeExactly 'try { Set-StigSetting -AuditPath $AuditPath -RuleId $collectedRuleIds.ToArray() } catch { throw }'
+        "$($calls[0].Parent.Parent.Parent)" | Should -BeExactly 'try { Set-StigSetting -AuditPath $AuditPath -RuleId $collectedRuleIds.ToArray() -Apply:$Apply -Enforce:$Enforce -ReplaceExistingDscConfiguration:$ReplaceExistingDscConfiguration -BackupPath $BackupPath } catch { throw }'
     }
 }
 
@@ -353,6 +362,118 @@ try { $null = Set-StigSetting -AuditPath 'x' -RuleId 'V-100' -Confirm } catch { 
         ([regex]::Matches($output, 'CALL:(\w+)') | ForEach-Object { $_.Groups[1].Value }) -join ',' | Should -Be $Expected
     }
 
+    Context 'applying with -Apply' {
+        BeforeEach {
+            $script:BackupPath = Join-Path -Path $TestDrive -ChildPath ('stig-backup-' + [guid]::NewGuid().ToString('N') + '.json')
+            Mock Get-StigRegistryValue { [pscustomobject]@{ Exists = $true; ValueType = 'DWord'; ValueData = 0 } }
+            Mock Get-DscConfigurationStatus { @() }
+            Mock New-DscChecksum { }
+            Mock Start-DscConfiguration { }
+            Mock Remove-DscConfigurationDocument { }
+        }
+        It 'backs up, applies once, cleans up the documents and reports the change' {
+            Mock Test-DscConfiguration { [pscustomobject]@{ ResourcesInDesiredState = @([pscustomobject]@{ ResourceId = '[Registry][V-100][high][SRG-OS-1]::[WindowsClient]Baseline' }); ResourcesNotInDesiredState = @() } }
+
+            $result = Set-StigSetting -AuditPath $script:AuditPath -RuleId 'V-100' -Apply -BackupPath $script:BackupPath -Confirm:$false
+
+            $result.Applied | Should -BeTrue
+            $result.Compiled | Should -BeTrue
+            $result.Changed | Should -Be @('V-100')
+            $result.Failed | Should -Be @()
+            $result.NeedsRestart | Should -BeFalse
+            $result.BackupPath | Should -Be $script:BackupPath
+            @($result.AppliedChanges).Count | Should -Be 1
+            $result.AppliedChanges[0].Before | Should -Be 'Failed'
+            $result.AppliedChanges[0].After | Should -Be 'Passed'
+            Should -Invoke Start-DscConfiguration -Times 1 -Exactly -ParameterFilter { $Wait -and "$Path" -eq $script:TempDirectory }
+            Should -Invoke Remove-DscConfigurationDocument -Times 1 -Exactly -ParameterFilter { ($Stage -join ',') -eq 'Current,Pending,Previous' }
+            Should -Invoke New-DscChecksum -Times 1 -Exactly
+            Should -Invoke Test-DscConfiguration -Times 1 -Exactly
+            Test-Path -LiteralPath $script:TempDirectory | Should -BeFalse
+        }
+        It 'writes a backup that records every chosen sub-rule before applying' {
+            $mofPath = Join-Path -Path $script:TempDirectory -ChildPath 'localhost.mof'
+            [System.IO.File]::WriteAllText($mofPath, (New-TestMof -Instance $script:SkipScript, $script:Registry, $script:PolicyFile, $script:Refresh, $script:Document), [System.Text.Encoding]::Unicode)
+            Mock Test-DscConfiguration { [pscustomobject]@{ ResourcesInDesiredState = @([pscustomobject]@{ ResourceId = '[Registry][V-100][high][SRG-OS-1]::[WindowsClient]Baseline' }, [pscustomobject]@{ ResourceId = '[RegistryPolicyFile][V-200.a][high][SRG-OS-2]::[WindowsClient]Baseline' }); ResourcesNotInDesiredState = @() } }
+
+            $result = Set-StigSetting -AuditPath $script:AuditPath -RuleId 'V-100', 'V-200' -Apply -BackupPath $script:BackupPath -Confirm:$false
+
+            $backup = Get-Content -LiteralPath $script:BackupPath -Raw | ConvertFrom-Json
+            $backup.Tool | Should -Be 'Set-DisaStigSettings'
+            @($backup.Values).Count | Should -Be 2
+            @($backup.Values.SubRuleId) | Should -Be @('V-100', 'V-200.a')
+            $backup.Values[0].Existed | Should -BeTrue
+            $backup.Values[0].Key | Should -Be 'HKEY_LOCAL_MACHINE\SOFTWARE\Test'
+            Should -Invoke Get-StigRegistryValue -Times 2 -Exactly
+        }
+        It 'stops before applying when reading the current values for the backup fails' {
+            Mock Get-StigRegistryValue { throw 'registry read failed' }
+
+            { Set-StigSetting -AuditPath $script:AuditPath -RuleId 'V-100' -Apply -BackupPath $script:BackupPath -Confirm:$false } | Should -Throw '*registry read failed*'
+            Should -Invoke Start-DscConfiguration -Times 0 -Exactly
+            Should -Invoke Remove-DscConfigurationDocument -Times 0 -Exactly
+            Test-Path -LiteralPath $script:BackupPath -PathType Leaf | Should -BeFalse
+        }
+        It 'refuses an existing DSC configuration unless -ReplaceExistingDscConfiguration is given' {
+            Mock Get-DscConfigurationStatus { @([pscustomobject]@{ Status = 'Success' }) }
+            Mock Test-DscConfiguration { [pscustomobject]@{ ResourcesInDesiredState = @([pscustomobject]@{ ResourceId = '[Registry][V-100][high][SRG-OS-1]::[WindowsClient]Baseline' }); ResourcesNotInDesiredState = @() } }
+
+            { Set-StigSetting -AuditPath $script:AuditPath -RuleId 'V-100' -Apply -BackupPath $script:BackupPath -Confirm:$false } | Should -Throw '*already has an applied configuration*'
+            Should -Invoke Start-DscConfiguration -Times 0 -Exactly
+            Test-Path -LiteralPath $script:BackupPath -PathType Leaf | Should -BeFalse
+        }
+        It 'applies an existing DSC configuration when -ReplaceExistingDscConfiguration is given' {
+            Mock Get-DscConfigurationStatus { @([pscustomobject]@{ Status = 'Success' }) }
+            Mock Test-DscConfiguration { [pscustomobject]@{ ResourcesInDesiredState = @([pscustomobject]@{ ResourceId = '[Registry][V-100][high][SRG-OS-1]::[WindowsClient]Baseline' }); ResourcesNotInDesiredState = @() } }
+
+            $result = Set-StigSetting -AuditPath $script:AuditPath -RuleId 'V-100' -Apply -BackupPath $script:BackupPath -ReplaceExistingDscConfiguration -Confirm:$false
+
+            $result.Applied | Should -BeTrue
+            Should -Invoke Start-DscConfiguration -Times 1 -Exactly
+        }
+        It 'forwards -Enforce to the compile' {
+            Mock Test-DscConfiguration { [pscustomobject]@{ ResourcesInDesiredState = @([pscustomobject]@{ ResourceId = '[Registry][V-100][high][SRG-OS-1]::[WindowsClient]Baseline' }); ResourcesNotInDesiredState = @() } }
+
+            $null = Set-StigSetting -AuditPath $script:AuditPath -RuleId 'V-100' -Apply -BackupPath $script:BackupPath -Enforce -Confirm:$false
+
+            Should -Invoke Invoke-StigMofCompile -Times 1 -Exactly -ParameterFilter { $Enforce }
+        }
+        It 'does not forward -Enforce to the compile without the switch' {
+            Mock Test-DscConfiguration { [pscustomobject]@{ ResourcesInDesiredState = @([pscustomobject]@{ ResourceId = '[Registry][V-100][high][SRG-OS-1]::[WindowsClient]Baseline' }); ResourcesNotInDesiredState = @() } }
+
+            $null = Set-StigSetting -AuditPath $script:AuditPath -RuleId 'V-100' -Apply -BackupPath $script:BackupPath -Confirm:$false
+
+            Should -Invoke Invoke-StigMofCompile -Times 1 -Exactly -ParameterFilter { -not $Enforce }
+        }
+        It 'reports a failed setting and a required restart' {
+            Mock Test-DscConfiguration { [pscustomobject]@{ ResourcesInDesiredState = @(); ResourcesNotInDesiredState = @([pscustomobject]@{ ResourceId = '[Registry][V-100][high][SRG-OS-1]::[WindowsClient]Baseline' }) } }
+            # SilentlyContinue is fine: the variable is usually absent, and absence means no restart.
+            $previous = Get-Variable -Name 'DSCMachineStatus' -Scope Global -ErrorAction SilentlyContinue
+            try {
+                $global:DSCMachineStatus = 1
+                $result = Set-StigSetting -AuditPath $script:AuditPath -RuleId 'V-100' -Apply -BackupPath $script:BackupPath -Confirm:$false
+            } finally {
+                # Restore the previous value; SilentlyContinue is fine because a missing variable means it was never set.
+                if ($null -eq $previous) { Remove-Variable -Name 'DSCMachineStatus' -Scope Global -ErrorAction SilentlyContinue } else { Set-Variable -Name 'DSCMachineStatus' -Scope Global -Value $previous.Value }
+            }
+            $result.Changed | Should -Be @()
+            $result.Failed | Should -Be @('V-100')
+            $result.NeedsRestart | Should -BeTrue
+            $result.AppliedChanges[0].After | Should -Be 'Failed'
+        }
+        It 'applies nothing under -WhatIf' {
+            Mock Test-DscConfiguration { throw 'Test-DscConfiguration must not be called.' }
+
+            $result = Set-StigSetting -AuditPath $script:AuditPath -RuleId 'V-100' -Apply -BackupPath $script:BackupPath -WhatIf
+
+            $result.Applied | Should -BeFalse
+            $result.Compiled | Should -BeFalse
+            Should -Invoke Start-DscConfiguration -Times 0 -Exactly
+            Should -Invoke Invoke-StigMofCompile -Times 0 -Exactly
+            Test-Path -LiteralPath $script:BackupPath -PathType Leaf | Should -BeFalse
+        }
+    }
+
     Context 'RuleId from the pipeline' {
         BeforeAll {
             $script:HarnessPath = Join-Path -Path $TestDrive -ChildPath 'Set-DisaStigSettings.ps1'
@@ -539,6 +660,42 @@ try { & $Script -AuditPath $Audit -Confirm:$false } catch { "CAUGHT: $($_.Except
     }
 }
 
+Describe 'Set-DisaStigSettings.ps1 apply refusals' {
+    BeforeAll {
+        $script:ApplyHarness = Join-Path -Path $TestDrive -ChildPath 'Set-DisaStigSettings-apply.ps1'
+        # The script cannot run under PowerShell 7 because of its #Requires -PSEdition Desktop line,
+        # so these tests run a copy without #Requires lines; everything else is the real script.
+        [System.IO.File]::WriteAllText($script:ApplyHarness, ([System.IO.File]::ReadAllText($script:ScriptPath) -replace '(?m)^#Requires[^\r\n]*\r?\n', ''))
+    }
+    It 'refuses <Case> before any work, under <Preference>' -ForEach @(
+        foreach ($preference in 'Stop', 'Continue') {
+            @{ Preference = $preference; Case = '-Apply without -BackupPath'; Extra = @{ Apply = $true }; Message = '*-Apply needs -BackupPath*' }
+            @{ Preference = $preference; Case = '-BackupPath without -Apply'; Extra = @{ BackupPath = 'C:\Temp\backup.json' }; Message = '*-BackupPath needs -Apply*' }
+            @{ Preference = $preference; Case = '-ReplaceExistingDscConfiguration without -Apply'; Extra = @{ ReplaceExistingDscConfiguration = $true }; Message = '*-ReplaceExistingDscConfiguration needs -Apply*' }
+        }
+    ) {
+        $given = @{ AuditPath = 'C:\Temp\stig-audit.json'; RuleId = 'V-100'; Confirm = $false }
+        foreach ($key in $Extra.Keys) { $given[$key] = $Extra[$key] }
+        $ErrorActionPreference = $Preference
+
+        { & $script:ApplyHarness @given } | Should -Throw $Message
+    }
+    It 'stops a run at -Apply without -BackupPath under -ErrorAction SilentlyContinue outside a try' {
+        $child = Join-Path -Path $TestDrive -ChildPath 'apply-refusal-child.ps1'
+        Set-Content -LiteralPath $child -Value @'
+param($Script)
+# The refusal runs before Import-Module DisaStig, so a missing CALL:import proves the end block stopped.
+function global:Import-Module { [Console]::Out.WriteLine('CALL:import') }
+& $Script -AuditPath 'C:\Temp\stig-audit.json' -RuleId 'V-100' -Apply -Confirm:$false -ErrorAction SilentlyContinue
+'@
+        $ErrorActionPreference = 'Continue'
+        $shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+        $output = @(& $shell -NoProfile -NonInteractive -File $child $script:ApplyHarness 2>&1) -join "`n"
+        $output | Should -Match 'needs -BackupPath'
+        $output | Should -Not -Match 'CALL:import'
+    }
+}
+
 Describe 'Set-DisaStigSettings.ps1 on remote targets' {
     BeforeAll {
         # The script cannot run under PowerShell 7 because of its #Requires -PSEdition Desktop line,
@@ -652,16 +809,18 @@ Describe 'Set-DisaStigSettings.ps1 on remote targets' {
         Should -Invoke Remove-PSSession -ModuleName RemoteTarget -Times 1 -Exactly
     }
 
-    It 'sends every function the script defines, unchanged, and then runs Set-StigSetting inside a try' {
+    It 'sends every compile function the script defines, unchanged, and none of the local-only apply functions, then runs Set-StigSetting inside a try' {
         # This test file already defines the functions, so only the sent text shows a missing one.
         $null = & $script:Harness @target -Confirm:$false 3>$null
 
         $isFunction = { $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }
+        $compileNames = @('Get-StigObjectValue', 'Read-StigAuditReport', 'Assert-StigReportHost', 'ConvertTo-StigRegistryTarget', 'Resolve-StigRuleSelection', 'Get-StigSkipRule', 'Get-StigCutOffWarning', 'ConvertFrom-StigMofString', 'ConvertFrom-StigMofText', 'Get-StigMofProperty', 'Assert-StigMofResourceProperty', 'Select-StigMofInstance', 'Get-StigReducedMof', 'Set-StigSetting')
         $local = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
-        $expected = @($local.FindAll($isFunction, $false) | ForEach-Object { "$($_.Name) $($_.Body)" })
+        $expected = @($local.FindAll($isFunction, $false) | Where-Object { $compileNames -contains $_.Name } | ForEach-Object { "$($_.Name) $($_.Body)" })
         $sentAst = [scriptblock]::Create($sentText[0]).Ast
-        $actual = @($sentAst.FindAll($isFunction, $false) | ForEach-Object { "$($_.Name) $($_.Body)" })
-        $expected.Count | Should -Be 14
+        $sentFunctions = @($sentAst.FindAll($isFunction, $false))
+        $actual = @($sentFunctions | ForEach-Object { "$($_.Name) $($_.Body)" })
+        @($sentFunctions.Name) | Should -BeExactly $compileNames
         $actual | Should -BeExactly $expected
         "$($sentAst.EndBlock.Statements[0])" | Should -BeExactly 'Set-StrictMode -Version 3.0'
         "$($sentAst.EndBlock.Statements[-1])" | Should -BeExactly 'try { Set-StigSetting @Arguments } catch { throw }'
@@ -785,6 +944,15 @@ Describe 'Set-DisaStigSettings.ps1 on remote targets' {
         { & $script:Harness @target -Confirm:$false -ErrorAction Stop } | Should -Throw "*Administrator elevation on $([Environment]::MachineName) (connect with an account that is an administrator on the target*"
     }
 
+    It 'refuses -Apply with a remote target, opening no session and applying nothing' {
+        # -Apply is a Local-only parameter, so combining it with a remote target fails parameter
+        # binding before any session opens and before anything is applied.
+        { & $script:Harness @target -Apply -Confirm:$false } | Should -Throw
+        Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+        Should -Invoke Invoke-Command -ModuleName RemoteTarget -Times 0 -Exactly
+        Should -Invoke Start-DscConfiguration -Times 0 -Exactly
+    }
+
     It 'sends -WhatIf, checks the target and returns the settings list with the warnings, compiling nothing, under <Preference>' -ForEach @(
         @{ Preference = 'Stop' }
         @{ Preference = 'Continue' }
@@ -836,7 +1004,7 @@ Describe 'Set-DisaStigSettings.ps1 on remote targets' {
         @($command.ParameterSets.Name | Sort-Object) | Should -Be @('ComputerName', 'Local', 'Session')
         $common = @([System.Management.Automation.Cmdlet]::CommonParameters) + @([System.Management.Automation.Cmdlet]::OptionalCommonParameters)
         $expectedNames = @{
-            Local = 'AuditPath', 'RuleId'
+            Local = 'Apply', 'AuditPath', 'BackupPath', 'Enforce', 'ReplaceExistingDscConfiguration', 'RuleId'
             ComputerName = 'AuditPath', 'ComputerName', 'ConfigurationName', 'Credential', 'Port', 'RuleId', 'ThrottleLimit', 'UseSSL'
             Session = 'AuditPath', 'RuleId', 'Session', 'ThrottleLimit'
         }
