@@ -19,7 +19,7 @@
     // All of a row's visible text, for the free-text filter.
     function rowText(row) {
         return Array.prototype.map.call(row.cells, function (cell) {
-            return cell.textContent;
+            return cell.textContent.trim();
         }).join(' ');
     }
 
@@ -149,7 +149,7 @@
         }
 
         function applyFilters() {
-            var text = state.text.toLowerCase();
+            var text = state.text.trim().toLowerCase();
             var visible = 0;
             rows.forEach(function (row) {
                 var matchesText = rowText(row).toLowerCase().indexOf(text) !== -1;
@@ -242,14 +242,16 @@
         return container;
     }
 
-    // Zensical and Material re-render the page body on instant navigation and re-fire document$;
-    // the marker guard above keeps each fresh DOM enhanced once. Fall back to DOM readiness when
-    // the hook is absent (for example, on a page loaded before the theme's scripts).
+    // Run at readiness even when document$ exists, in case the theme does not replay the initial
+    // document on subscribe; the data-tablesEnhanced marker above makes a second call a no-op.
+    // Zensical re-renders the body on instant navigation, so also subscribe to document$ when present.
+    function boot() { enhanceAll(); }
     if (typeof document$ !== 'undefined' && typeof document$.subscribe === 'function') {
-        document$.subscribe(enhanceAll);
-    } else if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', enhanceAll);
+        document$.subscribe(boot);
+    }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', boot);
     } else {
-        enhanceAll();
+        boot();
     }
 })();
