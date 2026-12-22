@@ -167,7 +167,12 @@ nav = [
   { "Contributing" = "contributing.md" },
 ]
 # The theme loads mermaid@12 (any 12.x) from unpkg unless window.mermaid already exists; pin it.
-extra_javascript = ["https://unpkg.com/mermaid@12.4.1/dist/mermaid.min.js"]
+# The sortable/filterable reference-table script is vendored under docs/ (no CDN) and loaded
+# after the theme's scripts, so its document$ hook (or the DOM-ready fallback) is available.
+extra_javascript = ["https://unpkg.com/mermaid@12.4.1/dist/mermaid.min.js", "javascripts/tables.js"]
+
+# Vendored styles for the enhanced reference tables, resolved against docs_dir.
+extra_css = ["stylesheets/tables.css"]
 
 # Leave markdown_extensions unset: setting it replaces Zensical's default set (admonition,
 # highlight, tabbed, ...), which already includes the Mermaid fence.

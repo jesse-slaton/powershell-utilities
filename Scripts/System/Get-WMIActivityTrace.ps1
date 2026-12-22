@@ -448,8 +448,12 @@ function Enable-WmiActivityTrace {
     # commands below that support ShouldProcess pass -Confirm:$false to avoid asking again.
     if (-not $SkipJoinObjectInstall) {
         # Install-PSResource is absent on PowerShell 7.0-7.3; check before any state change below.
+        # ThrowTerminatingError, not throw: under -ErrorAction SilentlyContinue a plain throw outside
+        # a try goes on to the next statement and the trace would start anyway.
         if (-not (Get-Command -Name Install-PSResource -ErrorAction SilentlyContinue)) {
-            throw 'Install-PSResource is not available. Install the Microsoft.PowerShell.PSResourceGet module or upgrade to PowerShell 7.4 or later.'
+            $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new(
+                    [System.InvalidOperationException]::new('Install-PSResource is not available. Install the Microsoft.PowerShell.PSResourceGet module or upgrade to PowerShell 7.4 or later.'),
+                    'InstallPSResourceNotAvailable', [System.Management.Automation.ErrorCategory]::NotInstalled, 'Install-PSResource'))
         }
         Install-PSResource -Name Join-Object -Repository PSGallery -TrustRepository -AcceptLicense -Confirm:$false
     }
@@ -690,6 +694,9 @@ function Invoke-WmiActivityTrace {
             }
         }
     }
+    # Reached without a full capture only when -ErrorAction SilentlyContinue or Ignore let the
+    # error that ended it pass; the events of an earlier window are not reported.
+    if (-not $completed) { return }
 
     $afterProcesses = Get-Process
 

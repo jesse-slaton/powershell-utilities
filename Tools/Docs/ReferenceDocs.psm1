@@ -533,15 +533,22 @@ function ConvertTo-ReferenceDocPage {
     $index = @('# Reference', ($marker -f 'the source'),
         'One page per script and per exported module function, generated from the comment-based help in the source. To change a page, edit the help and regenerate the pages.')
     if ($Model.Scripts) {
-        $index += '## Scripts', ((@('| Script | Category | Synopsis |', '| --- | --- | --- |') + @($Model.Scripts | ForEach-Object {
+        # The Category header carries an attr_list marker (data-filter-column) that tables.js uses
+        # to opt the table in and to build its checkbox filter; the other tables stay plain.
+        $index += '## Scripts', ((@('| Script | Category {: data-filter-column="Category" } | Synopsis |', '| --- | --- | --- |') + @($Model.Scripts | ForEach-Object {
                         $synopsis = if (Test-Synopsis -Help $_.Command.Help) { $_.Command.Help.Synopsis } else { "Defines $(@($_.Functions.Name) -join ', ')." }
                         "| [$(Get-OneLine -Text $_.Name)]($($_.Page)) | $(Get-OneLine -Text $_.Category) | $(Get-OneLine -Text $synopsis) |"
                     })) -join "`n")
     }
     if ($Model.Modules) {
-        $index += '## Modules', ((@('| Module | Description |', '| --- | --- |') + @($Model.Modules | ForEach-Object {
-                        "| [$(Get-OneLine -Text $_.Name)]($($_.Page)) | $(Get-OneLine -Text $_.Manifest['Description']) |"
-                    })) -join "`n")
+        # One row per exported command, in module-then-command order, so the Module column is a
+        # useful checkbox filter. Each command links to its page and each module to its overview.
+        $moduleRows = @(foreach ($module in $Model.Modules) {
+                foreach ($function in $module.Functions) {
+                    "| [$(Get-OneLine -Text $function.Command.Name)]($($function.Page)) | [$(Get-OneLine -Text $module.Name)]($($module.Page)) | $(Get-OneLine -Text $function.Command.Help.Synopsis) |"
+                }
+            })
+        $index += '## Modules', ((@('| Command | Module {: data-filter-column="Module" } | Synopsis |', '| --- | --- | --- |') + $moduleRows) -join "`n")
     }
     & $addPage "$base/index.md" 'the reference index' $index
     if ($collisions.Count -gt 0) { throw ("Reference generation failed:`n" + ($collisions -join "`n")) }
