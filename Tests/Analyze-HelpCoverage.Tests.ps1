@@ -296,4 +296,19 @@ Describe 'Analyze-HelpCoverage.ps1' {
         }
         $exitCode | Should -Be 0
     }
+
+    It 'skips writing the report without crashing under -WhatIf and -Confirm' -ForEach @('WhatIf', 'Confirm') {
+        $reportPath = Join-Path -Path $TestDrive -ChildPath "skip-$_.json"
+        $switch = if ($_ -eq 'WhatIf') { '-WhatIf' } else { '-Confirm' }
+        $previous = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            $null = & $script:HostExecutable -NoProfile -File $script:Analyzer -RepoRoot $script:CleanFixtureRoot -OutputPath $reportPath $switch 2>&1
+            $exitCode = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $previous
+        }
+        $exitCode | Should -Be 0
+        Test-Path -LiteralPath $reportPath | Should -BeFalse
+    }
 }

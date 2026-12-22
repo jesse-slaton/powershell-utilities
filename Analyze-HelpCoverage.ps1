@@ -171,7 +171,7 @@ function Get-HelpCoverage {
     )
 
     $root = (Resolve-Path -LiteralPath $RepoRoot -ErrorAction Stop).ProviderPath.TrimEnd('\', '/')
-    $scanRoots = @('Scripts', 'Modules') | ForEach-Object { Join-Path -Path $root -ChildPath $_ } | Where-Object { Test-Path $_ }
+    $scanRoots = @('Scripts', 'Modules') | ForEach-Object { Join-Path -Path $root -ChildPath $_ } | Where-Object { Test-Path -LiteralPath $_ }
     if (@($scanRoots).Count -eq 0) {
         return [pscustomobject]@{ FilesScanned = 0; Items = @(); UngradedNestedHelpers = @(); StaleNestedHelperEntries = @() }
     }

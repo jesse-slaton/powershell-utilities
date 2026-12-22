@@ -323,8 +323,8 @@ function Get-DeviceLocationReport {
     $long = $coordinate.Longitude.ToString('R', $invariant)
     $roundLat = [math]::Round($coordinate.Latitude, 2).ToString($invariant)
     $roundLong = [math]::Round($coordinate.Longitude, 2).ToString($invariant)
-    $pubIp = Invoke-RestMethod -Uri 'http://ifconfig.me/ip' -ErrorAction Stop
-    $location = Invoke-RestMethod -Uri "https://nominatim.openstreetmap.org/reverse?lat=$lat&lon=$long&format=jsonv2&addressdetails=1" -ErrorAction Stop
+    $pubIp = Invoke-RestMethod -Uri 'http://ifconfig.me/ip' -TimeoutSec $TimeoutSeconds -ErrorAction Stop
+    $location = Invoke-RestMethod -Uri "https://nominatim.openstreetmap.org/reverse?lat=$lat&lon=$long&format=jsonv2&addressdetails=1" -TimeoutSec $TimeoutSeconds -ErrorAction Stop
     # Strict mode refuses a missing property, and fields the service does not return must be empty.
     $address = if ($null -ne $location -and $null -ne $location.PSObject.Properties['address']) { $location.address } else { $null }
     $road = if ($address -and $null -ne $address.PSObject.Properties['road']) { $address.road } else { $null }
