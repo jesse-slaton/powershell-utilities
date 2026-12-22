@@ -34,6 +34,7 @@ flowchart TB
   json -->|"PowerSTIG results only"| set["Set-DisaStigSettings.ps1"]
   set --> plan["Reduced MOF and list of settings"]
   set -.->|"-Apply"| apply["Backup, apply once, audit again"]
+  apply -.->|"-Restore"| restore["Put back the values in the backup"]
 ```
 
 ## Run an audit
@@ -204,13 +205,52 @@ does not set it). `-Enforce` requires `-Apply`, and when an existing configurati
 requires `-ReplaceExistingDscConfiguration` as well. The script never changes the Local
 Configuration Manager, so its `RebootNodeIfNeeded` setting keeps its current value; if that value
 is already true, DSC can reboot automatically when a setting requests a restart, and the report
-includes the request as `NeedsRestart`. The JSON backup records only the selected effective
-`HKEY_LOCAL_MACHINE` registry values: it does not preserve prior `Registry.pol` entries, other
-Group Policy or registry state, or the DSC configuration documents removed after the apply.
-Restoring from the backup is not part of this release; keep a snapshot or another recovery point
-before you apply.
+includes the request as `NeedsRestart`. The JSON backup records, for each chosen setting, the
+earlier `HKEY_LOCAL_MACHINE` value and, for a `RegistryPolicyFile` rule, the earlier entry in the
+local policy file (`Registry.pol`). Keep a snapshot or another recovery point before you apply:
+the backup does not hold everything an apply can change.
 
 ```powershell
 .\Scripts\System\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -RuleId V-253291 -WhatIf
 .\Scripts\System\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -RuleId V-253291 -Apply -BackupPath C:\Temp\stig-backup-v253291.json
 ```
+
+## Restore STIG settings
+
+`Set-DisaStigSettings.ps1 -Restore` puts back every value in a backup that `-Apply` wrote. It runs
+on the local computer only, elevated, and takes no audit result or rule IDs. List the changes with
+`-WhatIf` first:
+
+```powershell
+.\Scripts\System\Set-DisaStigSettings.ps1 -Restore -BackupPath C:\Temp\stig-backup-v253291.json -WhatIf | Select-Object -ExpandProperty Values
+.\Scripts\System\Set-DisaStigSettings.ps1 -Restore -BackupPath C:\Temp\stig-backup-v253291.json
+```
+
+The script checks the whole backup before it changes anything. The backup must be schema 2 and
+come from this computer with the same Windows version and build. An older schema 1 backup is
+refused, because it does not record the local policy file: the next policy refresh could set a
+restored value again. Its values can be put back by hand.
+
+If the DSC Local Configuration Manager has an applied configuration, for example after `-Enforce`,
+the script stops, because that configuration could set the values again. Pass
+`-ReplaceExistingDscConfiguration` to remove it first.
+
+A value that did not exist before the apply is deleted. A value that existed gets its earlier type
+and data. For a `RegistryPolicyFile` rule the script also puts back or removes the entry in
+`Registry.pol`, leaves every other entry as it is, and refreshes the machine policy once. It warns
+about a value that changed after the apply, and restores it too. A setting is listed in `Restored`
+only when everything reads back as recorded. One that does not is in `Failed` with the reason, and
+the script writes an error for it.
+
+A restore is not a full undo. It cannot undo:
+
+- other Group Policy or registry state
+- entries of other policies in `Registry.pol` that the apply changed: `GPRegistryPolicyDsc` 1.3.1
+  writes the whole file again, and that changes binary values
+- a domain Group Policy Object, which sets its values again at the next refresh
+- registry keys that the apply created
+- DSC documents that were removed or replaced
+- what a setting did while it was active
+
+Some restored settings need a restart or a new sign-in to take effect. The script cannot tell
+which.

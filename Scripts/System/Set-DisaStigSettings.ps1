@@ -5,7 +5,8 @@
 .SYNOPSIS
     Checks chosen DISA STIG registry rules against an audit report and compiles a reduced PowerSTIG
     configuration for them, on the local computer or over WinRM; with -Apply it applies and audits
-    them again on the local computer only.
+    them again on the local computer only, and with -Restore it puts back the values recorded in a
+    backup.
 .DESCRIPTION
     Reads a JSON report from Invoke-PowerStigAudit.ps1 and the rule IDs to set, then checks the
     report against the local computer: schema 1, PowerSTIG 4.30.0, the same computer name, OS
@@ -41,6 +42,23 @@
     existing mode: ApplyOnly does not check later drift, ApplyAndMonitor detects drift without
     correcting it, and automatic correction requires ApplyAndAutoCorrect, which the script does not
     set.
+
+    With -Restore the script puts back every value recorded in a backup that -Apply wrote, on the
+    local computer only. It first checks the whole backup: the tool, schema 2, this computer's name,
+    OS version and OS build, and that every value is a known kind under HKEY_LOCAL_MACHINE with data
+    that fits. A schema 1 backup is refused, because it does not record the local policy file. It
+    also stops when the Local Configuration Manager has an applied configuration, unless
+    -ReplaceExistingDscConfiguration is given. It warns about a value that changed after the apply,
+    then asks once for the whole restore. -WhatIf changes nothing and returns the plan in Values:
+    the current value, the recorded value and the action for each setting.
+
+    The restore removes the DSC documents if asked, puts back or removes the recorded entries in the
+    local policy file (Registry.pol) without changing its other entries, refreshes the machine
+    policy once with gpupdate, and writes the registry values. A value that did not exist before the
+    apply is deleted. Then it reads everything back. A setting is in Restored only when its registry
+    value, and its policy file entry if it has one, match the backup. A setting that failed does not
+    stop the others: it is in Failed with the reason, and the script writes an error for it.
+    PolicyRefresh has the result of the policy refresh.
 
     With no target parameter it runs on this computer and returns the plan object, as before.
     With -ComputerName or -Session it runs the same functions on each target over WinRM through
@@ -111,16 +129,22 @@
     is already true, DSC can still reboot automatically when a setting requests a restart; the
     report includes the restart request in NeedsRestart.
 .PARAMETER ReplaceExistingDscConfiguration
-    Applies even when the DSC Local Configuration Manager already has an applied configuration.
-    Requires -Apply. Local only. Without it, an existing configuration refuses the apply and
-    changes nothing.
+    With -Apply, applies even when the DSC Local Configuration Manager already has an applied
+    configuration, and so replaces it. With -Restore, removes that configuration's documents and
+    checks that they are gone before it restores anything, because a kept configuration could set
+    the values again. The removed documents are not backed up.
+    Requires -Apply or -Restore. Local only. Without it, an existing configuration refuses the
+    apply or the restore and changes nothing.
 .PARAMETER BackupPath
-    Path of the JSON backup the script writes before applying. It overwrites an existing file at
-    this path, so use a distinct path for each apply if you need to keep earlier backups. It records
-    the current value of every chosen HKEY_LOCAL_MACHINE setting only; it does not preserve prior
-    Registry.pol entries, other Group Policy or registry state, or the DSC configuration documents
-    removed after the apply. Restoring from the backup is not part of this release. Required with
-    -Apply and refused without it. Local only.
+    Path of the script's own JSON backup. With -Apply the script writes it before applying; it
+    overwrites an existing file at this path, so use a distinct path for each apply if you need to
+    keep earlier backups. With -Restore the script reads it and does not change it. Required with
+    both. Local only.
+.PARAMETER Restore
+    Restores every value in the backup at -BackupPath. It does not accept -AuditPath, -RuleId or
+    pipeline input. Local only: it is not available with -ComputerName or -Session. It needs
+    administrator elevation, but not PowerSTIG; only a backup with a RegistryPolicyFile setting
+    needs GPRegistryPolicyDsc 1.3.1.
 .INPUTS
     System.String
     Rule IDs, or objects with an Id or RuleId property such as the Results rows of an
@@ -164,6 +188,12 @@
 
     Checks both rules against the report and SRV01 in a session you opened, prints the warnings,
     and returns the settings list without compiling; the session stays open.
+.EXAMPLE
+    .\Set-DisaStigSettings.ps1 -Restore -BackupPath C:\Temp\stig-backup-v253291.json -WhatIf | Select-Object -ExpandProperty Values
+    .\Set-DisaStigSettings.ps1 -Restore -BackupPath C:\Temp\stig-backup-v253291.json
+
+    Lists what a restore would change, then puts the recorded values back after one confirmation
+    and reports what was restored and what failed.
 .NOTES
     Windows PowerShell 5.1 (Desktop edition, 64-bit) only, elevated, with the same PowerSTIG 4.30.0
     prerequisites as Invoke-PowerStigAudit.ps1. Run the audit first on the same computer.
@@ -178,12 +208,22 @@
 
     Applying records the current value of every chosen setting in the JSON backup at -BackupPath
     before anything is applied, and refuses to apply when that backup cannot be written or read
-    back. The backup covers only those selected effective HKEY_LOCAL_MACHINE values: it does not
-    preserve prior Registry.pol entries, other Group Policy or registry state, or the DSC
-    configuration documents removed after the apply. The file at -BackupPath is overwritten if it
-    already exists. Restoring from that backup is not part of this release: the script cannot undo
-    an apply, so keep a virtual machine snapshot or another recovery point before you apply. A
-    restart may be needed for some settings to take effect;
+    back. For each setting the backup records the STIG value, the HKEY_LOCAL_MACHINE value before
+    the apply and, for a RegistryPolicyFile rule, the entry in the local policy file. Keep a virtual
+    machine snapshot or another recovery point before you apply: -Restore is not a full undo.
+
+    A restore cannot undo:
+    - other Group Policy or registry state, such as the version count in gpt.ini
+    - entries of other policies in Registry.pol that the apply changed: GPRegistryPolicyDsc 1.3.1
+      writes the whole file again, and that changes binary values
+    - a domain Group Policy Object, which sets its values again at the next refresh
+    - registry keys the apply created: a key left empty stays, and so does an empty policy file
+    - DSC documents that the apply or the restore removed or replaced
+    - what a setting did while it was active, such as a refused logon or a changed file
+    Some restored settings need a restart or a new sign-in to take effect. The script cannot tell
+    which, so it does not report it.
+
+    A restart may be needed for some settings to take effect;
     the report reads the reboot request from the DSC Local Configuration Manager's status
     (RebootRequested). The script does not change the Local Configuration Manager, so its
     RebootNodeIfNeeded setting keeps its current value; if that value is already true, DSC can
@@ -216,13 +256,18 @@
 param(
     # Positions 0 and 1 are explicit: before the target parameter sets these two were positional
     # by declaration order, and an existing call such as .\Set-DisaStigSettings.ps1 C:\a.json V-1
-    # must keep binding.
-    [Parameter(Mandatory = $true, Position = 0)]
+    # must keep binding. -AuditPath and -RuleId are not in the Restore set: a restore reads the
+    # whole backup and neither requires nor accepts an audit report or rule IDs.
+    [Parameter(Mandatory = $true, Position = 0, ParameterSetName = 'Local')]
+    [Parameter(Mandatory = $true, Position = 0, ParameterSetName = 'ComputerName')]
+    [Parameter(Mandatory = $true, Position = 0, ParameterSetName = 'Session')]
     [string]$AuditPath,
     # The Allow attributes let a blank or null piped ID reach the process block, which stops with
     # an error; otherwise the binder drops that record with a non-terminating error and the
     # script goes on with the other IDs.
-    [Parameter(Mandatory = $true, Position = 1, ValueFromPipeline = $true, ValueFromPipelineByPropertyName = $true)]
+    [Parameter(Mandatory = $true, Position = 1, ValueFromPipeline = $true, ValueFromPipelineByPropertyName = $true, ParameterSetName = 'Local')]
+    [Parameter(Mandatory = $true, Position = 1, ValueFromPipeline = $true, ValueFromPipelineByPropertyName = $true, ParameterSetName = 'ComputerName')]
+    [Parameter(Mandatory = $true, Position = 1, ValueFromPipeline = $true, ValueFromPipelineByPropertyName = $true, ParameterSetName = 'Session')]
     [Alias('Id')]
     [AllowNull()]
     [AllowEmptyString()]
@@ -255,10 +300,16 @@ param(
     [switch]$Apply,
     [Parameter(ParameterSetName = 'Local')]
     [switch]$Enforce,
+    # -ReplaceExistingDscConfiguration also belongs to Restore, where it removes an existing DSC
+    # configuration before restoring (a kept configuration could set the values again).
     [Parameter(ParameterSetName = 'Local')]
+    [Parameter(ParameterSetName = 'Restore')]
     [switch]$ReplaceExistingDscConfiguration,
     [Parameter(ParameterSetName = 'Local')]
-    [string]$BackupPath
+    [Parameter(Mandatory = $true, ParameterSetName = 'Restore')]
+    [string]$BackupPath,
+    [Parameter(Mandatory = $true, ParameterSetName = 'Restore')]
+    [switch]$Restore
 )
 begin {
     Set-StrictMode -Version 3.0
@@ -363,7 +414,8 @@ begin {
         return @(@($Definition.Rules) | ForEach-Object { [string]$_.Id } | Where-Object { $SelectedRuleId -notcontains $_ })
     }
     function Get-StigCutOffWarning {
-        param([object[]]$Changes)
+        param([object[]]$Changes, [switch]$Restore)
+        $verb = if ($Restore) { 'restores' } else { 'sets' }
         $patterns = [ordered]@{
             '\\WinRM(\\|$)' = 'WinRM remote management'
             '\\Terminal Serv(ices|er)(\\|$)' = 'Remote Desktop'
@@ -376,8 +428,13 @@ begin {
         $warnings = @()
         foreach ($change in @($Changes)) {
             foreach ($pattern in $patterns.Keys) {
-                if ("$($change.Key)\$($change.ValueName)" -match $pattern) { $warnings += "$($change.SubRuleId) sets $($change.Key)\$($change.ValueName) = $($change.ValueData), which affects $($patterns[$pattern]) and can cut off remote access." }
+                if ("$($change.Key)\$($change.ValueName)" -match $pattern) { $warnings += "$($change.SubRuleId) $verb $($change.Key)\$($change.ValueName) = $($change.ValueData), which affects $($patterns[$pattern]) and can cut off remote access." }
             }
+        }
+        if ($Restore) {
+            # A restore prints only what applies to its settings.
+            if ($warnings.Count -eq 0) { return @() }
+            return @($warnings + 'Keep local console access to this computer before you restore settings; a wrong setting can block remote logon.')
         }
         return @($warnings + 'Keep local console access to this computer before you apply STIG settings; a wrong setting can block remote logon.')
     }
@@ -621,7 +678,7 @@ begin {
                 throw 'The DSC Local Configuration Manager already has an applied configuration. Pass -ReplaceExistingDscConfiguration to replace it, or remove it first; nothing was applied.'
             }
             $resolvedBackup = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($BackupPath)
-            $result.BackupPath = Write-StigSettingsBackup -Changes $changes -BackupPath $resolvedBackup -ComputerName $result.ComputerName -Benchmark $definition.Benchmark -BenchmarkVersion $definition.BenchmarkVersion
+            $result.BackupPath = Write-StigSettingsBackup -Changes $changes -BackupPath $resolvedBackup -ComputerName $result.ComputerName -OSVersion ([string]$hostInfo.Version) -OSBuild ([int]$hostInfo.BuildNumber) -Benchmark $definition.Benchmark -BenchmarkVersion $definition.BenchmarkVersion
             # Capture actual compliance immediately before applying; the saved audit report can be stale.
             $beforeRows = @(Get-StigSettingState -MofPath $compile.MofPath -Changes $changes)
             $afterRows = $null; $applySucceeded = $false; $rebootRequested = $false
@@ -722,33 +779,56 @@ begin {
         return (Test-StigDscDocumentPresent)
     }
     function Write-StigSettingsBackup {
-        # Writes the script's own JSON backup of the chosen values and reads it back. Stops (throws)
-        # when the write or the read-back fails, so the caller never applies without a verified backup.
-        param([object[]]$Changes, [string]$BackupPath, [string]$ComputerName, [string]$Benchmark, [string]$BenchmarkVersion)
+        # Writes the script's own schema 2 JSON backup of the chosen values and reads it back.
+        # Stops (throws) when the write or the read-back fails, so the caller never applies without
+        # a verified backup. The policy file is read first: a file that cannot be read stops the
+        # apply before anything changes, and a file that does not exist means "no entry".
+        param([object[]]$Changes, [string]$BackupPath, [string]$ComputerName, [string]$OSVersion, [int]$OSBuild, [string]$Benchmark, [string]$BenchmarkVersion)
+        $policy = $null
+        if (@($Changes | Where-Object { $_.ResourceName -eq 'RegistryPolicyFile' }).Count -gt 0) { $policy = Read-StigPolicyFile -Path (Get-StigPolicyFilePath) }
         $values = @()
         foreach ($change in @($Changes)) {
             $current = Get-StigRegistryValue -Key $change.Key -ValueName $change.ValueName
-            $values += [pscustomobject]@{ RuleId = $change.RuleId; SubRuleId = $change.SubRuleId; ResourceName = $change.ResourceName; Key = $change.Key; ValueName = $change.ValueName; ValueType = $change.ValueType; Existed = $current.Exists; CurrentValueType = $current.ValueType; ValueData = $current.ValueData }
+            $row = [pscustomobject][ordered]@{
+                RuleId = $change.RuleId; SubRuleId = $change.SubRuleId; ResourceName = $change.ResourceName
+                Key = $change.Key; ValueName = $change.ValueName; ValueType = $change.ValueType; StigValueData = $change.ValueData
+                Existed = $current.Exists; CurrentValueType = $current.ValueType; ValueData = $current.ValueData
+                PolicyEntryExisted = $null; PolicyEntryType = ''; PolicyEntryData = $null
+            }
+            if ($change.ResourceName -eq 'RegistryPolicyFile') {
+                $entry = Get-StigPolicyEntry -Policy $policy -Key $change.Key -ValueName $change.ValueName
+                $row.PolicyEntryExisted = $entry.Exists; $row.PolicyEntryType = $entry.ValueType; $row.PolicyEntryData = $entry.ValueData
+            }
+            # A fresh array: Windows PowerShell 5.1 writes an array that came through the pipeline as
+            # an object with value and Count.
+            foreach ($name in 'ValueData', 'PolicyEntryData') { if ($row.$name -is [array]) { $row.$name = @($row.$name) } }
+            $values += $row
         }
         $backup = [pscustomobject][ordered]@{
-            Tool = 'Set-DisaStigSettings'; SchemaVersion = 1; ComputerName = $ComputerName
+            Tool = 'Set-DisaStigSettings'; SchemaVersion = 2; ComputerName = $ComputerName
+            OSVersion = $OSVersion; OSBuild = $OSBuild
             Benchmark = $Benchmark; BenchmarkVersion = $BenchmarkVersion
             CreatedUtc = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
             Values = @($values)
         }
-        $json = ConvertTo-Json -InputObject $backup -Depth 5
+        $json = ConvertTo-Json -InputObject $backup -Depth 6
         $utf8NoBom = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false
         [System.IO.File]::WriteAllText($BackupPath, $json, $utf8NoBom)
-        # Verify the backup by reading it back: a chosen setting missing from it stops the apply.
+        # The read-back runs the same checks a restore runs, then compares every recorded value.
         try {
-            $check = Get-Content -LiteralPath $BackupPath -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+            $check = Read-StigSettingsBackup -Path $BackupPath
+            foreach ($name in 'ComputerName', 'OSVersion', 'OSBuild') { if ($check.$name -cne [string]$backup.$name) { throw "$name does not match what was written." } }
+            $recorded = @{}
+            foreach ($row in @($check.Values)) { $recorded[$row.SubRuleId] = $row }
+            foreach ($row in $values) {
+                if (-not $recorded.ContainsKey($row.SubRuleId)) { throw "It does not record sub-rule $($row.SubRuleId)." }
+                $read = $recorded[$row.SubRuleId]
+                foreach ($name in 'RuleId', 'ResourceName', 'Key', 'ValueName', 'ValueType', 'StigValueData') { if ([string]$read.$name -cne [string]$row.$name) { throw "$name of sub-rule $($row.SubRuleId) does not match what was written." } }
+                if ((Get-StigValueText -Exists $read.Existed -Kind $read.CurrentValueType -Data $read.ValueData) -cne (Get-StigValueText -Exists $row.Existed -Kind $row.CurrentValueType -Data $row.ValueData)) { throw "The registry value of sub-rule $($row.SubRuleId) does not match what was written." }
+                if ((Get-StigValueText -Exists ([bool]$read.PolicyEntryExisted) -Kind $read.PolicyEntryType -Data $read.PolicyEntryData) -cne (Get-StigValueText -Exists ([bool]$row.PolicyEntryExisted) -Kind $row.PolicyEntryType -Data $row.PolicyEntryData)) { throw "The policy file entry of sub-rule $($row.SubRuleId) does not match what was written." }
+            }
         } catch {
             throw "The backup at '$BackupPath' could not be read back; nothing was applied. $($_.Exception.Message)"
-        }
-        $recorded = @{}
-        foreach ($entry in @($check.Values)) { $recorded[[string]$entry.SubRuleId] = $true }
-        foreach ($change in @($Changes)) {
-            if (-not $recorded.ContainsKey($change.SubRuleId)) { throw "The backup at '$BackupPath' does not record sub-rule $($change.SubRuleId); nothing was applied." }
         }
         return $BackupPath
     }
@@ -776,6 +856,374 @@ begin {
         }
         return @($rows)
     }
+    function Test-StigPolicyModulePresent {
+        # GPRegistryPolicyDsc 1.3.1 is the policy module PowerSTIG 4.30.0 pins, and the one that wrote
+        # the policy entries a restore puts back.
+        return (@(Get-Module -ListAvailable -Name GPRegistryPolicyDsc | Where-Object { $_.Version -eq [version]'1.3.1' }).Count -gt 0)
+    }
+    function Get-StigPolicyFilePath {
+        # The file GPRegistryPolicyDsc writes for TargetType ComputerConfiguration.
+        return (Join-Path -Path $env:SystemRoot -ChildPath 'System32\GroupPolicy\Machine\registry.pol')
+    }
+    function Get-StigPolicyTextEnd {
+        # Returns the offset of the null character that ends the UTF-16 text at Index.
+        param([byte[]]$Bytes, [int]$Index)
+        for ($i = $Index; $i + 1 -lt $Bytes.Length; $i += 2) { if ($Bytes[$i] -eq 0 -and $Bytes[$i + 1] -eq 0) { return $i } }
+        throw 'text without an end.'
+    }
+    function Assert-StigPolicyMark {
+        param([byte[]]$Bytes, [int]$Index, [char]$Mark)
+        if ($Index + 1 -ge $Bytes.Length -or $Bytes[$Index] -ne [int]$Mark -or $Bytes[$Index + 1] -ne 0) { throw "expected '$Mark'." }
+    }
+    function Read-StigPolicyFile {
+        # Reads Registry.pol and returns its bytes with the byte range of each entry; a missing file
+        # has no entries. The parser in GPRegistryPolicyDsc 1.3.1 is not used: it writes the whole
+        # file again from decoded values, which changes unrelated REG_BINARY entries and drops the
+        # data of types it does not know (GPRegistryPolicyFileParser.psm1, New-GPRegistrySettingsEntry),
+        # after deleting the original file.
+        param([string]$Path)
+        $bytes = $null
+        try { $bytes = [System.IO.File]::ReadAllBytes($Path) } catch [System.IO.FileNotFoundException], [System.IO.DirectoryNotFoundException] { return [pscustomobject]@{ Exists = $false; Bytes = [byte[]]@(); Entries = @() } }
+        if ($bytes.Length -lt 8 -or [System.Text.Encoding]::ASCII.GetString($bytes, 0, 4) -cne 'PReg' -or [System.BitConverter]::ToInt32($bytes, 4) -ne 1) { throw "The policy file '$Path' does not start with a PReg version 1 header; it was not changed." }
+        $entries = New-Object -TypeName System.Collections.Generic.List[object]
+        $index = 8
+        try {
+            while ($index -lt $bytes.Length) {
+                $start = $index
+                Assert-StigPolicyMark -Bytes $bytes -Index $index -Mark '['; $index += 2
+                $end = Get-StigPolicyTextEnd -Bytes $bytes -Index $index
+                $key = [System.Text.Encoding]::Unicode.GetString($bytes, $index, $end - $index); $index = $end + 2
+                Assert-StigPolicyMark -Bytes $bytes -Index $index -Mark ';'; $index += 2
+                $end = Get-StigPolicyTextEnd -Bytes $bytes -Index $index
+                $valueName = [System.Text.Encoding]::Unicode.GetString($bytes, $index, $end - $index); $index = $end + 2
+                Assert-StigPolicyMark -Bytes $bytes -Index $index -Mark ';'; $index += 2
+                $type = [System.BitConverter]::ToInt32($bytes, $index); $index += 4
+                Assert-StigPolicyMark -Bytes $bytes -Index $index -Mark ';'; $index += 2
+                $size = [System.BitConverter]::ToInt32($bytes, $index); $index += 4
+                Assert-StigPolicyMark -Bytes $bytes -Index $index -Mark ';'; $index += 2
+                if ($size -lt 0 -or $size -gt $bytes.Length - $index) { throw 'data that runs past the end of the file.' }
+                $dataStart = $index; $index += $size
+                Assert-StigPolicyMark -Bytes $bytes -Index $index -Mark ']'; $index += 2
+                $entries.Add([pscustomobject]@{ Target = (ConvertTo-StigRegistryTarget -Key $key -ValueName $valueName); Type = $type; DataStart = $dataStart; Size = $size; Start = $start; End = $index })
+            }
+        } catch { throw "The policy file '$Path' is malformed at byte ${index}; it was not changed. $($_.Exception.Message)" }
+        return [pscustomobject]@{ Exists = $true; Bytes = $bytes; Entries = $entries.ToArray() }
+    }
+    function Get-StigPolicyEntry {
+        # Decodes one entry of a policy file that Read-StigPolicyFile read. The last entry wins when
+        # the file has the value twice, as it does when Windows processes the file in order.
+        param($Policy, [string]$Key, [string]$ValueName)
+        $target = ConvertTo-StigRegistryTarget -Key $Key -ValueName $ValueName
+        $entry = @($Policy.Entries | Where-Object { $_.Target -ceq $target }) | Select-Object -Last 1
+        if ($null -eq $entry) { return [pscustomobject]@{ Exists = $false; ValueType = ''; ValueData = $null } }
+        $sizes = @{ 4 = 4; 11 = 8 }
+        if (@(1, 2, 3, 4, 7, 11) -notcontains $entry.Type -or ($sizes.ContainsKey($entry.Type) -and $entry.Size -ne $sizes[$entry.Type])) { throw "The policy file entry for $Key\$ValueName has type $($entry.Type) with $($entry.Size) bytes, which this script cannot record or compare." }
+        # RegistryValueKind uses the same numbers as the REG_ types in the file.
+        $result = [pscustomobject]@{ Exists = $true; ValueType = ([Microsoft.Win32.RegistryValueKind]$entry.Type).ToString(); ValueData = $null }
+        $text = ''
+        if (@(1, 2, 7) -contains $entry.Type) { $text = [System.Text.Encoding]::Unicode.GetString($Policy.Bytes, $entry.DataStart, $entry.Size).TrimEnd([char]0) }
+        switch ($result.ValueType) {
+            'DWord' { $result.ValueData = [System.BitConverter]::ToInt32($Policy.Bytes, $entry.DataStart) }
+            'QWord' { $result.ValueData = [System.BitConverter]::ToInt64($Policy.Bytes, $entry.DataStart) }
+            'Binary' { $data = [System.Array]::CreateInstance([byte], $entry.Size); [System.Array]::Copy($Policy.Bytes, $entry.DataStart, $data, 0, $entry.Size); $result.ValueData = $data }
+            'MultiString' { $result.ValueData = if ($text) { , [string[]]$text.Split([char]0) } else { , [string[]]@() } }
+            default { $result.ValueData = $text }
+        }
+        return $result
+    }
+    function ConvertTo-StigPolicyEntry {
+        # Encodes one entry as [key;name;type;size;data], the layout of MS-GPREG.
+        param([string]$Key, [string]$ValueName, [string]$ValueType, $ValueData)
+        $unicode = [System.Text.Encoding]::Unicode; $terminator = [string][char]0
+        $data = switch ($ValueType) {
+            'DWord' { , [System.BitConverter]::GetBytes([int]$ValueData) }
+            'QWord' { , [System.BitConverter]::GetBytes([long]$ValueData) }
+            'Binary' { , [byte[]]$ValueData }
+            'MultiString' { , $unicode.GetBytes((@($ValueData | ForEach-Object { "$_$terminator" }) -join '') + $terminator) }
+            default { , $unicode.GetBytes("$ValueData$terminator") }
+        }
+        $stream = New-Object -TypeName System.IO.MemoryStream
+        $policyKey = ($Key -replace '^HKEY_LOCAL_MACHINE\\', '').TrimEnd('\')
+        $parts = @(
+            , $unicode.GetBytes("[$policyKey$terminator;$ValueName$terminator;"); , [System.BitConverter]::GetBytes([int][Microsoft.Win32.RegistryValueKind]$ValueType); , $unicode.GetBytes(';')
+            , [System.BitConverter]::GetBytes([int]$data.Length); , $unicode.GetBytes(';'); , $data; , $unicode.GetBytes(']')
+        )
+        foreach ($part in $parts) { $stream.Write([byte[]]$part, 0, $part.Length) }
+        return , $stream.ToArray()
+    }
+    function Restore-StigPolicyEntry {
+        # Puts the recorded state of the given rows back in Registry.pol in one write. The bytes of
+        # every other entry are copied as they are. The new file is written beside the old one and
+        # then takes its place, so a failed write leaves the old file whole.
+        param([string]$Path, [object[]]$Rows)
+        $policy = Read-StigPolicyFile -Path $Path
+        $wanted = @{}
+        foreach ($row in $Rows) {
+            $wanted[$row.Target] = $null
+            if ($row.PolicyEntryExisted) { $wanted[$row.Target] = ConvertTo-StigPolicyEntry -Key $row.Key -ValueName $row.ValueName -ValueType $row.PolicyEntryType -ValueData $row.PolicyEntryData }
+        }
+        if (-not $policy.Exists -and @($Rows | Where-Object { $_.PolicyEntryExisted }).Count -eq 0) { return }
+        $stream = New-Object -TypeName System.IO.MemoryStream
+        if ($policy.Exists) { $stream.Write($policy.Bytes, 0, 8) } else { $stream.Write([byte[]](0x50, 0x52, 0x65, 0x67, 1, 0, 0, 0), 0, 8) }
+        foreach ($entry in $policy.Entries) { if (-not $wanted.ContainsKey($entry.Target)) { $stream.Write($policy.Bytes, $entry.Start, $entry.End - $entry.Start) } }
+        foreach ($row in $Rows) { if ($null -ne $wanted[$row.Target]) { $stream.Write([byte[]]$wanted[$row.Target], 0, $wanted[$row.Target].Length) } }
+        $temporary = "$Path.$([guid]::NewGuid().ToString('N')).tmp"
+        try {
+            if (-not $policy.Exists) { $null = [System.IO.Directory]::CreateDirectory((Split-Path -Path $Path -Parent)) }
+            [System.IO.File]::WriteAllBytes($temporary, $stream.ToArray())
+            # Replace keeps the permissions of the old file.
+            if ($policy.Exists) { [System.IO.File]::Replace($temporary, $Path, [System.Management.Automation.Language.NullString]::Value) } else { [System.IO.File]::Move($temporary, $Path) }
+        } finally { if ([System.IO.File]::Exists($temporary)) { [System.IO.File]::Delete($temporary) } }
+    }
+    function Open-StigRegistryKey {
+        param([string]$Key, [switch]$Create)
+        $subKey = $Key -replace '^HKEY_LOCAL_MACHINE\\', ''
+        if ($Create) { return [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey($subKey) }
+        return [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($subKey, $true)
+    }
+    function Restore-StigRegistryValue {
+        # Writes the recorded value with its original kind, or deletes a value that did not exist.
+        # A key that is gone is created again for a write; a key left empty stays.
+        param($Row)
+        $registryKey = Open-StigRegistryKey -Key $Row.Key -Create:$Row.Existed
+        if ($null -eq $registryKey) {
+            if ($Row.Existed) { throw "The registry key '$($Row.Key)' could not be opened." }
+            return
+        }
+        try {
+            if (-not $Row.Existed) { $registryKey.DeleteValue($Row.ValueName, $false); return }
+            $kind = [Microsoft.Win32.RegistryValueKind]$Row.CurrentValueType
+            switch ($Row.CurrentValueType) {
+                'DWord' { $registryKey.SetValue($Row.ValueName, [int]$Row.ValueData, $kind) }
+                'QWord' { $registryKey.SetValue($Row.ValueName, [long]$Row.ValueData, $kind) }
+                'Binary' { $registryKey.SetValue($Row.ValueName, [byte[]]$Row.ValueData, $kind) }
+                'MultiString' { $registryKey.SetValue($Row.ValueName, [string[]]$Row.ValueData, $kind) }
+                default { $registryKey.SetValue($Row.ValueName, [string]$Row.ValueData, $kind) }
+            }
+        } finally { $registryKey.Dispose() }
+    }
+    function Get-StigValueText {
+        # One comparable text for a value: kind and data, or 'absent'. A DWord is compared as
+        # unsigned, because .NET reads 0xFFFFFFFF as -1 and the STIG data writes it as 4294967295.
+        param([bool]$Exists, [string]$Kind, $Data)
+        if (-not $Exists) { return 'absent' }
+        $text = switch ($Kind) {
+            'DWord' { ([long]$Data -band 4294967295).ToString([Globalization.CultureInfo]::InvariantCulture) }
+            'QWord' { ([long]$Data).ToString([Globalization.CultureInfo]::InvariantCulture) }
+            'Binary' { [System.BitConverter]::ToString([byte[]]@($Data)) }
+            'MultiString' { "$(@($Data).Count):$(@($Data) -join [char]0)" }
+            default { [string]$Data }
+        }
+        return "$($Kind.ToLowerInvariant())|$text"
+    }
+    function ConvertTo-StigBackupData {
+        # Turns JSON data back into the type its registry kind needs, and refuses data that does not
+        # fit. Arrays are returned whole, so an empty MultiString or Binary value stays an array.
+        param([string]$Kind, $Data, [string]$Label)
+        $integer = $Data -is [int] -or $Data -is [long]
+        switch ($Kind) {
+            'DWord' {
+                if (-not $integer -or $Data -lt -2147483648 -or $Data -gt 4294967295) { throw "$Label does not fit DWord." }
+                if ($Data -gt 2147483647) { return [int]($Data - 4294967296) }
+                return [int]$Data
+            }
+            'QWord' { if (-not $integer) { throw "$Label does not fit QWord." }; return [long]$Data }
+            'Binary' {
+                if ($Data -isnot [array] -or @($Data | Where-Object { ($_ -isnot [int] -and $_ -isnot [long]) -or $_ -lt 0 -or $_ -gt 255 }).Count -gt 0) { throw "$Label does not fit Binary." }
+                return , [byte[]]$Data
+            }
+            'MultiString' {
+                if ($Data -isnot [array] -or @($Data | Where-Object { $_ -isnot [string] }).Count -gt 0) { throw "$Label does not fit MultiString." }
+                return , [string[]]$Data
+            }
+            default {
+                if (@('String', 'ExpandString') -notcontains $Kind) { throw "$Label has the unknown registry kind '$Kind'." }
+                if ($Data -isnot [string]) { throw "$Label does not fit $Kind." }
+                return $Data
+            }
+        }
+    }
+    function Get-StigBackupState {
+        # Reads one recorded state (whether it existed, kind, data) from a backup row. The data
+        # property is read directly: Get-StigObjectValue would unroll an empty array to null.
+        param($Entry, [string]$ExistedName, [string]$TypeName, [string]$DataName, [string]$Label)
+        $existed = Get-StigObjectValue -InputObject $Entry -Name $ExistedName
+        if ($existed -isnot [bool]) { throw "$Label has no true or false $ExistedName." }
+        $state = [pscustomobject]@{ Existed = $existed; ValueType = ''; ValueData = $null }
+        $property = $Entry.PSObject.Properties[$DataName]
+        if (-not $existed) {
+            if ($null -ne $property -and $null -ne $property.Value) { throw "$Label did not exist, but the backup has data for it." }
+            return $state
+        }
+        if ($null -eq $property -or $null -eq $property.Value) { throw "$Label existed, but the backup has no data for it." }
+        $state.ValueType = [string](Get-StigObjectValue -InputObject $Entry -Name $TypeName)
+        $state.ValueData = ConvertTo-StigBackupData -Kind $state.ValueType -Data $property.Value -Label $Label
+        return $state
+    }
+    function Read-StigSettingsBackup {
+        # Reads and checks a whole schema 2 backup before the caller changes anything, and returns
+        # its rows with the data in the types the registry needs.
+        param([string]$Path)
+        if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "The backup was not found: $Path" }
+        try { $backup = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop } catch { throw "The backup is not valid JSON: $Path. $($_.Exception.Message)" }
+        $tool = [string](Get-StigObjectValue -InputObject $backup -Name 'Tool')
+        if ($tool -cne 'Set-DisaStigSettings') { throw "The backup Tool is '$tool'; only a backup that Set-DisaStigSettings.ps1 wrote can be restored." }
+        $schema = [string](Get-StigObjectValue -InputObject $backup -Name 'SchemaVersion')
+        if ($schema -ceq '1') { throw 'The backup is schema 1, which does not record the local policy file (Registry.pol): the next policy refresh could set a restored value again, so it is not restored. Put the values back by hand: the file lists the earlier registry value of each setting, and a RegistryPolicyFile setting also has to be changed in the Local Group Policy Editor.' }
+        if ($schema -cne '2') { throw "The backup SchemaVersion is '$schema'; only schema 2 can be restored." }
+        $entries = @(Get-StigObjectValue -InputObject $backup -Name 'Values')
+        if ($entries.Count -eq 0 -or $null -eq $entries[0]) { throw 'The backup has no Values.' }
+        $rows = @(); $seen = @{}
+        foreach ($entry in $entries) {
+            $row = [ordered]@{}
+            foreach ($name in 'RuleId', 'SubRuleId', 'ResourceName', 'Key', 'ValueName', 'ValueType', 'StigValueData') {
+                $row[$name] = [string](Get-StigObjectValue -InputObject $entry -Name $name)
+                if (-not $row[$name]) { throw "The backup has a value without $name." }
+            }
+            $id = $row.SubRuleId
+            if (@('Registry', 'RegistryPolicyFile') -notcontains $row.ResourceName) { throw "Sub-rule $id uses the resource '$($row.ResourceName)'; only Registry and RegistryPolicyFile values can be restored." }
+            if ($row.Key -notmatch '\AHKEY_LOCAL_MACHINE\\[^\\\x00][^\x00]*\z' -or $row.ValueName.Contains([string][char]0)) { throw "Sub-rule $id has the key '$($row.Key)'; only values under HKEY_LOCAL_MACHINE can be restored." }
+            $row.Target = ConvertTo-StigRegistryTarget -Key $row.Key -ValueName $row.ValueName
+            foreach ($item in "rule $id", "value $($row.Target)") {
+                if ($seen.ContainsKey($item)) { throw "The backup has $item more than once." }
+                $seen[$item] = $true
+            }
+            # The apply writes only String and DWord settings, and the STIG data is text.
+            switch ($row.ValueType) {
+                'String' { }
+                'DWord' { if ($row.StigValueData -notmatch '\A(-?[0-9]{1,10}|0x[0-9A-Fa-f]{1,8})\z' -or [long]$row.StigValueData -lt -2147483648 -or [long]$row.StigValueData -gt 4294967295) { throw "The STIG value of sub-rule $id does not fit DWord." } }
+                default { throw "Sub-rule $id has the STIG value type '$($row.ValueType)'; the script applies only String and DWord." }
+            }
+            $state = Get-StigBackupState -Entry $entry -ExistedName 'Existed' -TypeName 'CurrentValueType' -DataName 'ValueData' -Label "The recorded value of sub-rule $id"
+            $row.Existed = $state.Existed; $row.CurrentValueType = $state.ValueType; $row.ValueData = $state.ValueData
+            $row.PolicyEntryExisted = $null; $row.PolicyEntryType = ''; $row.PolicyEntryData = $null
+            if ($row.ResourceName -eq 'RegistryPolicyFile') {
+                $state = Get-StigBackupState -Entry $entry -ExistedName 'PolicyEntryExisted' -TypeName 'PolicyEntryType' -DataName 'PolicyEntryData' -Label "The recorded policy file entry of sub-rule $id"
+                $row.PolicyEntryExisted = $state.Existed; $row.PolicyEntryType = $state.ValueType; $row.PolicyEntryData = $state.ValueData
+            }
+            $rows += [pscustomobject]$row
+        }
+        return [pscustomobject]@{
+            ComputerName = [string](Get-StigObjectValue -InputObject $backup -Name 'ComputerName')
+            OSVersion = [string](Get-StigObjectValue -InputObject $backup -Name 'OSVersion'); OSBuild = [string](Get-StigObjectValue -InputObject $backup -Name 'OSBuild')
+            Values = $rows
+        }
+    }
+    function Assert-StigRestoreHost {
+        param($Backup, $HostInfo)
+        # The same rule as Assert-StigReportHost: CIM's CSName wins over $env:COMPUTERNAME.
+        $hostName = [string]$HostInfo.CSName; if (-not $hostName) { $hostName = [string]$env:COMPUTERNAME }
+        if (-not $Backup.ComputerName -or $Backup.ComputerName -ne $hostName) { throw "The backup ComputerName is '$($Backup.ComputerName)', not this computer ($hostName). Restore it on the computer that wrote it." }
+        if ($Backup.OSVersion -cne [string]$HostInfo.Version) { throw "The backup OSVersion is '$($Backup.OSVersion)' but this computer has '$($HostInfo.Version)'. Windows changed after the backup, so its values may no longer fit." }
+        if ($Backup.OSBuild -cne [string][int]$HostInfo.BuildNumber) { throw "The backup OSBuild is '$($Backup.OSBuild)' but this computer has '$($HostInfo.BuildNumber)'. Windows changed after the backup, so its values may no longer fit." }
+    }
+    function Test-StigRestoreElevated {
+        # Get-StigMissingPrerequisite would also ask for all of PowerSTIG, which a restore does not need.
+        return (New-Object -TypeName Security.Principal.WindowsPrincipal -ArgumentList ([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    }
+    function Invoke-StigPolicyRefresh {
+        # /force also processes a policy file whose gpt.ini version did not change. As in
+        # GPRegistryPolicyDsc, N answers the questions about a restart or a sign-out.
+        $output = @('N', 'N' | & (Join-Path -Path $env:SystemRoot -ChildPath 'System32\gpupdate.exe') /target:computer /force)
+        return [pscustomobject]@{ ExitCode = $LASTEXITCODE; Output = (@($output | Where-Object { "$_".Trim() }) -join ' ') }
+    }
+    function Restore-StigSetting {
+        [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+        param([string]$BackupPath, [switch]$ReplaceExistingDscConfiguration)
+        Test-StigAuditHost
+        if (-not (Test-StigRestoreElevated)) { throw 'A restore needs administrator elevation. Run Windows PowerShell 5.1 as Administrator.' }
+        $resolvedBackup = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($BackupPath)
+        $backup = Read-StigSettingsBackup -Path $resolvedBackup
+        Assert-StigRestoreHost -Backup $backup -HostInfo (Get-StigAuditOperatingSystem)
+        $policyRows = @($backup.Values | Where-Object { $_.ResourceName -eq 'RegistryPolicyFile' })
+        if ($policyRows.Count -gt 0 -and -not (Test-StigPolicyModulePresent)) { throw 'The backup has RegistryPolicyFile settings, and restoring them needs GPRegistryPolicyDsc 1.3.1 (installed with PowerSTIG 4.30.0), which was not found. Nothing was restored.' }
+        $removeDocuments = Test-StigExistingDscDocument
+        if ($removeDocuments -and -not $ReplaceExistingDscConfiguration) { throw 'The DSC Local Configuration Manager has an applied configuration, which could set the values again. Pass -ReplaceExistingDscConfiguration to remove it first; nothing was restored.' }
+        # A policy file that cannot be read stops the run here, before anything changes.
+        $policy = $null
+        if ($policyRows.Count -gt 0) { $policy = Read-StigPolicyFile -Path (Get-StigPolicyFilePath) }
+        $plan = @()
+        foreach ($row in $backup.Values) {
+            $current = Get-StigRegistryValue -Key $row.Key -ValueName $row.ValueName
+            $item = [pscustomobject][ordered]@{
+                RuleId = $row.RuleId; SubRuleId = $row.SubRuleId; ResourceName = $row.ResourceName; Key = $row.Key; ValueName = $row.ValueName
+                Action = $(if ($row.Existed) { 'Set' } else { 'Delete' }); CurrentValueType = $current.ValueType; CurrentValue = $current.ValueData; RecordedValueType = $row.CurrentValueType; RecordedValue = $row.ValueData
+                PolicyAction = ''; CurrentPolicyType = ''; CurrentPolicyValue = $null; RecordedPolicyType = $row.PolicyEntryType; RecordedPolicyValue = $row.PolicyEntryData
+                Outcome = 'NotRun'; Reason = ''
+            }
+            $stigText = Get-StigValueText -Exists $true -Kind $row.ValueType -Data $row.StigValueData
+            $drift = @()
+            if (@($stigText, (Get-StigValueText -Exists $row.Existed -Kind $row.CurrentValueType -Data $row.ValueData)) -cnotcontains (Get-StigValueText -Exists $current.Exists -Kind $current.ValueType -Data $current.ValueData)) { $drift += 'registry value' }
+            if ($row.ResourceName -eq 'RegistryPolicyFile') {
+                $entry = Get-StigPolicyEntry -Policy $policy -Key $row.Key -ValueName $row.ValueName
+                $item.PolicyAction = if ($row.PolicyEntryExisted) { 'Set' } else { 'Delete' }
+                $item.CurrentPolicyType = $entry.ValueType; $item.CurrentPolicyValue = $entry.ValueData
+                if (@($stigText, (Get-StigValueText -Exists $row.PolicyEntryExisted -Kind $row.PolicyEntryType -Data $row.PolicyEntryData)) -cnotcontains (Get-StigValueText -Exists $entry.Exists -Kind $entry.ValueType -Data $entry.ValueData)) { $drift += 'policy file entry' }
+            }
+            if ($drift.Count -gt 0) { Write-Warning -Message "$($row.SubRuleId): the $($drift -join ' and ') for $($row.Key)\$($row.ValueName) changed after the apply; it is neither the STIG value nor the recorded one. A restore replaces it with the recorded state." }
+            $plan += $item
+        }
+        $warningRows = @($backup.Values | ForEach-Object { [pscustomobject]@{ SubRuleId = $_.SubRuleId; Key = $_.Key; ValueName = $_.ValueName; ValueData = $(if ($_.Existed) { "$($_.ValueData)" } else { '(no value)' }) } })
+        foreach ($warning in @(Get-StigCutOffWarning -Changes $warningRows -Restore)) { Write-Warning -Message $warning }
+        $result = [pscustomobject][ordered]@{
+            ComputerName = $backup.ComputerName; BackupPath = $resolvedBackup; Values = $plan
+            Restored = @(); Failed = @(); PolicyRefresh = $(if ($policyRows.Count -gt 0) { 'NotRun' } else { 'NotNeeded' }); DscDocumentsRemoved = $false
+        }
+        # As in Set-StigSetting: a prompt that cannot ask throws, and must not go on to the restore.
+        $proceed = $false
+        try {
+            $proceed = $PSCmdlet.ShouldProcess($result.ComputerName, "$(if ($removeDocuments) { 'Remove the DSC configuration documents and restore' } else { 'Restore' }) $($plan.Count) $(if ($plan.Count -eq 1) { 'setting' } else { 'settings' }) from '$resolvedBackup'")
+        } catch { throw "The restore did not start because the confirmation prompt failed: $($_.Exception.Message)" }
+        if (-not $proceed) { return $result }
+        if ($removeDocuments) {
+            try {
+                Remove-DscConfigurationDocument -Stage Current, Pending, Previous -Confirm:$false -WhatIf:$false -ErrorAction Stop
+                if (Test-StigDscDocumentPresent) { throw 'The documents are still present after removal.' }
+            } catch { throw "Removing the DSC configuration documents failed, so no value was restored: $($_.Exception.Message)" }
+            $result.DscDocumentsRemoved = $true
+        }
+        $policyFailure = ''
+        if ($policyRows.Count -gt 0) {
+            try { Restore-StigPolicyEntry -Path (Get-StigPolicyFilePath) -Rows $policyRows } catch { $policyFailure = "The policy file was not changed: $($_.Exception.Message)" }
+            # Before the registry values: the refresh removes values whose policy entry is gone.
+            try {
+                $refresh = Invoke-StigPolicyRefresh
+                $result.PolicyRefresh = if ($refresh.ExitCode -eq 0) { 'Succeeded' } else { "Failed: gpupdate exit code $($refresh.ExitCode). $($refresh.Output)" }
+            } catch { $result.PolicyRefresh = "Failed: $($_.Exception.Message)" }
+        }
+        $writeFailure = @{}
+        foreach ($row in $backup.Values) {
+            try { Restore-StigRegistryValue -Row $row } catch { $writeFailure[$row.SubRuleId] = "Writing the registry value failed: $($_.Exception.Message)" }
+        }
+        $policy = $null; $policyReadFailure = ''
+        if ($policyRows.Count -gt 0) { try { $policy = Read-StigPolicyFile -Path (Get-StigPolicyFilePath) } catch { $policyReadFailure = $_.Exception.Message } }
+        for ($i = 0; $i -lt $plan.Count; $i++) {
+            $row = $backup.Values[$i]; $isPolicy = $row.ResourceName -eq 'RegistryPolicyFile'; $reasons = @()
+            if ($writeFailure.ContainsKey($row.SubRuleId)) { $reasons += $writeFailure[$row.SubRuleId] }
+            try {
+                $current = Get-StigRegistryValue -Key $row.Key -ValueName $row.ValueName
+                if ((Get-StigValueText -Exists $current.Exists -Kind $current.ValueType -Data $current.ValueData) -cne (Get-StigValueText -Exists $row.Existed -Kind $row.CurrentValueType -Data $row.ValueData)) {
+                    $reasons += 'The registry value does not match the recorded state after the restore.'
+                    if ($isPolicy) { $reasons += 'A domain Group Policy Object that sets it is a likely cause.' }
+                }
+            } catch { $reasons += "The registry value could not be read back: $($_.Exception.Message)" }
+            if ($isPolicy) {
+                if ($policyFailure) { $reasons += $policyFailure }
+                try {
+                    if ($policyReadFailure) { throw $policyReadFailure }
+                    $entry = Get-StigPolicyEntry -Policy $policy -Key $row.Key -ValueName $row.ValueName
+                    if ((Get-StigValueText -Exists $entry.Exists -Kind $entry.ValueType -Data $entry.ValueData) -cne (Get-StigValueText -Exists $row.PolicyEntryExisted -Kind $row.PolicyEntryType -Data $row.PolicyEntryData)) { $reasons += 'The policy file entry does not match the recorded state after the restore.' }
+                } catch { $reasons += "The policy file entry could not be read back: $($_.Exception.Message)" }
+            }
+            $plan[$i].Outcome = if ($reasons.Count -gt 0) { 'Failed' } else { 'Restored' }
+            $plan[$i].Reason = $reasons -join ' '
+        }
+        $result.Restored = @($plan | Where-Object { $_.Outcome -eq 'Restored' } | ForEach-Object { $_.SubRuleId })
+        $result.Failed = @($plan | Where-Object { $_.Outcome -eq 'Failed' } | Select-Object -Property RuleId, SubRuleId, Reason)
+        # Last, so -WarningAction Stop cannot end the run between two changes.
+        if ($result.PolicyRefresh -like 'Failed*') { Write-Warning -Message "The machine policy refresh did not succeed, so a later refresh can still change the restored values. Run gpupdate /target:computer /force, then check them. $($result.PolicyRefresh)" }
+        return $result
+    }
     # The rule ID refusals below are raised with ThrowTerminatingError: under -ErrorAction
     # SilentlyContinue a plain throw in the process block moves on to the next piped record, and the
     # end block would then run, or send to the targets, the IDs that remain.
@@ -785,6 +1233,7 @@ begin {
     $seenRuleIds = New-Object -TypeName System.Collections.Generic.HashSet[string] -ArgumentList ([System.StringComparer]::OrdinalIgnoreCase)
 }
 process {
+    if ($PSCmdlet.ParameterSetName -eq 'Restore') { return }
     $pipelineInput = $PSCmdlet.MyInvocation.ExpectingInput
     $blankMessage = 'RuleId has a blank or null value. Give rule IDs such as V-253291; nothing was selected.'
     if ($null -eq $RuleId) { $PSCmdlet.ThrowTerminatingError((& $ruleIdError $blankMessage 'RuleIdBlank')) }
@@ -798,6 +1247,20 @@ process {
 end {
     # Repeated from begin: Tests/Test-PowerShellStandards.ps1 looks for it in the end block.
     Set-StrictMode -Version 3.0
+    if ($PSCmdlet.ParameterSetName -eq 'Restore') {
+        # Piped objects do not bind in this set, and that error does not stop the end block, so a
+        # caller who piped one rule ID would restore the whole backup.
+        if ($PSCmdlet.MyInvocation.ExpectingInput) { $PSCmdlet.ThrowTerminatingError((& $applyError '-Restore takes no pipeline input: it restores every value in the backup. Nothing was restored.' 'RestoreTakesNoInput')) }
+        if (-not $Restore) { $PSCmdlet.ThrowTerminatingError((& $applyError '-Restore is false; nothing was restored.' 'RestoreIsFalse')) }
+        if ([string]::IsNullOrWhiteSpace($BackupPath)) { $PSCmdlet.ThrowTerminatingError((& $applyError '-Restore needs -BackupPath: the schema 2 backup that -Apply wrote.' 'RestoreNeedsBackupPath')) }
+        Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/DisaStig/DisaStig.psd1') -ErrorAction Stop
+        $restoreResult = $null
+        try { $restoreResult = Restore-StigSetting -BackupPath $BackupPath -ReplaceExistingDscConfiguration:$ReplaceExistingDscConfiguration } catch { $PSCmdlet.ThrowTerminatingError((& $applyError $_.Exception.Message 'RestoreStopped')) }
+        $restoreResult
+        # Written last, so -ErrorAction Stop cannot leave the other rows undone.
+        foreach ($row in $restoreResult.Failed) { $PSCmdlet.WriteError((New-Object -TypeName System.Management.Automation.ErrorRecord -ArgumentList (New-Object -TypeName System.InvalidOperationException -ArgumentList "Restoring $($row.SubRuleId) failed. $($row.Reason)"), 'RestoreValueFailed', ([System.Management.Automation.ErrorCategory]::WriteError), $row.SubRuleId)) }
+        return
+    }
     if ($collectedRuleIds.Count -eq 0) {
         if ($PSCmdlet.MyInvocation.ExpectingInput) { $PSCmdlet.ThrowTerminatingError((& $ruleIdError 'No rule IDs arrived from the pipeline, so no settings were selected. Pipe rule IDs, or objects with an Id or RuleId property.' 'RuleIdNone')) }
         $PSCmdlet.ThrowTerminatingError((& $ruleIdError 'RuleId is empty. Give at least one rule ID such as V-253291.' 'RuleIdEmpty'))

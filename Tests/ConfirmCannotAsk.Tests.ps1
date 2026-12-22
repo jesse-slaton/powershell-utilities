@@ -97,6 +97,16 @@ function Get-StigMissingPrerequisite { @() }
 function Resolve-StigRuleSelection { [pscustomobject]@{ RuleId = 'V-100'; SubRuleId = 'V-100' } }
 '@
         }
+        @{ Script = 'Scripts/System/Set-DisaStigSettings.ps1'; Site = 'Restore-StigSetting'; Call = "Restore-StigSetting -BackupPath 'stig.json'"
+            Changes = @('Remove-DscConfigurationDocument', 'Restore-StigPolicyEntry', 'Invoke-StigPolicyRefresh', 'Restore-StigRegistryValue')
+            Setup = @'
+foreach ($name in 'Test-StigAuditHost', 'Get-StigAuditOperatingSystem', 'Assert-StigRestoreHost', 'Test-StigExistingDscDocument', 'Get-StigPolicyFilePath', 'Read-StigPolicyFile') { Set-Item -Path "function:$name" -Value { } }
+foreach ($name in 'Test-StigRestoreElevated', 'Test-StigPolicyModulePresent') { Set-Item -Path "function:$name" -Value { $true } }
+function Get-StigRegistryValue { [pscustomobject]@{ Exists = $false; ValueType = ''; ValueData = $null } }
+function Get-StigPolicyEntry { [pscustomobject]@{ Exists = $false; ValueType = ''; ValueData = $null } }
+function Read-StigSettingsBackup { [pscustomobject]@{ ComputerName = 'HOST01'; Values = @([pscustomobject]@{ RuleId = 'V-200'; SubRuleId = 'V-200'; ResourceName = 'RegistryPolicyFile'; Key = 'K'; ValueName = 'N'; ValueType = 'DWord'; StigValueData = '1'; Existed = $false; CurrentValueType = ''; ValueData = $null; PolicyEntryExisted = $false; PolicyEntryType = ''; PolicyEntryData = $null }) } }
+'@
+        }
         @{ Script = 'Scripts/Utilities/GPOAudit.ps1'; Site = 'Export-GPOAudit'; Call = "Export-GPOAudit -OutputPath 'C:\GPOExport'"
             Changes = @('Get-GPOReport'); Setup = "function Get-GPO { [pscustomobject]@{ DisplayName = 'Policy'; Id = [guid]::NewGuid() } }"
         }

@@ -38,6 +38,13 @@ BeforeAll {
     $script:SkipScript = 'instance of MSFT_ScriptResource as $MSFT_ScriptResource1ref' + "`r`n{`r`nResourceID = ""[Script][V-300][medium][[Skip] SRG-OS-3]::[WindowsClient]Baseline"";`r`n TestScript = ""\n  return `$true\n"";`r`n SourceInfo = ""C:\\x\\windows.Script.skip.ps1::10::5::Script"";`r`n SetScript = "" "";`r`n};"
     $script:Document = "instance of OMI_ConfigurationDocument`r`n`r`n {`r`n Version=""2.0.0"";`r`n CompatibleVersionAdditionalProperties= {""Omi_BaseResource:ConfigurationName""};`r`n Name=""StigAuditConfiguration"";`r`n };`r`n"
     function New-TestMof { param([string[]]$Instance) $script:Header + ($Instance -join "`r`n`r`n") }
+    function New-TestPolicyEntry {
+        # Builds a Registry.pol entry without the script's own encoder.
+        param([string]$Key, [string]$Name, [int]$Type, [byte[]]$Data = @())
+        $unicode = [System.Text.Encoding]::Unicode
+        , [byte[]]($unicode.GetBytes("[$Key$([char]0);$Name$([char]0);") + [BitConverter]::GetBytes($Type) + $unicode.GetBytes(';') + [BitConverter]::GetBytes([int]$Data.Length) + $unicode.GetBytes(';') + $Data + $unicode.GetBytes(']'))
+    }
+    function New-TestPolicyFile { param([object[]]$Entry) $bytes = [byte[]](0x50, 0x52, 0x65, 0x67, 1, 0, 0, 0); foreach ($item in $Entry) { $bytes += $item }; , [byte[]]$bytes }
     function Get-TestChange { param([string[]]$RuleId) Resolve-StigRuleSelection -RuleId $RuleId -Report (New-TestReport) -Definition (New-TestDefinition) }
 }
 AfterAll {
@@ -82,13 +89,13 @@ Describe 'Set-DisaStigSettings source' {
         $tokens = $null; $errors = $null
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$tokens, [ref]$errors)
         $parameters = @($ast.ParamBlock.Parameters)
-        $parameters.Name.VariablePath.UserPath | Should -Be @('AuditPath', 'RuleId', 'ComputerName', 'Credential', 'Port', 'UseSSL', 'ConfigurationName', 'Session', 'ThrottleLimit', 'Apply', 'Enforce', 'ReplaceExistingDscConfiguration', 'BackupPath')
+        $parameters.Name.VariablePath.UserPath | Should -Be @('AuditPath', 'RuleId', 'ComputerName', 'Credential', 'Port', 'UseSSL', 'ConfigurationName', 'Session', 'ThrottleLimit', 'Apply', 'Enforce', 'ReplaceExistingDscConfiguration', 'BackupPath', 'Restore')
         $pipelineArguments = {
             param($Parameter)
             @($Parameter.Attributes | Where-Object { $_.TypeName.Name -eq 'Parameter' } | ForEach-Object { $_.NamedArguments } | Where-Object { $_.ArgumentName -like 'ValueFromPipeline*' })
         }
         foreach ($other in @($parameters | Where-Object { $_.Name.VariablePath.UserPath -ne 'RuleId' })) { @(& $pipelineArguments $other) | Should -BeNullOrEmpty }
-        @(& $pipelineArguments $parameters[1]).ArgumentName | Should -Be @('ValueFromPipeline', 'ValueFromPipelineByPropertyName')
+        @(& $pipelineArguments $parameters[1]).ArgumentName | Should -Be (@('ValueFromPipeline', 'ValueFromPipelineByPropertyName') * 3)
         $alias = @($parameters[1].Attributes | Where-Object { $_.TypeName.Name -eq 'Alias' })
         $alias.PositionalArguments.Value | Should -Be 'Id'
         @($parameters | Where-Object { $_.Name.VariablePath.UserPath -ne 'RuleId' } | ForEach-Object { $_.Attributes } | Where-Object { $_.TypeName.Name -eq 'Alias' }) | Should -BeNullOrEmpty
@@ -377,6 +384,7 @@ try { $null = Set-StigSetting -AuditPath 'x' -RuleId 'V-100' -Confirm } catch { 
             $script:BackupPath = Join-Path -Path $TestDrive -ChildPath ('stig-backup-' + [guid]::NewGuid().ToString('N') + '.json')
             Mock Get-StigRegistryValue { [pscustomobject]@{ Exists = $true; ValueType = 'DWord'; ValueData = 0 } }
             Mock Get-DscConfigurationStatus { @() }
+            Mock Get-StigPolicyFilePath { Join-Path -Path $TestDrive -ChildPath 'no-policy/registry.pol' }
             Mock Test-StigExistingDscDocument { $false }
             Mock Test-StigDscDocumentPresent { $false }
             Mock New-DscChecksum { }
@@ -595,6 +603,69 @@ try { $null = Set-StigSetting -AuditPath 'x' -RuleId 'V-100' -Confirm } catch { 
             Should -Invoke Invoke-StigMofCompile -Times 0 -Exactly
             Test-Path -LiteralPath $script:BackupPath -PathType Leaf | Should -BeFalse
         }
+        Context 'the schema 2 backup' {
+            BeforeEach {
+                $script:PolicyPath = Join-Path -Path $TestDrive -ChildPath ('registry-' + [guid]::NewGuid().ToString('N') + '.pol')
+                Mock Get-StigPolicyFilePath { $script:PolicyPath }
+                $mofPath = Join-Path -Path $script:TempDirectory -ChildPath 'localhost.mof'
+                [System.IO.File]::WriteAllText($mofPath, (New-TestMof -Instance $script:SkipScript, $script:Registry, $script:PolicyFile, $script:Refresh, $script:Document), [System.Text.Encoding]::Unicode)
+                $script:ApplyBoth = @{ AuditPath = $script:AuditPath; RuleId = @('V-100', 'V-200'); Apply = $true; BackupPath = $script:BackupPath; Confirm = $false }
+            }
+            It 'records the OS, the STIG value and the earlier policy file entry' {
+                [System.IO.File]::WriteAllBytes($script:PolicyPath, (New-TestPolicyFile -Entry (, (New-TestPolicyEntry -Key 'software\policies\TEST' -Name 'mode' -Type 4 -Data 5, 0, 0, 0))))
+
+                $null = Set-StigSetting @script:ApplyBoth
+
+                $backup = Get-Content -LiteralPath $script:BackupPath -Raw | ConvertFrom-Json
+                $backup.SchemaVersion | Should -Be 2
+                $backup.OSVersion | Should -BeExactly '10.0.26100'
+                $backup.OSBuild | Should -Be 26100
+                $backup.Values.StigValueData | Should -Be @('1', '2')
+                $backup.Values[0].PolicyEntryExisted | Should -BeNullOrEmpty
+                $backup.Values[1].PolicyEntryExisted | Should -BeTrue
+                $backup.Values[1].PolicyEntryType | Should -BeExactly 'DWord'
+                $backup.Values[1].PolicyEntryData | Should -Be 5
+            }
+            It 'records no entry when the policy file does not exist' {
+                $null = Set-StigSetting @script:ApplyBoth
+
+                $row = (Get-Content -LiteralPath $script:BackupPath -Raw | ConvertFrom-Json).Values[1]
+                $row.PolicyEntryExisted | Should -BeFalse
+                $row.PolicyEntryExisted | Should -BeOfType [bool]
+                $row.PolicyEntryData | Should -BeNullOrEmpty
+            }
+            It 'stops before anything changes when the policy file cannot be read' {
+                [System.IO.File]::WriteAllText($script:PolicyPath, 'not a policy file')
+
+                { Set-StigSetting @script:ApplyBoth } | Should -Throw '*PReg*'
+                Should -Invoke Start-DscConfiguration -Times 0 -Exactly
+                Test-Path -LiteralPath $script:BackupPath | Should -BeFalse
+            }
+            It 'does not read the policy file when no RegistryPolicyFile rule is chosen' {
+                [System.IO.File]::WriteAllText($script:PolicyPath, 'not a policy file')
+                [System.IO.File]::WriteAllText($mofPath, (New-TestMof -Instance $script:SkipScript, $script:Registry, $script:Refresh, $script:Document), [System.Text.Encoding]::Unicode)
+
+                (Set-StigSetting -AuditPath $script:AuditPath -RuleId 'V-100' -Apply -BackupPath $script:BackupPath -Confirm:$false).Applied | Should -BeTrue
+            }
+            It 'stops before applying when the read-back differs in <Name>' -ForEach @(
+                @{ Name = 'ComputerName'; Edit = { param($b) $b.ComputerName = 'OTHER' } }
+                @{ Name = 'OSBuild'; Edit = { param($b) $b.OSBuild = 1 } }
+                @{ Name = 'StigValueData'; Edit = { param($b) $b.Values[0].StigValueData = '0' } }
+                @{ Name = 'registry value'; Edit = { param($b) $b.Values[0].ValueData = 7 } }
+                @{ Name = 'policy file entry'; Edit = { param($b) $b.Values[1].PolicyEntryExisted = $true; $b.Values[1].PolicyEntryType = 'DWord'; $b.Values[1].PolicyEntryData = 7 } }
+                @{ Name = 'sub-rule V-200.a'; Edit = { param($b) $b.Values = @($b.Values[0]) } }
+            ) {
+                $script:Edit = $Edit
+                Mock Get-Content -ParameterFilter { "$LiteralPath" -eq "$($script:BackupPath)" } {
+                    $backup = [System.IO.File]::ReadAllText($script:BackupPath) | ConvertFrom-Json
+                    & $script:Edit $backup
+                    ConvertTo-Json -InputObject $backup -Depth 6
+                }
+
+                { Set-StigSetting @script:ApplyBoth } | Should -Throw "*could not be read back; nothing was applied*$Name*"
+                Should -Invoke Start-DscConfiguration -Times 0 -Exactly
+            }
+        }
     }
 
     Context 'RuleId from the pipeline' {
@@ -780,6 +851,485 @@ try { & $Script -AuditPath $Audit -Confirm:$false } catch { "CAUGHT: $($_.Except
             $output | Should -Match 'RuleId'
             $output | Should -Not -Match 'CALL:compile'
         }
+    }
+}
+
+Describe 'Registry.pol editing' {
+    BeforeAll {
+        # Entries that GPRegistryPolicyDsc 1.3.1 changes, drops or refuses, and that must survive.
+        $script:Unrelated = @(
+            , (New-TestPolicyEntry -Key 'SOFTWARE\A' -Name 'Binary' -Type 3 -Data 1, 0, 0, 255, 93)
+            , (New-TestPolicyEntry -Key 'SOFTWARE\A' -Name 'None' -Type 0 -Data 9, 8, 7)
+            , (New-TestPolicyEntry -Key 'SOFTWARE\A' -Name 'BigEndian' -Type 5 -Data 0, 0, 0, 1)
+            , (New-TestPolicyEntry -Key 'SOFTWARE\A;[B]' -Name 'semi;colon' -Type 1 -Data ([System.Text.Encoding]::Unicode.GetBytes("];[$([char]0x4E94)$([char]0)")))
+            , (New-TestPolicyEntry -Key 'SOFTWARE\Policies\Test' -Name '**del.Mode' -Type 1 -Data 32, 0, 0, 0)
+            , (New-TestPolicyEntry -Key 'SOFTWARE\Policies\Test' -Name '' -Type 0 -Data @())
+        )
+        $script:Target = New-TestPolicyEntry -Key 'SOFTWARE\Policies\Test' -Name 'Mode' -Type 4 -Data 2, 0, 0, 0
+        function New-TestPolicyRow {
+            param([bool]$Existed, [string]$Kind = '', $Data = $null)
+            [pscustomobject]@{ Key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Test'; ValueName = 'Mode'; Target = 'software\policies\test|mode'; PolicyEntryExisted = $Existed; PolicyEntryType = $Kind; PolicyEntryData = $Data }
+        }
+    }
+    BeforeEach {
+        $script:PolicyFolder = Join-Path -Path $TestDrive -ChildPath ([guid]::NewGuid().ToString('N'))
+        $null = New-Item -ItemType Directory -Path $script:PolicyFolder
+        $script:PolicyPath = Join-Path -Path $script:PolicyFolder -ChildPath 'registry.pol'
+    }
+    It 'removes only the target entry, byte for byte, wherever it is: position <Position>' -ForEach @(@{ Position = 0 }, @{ Position = 3 }, @{ Position = 6 }) {
+        $entries = [System.Collections.Generic.List[object]]::new(); $script:Unrelated | ForEach-Object { $entries.Add($_) }
+        $entries.Insert($Position, $script:Target)
+        [System.IO.File]::WriteAllBytes($script:PolicyPath, (New-TestPolicyFile -Entry $entries.ToArray()))
+
+        Restore-StigPolicyEntry -Path $script:PolicyPath -Rows (New-TestPolicyRow -Existed $false)
+
+        [BitConverter]::ToString([System.IO.File]::ReadAllBytes($script:PolicyPath)) | Should -BeExactly ([BitConverter]::ToString((New-TestPolicyFile -Entry $script:Unrelated)))
+        @(Get-ChildItem -LiteralPath $script:PolicyFolder).Name | Should -Be 'registry.pol'
+    }
+    It 'puts back a <Kind> entry (<Case>), keeps every other byte and reads the same data' -ForEach @(
+        @{ Kind = 'String'; Case = 'text'; Data = 'a;]b'; Type = 1; Bytes = [System.Text.Encoding]::Unicode.GetBytes("a;]b$([char]0)") }
+        @{ Kind = 'String'; Case = 'empty'; Data = ''; Type = 1; Bytes = 0, 0 }
+        @{ Kind = 'ExpandString'; Case = 'text'; Data = '%SystemRoot%\x'; Type = 2; Bytes = [System.Text.Encoding]::Unicode.GetBytes("%SystemRoot%\x$([char]0)") }
+        @{ Kind = 'Binary'; Case = 'bytes'; Data = [byte[]](0, 255, 93); Type = 3; Bytes = 0, 255, 93 }
+        @{ Kind = 'Binary'; Case = 'empty'; Data = [byte[]]@(); Type = 3; Bytes = @() }
+        @{ Kind = 'DWord'; Case = 'above 0x7FFFFFFF'; Data = -2; Type = 4; Bytes = 254, 255, 255, 255 }
+        @{ Kind = 'MultiString'; Case = 'two strings'; Data = [string[]]('a', 'b'); Type = 7; Bytes = [System.Text.Encoding]::Unicode.GetBytes("a$([char]0)b$([char]0)$([char]0)") }
+        @{ Kind = 'MultiString'; Case = 'empty'; Data = [string[]]@(); Type = 7; Bytes = 0, 0 }
+        @{ Kind = 'QWord'; Case = 'large'; Data = [long]4294967298; Type = 11; Bytes = 2, 0, 0, 0, 1, 0, 0, 0 }
+    ) {
+        [System.IO.File]::WriteAllBytes($script:PolicyPath, (New-TestPolicyFile -Entry (@(, $script:Target) + $script:Unrelated)))
+
+        Restore-StigPolicyEntry -Path $script:PolicyPath -Rows (New-TestPolicyRow -Existed $true -Kind $Kind -Data $Data)
+
+        $expected = New-TestPolicyFile -Entry ($script:Unrelated + , (New-TestPolicyEntry -Key 'SOFTWARE\Policies\Test' -Name 'Mode' -Type $Type -Data $Bytes))
+        [BitConverter]::ToString([System.IO.File]::ReadAllBytes($script:PolicyPath)) | Should -BeExactly ([BitConverter]::ToString($expected))
+        $entry = Get-StigPolicyEntry -Policy (Read-StigPolicyFile -Path $script:PolicyPath) -Key 'HKEY_LOCAL_MACHINE\Software\Policies\Test\' -ValueName 'MODE'
+        Get-StigValueText -Exists $entry.Exists -Kind $entry.ValueType -Data $entry.ValueData | Should -BeExactly (Get-StigValueText -Exists $true -Kind $Kind -Data $Data)
+    }
+    It 'creates the file and its folder for a recorded entry, and creates nothing when there is none' {
+        $path = Join-Path -Path $script:PolicyFolder -ChildPath 'Machine/registry.pol'
+        Restore-StigPolicyEntry -Path $path -Rows (New-TestPolicyRow -Existed $false)
+        Test-Path -LiteralPath (Split-Path -Parent $path) | Should -BeFalse
+
+        Restore-StigPolicyEntry -Path $path -Rows (New-TestPolicyRow -Existed $true -Kind 'DWord' -Data 2)
+        [BitConverter]::ToString([System.IO.File]::ReadAllBytes($path)) | Should -BeExactly ([BitConverter]::ToString((New-TestPolicyFile -Entry (, $script:Target))))
+    }
+    It 'records the last of two entries for one value, and removes both' {
+        $first = New-TestPolicyEntry -Key 'SOFTWARE\Policies\Test' -Name 'MODE' -Type 4 -Data 1, 0, 0, 0
+        [System.IO.File]::WriteAllBytes($script:PolicyPath, (New-TestPolicyFile -Entry $first, $script:Target))
+        (Get-StigPolicyEntry -Policy (Read-StigPolicyFile -Path $script:PolicyPath) -Key 'SOFTWARE\Policies\Test' -ValueName 'Mode').ValueData | Should -Be 2
+
+        Restore-StigPolicyEntry -Path $script:PolicyPath -Rows (New-TestPolicyRow -Existed $false)
+        [System.IO.File]::ReadAllBytes($script:PolicyPath).Length | Should -Be 8
+    }
+    It 'refuses <Case> and does not write the file' -ForEach @(
+        @{ Case = 'an empty file'; Edit = { , [byte[]]@() } }
+        @{ Case = 'another signature'; Edit = { param($b) $b[0] = 0x51; , $b } }
+        @{ Case = 'another version'; Edit = { param($b) $b[4] = 2; , $b } }
+        @{ Case = 'a missing opening bracket'; Edit = { param($b) $b[8] = 0x28; , $b } }
+        @{ Case = 'a missing closing bracket'; Edit = { param($b) $b[$b.Length - 2] = 0x29; , $b } }
+        @{ Case = 'a file cut inside the data'; Edit = { param($b) , [byte[]]$b[0..($b.Length - 5)] } }
+        @{ Case = 'a file cut inside the key'; Edit = { param($b) , [byte[]]$b[0..20] } }
+        @{ Case = 'a file cut inside the size'; Edit = { param($b) , [byte[]]$b[0..($b.Length - 11)] } }
+        @{ Case = 'a size past the end'; Edit = { param($b) $b[$b.Length - 9] = 0x7F; , $b } }
+        @{ Case = 'a negative size'; Edit = { param($b) $b[$b.Length - 9] = 0xFF; , $b } }
+        @{ Case = 'one stray byte at the end'; Edit = { param($b) , [byte[]]($b + 0) } }
+    ) {
+        $bytes = [byte[]](& $Edit (New-TestPolicyFile -Entry (, $script:Target)))
+        [System.IO.File]::WriteAllBytes($script:PolicyPath, $bytes)
+
+        { Restore-StigPolicyEntry -Path $script:PolicyPath -Rows (New-TestPolicyRow -Existed $false) } | Should -Throw '*it was not changed*'
+        [BitConverter]::ToString([System.IO.File]::ReadAllBytes($script:PolicyPath)) | Should -BeExactly ([BitConverter]::ToString($bytes))
+        @(Get-ChildItem -LiteralPath $script:PolicyFolder).Count | Should -Be 1
+    }
+    It 'refuses a data size of <Size> at the size itself' -ForEach @(@{ Size = -26 }, @{ Size = 5 }, @{ Size = [int]::MaxValue }) {
+        # A negative size would move the reader back, and it could then read the same entry for ever.
+        $bytes = New-TestPolicyFile -Entry (, $script:Target)
+        [BitConverter]::GetBytes([int]$Size).CopyTo($bytes, $bytes.Length - 12)
+        if ($Size -eq 5) { $bytes = [byte[]]$bytes[0..($bytes.Length - 3)] }
+        [System.IO.File]::WriteAllBytes($script:PolicyPath, $bytes)
+        { Read-StigPolicyFile -Path $script:PolicyPath } | Should -Throw '*data that runs past the end of the file*'
+    }
+    It 'leaves no temporary file when the new file cannot take its place' {
+        # A folder that appears at the path after the read makes the final move fail.
+        Mock Split-Path { $null = New-Item -ItemType Directory -Path $script:PolicyPath; $script:PolicyFolder }
+        { Restore-StigPolicyEntry -Path $script:PolicyPath -Rows (New-TestPolicyRow -Existed $true -Kind 'DWord' -Data 2) } | Should -Throw
+        @(Get-ChildItem -LiteralPath $script:PolicyFolder).Name | Should -Be 'registry.pol'
+    }
+    It 'refuses to record an entry of <Case>' -ForEach @(@{ Case = 'an unknown type'; Type = 0; Data = 1, 2 }, @{ Case = 'a DWord with 2 bytes'; Type = 4; Data = 1, 2 }) {
+        [System.IO.File]::WriteAllBytes($script:PolicyPath, (New-TestPolicyFile -Entry (, (New-TestPolicyEntry -Key 'SOFTWARE\K' -Name 'N' -Type $Type -Data $Data))))
+        { Get-StigPolicyEntry -Policy (Read-StigPolicyFile -Path $script:PolicyPath) -Key 'SOFTWARE\K' -ValueName 'N' } | Should -Throw '*cannot record or compare*'
+    }
+}
+
+Describe 'Restore-StigSetting' {
+    BeforeEach {
+        # A fake registry: the real Restore-StigRegistryValue runs against key objects that write here.
+        $script:Hive = @{
+            'software\test|enabled' = @{ Kind = 'DWord'; Data = 1 }
+            'software\policies\test|mode' = @{ Kind = 'DWord'; Data = 2 }
+            'software\other|level' = @{ Kind = 'String'; Data = 'High' }
+        }
+        $script:Log = [System.Collections.Generic.List[string]]::new()
+        $script:FailWrite = ''; $script:AfterRefresh = { }; $script:DscPresent = $false
+        $script:PolicyPath = Join-Path -Path $TestDrive -ChildPath ('registry-' + [guid]::NewGuid().ToString('N') + '.pol')
+        $script:Kept = New-TestPolicyEntry -Key 'SOFTWARE\A' -Name 'Binary' -Type 3 -Data 1, 0, 255
+        $script:Applied = New-TestPolicyFile -Entry $script:Kept, (New-TestPolicyEntry -Key 'SOFTWARE\Policies\Test' -Name 'Mode' -Type 4 -Data 2, 0, 0, 0)
+        [System.IO.File]::WriteAllBytes($script:PolicyPath, $script:Applied)
+        $script:BackupPath = Join-Path -Path $TestDrive -ChildPath ('restore-' + [guid]::NewGuid().ToString('N') + '.json')
+        $row = { param($Id, $Resource, $Key, $Name, $Type, $Stig) [pscustomobject]@{ RuleId = $Id.Substring(0, 5); SubRuleId = $Id; ResourceName = $Resource; Key = $Key; ValueName = $Name; ValueType = $Type; StigValueData = $Stig; Existed = $false; CurrentValueType = ''; ValueData = $null; PolicyEntryExisted = $null; PolicyEntryType = ''; PolicyEntryData = $null } }
+        $script:Backup = [pscustomobject]@{ Tool = 'Set-DisaStigSettings'; SchemaVersion = 2; ComputerName = 'HOST01'; OSVersion = '10.0.26100'; OSBuild = 26100; Benchmark = 'Windows 11 STIG'; BenchmarkVersion = 'V2R7'; Values = @(
+                & $row 'V-100' 'Registry' 'HKEY_LOCAL_MACHINE\SOFTWARE\Test' 'Enabled' 'DWord' '1'
+                & $row 'V-200.a' 'RegistryPolicyFile' 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Test' 'Mode' 'Dword' '2'
+                & $row 'V-300' 'Registry' 'HKEY_LOCAL_MACHINE\SOFTWARE\Other' 'Level' 'String' 'High'
+            )
+        }
+        $script:Backup.Values[1].PolicyEntryExisted = $false
+        $script:Backup.Values[2].Existed = $true; $script:Backup.Values[2].CurrentValueType = 'ExpandString'; $script:Backup.Values[2].ValueData = '%Low%'
+        function Save-TestBackup { [System.IO.File]::WriteAllText($script:BackupPath, (ConvertTo-Json -InputObject $script:Backup -Depth 6)) }
+        function Get-TestPolicyHex { [BitConverter]::ToString([System.IO.File]::ReadAllBytes($script:PolicyPath)) }
+        Save-TestBackup
+
+        Mock Test-StigAuditHost { }
+        Mock Test-StigRestoreElevated { $true }
+        Mock Test-StigPolicyModulePresent { $true }
+        Mock Get-StigAuditOperatingSystem { [pscustomobject]@{ CSName = 'HOST01'; Version = '10.0.26100'; BuildNumber = 26100 } }
+        Mock Get-StigPolicyFilePath { $script:PolicyPath }
+        Mock Test-StigDscDocumentPresent { $script:DscPresent }
+        Mock Remove-DscConfigurationDocument { $script:Log.Add('dsc'); $script:DscPresent = $false }
+        Mock Invoke-StigPolicyRefresh {
+            $script:Log.Add("refresh:$([System.IO.File]::ReadAllBytes($script:PolicyPath).Length)")
+            $script:Hive.Remove('software\policies\test|mode')
+            [pscustomobject]@{ ExitCode = 0; Output = '' }
+        }
+        Mock Get-StigRegistryValue {
+            $value = $script:Hive[(ConvertTo-StigRegistryTarget -Key $Key -ValueName $ValueName)]
+            if ($null -eq $value) { return [pscustomobject]@{ Exists = $false; ValueType = ''; ValueData = $null } }
+            [pscustomobject]@{ Exists = $true; ValueType = $value.Kind; ValueData = $value.Data }
+        }
+        Mock Open-StigRegistryKey {
+            $script:Log.Add("open:$(($Key -split '\\')[-1]):$([bool]$Create)")
+            if ($script:FailWrite -and $Key -like "*\$($script:FailWrite)") { throw 'access denied' }
+            $fake = [pscustomobject]@{ Key = $Key; Hive = $script:Hive }
+            $fake | Add-Member -MemberType ScriptMethod -Name SetValue -Value { param($Name, $Data, $Kind) $this.Hive[(ConvertTo-StigRegistryTarget -Key $this.Key -ValueName $Name)] = @{ Kind = "$Kind"; Data = $Data } }
+            $fake | Add-Member -MemberType ScriptMethod -Name DeleteValue -Value { param($Name, $Throw) $this.Hive.Remove((ConvertTo-StigRegistryTarget -Key $this.Key -ValueName $Name)) }
+            $fake | Add-Member -MemberType ScriptMethod -Name Dispose -Value { }
+            $fake
+        }
+        Mock Write-Warning { $script:Log.Add("warning:$Message") }
+    }
+    It 'deletes absent values, puts back the old kind and data, and removes only its policy entry' {
+        $result = Restore-StigSetting -BackupPath $script:BackupPath -Confirm:$false
+
+        $result.Restored | Should -Be @('V-100', 'V-200.a', 'V-300')
+        $result.Failed | Should -BeNullOrEmpty
+        $result.PolicyRefresh | Should -BeExactly 'Succeeded'
+        $result.DscDocumentsRemoved | Should -BeFalse
+        @($script:Hive.Keys) | Should -Be 'software\other|level'
+        $script:Hive['software\other|level'].Kind | Should -BeExactly 'ExpandString'
+        $script:Hive['software\other|level'].Data | Should -BeExactly '%Low%'
+        Get-TestPolicyHex | Should -BeExactly ([BitConverter]::ToString((New-TestPolicyFile -Entry (, $script:Kept))))
+        Should -Invoke Remove-DscConfigurationDocument -Times 0 -Exactly
+    }
+    It 'removes the DSC documents, edits the policy file, refreshes once, then writes the registry' {
+        $script:DscPresent = $true
+
+        $result = Restore-StigSetting -BackupPath $script:BackupPath -ReplaceExistingDscConfiguration -Confirm:$false
+
+        $result.DscDocumentsRemoved | Should -BeTrue
+        # The refresh sees the policy file with only the kept entry, so the edit came first.
+        $size = (New-TestPolicyFile -Entry (, $script:Kept)).Length
+        @($script:Log | Where-Object { $_ -notlike 'warning:*' }) | Should -Be @('dsc', "refresh:$size", 'open:Test:False', 'open:Test:False', 'open:Other:True')
+    }
+    It 'puts back a policy entry and its registry value' {
+        $row = $script:Backup.Values[1]
+        $row.Existed = $true; $row.CurrentValueType = 'DWord'; $row.ValueData = 5
+        $row.PolicyEntryExisted = $true; $row.PolicyEntryType = 'DWord'; $row.PolicyEntryData = 5
+        Save-TestBackup
+
+        (Restore-StigSetting -BackupPath $script:BackupPath -Confirm:$false).Restored | Should -Contain 'V-200.a'
+        $script:Hive['software\policies\test|mode'].Data | Should -Be 5
+        Get-TestPolicyHex | Should -BeExactly ([BitConverter]::ToString((New-TestPolicyFile -Entry $script:Kept, (New-TestPolicyEntry -Key 'SOFTWARE\Policies\Test' -Name 'Mode' -Type 4 -Data 5, 0, 0, 0))))
+    }
+    It 'does not touch or ask for the policy file when the backup has only Registry rows' {
+        $script:Backup.Values = @($script:Backup.Values[0], $script:Backup.Values[2]); Save-TestBackup
+        Mock Test-StigPolicyModulePresent { $false }
+        Mock Get-StigPolicyFilePath { throw 'the policy file must not be used' }
+
+        $result = Restore-StigSetting -BackupPath $script:BackupPath -Confirm:$false
+        $result.Restored.Count | Should -Be 2
+        $result.PolicyRefresh | Should -BeExactly 'NotNeeded'
+        Should -Invoke Invoke-StigPolicyRefresh -Times 0 -Exactly
+    }
+    It 'takes a <Kind> value (<Case>) through a backup file that -Apply writes and back to the registry' -ForEach @(
+        @{ Kind = 'String'; Case = 'text'; Data = "a ""quoted"" \ $([char]0x4E94)"; Type = [string] }
+        @{ Kind = 'String'; Case = 'empty'; Data = ''; Type = [string] }
+        @{ Kind = 'ExpandString'; Case = 'text'; Data = '%SystemRoot%\x'; Type = [string] }
+        @{ Kind = 'MultiString'; Case = 'two strings'; Data = [string[]]('a', 'b'); Type = [string[]] }
+        @{ Kind = 'MultiString'; Case = 'one string'; Data = [string[]]@('a'); Type = [string[]] }
+        @{ Kind = 'MultiString'; Case = 'empty'; Data = [string[]]@(); Type = [string[]] }
+        @{ Kind = 'Binary'; Case = 'bytes'; Data = [byte[]](0, 128, 255); Type = [byte[]] }
+        @{ Kind = 'Binary'; Case = 'one byte'; Data = [byte[]]@(7); Type = [byte[]] }
+        @{ Kind = 'Binary'; Case = 'empty'; Data = [byte[]]@(); Type = [byte[]] }
+        @{ Kind = 'DWord'; Case = 'zero'; Data = 0; Type = [int] }
+        @{ Kind = 'DWord'; Case = '0xFFFFFFFF'; Data = -1; Type = [int] }
+        @{ Kind = 'QWord'; Case = 'largest'; Data = [long]::MaxValue; Type = [long] }
+        @{ Kind = 'QWord'; Case = 'negative'; Data = [long]::MinValue; Type = [long] }
+    ) {
+        $target = 'software\policies\test|mode'
+        $script:Hive[$target] = @{ Kind = $Kind; Data = $Data }
+        [System.IO.File]::WriteAllBytes($script:PolicyPath, (New-TestPolicyFile -Entry $script:Kept, (ConvertTo-StigPolicyEntry -Key 'SOFTWARE\Policies\Test' -ValueName 'Mode' -ValueType $Kind -ValueData $Data)))
+        $before = Get-TestPolicyHex
+        $null = Write-StigSettingsBackup -Changes @(Get-TestChange -RuleId 'V-200') -BackupPath $script:BackupPath -ComputerName 'HOST01' -OSVersion '10.0.26100' -OSBuild 26100 -Benchmark 'x' -BenchmarkVersion 'y'
+        $script:Hive[$target] = @{ Kind = 'DWord'; Data = 2 }
+        [System.IO.File]::WriteAllBytes($script:PolicyPath, $script:Applied)
+
+        $result = Restore-StigSetting -BackupPath $script:BackupPath -Confirm:$false
+
+        $result.Failed | Should -BeNullOrEmpty
+        $script:Hive[$target].Kind | Should -BeExactly $Kind
+        , $script:Hive[$target].Data | Should -BeOfType $Type
+        Get-StigValueText -Exists $true -Kind $Kind -Data $script:Hive[$target].Data | Should -BeExactly (Get-StigValueText -Exists $true -Kind $Kind -Data $Data)
+        Get-TestPolicyHex | Should -BeExactly $before
+    }
+    It 'refuses <Case> and changes nothing' -ForEach @(
+        @{ Case = 'another tool'; Edit = { param($b) $b.Tool = 'Other' }; Message = "*Tool is 'Other'*" }
+        @{ Case = 'schema 1'; Edit = { param($b) $b.SchemaVersion = 1 }; Message = '*schema 1*does not record the local policy file*by hand*' }
+        @{ Case = 'schema 3'; Edit = { param($b) $b.SchemaVersion = 3 }; Message = "*SchemaVersion is '3'*" }
+        @{ Case = 'another computer'; Edit = { param($b) $b.ComputerName = 'OTHER' }; Message = "*ComputerName is 'OTHER'*" }
+        @{ Case = 'another OS version'; Edit = { param($b) $b.OSVersion = '10.0.20348' }; Message = "*OSVersion is '10.0.20348'*" }
+        @{ Case = 'another OS build'; Edit = { param($b) $b.OSBuild = 20348 }; Message = "*OSBuild is '20348'*" }
+        @{ Case = 'no values'; Edit = { param($b) $b.Values = @() }; Message = '*no Values*' }
+        @{ Case = 'a null value row'; Edit = { param($b) $b.Values = @($null) }; Message = '*no Values*' }
+        @{ Case = 'a sub-rule twice'; Edit = { param($b) $b.Values[2].SubRuleId = 'v-100' }; Message = '*rule v-100 more than once*' }
+        @{ Case = 'a registry target twice'; Edit = { param($b) $b.Values[2].Key = 'HKEY_LOCAL_MACHINE\software\TEST\'; $b.Values[2].ValueName = 'ENABLED' }; Message = '*software\test|enabled more than once*' }
+        @{ Case = 'another resource'; Edit = { param($b) $b.Values[0].ResourceName = 'Script' }; Message = "*resource 'Script'*" }
+        @{ Case = 'an HKCU key'; Edit = { param($b) $b.Values[0].Key = 'HKEY_CURRENT_USER\Software\Test' }; Message = '*only values under HKEY_LOCAL_MACHINE*' }
+        @{ Case = 'the bare hive'; Edit = { param($b) $b.Values[0].Key = 'HKEY_LOCAL_MACHINE\' }; Message = '*only values under HKEY_LOCAL_MACHINE*' }
+        @{ Case = 'no value name'; Edit = { param($b) $b.Values[0].ValueName = '' }; Message = '*without ValueName*' }
+        @{ Case = 'no STIG value'; Edit = { param($b) $b.Values[0].StigValueData = '' }; Message = '*without StigValueData*' }
+        @{ Case = 'a STIG value that is no number'; Edit = { param($b) $b.Values[0].StigValueData = 'one' }; Message = '*STIG value of sub-rule V-100 does not fit*' }
+        @{ Case = 'a STIG type the apply never writes'; Edit = { param($b) $b.Values[0].ValueType = 'Binary' }; Message = "*STIG value type 'Binary'*" }
+        @{ Case = 'Existed as text'; Edit = { param($b) $b.Values[0].Existed = 'false' }; Message = '*no true or false Existed*' }
+        @{ Case = 'a policy row without its policy state'; Edit = { param($b) $b.Values[1].PolicyEntryExisted = $null }; Message = '*no true or false PolicyEntryExisted*' }
+        @{ Case = 'data for a value that did not exist'; Edit = { param($b) $b.Values[0].ValueData = 1 }; Message = '*did not exist, but*' }
+        @{ Case = 'no data for a value that existed'; Edit = { param($b) $b.Values[2].ValueData = $null }; Message = '*existed, but*' }
+        @{ Case = 'an unknown kind'; Edit = { param($b) $b.Values[2].CurrentValueType = 'Link' }; Message = "*unknown registry kind 'Link'*" }
+        @{ Case = 'text as DWord'; Edit = { param($b) $b.Values[2].CurrentValueType = 'DWord' }; Message = '*does not fit DWord*' }
+        @{ Case = 'a DWord out of range'; Edit = { param($b) $b.Values[2].CurrentValueType = 'DWord'; $b.Values[2].ValueData = 4294967296 }; Message = '*does not fit DWord*' }
+        @{ Case = 'text as QWord'; Edit = { param($b) $b.Values[2].CurrentValueType = 'QWord' }; Message = '*does not fit QWord*' }
+        @{ Case = 'a number as String'; Edit = { param($b) $b.Values[2].ValueData = 1 }; Message = '*does not fit ExpandString*' }
+        @{ Case = 'a byte out of range'; Edit = { param($b) $b.Values[2].CurrentValueType = 'Binary'; $b.Values[2].ValueData = @(1, 256) }; Message = '*does not fit Binary*' }
+        @{ Case = 'text as MultiString'; Edit = { param($b) $b.Values[2].CurrentValueType = 'MultiString' }; Message = '*does not fit MultiString*' }
+        @{ Case = 'a policy entry that does not fit'; Edit = { param($b) $b.Values[1].PolicyEntryExisted = $true; $b.Values[1].PolicyEntryType = 'DWord'; $b.Values[1].PolicyEntryData = 'x' }; Message = '*policy file entry of sub-rule V-200.a does not fit DWord*' }
+    ) {
+        & $Edit $script:Backup; Save-TestBackup
+        { Restore-StigSetting -BackupPath $script:BackupPath -ReplaceExistingDscConfiguration -Confirm:$false } | Should -Throw $Message
+        $script:Log | Should -BeNullOrEmpty
+        Get-TestPolicyHex | Should -BeExactly ([BitConverter]::ToString($script:Applied))
+    }
+    It 'refuses <Case> and changes nothing' -ForEach @(
+        @{ Case = 'an unsupported host'; Setup = { Mock Test-StigAuditHost { throw 'wrong host' } }; Message = '*wrong host*' }
+        @{ Case = 'a run that is not elevated'; Setup = { Mock Test-StigRestoreElevated { $false } }; Message = '*elevation*' }
+        @{ Case = 'policy rows without GPRegistryPolicyDsc'; Setup = { Mock Test-StigPolicyModulePresent { $false } }; Message = '*GPRegistryPolicyDsc 1.3.1*' }
+        @{ Case = 'an applied DSC configuration'; Setup = { $script:DscPresent = $true }; Message = '*-ReplaceExistingDscConfiguration*' }
+        @{ Case = 'a malformed policy file'; Setup = { $script:Applied = [byte[]](1, 2, 3); [System.IO.File]::WriteAllBytes($script:PolicyPath, $script:Applied) }; Message = '*PReg*' }
+        @{ Case = 'a missing backup'; Setup = { [System.IO.File]::Delete($script:BackupPath) }; Message = '*not found*' }
+        @{ Case = 'a backup that is not JSON'; Setup = { [System.IO.File]::WriteAllText($script:BackupPath, '{ no') }; Message = '*not valid JSON*' }
+    ) {
+        . $Setup
+        { Restore-StigSetting -BackupPath $script:BackupPath -Confirm:$false } | Should -Throw $Message
+        $script:Log | Should -BeNullOrEmpty
+        Get-TestPolicyHex | Should -BeExactly ([BitConverter]::ToString($script:Applied))
+    }
+    It 'restores nothing when the DSC documents <Case>' -ForEach @(
+        @{ Case = 'are still there after removal'; Remove = { }; Message = '*still present*' }, @{ Case = 'cannot be removed'; Remove = { throw 'removal boom' }; Message = '*removal boom*' }
+    ) {
+        $script:DscPresent = $true
+        Mock Remove-DscConfigurationDocument $Remove
+        { Restore-StigSetting -BackupPath $script:BackupPath -ReplaceExistingDscConfiguration -Confirm:$false } | Should -Throw "*no value was restored$Message"
+        @($script:Log | Where-Object { $_ -notlike 'warning:*' }) | Should -BeNullOrEmpty
+        Get-TestPolicyHex | Should -BeExactly ([BitConverter]::ToString($script:Applied))
+    }
+    It 'returns the plan and changes nothing under -WhatIf' {
+        $script:DscPresent = $true
+        $result = Restore-StigSetting -BackupPath $script:BackupPath -ReplaceExistingDscConfiguration -WhatIf
+
+        $result.Values.Outcome | Should -Be @('NotRun', 'NotRun', 'NotRun')
+        $result.Values.Action | Should -Be @('Delete', 'Delete', 'Set')
+        $result.Values[2].CurrentValue | Should -BeExactly 'High'
+        $result.Values[2].RecordedValue | Should -BeExactly '%Low%'
+        $result.Values[1].PolicyAction | Should -BeExactly 'Delete'
+        $result.Values[1].CurrentPolicyValue | Should -Be 2
+        $result.PolicyRefresh | Should -BeExactly 'NotRun'
+        $script:Log | Should -BeNullOrEmpty
+        $script:Hive.Count | Should -Be 3
+        Get-TestPolicyHex | Should -BeExactly ([BitConverter]::ToString($script:Applied))
+    }
+    It 'goes on after one failed row and reports only that row as failed' {
+        $script:FailWrite = 'SOFTWARE\Test'
+        $result = Restore-StigSetting -BackupPath $script:BackupPath -Confirm:$false
+
+        $result.Restored | Should -Be @('V-200.a', 'V-300')
+        $result.Failed.SubRuleId | Should -Be 'V-100'
+        $result.Failed[0].Reason | Should -BeLike '*access denied*does not match*'
+        $result.Failed[0].Reason | Should -Not -BeLike '*Group Policy Object*'
+        $result.Values[0].Outcome | Should -BeExactly 'Failed'
+    }
+    It 'fails a policy row, and names a domain GPO, when its registry value comes back' {
+        Mock Get-StigRegistryValue -ParameterFilter { $ValueName -eq 'Mode' } { [pscustomobject]@{ Exists = $true; ValueType = 'DWord'; ValueData = 2 } }
+        $result = Restore-StigSetting -BackupPath $script:BackupPath -Confirm:$false
+        $result.Failed.SubRuleId | Should -Be 'V-200.a'
+        $result.Failed[0].Reason | Should -BeLike '*domain Group Policy Object*'
+    }
+    It 'fails a policy row whose registry value matches but whose policy entry has <Case>' -ForEach @(@{ Case = 'come back'; Existed = $false }, @{ Case = 'other data'; Existed = $true }) {
+        if ($Existed) { $script:Backup.Values[1].PolicyEntryExisted = $true; $script:Backup.Values[1].PolicyEntryType = 'DWord'; $script:Backup.Values[1].PolicyEntryData = 5; Save-TestBackup }
+        Mock Invoke-StigPolicyRefresh { [System.IO.File]::WriteAllBytes($script:PolicyPath, $script:Applied); [pscustomobject]@{ ExitCode = 0; Output = '' } }
+        $result = Restore-StigSetting -BackupPath $script:BackupPath -Confirm:$false
+        $result.Failed.SubRuleId | Should -Be 'V-200.a'
+        $result.Failed[0].Reason | Should -BeExactly 'The policy file entry does not match the recorded state after the restore.'
+    }
+    It 'fails a value that reads back with the right data and another kind' {
+        Mock Get-StigRegistryValue -ParameterFilter { $ValueName -eq 'Level' } { [pscustomobject]@{ Exists = $true; ValueType = 'String'; ValueData = '%Low%' } }
+        (Restore-StigSetting -BackupPath $script:BackupPath -Confirm:$false).Failed.SubRuleId | Should -Be 'V-300'
+    }
+    It 'fails only the policy rows when the policy file cannot be written' {
+        Mock Restore-StigPolicyEntry { throw 'file in use' }
+        $result = Restore-StigSetting -BackupPath $script:BackupPath -Confirm:$false
+        $result.Restored | Should -Be @('V-100', 'V-300')
+        $result.Failed[0].Reason | Should -BeLike '*file in use*policy file entry does not match*'
+    }
+    It 'reports a failed policy refresh (<Case>), warns, and still restores the values' -ForEach @(
+        @{ Case = 'exit code'; Refresh = { [pscustomobject]@{ ExitCode = 1; Output = 'no domain controller' } }; Expected = 'Failed: gpupdate exit code 1. no domain controller' }
+        @{ Case = 'gpupdate missing'; Refresh = { throw 'gpupdate not found' }; Expected = 'Failed: gpupdate not found' }
+    ) {
+        Mock Invoke-StigPolicyRefresh $Refresh
+        $result = Restore-StigSetting -BackupPath $script:BackupPath -Confirm:$false
+        $result.PolicyRefresh | Should -BeExactly $Expected
+        $result.Restored.Count | Should -Be 3
+        $script:Log[-1] | Should -BeLike 'warning:The machine policy refresh did not succeed*'
+    }
+    It 'warns about drift in the <Case>, and restores it anyway' -ForEach @(
+        @{ Case = 'registry value'; Id = 'V-300'; Setup = { $script:Hive['software\other|level'].Data = 'Medium' } }
+        @{ Case = 'policy file entry'; Id = 'V-200.a'; Setup = { [System.IO.File]::WriteAllBytes($script:PolicyPath, (New-TestPolicyFile -Entry $script:Kept, (New-TestPolicyEntry -Key 'SOFTWARE\Policies\Test' -Name 'Mode' -Type 4 -Data 9, 0, 0, 0))) } }
+    ) {
+        . $Setup
+        $result = Restore-StigSetting -BackupPath $script:BackupPath -Confirm:$false
+        $result.Restored.Count | Should -Be 3
+        $warnings = @($script:Log | Where-Object { $_ -like 'warning:*changed after the apply*' })
+        $warnings.Count | Should -Be 1
+        $warnings[0] | Should -BeLike "warning:$($Id): the $Case for *"
+    }
+    It 'gives no drift warning for the applied value, the recorded value, or 4294967295 read as -1' {
+        $script:Backup.Values[0].StigValueData = '4294967295'; Save-TestBackup
+        $script:Hive['software\test|enabled'].Data = -1
+        $script:Hive['software\other|level'] = @{ Kind = 'ExpandString'; Data = '%Low%' }
+        $null = Restore-StigSetting -BackupPath $script:BackupPath -Confirm:$false
+        @($script:Log | Where-Object { $_ -like 'warning:*' }) | Should -BeNullOrEmpty
+    }
+    It 'prints the cut-off warning for a restored setting that affects remote access' {
+        $script:Backup.Values[0].Key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WinRM\Service'; Save-TestBackup
+        $null = Restore-StigSetting -BackupPath $script:BackupPath -WhatIf
+        $script:Log | Should -Contain 'warning:V-100 restores HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WinRM\Service\Enabled = (no value), which affects WinRM remote management and can cut off remote access.'
+        $script:Log[-1] | Should -BeLike '*console access*before you restore*'
+    }
+    It 'asks once for all settings, and the answer <Answer> gives: <Expected>' -ForEach @(@{ Answer = 'N'; Expected = '' }, @{ Answer = 'Y'; Expected = 'dsc,policy,refresh,registry,registry,registry' }) {
+        # A child process reads the answers from standard input, so the real prompt is used.
+        $child = Join-Path -Path $TestDrive -ChildPath 'restore-confirm.ps1'
+        Set-Content -LiteralPath $child -Value @'
+param($Helpers, $Script, $Backup)
+Import-Module $Helpers
+. (Get-ScriptFunctionDefinition -Path $Script)
+function Test-StigAuditHost { }
+function Test-StigRestoreElevated { $true }
+function Test-StigPolicyModulePresent { $true }
+function Get-StigAuditOperatingSystem { [pscustomobject]@{ CSName = 'HOST01'; Version = '10.0.26100'; BuildNumber = 26100 } }
+function Get-StigPolicyFilePath { Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ([guid]::NewGuid()) }
+function Get-StigRegistryValue { [pscustomobject]@{ Exists = $false; ValueType = ''; ValueData = $null } }
+function Write-Warning { }
+function Test-StigExistingDscDocument { $true }
+function Test-StigDscDocumentPresent { $false }
+function Remove-DscConfigurationDocument { [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')] param($Stage) if ($PSCmdlet.ShouldProcess('documents')) { [Console]::Out.WriteLine('CALL:dsc') } }
+function Restore-StigPolicyEntry { [Console]::Out.WriteLine('CALL:policy') }
+function Invoke-StigPolicyRefresh { [Console]::Out.WriteLine('CALL:refresh'); [pscustomobject]@{ ExitCode = 0; Output = '' } }
+function Restore-StigRegistryValue { [Console]::Out.WriteLine('CALL:registry') }
+$null = Restore-StigSetting -BackupPath $Backup -ReplaceExistingDscConfiguration
+$unread = 0
+while ($unread -lt 5 -and $Host.UI.ReadLine()) { $unread++ }
+"UNREAD:$unread"
+'@
+        $shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+        $output = @($Answer, 'N', 'N' | & $shell -NoProfile -File $child "$PSScriptRoot/../TestHelpers.psm1" $script:ScriptPath $script:BackupPath) -join "`n"
+        ([regex]::Matches($output, 'CALL:(\w+)') | ForEach-Object { $_.Groups[1].Value }) -join ',' | Should -Be $Expected
+        $output | Should -Match 'UNREAD:2\b'
+    }
+}
+
+Describe 'Set-DisaStigSettings.ps1 -Restore' {
+    BeforeAll {
+        # As in the apply refusals: a copy without #Requires lines. Its call to Restore-StigSetting is
+        # named Invoke-TestRestore, because the script's own functions cannot be mocked.
+        $script:RestoreHarness = Join-Path -Path $TestDrive -ChildPath 'Set-DisaStigSettings-restore.ps1'
+        $text = [System.IO.File]::ReadAllText($script:ScriptPath) -replace '(?m)^#Requires[^\r\n]*\r?\n', ''
+        $script:RefusalHarness = Join-Path -Path $TestDrive -ChildPath 'Set-DisaStigSettings-refusal.ps1'
+        [System.IO.File]::WriteAllText($script:RefusalHarness, $text)
+        [System.IO.File]::WriteAllText($script:RestoreHarness, $text.Replace('$restoreResult = Restore-StigSetting -', '$restoreResult = Invoke-TestRestore -'))
+        function Invoke-TestRestore { param($BackupPath, [switch]$ReplaceExistingDscConfiguration) }
+    }
+    BeforeEach {
+        Mock Import-Module { }
+        Mock Invoke-TestRestore { [pscustomobject]@{ Restored = @('V-300'); Failed = @([pscustomobject]@{ RuleId = 'V-100'; SubRuleId = 'V-100'; Reason = 'first' }, [pscustomobject]@{ RuleId = 'V-200'; SubRuleId = 'V-200.a'; Reason = 'second' }) } }
+    }
+    It 'returns the result and writes one error for each failed setting' {
+        $ErrorActionPreference = 'Continue'
+        $output = @(& $script:RestoreHarness -Restore -BackupPath 'C:\b.json' -ReplaceExistingDscConfiguration -Confirm:$false -ErrorAction Continue 2>&1)
+        Should -Invoke Invoke-TestRestore -Times 1 -Exactly -ParameterFilter { $BackupPath -eq 'C:\b.json' -and $ReplaceExistingDscConfiguration }
+        Should -Invoke Import-Module -Times 1 -Exactly -ParameterFilter { "$Name" -like '*DisaStig.psd1' }
+        $output[0].Restored | Should -Be 'V-300'
+        @($output[1..2] | ForEach-Object { $_.Exception.Message }) | Should -Be @('Restoring V-100 failed. first', 'Restoring V-200.a failed. second')
+        $output[1].FullyQualifiedErrorId | Should -BeLike 'RestoreValueFailed*'
+    }
+    It 'stops with an error under -ErrorAction Stop when a setting failed' {
+        { & $script:RestoreHarness -Restore -BackupPath 'C:\b.json' -Confirm:$false -ErrorAction Stop } | Should -Throw '*V-100 failed. first*'
+    }
+    It 'does not bind <Case>, under <Preference>' -ForEach @(
+        foreach ($preference in 'Stop', 'Continue') {
+            @{ Preference = $preference; Case = '-AuditPath'; Extra = @{ AuditPath = 'C:\a.json' } }
+            @{ Preference = $preference; Case = '-RuleId'; Extra = @{ RuleId = 'V-100' } }
+            @{ Preference = $preference; Case = '-ComputerName'; Extra = @{ ComputerName = 'PC01' } }
+            @{ Preference = $preference; Case = '-Apply'; Extra = @{ Apply = $true } }
+            @{ Preference = $preference; Case = '-Enforce'; Extra = @{ Enforce = $true } }
+        }
+    ) {
+        $ErrorActionPreference = $Preference
+        { & $script:RestoreHarness -Restore -BackupPath 'C:\b.json' -Confirm:$false @Extra } | Should -Throw '*Parameter set cannot be resolved*'
+        Should -Invoke Invoke-TestRestore -Times 0 -Exactly
+    }
+    It 'stops <Case> at the top level under -ErrorAction SilentlyContinue' -ForEach @(
+        @{ Case = 'a refused restore'; Mode = 'Refused'; Expected = 'host refused' }
+        @{ Case = 'piped rule IDs'; Mode = 'Piped'; Expected = 'takes no pipeline input' }
+        @{ Case = '-Restore:$false'; Mode = 'False'; Expected = '-Restore is false' }
+        @{ Case = 'a blank -BackupPath'; Mode = 'Blank'; Expected = 'needs -BackupPath' }
+    ) {
+        # Pester runs each test inside a try, where any throw stops. A run that goes on past a
+        # refusal reaches Get-StigAuditOperatingSystem, which marks it.
+        $child = Join-Path -Path $TestDrive -ChildPath 'restore-child.ps1'
+        Set-Content -LiteralPath $child -Value @'
+param($Script, $Mode)
+function global:Import-Module { }
+function global:Test-StigAuditHost { throw 'host refused' }
+function global:Get-StigAuditOperatingSystem { [Console]::Out.WriteLine('CALL:os') }
+$splat = @{ Restore = $true; BackupPath = 'C:\none.json'; Confirm = $false; ErrorAction = 'SilentlyContinue' }
+if ($Mode -eq 'False') { $splat.Restore = $false }
+if ($Mode -eq 'Blank') { $splat.BackupPath = ' ' }
+if ($Mode -eq 'Piped') { 'V-100' | & $Script @splat } else { & $Script @splat }
+"ERRORS:$(@($Error | ForEach-Object { $_.Exception.Message }) -join '|')"
+'@
+        $ErrorActionPreference = 'Continue'
+        $shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+        $output = @(& $shell -NoProfile -NonInteractive -File $child $script:RefusalHarness $Mode 2>&1) -join "`n"
+        $output | Should -Match ([regex]::Escape($Expected))
+        $output | Should -Not -Match 'CALL:os'
     }
 }
 
@@ -1123,17 +1673,22 @@ Describe 'Set-DisaStigSettings.ps1 on remote targets' {
         $sentArguments[1].ContainsKey('Verbose') | Should -BeFalse
     }
 
-    It 'keeps -AuditPath and -RuleId at positions 0 and 1, and RuleId pipeline input, in every parameter set' {
+    It 'keeps -AuditPath and -RuleId at positions 0 and 1, and RuleId pipeline input, in every parameter set but Restore' {
         $command = Get-Command -Name $script:Harness
-        @($command.ParameterSets.Name | Sort-Object) | Should -Be @('ComputerName', 'Local', 'Session')
+        @($command.ParameterSets.Name | Sort-Object) | Should -Be @('ComputerName', 'Local', 'Restore', 'Session')
         $common = @([System.Management.Automation.Cmdlet]::CommonParameters) + @([System.Management.Automation.Cmdlet]::OptionalCommonParameters)
         $expectedNames = @{
             Local = 'Apply', 'AuditPath', 'BackupPath', 'Enforce', 'ReplaceExistingDscConfiguration', 'RuleId'
             ComputerName = 'AuditPath', 'ComputerName', 'ConfigurationName', 'Credential', 'Port', 'RuleId', 'ThrottleLimit', 'UseSSL'
             Session = 'AuditPath', 'RuleId', 'Session', 'ThrottleLimit'
+            Restore = 'BackupPath', 'ReplaceExistingDscConfiguration', 'Restore'
         }
         foreach ($set in $command.ParameterSets) {
             @($set.Parameters.Name | Where-Object { $common -notcontains $_ } | Sort-Object) | Should -Be $expectedNames[$set.Name] -Because "the $($set.Name) set"
+            if ($set.Name -eq 'Restore') {
+                @($set.Parameters | Where-Object { $_.IsMandatory } | ForEach-Object { $_.Name } | Sort-Object) | Should -Be @('BackupPath', 'Restore')
+                continue
+            }
             ($set.Parameters | Where-Object { $_.Name -eq 'AuditPath' }).Position | Should -Be 0 -Because "AuditPath in the $($set.Name) set"
             $ruleId = $set.Parameters | Where-Object { $_.Name -eq 'RuleId' }
             $ruleId.Position | Should -Be 1 -Because "RuleId in the $($set.Name) set"
