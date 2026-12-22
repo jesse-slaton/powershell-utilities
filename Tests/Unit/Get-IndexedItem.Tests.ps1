@@ -250,5 +250,37 @@ Describe 'Get-IndexedItem' {
             ($found.kind) | Should -Be @('picture', 'music')
             Should -Invoke Get-Item -Times 0 -Exactly
         }
+
+        It 'returns a property-only object under strict mode when the row has no item URL or alias columns' {
+            $script:IndexTable = New-IndexTable -Row @{ 'System.Title' = 'Otter' }
+            $found = @(& { Set-StrictMode -Version 3.0; Get-IndexedItem -Filter 'otter' })
+            $found.Count | Should -Be 1
+            $found[0].Title | Should -Be 'Otter'
+            Should -Invoke Get-Item -Times 0 -Exactly
+        }
+
+        It 'returns the found file, aliases and duration under strict mode' {
+            $script:IndexTable = New-IndexTable -Row @{
+                'System.ItemUrl'       = 'file:C:/pics/a.jpg'
+                'System.FileName'      = 'a.jpg'
+                'System.Title'         = 'Otter'
+                'System.Media.Duration' = [decimal]30000000000
+            }
+            $found = @(& { Set-StrictMode -Version 3.0; Get-IndexedItem -Filter 'otter' })
+            $found.Count | Should -Be 1
+            $found[0].Name | Should -Be 'a.jpg'
+            $found[0].Title | Should -Be 'Otter'
+            $found[0].Duration | Should -BeOfType [timespan]
+            $found[0].Duration.TotalSeconds | Should -Be 3000
+        }
+    }
+    It 'sets strict mode inside Get-IndexedItem' {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
+        $function = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-IndexedItem' }, $true)
+        $statements = @()
+        foreach ($block in @($function.Body.BeginBlock, $function.Body.ProcessBlock, $function.Body.EndBlock)) {
+            if ($block) { $statements += @($block.Statements) }
+        }
+        @($statements | Where-Object { $_.Extent.Text -match '^Set-StrictMode -Version 3\.0' }).Count | Should -Be 1
     }
 }

@@ -50,4 +50,6 @@ Waits at most 10 seconds for a position before stopping with an error.
 
 ## Notes
 
-Requires Windows 10 or later with location services on and allowed for desktop apps, and network access to ifconfig.me and nominatim.openstreetmap.org (the exact coordinates are sent to Nominatim). Runs on Windows PowerShell 5.1 and PowerShell 7; it does not use System.Device, which PowerShell 7 does not have, and does not start another PowerShell. No admin rights needed.
+Requires Windows 10 or later with location services on and allowed for desktop apps, and network access to ifconfig.me and nominatim.openstreetmap.org (the exact coordinates are sent to Nominatim). Runs on PowerShell 7; it does not use System.Device, which PowerShell 7 does not have, and does not start another PowerShell. No admin rights needed.
+
+Runs on this computer only, in an interactive desktop session: it has no -ComputerName or -HostName. Windows refuses the location position in a non-interactive session, such as WinRM, SSH or a scheduled task under another account, even with location services allowed (tested on Windows 11 26H2 for \#304).

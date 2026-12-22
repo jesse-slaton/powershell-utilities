@@ -129,6 +129,7 @@ function ConvertFrom-SmartVendorSpecific {
         [byte[]]$VendorSpecific = @()
     )
 
+    if ($null -eq $VendorSpecific) { return }
     for ($slot = 0; $slot -lt 30; $slot++) {
         $i = 2 + $slot * 12
         if ($i + 12 -gt $VendorSpecific.Length) { break }
@@ -209,12 +210,24 @@ function ConvertTo-DriveHealthRecord {
         [hashtable]$Values
     )
 
+    $diskDetails = @{
+        FriendlyName    = $null
+        SerialNumber    = $null
+        BusType         = $null
+        FirmwareVersion = $null
+    }
+    if ($null -ne $Disk) {
+        foreach ($name in @($diskDetails.Keys)) {
+            $property = $Disk.PSObject.Properties[$name]
+            if ($null -ne $property) { $diskDetails[$name] = $property.Value }
+        }
+    }
     [pscustomobject]@{
         DriveLetter                 = $DriveLetter
-        FriendlyName                = $Disk.FriendlyName
-        SerialNumber                = $Disk.SerialNumber
-        BusType                     = $Disk.BusType
-        FirmwareVersion             = $Disk.FirmwareVersion
+        FriendlyName                = $diskDetails['FriendlyName']
+        SerialNumber                = $diskDetails['SerialNumber']
+        BusType                     = $diskDetails['BusType']
+        FirmwareVersion             = $diskDetails['FirmwareVersion']
         ReallocatedSectorsCount     = $Values[5]
         ReportedUncorrectableErrors = $Values[187]
         CommandTimeout              = $Values[188]

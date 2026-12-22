@@ -206,6 +206,6 @@ Checks server01 over SSH. Needs PowerShell 7 here and on server01.
 
 ## Notes
 
-Requires a domain-joined computer, DNS access to the domain and administrator rights (nltest /sc\_verify needs them). Uses nltest.exe instead of Test-ComputerSecureChannel, which PowerShell 7 does not have, so it runs on Windows PowerShell 5.1 and PowerShell 7. Resolve-DnsName needs the DnsClient module (Windows 8 / Server 2012 or later).
+Runs on PowerShell 7 on the initiating computer. Requires a domain-joined computer, DNS access to the domain and administrator rights (nltest /sc\_verify needs them). Uses nltest.exe instead of Test-ComputerSecureChannel, which PowerShell 7 does not have. Resolve-DnsName needs the DnsClient module (Windows 8 / Server 2012 or later).
 
-Remote targets need Windows PowerShell 5.1 or PowerShell 7 here, with the repository's Modules folder next to Scripts. Over WinRM, each target needs PowerShell remoting enabled (Enable-PSRemoting); the default endpoint (Windows PowerShell 5.1) is enough. Use an account that is an administrator on the target, because nltest /sc\_verify needs it. SSH needs PowerShell 7 on both ends, with the powershell SSH subsystem configured on the target.
+Remote targets need Windows PowerShell 5.1 or PowerShell 7, with the repository's Modules folder next to Scripts. Over WinRM, each target needs PowerShell remoting enabled (Enable-PSRemoting); the default endpoint (Windows PowerShell 5.1) is enough. Use an account that is an administrator on the target, because nltest /sc\_verify needs it. SSH needs PowerShell 7 on both ends, with the powershell SSH subsystem configured on the target.

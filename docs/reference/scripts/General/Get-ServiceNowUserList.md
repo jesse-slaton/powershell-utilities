@@ -13,7 +13,7 @@ Get-UserCredentials prompts for domain\\username and password and binds over LDA
 ## Syntax
 
 ```powershell
-Get-ServiceNowUserList.ps1 [[-ServiceNowUrl] <string>]
+Get-ServiceNowUserList.ps1 [[-ServiceNowUrl] <string>] [<CommonParameters>]
 ```
 
 ## Parameters

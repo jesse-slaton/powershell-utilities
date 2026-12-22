@@ -4,11 +4,11 @@
 # that no fixture is ever executed.
 
 BeforeAll {
-    $script:analyzer = Join-Path (Split-Path -Parent $PSScriptRoot) 'Analyze-HelpCoverage.ps1'
+    $script:Analyzer = Join-Path -Path (Split-Path -Parent $PSScriptRoot) -ChildPath 'Analyze-HelpCoverage.ps1'
     $script:HostExecutable = (Get-Process -Id $PID).Path
-    $script:fixtureRoot = Join-Path $TestDrive 'repo'
-    $script:marker = Join-Path $TestDrive 'executed.txt'
-    $scriptsDir = Join-Path $script:fixtureRoot 'Scripts/Fixture'
+    $script:FixtureRoot = Join-Path -Path $TestDrive -ChildPath 'repo'
+    $script:Marker = Join-Path -Path $TestDrive -ChildPath 'executed.txt'
+    $scriptsDir = Join-Path -Path $script:FixtureRoot -ChildPath 'Scripts/Fixture'
     New-Item -ItemType Directory -Path $scriptsDir -Force | Out-Null
 
     $functionHelp = @'
@@ -35,7 +35,7 @@ __HELP__
 '@
     $notes = "    .NOTES`n        None."
 
-    $runsCode = "Set-Content -Path '$($script:marker)' -Value 'ran'"
+    $runsCode = "Set-Content -Path '$($script:Marker)' -Value 'ran'"
     $complete = $libraryTemplate.Replace('__HELP__', $functionHelp.Replace('__NOTES__', $notes))
     $noNotes = $libraryTemplate.Replace('__HELP__', $functionHelp.Replace('__NOTES__', ''))
     $noHelp = "$runsCode`nGet-Date"
@@ -46,24 +46,24 @@ __HELP__
     $twoFunctions = $complete + "`n`nfunction Get-Farewell {`n    param([string]`$Name)`n    `"Bye, `$Name`"`n}`n"
     $scriptParams = "param([string]`$Path)`n`n" + $complete
 
-    Set-Content -Path (Join-Path $scriptsDir 'Library-Complete.ps1') -Value $complete
-    Set-Content -Path (Join-Path $scriptsDir 'Library-NoNotes.ps1') -Value $noNotes
-    Set-Content -Path (Join-Path $scriptsDir 'Script-NoHelp.ps1') -Value $noHelp
-    Set-Content -Path (Join-Path $scriptsDir 'Library-TwoFunctions.ps1') -Value $twoFunctions
-    Set-Content -Path (Join-Path $scriptsDir 'Script-ParamsNoHelp.ps1') -Value $scriptParams
-    Set-Content -Path (Join-Path $scriptsDir 'Script-FunctionAndCode.ps1') -Value $mixed
-    Set-Content -Path (Join-Path $scriptsDir 'Script-NamedBlocks.ps1') -Value $namedBlocks
+    Set-Content -Path (Join-Path -Path $scriptsDir -ChildPath 'Library-Complete.ps1') -Value $complete
+    Set-Content -Path (Join-Path -Path $scriptsDir -ChildPath 'Library-NoNotes.ps1') -Value $noNotes
+    Set-Content -Path (Join-Path -Path $scriptsDir -ChildPath 'Script-NoHelp.ps1') -Value $noHelp
+    Set-Content -Path (Join-Path -Path $scriptsDir -ChildPath 'Library-TwoFunctions.ps1') -Value $twoFunctions
+    Set-Content -Path (Join-Path -Path $scriptsDir -ChildPath 'Script-ParamsNoHelp.ps1') -Value $scriptParams
+    Set-Content -Path (Join-Path -Path $scriptsDir -ChildPath 'Script-FunctionAndCode.ps1') -Value $mixed
+    Set-Content -Path (Join-Path -Path $scriptsDir -ChildPath 'Script-NamedBlocks.ps1') -Value $namedBlocks
 
     # Module function files (Modules/<Name>/Public and Private): one function per file, help inside the body.
-    $publicDir = Join-Path $script:fixtureRoot 'Modules/Foo/Public'
-    $privateDir = Join-Path $script:fixtureRoot 'Modules/Foo/Private'
+    $publicDir = Join-Path -Path $script:FixtureRoot -ChildPath 'Modules/Foo/Public'
+    $privateDir = Join-Path -Path $script:FixtureRoot -ChildPath 'Modules/Foo/Private'
     New-Item -ItemType Directory -Path $publicDir, $privateDir -Force | Out-Null
-    Set-Content -Path (Join-Path $publicDir 'Get-Foo.ps1') -Value $complete.Replace('Get-Greeting', 'Get-Foo')
-    Set-Content -Path (Join-Path $privateDir 'Get-FooHelper.ps1') -Value "function Get-FooHelper {`n    'helper'`n}`n"
+    Set-Content -Path (Join-Path -Path $publicDir -ChildPath 'Get-Foo.ps1') -Value $complete.Replace('Get-Greeting', 'Get-Foo')
+    Set-Content -Path (Join-Path -Path $privateDir -ChildPath 'Get-FooHelper.ps1') -Value "function Get-FooHelper {`n    'helper'`n}`n"
 
-    $reportPath = Join-Path $TestDrive 'report.json'
-    & $script:analyzer -RepoRoot $script:fixtureRoot -OutputPath $reportPath 6>$null | Out-Null
-    $script:report = Get-Content -Path $reportPath -Raw | ConvertFrom-Json
+    $reportPath = Join-Path -Path $TestDrive -ChildPath 'report.json'
+    & $script:Analyzer -RepoRoot $script:FixtureRoot -OutputPath $reportPath 6>$null | Out-Null
+    $script:Report = Get-Content -LiteralPath $reportPath -Raw | ConvertFrom-Json
 
     # Nested-helper fixtures live in their own repositories so the main fixture counts stay fixed.
     $script:NestedFixtureRoot = Join-Path -Path $TestDrive -ChildPath 'nested-repo'
@@ -111,8 +111,8 @@ __HELP__
 
     $nestedReportPath = Join-Path -Path $TestDrive -ChildPath 'nested-report.json'
     $cleanReportPath = Join-Path -Path $TestDrive -ChildPath 'clean-report.json'
-    & $script:analyzer -RepoRoot $script:NestedFixtureRoot -OutputPath $nestedReportPath 6>$null | Out-Null
-    & $script:analyzer -RepoRoot $script:CleanFixtureRoot -OutputPath $cleanReportPath 6>$null | Out-Null
+    & $script:Analyzer -RepoRoot $script:NestedFixtureRoot -OutputPath $nestedReportPath 6>$null | Out-Null
+    & $script:Analyzer -RepoRoot $script:CleanFixtureRoot -OutputPath $cleanReportPath 6>$null | Out-Null
     $script:NestedReport = Get-Content -LiteralPath $nestedReportPath -Raw | ConvertFrom-Json
     $script:CleanReport = Get-Content -LiteralPath $cleanReportPath -Raw | ConvertFrom-Json
 
@@ -133,20 +133,20 @@ __HELP__
 }
 '@
     $baselineReportPath = Join-Path -Path $TestDrive -ChildPath 'baseline-report.json'
-    & $script:analyzer -RepoRoot $script:BaselineFixtureRoot -OutputPath $baselineReportPath 6>$null | Out-Null
+    & $script:Analyzer -RepoRoot $script:BaselineFixtureRoot -OutputPath $baselineReportPath 6>$null | Out-Null
     $script:BaselineReport = Get-Content -LiteralPath $baselineReportPath -Raw | ConvertFrom-Json
 
     # Callers wrap this in @(): a function returning a one-item array unrolls it to a single
     # object, and on Windows PowerShell 5.1 a lone [pscustomobject] has no .Count.
     function Get-ReportItem([string]$Name) {
-        if ($Name -notlike '*/*') { $Name = "Scripts/Fixture/$Name" }
-        @($script:report.Items | Where-Object { $_.File -eq $Name })
+        $name = if ($Name -notlike '*/*') { "Scripts/Fixture/$Name" } else { $Name }
+        @($script:Report.Items | Where-Object { $_.File -eq $name })
     }
 }
 
 Describe 'Analyze-HelpCoverage.ps1' {
     It 'never executes a fixture script' {
-        Test-Path -LiteralPath $script:marker | Should -BeFalse
+        Test-Path -LiteralPath $script:Marker | Should -BeFalse
     }
 
     It 'grades a compliant function-only script per function as Complete' {
@@ -225,9 +225,9 @@ Describe 'Analyze-HelpCoverage.ps1' {
     }
 
     It 'keeps the report shape' {
-        $script:report.PSObject.Properties.Name | Should -Be @('Standard', 'FilesScanned', 'ItemsGraded', 'Complete', 'Partial', 'None', 'UngradedNestedHelpers', 'StaleNestedHelperEntries', 'Items')
-        $script:report.FilesScanned | Should -Be 9
-        $script:report.ItemsGraded | Should -Be 10
+        $script:Report.PSObject.Properties.Name | Should -Be @('Standard', 'FilesScanned', 'ItemsGraded', 'Complete', 'Partial', 'None', 'UngradedNestedHelpers', 'StaleNestedHelperEntries', 'Items')
+        $script:Report.FilesScanned | Should -Be 9
+        $script:Report.ItemsGraded | Should -Be 10
     }
 
     It 'reports a function nested inside another function as an ungraded nested helper' {
@@ -260,7 +260,7 @@ Describe 'Analyze-HelpCoverage.ps1' {
         $previous = $ErrorActionPreference
         $ErrorActionPreference = 'Continue'
         try {
-            $output = & $script:HostExecutable -NoProfile -File $script:analyzer -RepoRoot $staleRoot -OutputPath '' -FailOnIncomplete 2>&1
+            $output = & $script:HostExecutable -NoProfile -File $script:Analyzer -RepoRoot $staleRoot -OutputPath '' -FailOnIncomplete 2>&1
             $exitCode = $LASTEXITCODE
         } finally {
             $ErrorActionPreference = $previous
@@ -277,7 +277,7 @@ Describe 'Analyze-HelpCoverage.ps1' {
         $previous = $ErrorActionPreference
         $ErrorActionPreference = 'Continue'
         try {
-            $null = & $script:HostExecutable -NoProfile -File $script:analyzer -RepoRoot $script:NestedFixtureRoot -OutputPath '' -FailOnIncomplete 2>&1
+            $null = & $script:HostExecutable -NoProfile -File $script:Analyzer -RepoRoot $script:NestedFixtureRoot -OutputPath '' -FailOnIncomplete 2>&1
             $exitCode = $LASTEXITCODE
         } finally {
             $ErrorActionPreference = $previous
@@ -289,11 +289,26 @@ Describe 'Analyze-HelpCoverage.ps1' {
         $previous = $ErrorActionPreference
         $ErrorActionPreference = 'Continue'
         try {
-            $null = & $script:HostExecutable -NoProfile -File $script:analyzer -RepoRoot $script:CleanFixtureRoot -OutputPath '' -FailOnIncomplete 2>&1
+            $null = & $script:HostExecutable -NoProfile -File $script:Analyzer -RepoRoot $script:CleanFixtureRoot -OutputPath '' -FailOnIncomplete 2>&1
             $exitCode = $LASTEXITCODE
         } finally {
             $ErrorActionPreference = $previous
         }
         $exitCode | Should -Be 0
+    }
+
+    It 'skips writing the report without crashing under -WhatIf and -Confirm' -ForEach @('WhatIf', 'Confirm') {
+        $reportPath = Join-Path -Path $TestDrive -ChildPath "skip-$_.json"
+        $switch = if ($_ -eq 'WhatIf') { '-WhatIf' } else { '-Confirm' }
+        $previous = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            $null = & $script:HostExecutable -NoProfile -NonInteractive -File $script:Analyzer -RepoRoot $script:CleanFixtureRoot -OutputPath $reportPath $switch 2>&1
+            $exitCode = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $previous
+        }
+        $exitCode | Should -Be 0
+        Test-Path -LiteralPath $reportPath | Should -BeFalse
     }
 }

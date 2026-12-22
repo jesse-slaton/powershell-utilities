@@ -1,3 +1,5 @@
+#Requires -Version 7.0
+
 <#
 .SYNOPSIS
     Tests the computer's secure channel to its domain when domain controller SRV records resolve.
@@ -91,12 +93,12 @@
     Checks server01 over SSH. Needs PowerShell 7 here and on server01.
 
 .NOTES
-    Requires a domain-joined computer, DNS access to the domain and administrator rights
-    (nltest /sc_verify needs them). Uses nltest.exe instead of Test-ComputerSecureChannel,
-    which PowerShell 7 does not have, so it runs on Windows PowerShell 5.1 and PowerShell 7.
-    Resolve-DnsName needs the DnsClient module (Windows 8 / Server 2012 or later).
+    Runs on PowerShell 7 on the initiating computer. Requires a domain-joined computer,
+    DNS access to the domain and administrator rights (nltest /sc_verify needs them).
+    Uses nltest.exe instead of Test-ComputerSecureChannel, which PowerShell 7 does not
+    have. Resolve-DnsName needs the DnsClient module (Windows 8 / Server 2012 or later).
 
-    Remote targets need Windows PowerShell 5.1 or PowerShell 7 here, with the repository's
+    Remote targets need Windows PowerShell 5.1 or PowerShell 7, with the repository's
     Modules folder next to Scripts. Over WinRM, each target needs PowerShell remoting
     enabled (Enable-PSRemoting); the default endpoint (Windows PowerShell 5.1) is enough.
     Use an account that is an administrator on the target, because nltest /sc_verify needs
@@ -284,7 +286,9 @@ function Test-DomainSecureChannel {
 }
 
 if ($PSCmdlet.ParameterSetName -eq 'Local') {
-    Test-DomainSecureChannel -DomainName (Get-TargetDomainName -DomainName $DomainName)
+    # In a try, so that a refusal in the function ends the run: outside a try, a throw does not
+    # stop a script or function run with -ErrorAction SilentlyContinue, and the run carries on.
+    try { Test-DomainSecureChannel -DomainName (Get-TargetDomainName -DomainName $DomainName) } catch { $PSCmdlet.ThrowTerminatingError($_) }
 } else {
     # The target receives the functions as text, so it needs nothing that exists only here.
     $probe = [scriptblock]::Create(@"

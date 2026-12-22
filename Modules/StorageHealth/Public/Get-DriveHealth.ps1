@@ -56,8 +56,11 @@ function Get-DriveHealth {
         $smartData = @(Get-CimInstance -Namespace 'root\WMI' -ClassName MSStorageDriver_FailurePredictData -ErrorAction Stop)
         $busTypes = 'ATA', 'SATA', 'RAID', 'NVMe', 'USB', 'SAS'
         foreach ($disk in @(Get-Disk | Where-Object { $busTypes -contains "$($_.BusType)" })) {
-            $instance = @("$($disk.Path)" -split '#')[2]
-            if (-not $instance) { continue }
+            $pathProperty = $disk.PSObject.Properties['Path']
+            if ($null -eq $pathProperty -or $null -eq $pathProperty.Value) { continue }
+            $pathParts = @("$($pathProperty.Value)" -split '#')
+            if ($pathParts.Count -lt 3 -or [string]::IsNullOrEmpty($pathParts[2])) { continue }
+            $instance = $pathParts[2]
             $smart = @($smartData | Where-Object { "$($_.InstanceName)" -match [regex]::Escape($instance) }) | Select-Object -First 1
             if (-not $smart) { continue }
             $values = @{}
@@ -80,7 +83,9 @@ function Get-DriveHealth {
             }
         }
         if ($values.Count -eq 0) { continue }
+        # A drive letter with no partition just leaves the disk details empty.
         $partition = Get-Partition -DriveLetter $letter.Substring(0, 1) -ErrorAction SilentlyContinue | Select-Object -First 1
+        # A missing disk number also just leaves the disk details empty.
         $disk = if ($partition) { Get-Disk -Number $partition.DiskNumber -ErrorAction SilentlyContinue }
         ConvertTo-DriveHealthRecord -DriveLetter $letter -Disk $disk -Values $values
     }
