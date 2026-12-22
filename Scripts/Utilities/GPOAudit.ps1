@@ -126,4 +126,6 @@ function Export-GPOAudit {
     }
 }
 
-Export-GPOAudit -OutputPath (Resolve-SupportPath -Kind Support -Path $OutputPath)
+# In a try, so that a refusal in the resolver or function ends the run: outside a try, a throw
+# does not stop a script or function run with -ErrorAction SilentlyContinue, and the run carries on.
+try { Export-GPOAudit -OutputPath (Resolve-SupportPath -Kind Support -Path $OutputPath) } catch { $PSCmdlet.ThrowTerminatingError($_) }
