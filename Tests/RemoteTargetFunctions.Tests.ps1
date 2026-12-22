@@ -208,7 +208,7 @@ function Test-Path {
 }
 function Get-ChildItem { }
 function Get-WinEvent { }
-function Get-InstalledPSResource { [pscustomobject]@{ Name = 'Foo'; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' } }
+function Get-InstalledPSResource { [pscustomobject]@{ Type = 'Module'; Name = 'Foo'; Version = [version]'1.0.0'; PublishedDate = [datetime]'2024-01-01' } }
 function Find-PSResource { [pscustomobject]@{ Name = 'Foo'; Version = [version]'2.0.0' } }
 # Never the real ones, even if a change lets the run past its question.
 function Update-PSResource { throw 'real Update-PSResource reached' }
