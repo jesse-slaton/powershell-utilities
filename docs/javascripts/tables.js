@@ -51,7 +51,9 @@
         var table = filterHeader.closest('table');
         if (!table || !table.tHead || !table.tBodies.length) { return; }
         filterHeader.dataset.tablesEnhanced = '1';
-        table.classList.add('sortable-table');
+        // A data attribute, not a class: the theme styles classless tables and a class would
+        // remove its cell padding, alignment and borders.
+        table.dataset.sortableTable = '1';
 
         var headerCells = Array.prototype.slice.call(table.tHead.rows[0].cells)
             .filter(function (cell) { return cell.tagName === 'TH'; });
@@ -110,7 +112,7 @@
             } else {
                 // Plain click: one key, cycling ascending, descending, then back to the original order.
                 if (primary && primary.col === index) {
-                    if (primary.dir === 1) { primary.dir = -1; } else { state.keys = []; }
+                    if (primary.dir === 1) { state.keys = [{ col: index, dir: -1 }]; } else { state.keys = []; }
                 } else {
                     state.keys = [{ col: index, dir: 1 }];
                 }

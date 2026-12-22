@@ -64,7 +64,7 @@
 }
 
 /* Sortable headers: each header text becomes a native button carrying the sort state. */
-.sortable-table th button.sortable-header {
+[data-sortable-table] th button.sortable-header {
     all: unset;
     display: inline-flex;
     align-items: center;
@@ -74,32 +74,39 @@
     color: inherit;
 }
 
-.sortable-table th button.sortable-header:hover {
+[data-sortable-table] th button.sortable-header:hover {
     text-decoration: underline;
 }
 
-.sortable-table th button.sortable-header::after {
+/* all: unset removes the button's native focus ring; restore a visible one for keyboard users. */
+[data-sortable-table] th button.sortable-header:focus-visible,
+.sortable-table-controls input:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+}
+
+[data-sortable-table] th button.sortable-header::after {
     content: none;
     font-size: 0.75em;
 }
 
-.sortable-table th[data-sort="asc"] button.sortable-header::after {
+[data-sortable-table] th[data-sort="asc"] button.sortable-header::after {
     content: "\2191"; /* upward arrow */
 }
 
-.sortable-table th[data-sort="desc"] button.sortable-header::after {
+[data-sortable-table] th[data-sort="desc"] button.sortable-header::after {
     content: "\2193"; /* downward arrow */
 }
 
-.sortable-table th[data-sort="secondary-asc"] button.sortable-header::after,
-.sortable-table th[data-sort="secondary-desc"] button.sortable-header::after {
+[data-sortable-table] th[data-sort="secondary-asc"] button.sortable-header::after,
+[data-sortable-table] th[data-sort="secondary-desc"] button.sortable-header::after {
     opacity: 0.6;
 }
 
-.sortable-table th[data-sort="secondary-asc"] button.sortable-header::after {
+[data-sortable-table] th[data-sort="secondary-asc"] button.sortable-header::after {
     content: "\2191"; /* upward arrow, secondary key */
 }
 
-.sortable-table th[data-sort="secondary-desc"] button.sortable-header::after {
+[data-sortable-table] th[data-sort="secondary-desc"] button.sortable-header::after {
     content: "\2193"; /* downward arrow, secondary key */
 }
