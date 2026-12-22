@@ -72,9 +72,10 @@ requires `-InstallPrerequisites`, and empty means the installers' default, the P
 ```
 
 Windows PowerShell 5.1 does not ship PSResourceGet, so on a host without it the `Install-Module`
-fallback needs the NuGet package provider and the named repository (PSGallery by default) already
-registered; the script never bootstraps NuGet or registers a repository. An offline repository must
-contain the package's full dependency closure.
+fallback needs NuGet provider 2.8.5.201 or later and the named repository (PSGallery by default)
+already registered; the script never bootstraps NuGet or registers a repository. It refuses a host
+other than 64-bit Windows PowerShell 5.1 before checking or changing prerequisites. An offline
+repository must contain the package's full dependency closure.
 
 `Vmware.vSphereDsc` is not in the PowerSTIG 4.30.0 manifest `RequiredModules`; it is a
 package-level dependency the repository resolves when PowerSTIG itself is installed, so the audit's

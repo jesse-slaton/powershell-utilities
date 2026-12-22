@@ -63,19 +63,18 @@ function Invoke-StigModuleInstall {
 
     .DESCRIPTION
         Installs the module with Install-PSResource (PSResourceGet), which Windows PowerShell 5.1 does
-        not ship, and falls back to Install-Module (PowerShellGet v2) where PSResourceGet is absent. A
-        -Source repository name is passed through as -Repository when given; without one PSResourceGet
-        uses its default repository and the Install-Module fallback names PSGallery explicitly.
-        -Scope AllUsers puts the module under $env:ProgramFiles\WindowsPowerShell\Modules, which the
-        DSC Local Configuration Manager running as SYSTEM searches. -TrustRepository and -Force
-        suppress the untrusted-repository prompt, and -Confirm:$false keeps the install from asking
-        again after the caller approved it once.
+        not ship, and falls back to Install-Module (PowerShellGet v2) where PSResourceGet is absent.
+        -Source names the repository for both, and PSGallery is used when it is omitted. -Scope
+        AllUsers puts the module under $env:ProgramFiles\WindowsPowerShell\Modules, which the DSC
+        Local Configuration Manager running as SYSTEM searches. -TrustRepository and -Force suppress
+        the untrusted-repository prompt, and -Confirm:$false keeps the install from asking again
+        after the caller approved it once.
 
-        The fallback is non-interactive: before Install-Module runs, the helper checks that the NuGet
-        package provider is installed and that the repository (PSGallery or -Source) is registered,
-        and stops with setup guidance when either is missing. It never bootstraps the provider or
-        registers a repository. An install failure stops with the installer's error; a host with
-        neither installer stops and names both. Logs the successful install through
+        The fallback is non-interactive: before Install-Module runs, the helper checks that NuGet
+        provider 2.8.5.201 or later is installed and that the repository (PSGallery or -Source) is
+        registered, and stops with setup guidance when either is missing. It never bootstraps the
+        provider or registers a repository. An install failure stops with the installer's error; a
+        host with neither installer stops and names both. Logs the successful install through
         Write-StigPrerequisiteLog.
 
     .PARAMETER Name
@@ -86,7 +85,7 @@ function Invoke-StigModuleInstall {
 
     .PARAMETER Source
         Name of a registered PSResourceGet or PowerShellGet repository to install from. Empty (the
-        default) means the installers' default repository, normally PSGallery.
+        default) uses PSGallery.
 
     .EXAMPLE
         Invoke-StigModuleInstall -Name PowerSTIG -Version 4.30.0
@@ -108,22 +107,23 @@ function Invoke-StigModuleInstall {
         [string]$Version,
         [string]$Source
     )
-    $repositoryArgs = @{}
-    if (-not [string]::IsNullOrWhiteSpace($Source)) { $repositoryArgs['Repository'] = $Source }
+    $repositoryName = 'PSGallery'
+    if (-not [string]::IsNullOrWhiteSpace($Source)) { $repositoryName = $Source }
     $installer = ''
     # PSResourceGet is the primary installer.
     if (Get-Command -Name 'Install-PSResource' -ErrorAction SilentlyContinue) {
-        $null = Install-PSResource -Name $Name -Version $Version -Scope 'AllUsers' -TrustRepository @repositoryArgs -ErrorAction Stop -Confirm:$false
+        $null = Install-PSResource -Name $Name -Version $Version -Scope 'AllUsers' -Repository $repositoryName -TrustRepository -ErrorAction Stop -Confirm:$false
         $installer = 'Install-PSResource'
     }
     # PowerShellGet v2 is the fallback where PSResourceGet is absent.
     elseif (Get-Command -Name 'Install-Module' -ErrorAction SilentlyContinue) {
-        $repositoryName = 'PSGallery'
-        if (-not [string]::IsNullOrWhiteSpace($Source)) { $repositoryName = $Source }
         $nuGet = @()
         try { $nuGet = @(Get-PackageProvider -ListAvailable -Name 'NuGet' -ErrorAction Stop) } catch { $nuGet = @() }
-        if ($nuGet.Count -eq 0) {
-            $message = "PowerSTIG prerequisites cannot be installed with Install-Module: the NuGet package provider is not installed. Install it first (the script does not bootstrap it), or install PSResourceGet and retry."
+        $supportedNuGet = @($nuGet | Where-Object { $null -ne $_.PSObject.Properties['Version'] -and [version]$_.Version -ge [version]'2.8.5.201' })
+        if ($supportedNuGet.Count -eq 0) {
+            $found = @($nuGet | Where-Object { $null -ne $_.PSObject.Properties['Version'] } | ForEach-Object { $_.Version }) -join ', '
+            if ($found) { $providerDetail = "version $found is older than 2.8.5.201, which PowerShellGet v2 requires" } else { $providerDetail = 'is not installed' }
+            $message = "PowerSTIG prerequisites cannot be installed with Install-Module: the NuGet package provider $providerDetail. Install it first (the script does not bootstrap it), or install PSResourceGet and retry."
             $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new($message), 'StigPrerequisiteProviderMissing', [System.Management.Automation.ErrorCategory]::NotInstalled, $null))
         }
         $repository = $null

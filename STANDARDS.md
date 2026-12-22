@@ -171,9 +171,10 @@ Rule: install and update modules with PSResourceGet (`Install-PSResource`, `Find
   dropped Windows PowerShell 5.1. `Install-Module` is banned too, with one narrow exception: the
   PowerSTIG audit (#256) runs on Windows PowerShell 5.1, which does not ship PSResourceGet, so its
   DisaStig install helper may fall back to `Install-Module` when `Install-PSResource` is absent. The
-  fallback call must sit in an `else` or later `elseif` branch whose earlier `if` condition tests
-  `Get-Command -Name Install-PSResource` (see `Modules/DisaStig/Private/Install-StigModule.ps1`);
-  the checker exempts only that structure, so any other `Install-Module` is still flagged. One legacy admin script,
+  fallback call must be inside `Invoke-StigModuleInstall` in
+  `Modules/DisaStig/Private/Install-StigModule.ps1`, in an `else` or later `elseif` branch whose
+  earlier `if` condition is a single positive `Get-Command -Name Install-PSResource` availability
+  check; the checker exempts only that structure, so any other `Install-Module` is still flagged. One legacy admin script,
   `Scripts/System/UpdatePSModules.ps1`, is a separate tracked exception: its whole job is managing
   modules installed with PowerShellGet v2, and it is recorded in the standards baseline until it is
   migrated. Without `-InstallPrerequisites` the PowerSTIG audit script still installs nothing; its

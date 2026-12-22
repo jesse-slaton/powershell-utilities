@@ -514,6 +514,7 @@ Describe 'Invoke-StigModuleInstall' {
         $script:PsResourceGetPresent = $true
         $script:PowerShellGetPresent = $true
         $script:NuGetPresent = $true
+        $script:NuGetVersion = [version]'2.8.5.201'
         $script:RepositoryMissing = $false
         $script:PsResourceArgs = $null
         $script:ModuleArgs = $null
@@ -523,7 +524,7 @@ Describe 'Invoke-StigModuleInstall' {
             if ($Name -eq 'Install-PSResource') { if ($script:PsResourceGetPresent) { [pscustomobject]@{ Name = 'Install-PSResource' } } }
             elseif ($Name -eq 'Install-Module') { if ($script:PowerShellGetPresent) { [pscustomobject]@{ Name = 'Install-Module' } } }
         }
-        Mock Get-PackageProvider -ModuleName DisaStig { if ($script:NuGetPresent) { [pscustomobject]@{ Name = 'NuGet' } } } -ParameterFilter { $ListAvailable -and $Name -eq 'NuGet' }
+        Mock Get-PackageProvider -ModuleName DisaStig { if ($script:NuGetPresent) { [pscustomobject]@{ Name = 'NuGet'; Version = $script:NuGetVersion } } } -ParameterFilter { $ListAvailable -and $Name -eq 'NuGet' }
         Mock Get-PSRepository -ModuleName DisaStig { $script:RepositoryNameChecked = $Name; if ($script:RepositoryMissing) { throw "repository '$Name' was not found" }; [pscustomobject]@{ Name = $Name } }
         Mock Install-PSResource -ModuleName DisaStig { $script:PsResourceArgs = @{ Name = $Name; Version = $Version; Scope = $Scope; Repository = $Repository; TrustRepository = [bool]$TrustRepository } }
         Mock Install-Module -ModuleName DisaStig { $script:ModuleArgs = @{ Name = $Name; RequiredVersion = $RequiredVersion; Scope = $Scope; Repository = $Repository; Force = [bool]$Force } }
@@ -535,7 +536,7 @@ Describe 'Invoke-StigModuleInstall' {
         $script:PsResourceArgs.Version | Should -Be '4.30.0'
         $script:PsResourceArgs.Scope | Should -Be 'AllUsers'
         $script:PsResourceArgs.TrustRepository | Should -BeTrue
-        $script:PsResourceArgs.Repository | Should -BeNullOrEmpty
+        $script:PsResourceArgs.Repository | Should -Be 'PSGallery'
         Should -Invoke Install-Module -ModuleName DisaStig -Times 0 -Exactly
         Should -Invoke Write-StigPrerequisiteLog -ModuleName DisaStig -Times 1 -Exactly -ParameterFilter { $Message -like '*PowerSTIG*4.30.0*Install-PSResource*' }
     }
@@ -578,6 +579,12 @@ Describe 'Invoke-StigModuleInstall' {
         { InModuleScope DisaStig { Invoke-StigModuleInstall -Name 'PowerSTIG' -Version '4.30.0' } } | Should -Throw '*NuGet package provider is not installed*'
         Should -Invoke Install-Module -ModuleName DisaStig -Times 0 -Exactly
     }
+    It 'throws noninteractively when the NuGet provider is older than PowerShellGet v2 requires' {
+        $script:PsResourceGetPresent = $false
+        $script:NuGetVersion = [version]'2.8.5.127'
+        { InModuleScope DisaStig { Invoke-StigModuleInstall -Name 'PowerSTIG' -Version '4.30.0' } } | Should -Throw '*NuGet package provider version 2.8.5.127 is older than 2.8.5.201*'
+        Should -Invoke Install-Module -ModuleName DisaStig -Times 0 -Exactly
+    }
     It 'throws noninteractively when the Install-Module fallback repository is not registered' {
         $script:PsResourceGetPresent = $false
         $script:RepositoryMissing = $true
@@ -593,6 +600,7 @@ Describe 'Invoke-StigModuleInstall' {
 
 Describe 'Install-StigPrerequisite' {
     BeforeEach {
+        Mock Test-StigAuditHost -ModuleName DisaStig { }
         Mock Get-StigMissingPrerequisite -ModuleName DisaStig { $script:MissingPrereq }
         Mock Get-StigMissingModule -ModuleName DisaStig { $script:MissingModule }
         Mock Invoke-StigModuleInstall -ModuleName DisaStig { $script:Installed.Add([string]$Name); $script:Sources.Add([string]$Source) }
@@ -603,6 +611,12 @@ Describe 'Install-StigPrerequisite' {
     }
     It 'installs nothing when nothing is missing' {
         InModuleScope DisaStig { Install-StigPrerequisite -Confirm:$false }
+        Should -Invoke Invoke-StigModuleInstall -ModuleName DisaStig -Times 0 -Exactly
+    }
+    It 'refuses an unsupported host before discovering prerequisites' {
+        Mock Test-StigAuditHost -ModuleName DisaStig { throw 'This script requires 64-bit Windows PowerShell 5.1: refused test host.' }
+        { InModuleScope DisaStig { Install-StigPrerequisite -Confirm:$false } } | Should -Throw '*64-bit Windows PowerShell 5.1*'
+        Should -Invoke Get-StigMissingPrerequisite -ModuleName DisaStig -Times 0 -Exactly
         Should -Invoke Invoke-StigModuleInstall -ModuleName DisaStig -Times 0 -Exactly
     }
     It 'installs PowerSTIG first, re-reads, then installs the still-missing module' {
@@ -1526,6 +1540,13 @@ Describe 'Invoke-StigAudit' {
         { Invoke-StigAudit -OutputPath (Join-Path -Path $TestDrive -ChildPath 'local.json') } | Should -Throw '*Missing: Administrator elevation (run Windows PowerShell 5.1 as Administrator); WinRM*'
         $PSSenderInfo = 'a remote session'
         { Invoke-StigAudit -OutputPath (Join-Path -Path $TestDrive -ChildPath 'remote.json') } | Should -Throw "*Missing: Administrator elevation on $([Environment]::MachineName) (connect with an account that is an administrator on the target*UAC remote restrictions*); WinRM service (not installed)"
+        Should -Invoke Invoke-StigMofCompile -Times 0 -Exactly
+    }
+    It 'keeps the remote target-account guidance when the installer reports an elevation blocker' {
+        Mock Get-StigMissingPrerequisite { @('Administrator elevation (run Windows PowerShell 5.1 as Administrator)') }
+        Mock Install-StigPrerequisite { throw 'Cannot install the missing prerequisites because this needs a change install cannot make: Administrator elevation (run Windows PowerShell 5.1 as Administrator)' }
+        $PSSenderInfo = 'a remote session'
+        { Invoke-StigAudit -OutputPath (Join-Path -Path $TestDrive -ChildPath 'report-remote-install.json') -InstallPrerequisites -Confirm:$false } | Should -Throw "*cannot make: Administrator elevation on $([Environment]::MachineName) (connect with an account that is an administrator on the target*UAC remote restrictions*"
         Should -Invoke Invoke-StigMofCompile -Times 0 -Exactly
     }
     It 'stops before compiling when the prerequisite check reports a Restricted machine execution policy' {

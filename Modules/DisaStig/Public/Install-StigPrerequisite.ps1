@@ -32,8 +32,9 @@ function Install-StigPrerequisite {
         PowerSTIG 4.30.0 manifest. Modules go to -Scope AllUsers, under
         $env:ProgramFiles\WindowsPowerShell\Modules, where the DSC Local Configuration Manager running
         as SYSTEM searches. The install uses Install-PSResource (PSResourceGet) and falls back to
-        Install-Module (PowerShellGet v2) where PSResourceGet is absent; a -Source repository name is
-        passed to both.
+        Install-Module (PowerShellGet v2) where PSResourceGet is absent; -Source picks the
+        repository for both, and PSGallery is used when it is omitted. Before discovering what is
+        missing, Test-StigAuditHost refuses a host other than 64-bit Windows PowerShell 5.1.
 
         Install is opt-in and High impact: it asks once through $PSCmdlet.ShouldProcess, so -WhatIf
         installs nothing and -Confirm:$false installs without a prompt. A missing prerequisite that
@@ -44,9 +45,8 @@ function Install-StigPrerequisite {
 
     .PARAMETER Source
         Name of a registered PSResourceGet or PowerShellGet repository to install from, such as an
-        offline repository. Empty (the default) uses the installers' default repository, normally
-        PSGallery. The Install-Module fallback checks that this repository (or PSGallery) is
-        registered; it never registers one.
+        offline repository. Empty (the default) uses PSGallery. The Install-Module fallback
+        checks that this repository is registered; it never registers one.
 
     .EXAMPLE
         Install-StigPrerequisite
@@ -64,14 +64,14 @@ function Install-StigPrerequisite {
         Previews the install and installs nothing.
 
     .NOTES
-        Part of the DisaStig module. Needs an elevated Windows PowerShell 5.1 session and, for the
-        default source, access to the PowerShell Gallery. Windows PowerShell 5.1 does not ship
-        PSResourceGet, so the Install-Module fallback needs the NuGet package provider and the named
-        repository already installed; it never bootstraps NuGet or registers a repository. Logs what
-        it installs to the support logs folder. Vmware.vSphereDsc is not in the PowerSTIG 4.30.0
-        manifest RequiredModules; it is a package-level dependency the repository resolves when
-        PowerSTIG itself is installed, so this helper does not install it by name, and an offline
-        repository must contain the full package dependency closure.
+        Part of the DisaStig module. Needs an elevated 64-bit Windows PowerShell 5.1 session and, for
+        the default source, access to the PowerShell Gallery. Windows PowerShell 5.1 does not ship
+        PSResourceGet, so the Install-Module fallback needs NuGet provider 2.8.5.201 or later and the
+        named repository already installed; it never bootstraps NuGet or registers a repository.
+        Logs what it installs to the support logs folder. Vmware.vSphereDsc is not in the PowerSTIG
+        4.30.0 manifest RequiredModules; it is a package-level dependency the repository resolves
+        when PowerSTIG itself is installed, so this helper does not install it by name, and an
+        offline repository must contain the full package dependency closure.
     .LINK
         https://jesse-slaton.github.io/powershell-utilities/reference/modules/DisaStig/Install-StigPrerequisite/
     #>
@@ -80,6 +80,7 @@ function Install-StigPrerequisite {
         [string]$Source
     )
 
+    Test-StigAuditHost
     $missing = @(Get-StigMissingPrerequisite)
     # Elevation, WinRM, the machine execution policy and a shadowing PowerSTIG copy are conditions
     # installing a module cannot fix; refuse them before changing anything.

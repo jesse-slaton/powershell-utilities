@@ -709,36 +709,53 @@ function Get-AstViolation {
 function Test-InstallModuleFallback {
     <#
     .SYNOPSIS
-        True when an Install-Module call is the fallback behind an Install-PSResource availability check.
+        True when an Install-Module call is the intended DisaStig fallback behind a positive Install-PSResource availability check.
 
     .DESCRIPTION
         STANDARDS.md rule 5 allows Install-Module (PowerShellGet v2) only as the fallback installer in
         Windows PowerShell 5.1 code, where PSResourceGet is the primary and the legacy cmdlet runs
-        only when Install-PSResource is absent. This walks up from the command: when the command is
-        in an else or later branch of an if/elseif whose earlier condition tests
-        Get-Command -Name Install-PSResource, the call is the fallback and is not flagged.
+        only when Install-PSResource is absent. The exception applies only inside
+        Invoke-StigModuleInstall in Modules/DisaStig/Private/Install-StigModule.ps1. Starting at the
+        call, it walks outward through enclosing if/elseif statements; an earlier clause condition
+        must be the single positive availability check Get-Command -Name Install-PSResource. Unrelated
+        inner branches are skipped so an outer qualifying fallback still applies.
     #>
     [CmdletBinding()]
     [OutputType([bool])]
     param(
         [Parameter(Mandatory)]
-        [System.Management.Automation.Language.CommandAst]$Command
+        [System.Management.Automation.Language.CommandAst]$Command,
+
+        [string]$Path
     )
 
-    $testsCondition = {
+    if ($Path -ne 'Modules/DisaStig/Private/Install-StigModule.ps1') { return $false }
+    $owner = $Command.Parent
+    while ($null -ne $owner -and $owner -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) {
+        $owner = $owner.Parent
+    }
+    if ($null -eq $owner -or $owner.Name -ne 'Invoke-StigModuleInstall') { return $false }
+
+    $isPositiveAvailability = {
         param($Condition)
-        if ($null -eq $Condition) { return $false }
-        foreach ($getCommand in @($Condition.FindAll({ param($inner) $inner -is [System.Management.Automation.Language.CommandAst] -and $inner.GetCommandName() -eq 'Get-Command' }, $true))) {
-            $elements = @($getCommand.CommandElements)
-            for ($index = 0; $index -lt $elements.Count; $index++) {
-                $element = $elements[$index]
-                if ($element -is [System.Management.Automation.Language.CommandParameterAst] -and $element.ParameterName -eq 'Name') {
-                    # Windows PowerShell 5.1 attaches the argument; PowerShell 7 keeps it as the next element.
-                    $argument = $element.Argument
-                    if ($null -eq $argument -and $index + 1 -lt $elements.Count) { $argument = $elements[$index + 1] }
-                    if ($null -ne $argument -and $argument -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $argument.Value -eq 'Install-PSResource') {
-                        return $true
-                    }
+        while ($Condition -is [System.Management.Automation.Language.ParenExpressionAst]) {
+            $Condition = $Condition.Pipeline
+        }
+        if ($Condition -isnot [System.Management.Automation.Language.PipelineAst]) { return $false }
+        $elements = @($Condition.PipelineElements)
+        if ($elements.Count -ne 1) { return $false }
+        $ast = $elements[0]
+        if ($ast -isnot [System.Management.Automation.Language.CommandAst]) { return $false }
+        if ($ast.GetCommandName() -ne 'Get-Command') { return $false }
+        $commandElements = @($ast.CommandElements)
+        for ($index = 0; $index -lt $commandElements.Count; $index++) {
+            $element = $commandElements[$index]
+            if ($element -is [System.Management.Automation.Language.CommandParameterAst] -and $element.ParameterName -eq 'Name') {
+                # Windows PowerShell 5.1 attaches the argument; PowerShell 7 keeps it as the next element.
+                $argument = $element.Argument
+                if ($null -eq $argument -and $index + 1 -lt $commandElements.Count) { $argument = $commandElements[$index + 1] }
+                if ($null -ne $argument -and $argument -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $argument.Value -eq 'Install-PSResource') {
+                    return $true
                 }
             }
         }
@@ -771,17 +788,15 @@ function Test-InstallModuleFallback {
                 }
             }
             if ($matched -eq 0) {
-                if (& $testsCondition (& $getCondition $clauses[0])) { return $false }
+                if (& $isPositiveAvailability (& $getCondition $clauses[0])) { return $false }
             } elseif ($matched -gt 0) {
                 for ($index = 0; $index -lt $matched; $index++) {
-                    if (& $testsCondition (& $getCondition $clauses[$index])) { return $true }
+                    if (& $isPositiveAvailability (& $getCondition $clauses[$index])) { return $true }
                 }
-                return $false
             } elseif ($null -ne $node.ElseClause -and $offset -ge $node.ElseClause.Extent.StartOffset -and $offset -le $node.ElseClause.Extent.EndOffset) {
                 foreach ($clause in $clauses) {
-                    if (& $testsCondition (& $getCondition $clause)) { return $true }
+                    if (& $isPositiveAvailability (& $getCondition $clause)) { return $true }
                 }
-                return $false
             }
         }
         $node = $node.Parent
@@ -907,7 +922,7 @@ function Get-LegacyViolation {
                 }
             }
 
-            if ($name -eq 'Install-Module' -and -not (Test-InstallModuleFallback -Command $command)) {
+            if ($name -eq 'Install-Module' -and -not (Test-InstallModuleFallback -Command $command -Path $normalized)) {
                 [pscustomobject]@{
                     Path    = $normalized
                     Line    = $command.Extent.StartLineNumber

@@ -34,8 +34,8 @@
     prompt. Without the switch nothing is ever installed; a missing prerequisite still stops the
     audit with the install steps. The install uses Install-PSResource (PSResourceGet) and falls back
     to Install-Module (PowerShellGet v2) where PSResourceGet is absent; -PrerequisiteSource names a
-    registered repository for both, such as an offline one, and empty means the installers' default
-    (PSGallery). What is installed is logged to the support logs folder.
+    registered repository for both, such as an offline one, and empty uses PSGallery for both. What
+    is installed is logged to the support logs folder.
 
     With -ComputerName or -Session it runs the same functions on each target over WinRM through
     Invoke-ScriptOnTarget (Modules/RemoteTarget), which sends this repository's DisaStig module
@@ -79,13 +79,13 @@
     target the install runs on the target, and -Confirm:$false is required unless -WhatIf is given,
     because a remote session cannot show the High-impact confirmation. Windows PowerShell 5.1 does
     not ship PSResourceGet, so where Install-PSResource is absent the Install-Module fallback needs
-    the NuGet package provider and the named repository already installed; the script never
+    NuGet provider 2.8.5.201 or later and the named repository already installed; the script never
     bootstraps NuGet or registers a repository.
 .PARAMETER PrerequisiteSource
     Name of a registered PSResourceGet or PowerShellGet repository to install the prerequisites
     from, such as an offline repository. Requires -InstallPrerequisites; the script refuses it
-    without the switch. Empty (the default) uses the installers' default repository, normally
-    PSGallery. An offline repository must contain the full package dependency closure.
+    without the switch. Empty (the default) uses PSGallery. An offline repository must contain the
+    full package dependency closure.
 .EXAMPLE
     .\Invoke-PowerStigAudit.ps1 -OutputPath C:\Temp\stig-audit.json
 
@@ -155,8 +155,8 @@
     -Confirm:$false is given (or -WhatIf, which installs nothing).
 
     Windows PowerShell 5.1 does not ship PSResourceGet. Where Install-PSResource is absent, the
-    script falls back to Install-Module (PowerShellGet v2), which needs the NuGet package provider
-    and the named repository (PSGallery by default) already registered; the script never
+    script falls back to Install-Module (PowerShellGet v2), which needs NuGet provider 2.8.5.201 or
+    later and the named repository (PSGallery by default) already registered; the script never
     bootstraps NuGet or registers repositories. An offline repository must contain the package's
     full dependency closure, including Vmware.vSphereDsc.
 .LINK
@@ -451,9 +451,10 @@ function Invoke-StigAudit {
     }
     $missing = @(Get-StigMissingPrerequisite)
     $remote = Test-Path -LiteralPath 'Variable:PSSenderInfo'
+    $remoteElevation = "Administrator elevation on $([Environment]::MachineName) (connect with an account that is an administrator on the target: over WinRM, UAC remote restrictions filter a local administrator's token unless it is the built-in Administrator or a domain account)"
     if ($remote) {
         # Starting PowerShell as administrator is no remedy for a remote session.
-        $missing = @($missing | ForEach-Object { if ("$_" -like 'Administrator elevation*') { "Administrator elevation on $([Environment]::MachineName) (connect with an account that is an administrator on the target: over WinRM, UAC remote restrictions filter a local administrator's token unless it is the built-in Administrator or a domain account)" } else { $_ } })
+        $missing = @($missing | ForEach-Object { if ("$_" -like 'Administrator elevation*') { $remoteElevation } else { $_ } })
     }
     if ($missing.Count -gt 0 -and $InstallPrerequisites) {
         # Opt-in install, gated by its own High-impact ShouldProcess inside DisaStig. -WhatIf and an
@@ -464,7 +465,15 @@ function Invoke-StigAudit {
         $installParameters = @{ Source = $PrerequisiteSource }
         if ($PSBoundParameters.ContainsKey('Confirm')) { $installParameters['Confirm'] = [bool]$PSBoundParameters['Confirm'] }
         if ($WhatIfPreference) { $installParameters['WhatIf'] = $true }
-        Install-StigPrerequisite @installParameters
+        try {
+            Install-StigPrerequisite @installParameters
+        } catch {
+            if ($remote -and $_.Exception.Message -like '*Administrator elevation (run Windows PowerShell 5.1 as Administrator)*') {
+                $message = $_.Exception.Message.Replace('Administrator elevation (run Windows PowerShell 5.1 as Administrator)', $remoteElevation)
+                $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new($message), 'StigPrerequisiteBlocker', [System.Management.Automation.ErrorCategory]::InvalidOperation, $null))
+            }
+            throw
+        }
         $missing = @(Get-StigMissingPrerequisite)
     }
     if ($missing.Count -gt 0) { throw ('Cannot run the PowerSTIG audit. Missing: ' + ($missing -join '; ')) }
