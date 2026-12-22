@@ -808,8 +808,18 @@ Describe 'Get-StigCompatibilitySkipRule' {
                         [pscustomobject]@{ Id = 'V-4'; ResourceName = 'NTFSAccessEntry'; Properties = @{}; AccessControlPrincipals = @('SYSTEM', 'NT SERVICE\TrustedInstaller') }
                     )
                 }
-                [pscustomobject]@{ Id = 'V-5'; IsManual = $true; DuplicateOf = ''; SubRules = @() }
-                [pscustomobject]@{ Id = 'V-6'; IsManual = $false; DuplicateOf = 'V-1'; SubRules = @() }
+                [pscustomobject]@{
+                    Id = 'V-5'; IsManual = $true; DuplicateOf = ''
+                    SubRules = @(
+                        [pscustomobject]@{ Id = 'V-5'; ResourceName = 'WindowsFeature'; Properties = @{ Name = 'Missing-Feature' }; AccessControlPrincipals = @() }
+                    )
+                }
+                [pscustomobject]@{
+                    Id = 'V-6'; IsManual = $false; DuplicateOf = 'V-1'
+                    SubRules = @(
+                        [pscustomobject]@{ Id = 'V-6'; ResourceName = 'WindowsFeature'; Properties = @{ Name = 'Missing-Feature' }; AccessControlPrincipals = @() }
+                    )
+                }
             )
         }
 
@@ -1447,7 +1457,12 @@ Describe 'Invoke-StigAudit' {
     It 'passes compatibility skips and the definition to the compile' {
         Mock Get-StigCompatibilitySkipRule { @('V-200') }
         $null = Invoke-StigAudit -OutputPath (Join-Path -Path $TestDrive -ChildPath 'report-skip.json')
-        Should -Invoke Invoke-StigMofCompile -Times 1 -Exactly -ParameterFilter { ($SkipRule -join ',') -eq 'V-200' -and $null -ne $Definition }
+        Should -Invoke Invoke-StigMofCompile -Times 1 -Exactly -ParameterFilter {
+            ($SkipRule -join ',') -eq 'V-200' -and
+            $Definition.Benchmark -eq $script:Rules.Benchmark -and
+            $Definition.BenchmarkVersion -eq $script:Rules.BenchmarkVersion -and
+            $Definition.XccdfPath -eq $script:XccdfPath
+        }
     }
     It 'writes UTF-8 JSON without a BOM, keeps manual rules Manual and keeps Results an array' {
         $outputPath = Join-Path -Path $TestDrive -ChildPath 'report.json'
