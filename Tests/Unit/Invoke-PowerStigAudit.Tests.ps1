@@ -797,16 +797,21 @@ Describe 'Get-StigCompatibilitySkipRule' {
     It 'skips unavailable Windows features and ACL subrules with unresolvable principals' {
         Mock Get-WindowsFeature { param($Name) if ($Name -eq 'Missing-Feature') { $null } else { [pscustomobject]@{ Name = $Name } } }
         Mock Test-StigIdentityResolvable { param($Identity) $Identity -ne 'Server Operators' }
-        $definition = [pscustomobject]@{ Rules = @(
-                [pscustomobject]@{ Id = 'V-1'; IsManual = $false; DuplicateOf = ''; SubRules = @(
+        $definition = [pscustomobject]@{
+            Rules = @(
+                [pscustomobject]@{
+                    Id = 'V-1'; IsManual = $false; DuplicateOf = ''
+                    SubRules = @(
                         [pscustomobject]@{ Id = 'V-1'; ResourceName = 'WindowsFeature'; Properties = @{ Name = 'Missing-Feature' }; AccessControlPrincipals = @() }
                         [pscustomobject]@{ Id = 'V-2'; ResourceName = 'WindowsFeature'; Properties = @{ Name = 'Available-Feature' }; AccessControlPrincipals = @() }
                         [pscustomobject]@{ Id = 'V-3'; ResourceName = 'RegistryAccessEntry'; Properties = @{}; AccessControlPrincipals = @('SYSTEM', 'Server Operators') }
                         [pscustomobject]@{ Id = 'V-4'; ResourceName = 'NTFSAccessEntry'; Properties = @{}; AccessControlPrincipals = @('SYSTEM', 'NT SERVICE\TrustedInstaller') }
-                    ) }
+                    )
+                }
                 [pscustomobject]@{ Id = 'V-5'; IsManual = $true; DuplicateOf = ''; SubRules = @() }
                 [pscustomobject]@{ Id = 'V-6'; IsManual = $false; DuplicateOf = 'V-1'; SubRules = @() }
-            ) }
+            )
+        }
 
         @(Get-StigCompatibilitySkipRule -Definition $definition) | Should -Be @('V-1', 'V-3')
         Should -Invoke Get-WindowsFeature -Times 2 -Exactly
@@ -1327,10 +1332,12 @@ Describe 'Invoke-StigMofCompile' {
         $path = Join-Path -Path $TestDrive -ChildPath ('manual-' + [guid]::NewGuid().ToString('N') + '.mof')
         $content = "/* header */`r`ninstance of MSFT_RegistryResource as `$MSFT_RegistryResource1ref`r`n{`r`nResourceID = `"[Registry][V-2][medium][SRG]::[WindowsServer]Baseline`";`r`n ValueName = `"Enabled`";`r`n};`r`ninstance of DSC_CertificateImport as `$DSC_CertificateImport1ref`r`n{`r`nResourceID = `"[CertificateImport][V-1][medium][SRG]::[WindowsServer]Baseline`";`r`n Thumbprint = NULL;`r`n};`r`n"
         [System.IO.File]::WriteAllText($path, $content, [System.Text.Encoding]::Unicode)
-        $definition = [pscustomobject]@{ Rules = @(
+        $definition = [pscustomobject]@{
+            Rules = @(
                 [pscustomobject]@{ Id = 'V-1'; IsManual = $true }
                 [pscustomobject]@{ Id = 'V-2'; IsManual = $false }
-            ) }
+            )
+        }
 
         InModuleScope DisaStig -Parameters @{ MofPath = $path; Definition = $definition } {
             Remove-StigManualRuleResource -MofPath $MofPath -Definition $Definition -Confirm:$false -WhatIf:$false
