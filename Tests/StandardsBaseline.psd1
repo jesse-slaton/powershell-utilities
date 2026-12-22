@@ -16,10 +16,6 @@
     }
     'Analyze-HelpCoverage.ps1' = @{
         'FileName' = 1
-        'LocalCasing' = 1
-        'PositionalArgument' = 3
-        'PSAvoidUsingWriteHost' = 8
-        'ScriptShouldProcess' = 1
     }
     'Modules/ChromeProfile/ChromeProfile.psm1' = @{
         'MissingStrictMode' = 1
@@ -270,10 +266,6 @@
         'MissingStrictMode' = 1
         'PSUseShouldProcessForStateChangingFunctions' = 1
     }
-    'Scripts/General/Restart-DLO.ps1' = @{
-        'KeywordCase' = 3
-        'LocalCasing' = 1
-    }
     'Scripts/General/Search-WindowsIndex.ps1' = @{
         'MissingParamBlock' = 1
         'MissingRequires' = 1
@@ -285,7 +277,6 @@
     }
     'Scripts/Network/CheckDomainTrust.ps1' = @{
         'FileName' = 1
-        'MissingRequires' = 1
     }
     'Scripts/Network/DisableNetBIOS.ps1' = @{
         'FileName' = 1
@@ -303,9 +294,6 @@
     }
     'Scripts/Network/GetLocation.ps1' = @{
         'FileName' = 1
-        'LocalCasing' = 14
-        'MissingRequires' = 1
-        'MissingStrictMode' = 1
     }
     'Scripts/Network/GetTZConfiguration.ps1' = @{
         'FileName' = 1
@@ -334,9 +322,6 @@
         'MissingRequires' = 1
         'MissingStrictMode' = 1
     }
-    'Scripts/System/Get-OSArchitecture.ps1' = @{
-        'MissingRequires' = 1
-    }
     'Scripts/System/PSWindowsUpdateModule-Package.ps1' = @{
         'FileName' = 1
     }
@@ -360,10 +345,6 @@
     }
     'Scripts/Utilities/GPOAudit.ps1' = @{
         'FileName' = 1
-    }
-    'Tests/Analyze-HelpCoverage.Tests.ps1' = @{
-        'LocalCasing' = 5
-        'PositionalArgument' = 16
     }
     'Tests/Encoding.Tests.ps1' = @{
         'LocalCasing' = 2
@@ -409,9 +390,6 @@
         'LocalCasing' = 2
         'PositionalArgument' = 145
         'SilentPreference' = 27
-    }
-    'Tests/Unit/GetLocation.Tests.ps1' = @{
-        'LocalCasing' = 19
     }
     'Tests/Unit/MsiTools.Tests.ps1' = @{
         'LocalCasing' = 2

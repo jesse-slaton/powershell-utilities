@@ -1,3 +1,5 @@
+#Requires -Version 7.0
+
 <#
 .SYNOPSIS
 Reports whether the operating system of this computer, or of remote computers, is 64-bit or 32-bit.
@@ -196,7 +198,9 @@ function Get-OSArchitecture {
 }
 
 if ($PSCmdlet.ParameterSetName -eq 'Local') {
-    Get-OSArchitecture
+    # In a try, so that a refusal in the function ends the run: outside a try, a throw does not
+    # stop a script or function run with -ErrorAction SilentlyContinue, and the run carries on.
+    try { Get-OSArchitecture } catch { $PSCmdlet.ThrowTerminatingError($_) }
 } else {
     # The target receives the function as text, so it needs nothing that exists only here.
     $probe = [scriptblock]::Create(@"

@@ -1,3 +1,5 @@
+#Requires -Version 7.0
+
 <#
 .SYNOPSIS
     Tests the computer's secure channel to its domain when domain controller SRV records resolve.
@@ -284,7 +286,9 @@ function Test-DomainSecureChannel {
 }
 
 if ($PSCmdlet.ParameterSetName -eq 'Local') {
-    Test-DomainSecureChannel -DomainName (Get-TargetDomainName -DomainName $DomainName)
+    # In a try, so that a refusal in the function ends the run: outside a try, a throw does not
+    # stop a script or function run with -ErrorAction SilentlyContinue, and the run carries on.
+    try { Test-DomainSecureChannel -DomainName (Get-TargetDomainName -DomainName $DomainName) } catch { $PSCmdlet.ThrowTerminatingError($_) }
 } else {
     # The target receives the functions as text, so it needs nothing that exists only here.
     $probe = [scriptblock]::Create(@"

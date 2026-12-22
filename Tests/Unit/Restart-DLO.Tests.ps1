@@ -193,8 +193,8 @@ Describe 'Restart-DLO.ps1' {
         $script:Top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
     }
 
-    It 'ends by running Invoke-DloRestart with no arguments' {
-        "$($script:Top[-1])" | Should -BeExactly 'Invoke-DloRestart'
+    It 'ends by running Invoke-DloRestart with no arguments, guarded against SilentlyContinue' {
+        "$($script:Top[-1])" | Should -BeExactly 'try { Invoke-DloRestart } catch { $PSCmdlet.ThrowTerminatingError($_) }'
     }
 }
 
@@ -222,5 +222,53 @@ Invoke-DloRestart -Confirm
         $LASTEXITCODE | Should -Not -Be 0
         $output | Should -Match 'NonInteractive'
         Test-Path -LiteralPath $marker | Should -BeFalse
+    }
+}
+
+Describe 'A refusal stops the whole script under SilentlyContinue (#346)' {
+    BeforeAll {
+        $script:Shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+    }
+
+    It 'stops at the refusal and reports it (SilentlyContinue by <_>)' -ForEach @('Parameter', 'Preference') {
+        $mode = $_
+        $root = Join-Path -Path $TestDrive -ChildPath ([guid]::NewGuid())
+        $null = New-Item -ItemType Directory -Path $root
+        $copy = Join-Path -Path $root -ChildPath 'Restart-DLO.ps1'
+        [System.IO.File]::WriteAllText($copy, ([System.IO.File]::ReadAllText($script:ScriptPath) + "`n[Console]::Out.WriteLine('CARRIED-ON')`n"))
+        $scriptPath = $copy -replace "'", "''"
+        $call = if ($mode -eq 'Parameter') {
+            "& '$scriptPath' -ErrorAction SilentlyContinue"
+        } else {
+            "`$ErrorActionPreference = 'SilentlyContinue'`n& '$scriptPath'"
+        }
+        $child = Join-Path -Path $root -ChildPath 'child.ps1'
+        Set-Content -LiteralPath $child -Value @"
+`$env:Systemdrive = 'C:'
+`$env:LOCALAPPDATA = 'C:\Users\jo\AppData\Local'
+`$ConfirmPreference = 'Low'
+function global:Get-Service { [CmdletBinding()] param([string]`$Name) [pscustomobject]@{ Name = `$Name } }
+function global:Get-Item {
+    [CmdletBinding()]
+    param([string]`$Path)
+    `$file = [pscustomobject]@{ FullName = 'C:\DLO\DloClientu.exe'; VersionInfo = '21.4' }
+    `$file | Add-Member -MemberType ScriptMethod -Name ToString -Value { `$this.FullName } -Force
+    `$file
+}
+function global:Get-CimInstance { [CmdletBinding()] param([string]`$ClassName, [string]`$Filter) [pscustomobject]@{ ProcessId = 7 } }
+function global:Invoke-CimMethod { [CmdletBinding()] param(`$InputObject, [string]`$MethodName) }
+function global:Stop-Service { [CmdletBinding(SupportsShouldProcess)] param([string]`$Name, [switch]`$Force) }
+function global:Start-Service { [CmdletBinding(SupportsShouldProcess)] param([string]`$Name) }
+function global:Remove-Item { [CmdletBinding(SupportsShouldProcess)] param([Parameter(ValueFromPipeline)]`$InputObject, [switch]`$Recurse, [switch]`$Force) process { } }
+function global:Start-Process { [CmdletBinding(SupportsShouldProcess)] param(`$FilePath, `$ArgumentList) }
+`$Error.Clear()
+$call
+[Console]::Out.WriteLine("ERROR:`$(`$Error[0])")
+"@
+        $ErrorActionPreference = 'Continue'
+        $output = @(& $script:Shell -NoProfile -NonInteractive -File $child 2>&1) -join "`n"
+
+        $output | Should -Not -Match 'CARRIED-ON'
+        $output | Should -Match '(?m)^ERROR:.*NonInteractive'
     }
 }

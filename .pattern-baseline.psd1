@@ -8,7 +8,7 @@
 # Tools/Test-ScriptPatterns.ps1.
 @{
     'Analyze-HelpCoverage.ps1' = @{
-        'literal-path' = 2
+        'literal-path' = 1
     }
     'Modules/ChromeProfile/ChromeProfile.psm1' = @{
         'silentlycontinue-comment' = 2
@@ -52,9 +52,6 @@
     }
     'Scripts/Network/GetLocation.ps1' = @{
         'web-timeout' = 2
-    }
-    'Tests/Analyze-HelpCoverage.Tests.ps1' = @{
-        'literal-path' = 1
     }
     'Tests/Install-TestDependencies.ps1' = @{
         'silentlycontinue-comment' = 1

@@ -125,3 +125,35 @@ Describe 'Get-OSArchitecture.ps1 targets' {
         $remote | Should -BeExactly @(& $script:ScriptPath)
     }
 }
+
+Describe 'A refusal stops the whole script under SilentlyContinue (#346)' {
+    BeforeAll {
+        $script:Shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+    }
+
+    It 'stops at the refusal and reports it (SilentlyContinue by <_>)' -ForEach @('Parameter', 'Preference') {
+        $mode = $_
+        $root = Join-Path -Path $TestDrive -ChildPath ([guid]::NewGuid())
+        $null = New-Item -ItemType Directory -Path $root
+        $copy = Join-Path -Path $root -ChildPath 'Get-OSArchitecture.ps1'
+        [System.IO.File]::WriteAllText($copy, ([System.IO.File]::ReadAllText($script:ScriptPath) + "`n[Console]::Out.WriteLine('CARRIED-ON')`n"))
+        $scriptPath = $copy -replace "'", "''"
+        $call = if ($mode -eq 'Parameter') {
+            "& '$scriptPath' -ErrorAction SilentlyContinue"
+        } else {
+            "`$ErrorActionPreference = 'SilentlyContinue'`n& '$scriptPath'"
+        }
+        $child = Join-Path -Path $root -ChildPath 'child.ps1'
+        Set-Content -LiteralPath $child -Value @"
+function global:Get-CimInstance { [CmdletBinding()] param([string]`$Namespace, [string]`$ClassName) throw 'Stand-in: CIM is unavailable.' }
+`$Error.Clear()
+$call
+[Console]::Out.WriteLine("ERROR:`$(`$Error[0])")
+"@
+        $ErrorActionPreference = 'Continue'
+        $output = @(& $script:Shell -NoProfile -NonInteractive -File $child 2>&1) -join "`n"
+
+        $output | Should -Not -Match 'CARRIED-ON'
+        $output | Should -Match '(?m)^ERROR:.*CIM is unavailable'
+    }
+}

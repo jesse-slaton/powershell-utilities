@@ -1,4 +1,6 @@
-﻿<#
+﻿#Requires -Version 7.0
+
+<#
 .SYNOPSIS
     Reports the computer's approximate street address, coordinates and public IP address as one pipe-delimited line.
 
@@ -33,9 +35,14 @@
 .NOTES
     Requires Windows 10 or later with location services on and allowed for desktop
     apps, and network access to ifconfig.me and nominatim.openstreetmap.org (the exact
-    coordinates are sent to Nominatim). Runs on Windows PowerShell 5.1 and PowerShell 7;
-    it does not use System.Device, which PowerShell 7 does not have, and does not start
-    another PowerShell. No admin rights needed.
+    coordinates are sent to Nominatim). Runs on PowerShell 7; it does not use
+    System.Device, which PowerShell 7 does not have, and does not start another
+    PowerShell. No admin rights needed.
+
+    Runs on this computer only, in an interactive desktop session: it has no -ComputerName or
+    -HostName. Windows refuses the location position in a non-interactive session, such as WinRM,
+    SSH or a scheduled task under another account, even with location services allowed (tested on
+    Windows 11 26H2 for #304).
 .LINK
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Network/GetLocation/
 #>
@@ -44,6 +51,8 @@ param (
     [ValidateRange(1, 600)]
     [int]$TimeoutSeconds = 30
 )
+
+Set-StrictMode -Version 3.0
 
 function Initialize-GeolocatorInterop {
     <#
@@ -252,8 +261,8 @@ function Invoke-GeolocatorRequest {
         [int]$TimeoutSeconds
     )
     Initialize-GeolocatorInterop
-    $Geolocator = 'PsuGeolocation.WinRtGeolocator' -as [type]
-    $Geolocator::GetPosition($TimeoutSeconds)
+    $geolocator = 'PsuGeolocation.WinRtGeolocator' -as [type]
+    $geolocator::GetPosition($TimeoutSeconds)
 }
 
 function Get-DeviceCoordinate {
@@ -270,26 +279,26 @@ function Get-DeviceCoordinate {
         [int]$TimeoutSeconds = 30
     )
     try {
-        $Position = Invoke-GeolocatorRequest -TimeoutSeconds $TimeoutSeconds
+        $position = Invoke-GeolocatorRequest -TimeoutSeconds $TimeoutSeconds
     } catch {
         # A .NET method call wraps its exception in MethodInvocationException; report the real one.
-        $Reason = $_.Exception
-        if ($Reason -is [System.Management.Automation.MethodInvocationException] -and $Reason.InnerException) {
-            $Reason = $Reason.InnerException
+        $reason = $_.Exception
+        if ($reason -is [System.Management.Automation.MethodInvocationException] -and $reason.InnerException) {
+            $reason = $reason.InnerException
         }
-        throw "Location is unavailable: $($Reason.Message)"
+        throw "Location is unavailable: $($reason.Message)"
     }
 
-    $Position = @($Position)
-    $Valid = $Position.Count -eq 2 -and
-    -not [double]::IsNaN($Position[0]) -and -not [double]::IsNaN($Position[1]) -and
-    [math]::Abs($Position[0]) -le 90 -and [math]::Abs($Position[1]) -le 180
-    if (-not $Valid) {
-        throw "Location is unavailable: the location service returned no valid coordinates ($($Position -join ', '))."
+    $position = @($position)
+    $valid = $position.Count -eq 2 -and
+    -not [double]::IsNaN($position[0]) -and -not [double]::IsNaN($position[1]) -and
+    [math]::Abs($position[0]) -le 90 -and [math]::Abs($position[1]) -le 180
+    if (-not $valid) {
+        throw "Location is unavailable: the location service returned no valid coordinates ($($position -join ', '))."
     }
     [pscustomobject]@{
-        Latitude  = [double]$Position[0]
-        Longitude = [double]$Position[1]
+        Latitude  = [double]$position[0]
+        Longitude = [double]$position[1]
     }
 }
 
@@ -307,16 +316,24 @@ function Get-DeviceLocationReport {
         [ValidateRange(1, 600)]
         [int]$TimeoutSeconds = 30
     )
-    $Coordinate = Get-DeviceCoordinate -TimeoutSeconds $TimeoutSeconds
+    $coordinate = Get-DeviceCoordinate -TimeoutSeconds $TimeoutSeconds
     # Invariant culture, so a comma decimal separator never reaches the URL or the output.
-    $Invariant = [System.Globalization.CultureInfo]::InvariantCulture
-    $Lat = $Coordinate.Latitude.ToString('R', $Invariant)
-    $Long = $Coordinate.Longitude.ToString('R', $Invariant)
-    $RoundLat = [math]::Round($Coordinate.Latitude, 2).ToString($Invariant)
-    $RoundLong = [math]::Round($Coordinate.Longitude, 2).ToString($Invariant)
-    $PubIP = Invoke-RestMethod -Uri 'http://ifconfig.me/ip' -ErrorAction Stop
-    $Location = Invoke-RestMethod -Uri "https://nominatim.openstreetmap.org/reverse?lat=$Lat&lon=$Long&format=jsonv2&addressdetails=1" -ErrorAction Stop
-    "$($Location.address.road)|$($Location.address.city)|$($Location.address.state)|$($Location.address.country_code)|$RoundLat|$RoundLong|$PubIP"
+    $invariant = [System.Globalization.CultureInfo]::InvariantCulture
+    $lat = $coordinate.Latitude.ToString('R', $invariant)
+    $long = $coordinate.Longitude.ToString('R', $invariant)
+    $roundLat = [math]::Round($coordinate.Latitude, 2).ToString($invariant)
+    $roundLong = [math]::Round($coordinate.Longitude, 2).ToString($invariant)
+    $pubIp = Invoke-RestMethod -Uri 'http://ifconfig.me/ip' -ErrorAction Stop
+    $location = Invoke-RestMethod -Uri "https://nominatim.openstreetmap.org/reverse?lat=$lat&lon=$long&format=jsonv2&addressdetails=1" -ErrorAction Stop
+    # Strict mode refuses a missing property, and fields the service does not return must be empty.
+    $address = if ($null -ne $location -and $null -ne $location.PSObject.Properties['address']) { $location.address } else { $null }
+    $road = if ($address -and $null -ne $address.PSObject.Properties['road']) { $address.road } else { $null }
+    $city = if ($address -and $null -ne $address.PSObject.Properties['city']) { $address.city } else { $null }
+    $state = if ($address -and $null -ne $address.PSObject.Properties['state']) { $address.state } else { $null }
+    $countryCode = if ($address -and $null -ne $address.PSObject.Properties['country_code']) { $address.country_code } else { $null }
+    "$road|$city|$state|$countryCode|$roundLat|$roundLong|$pubIp"
 }
 
-Get-DeviceLocationReport -TimeoutSeconds $TimeoutSeconds
+# In a try, so that a refusal in the function ends the run: outside a try, a throw does not
+# stop a script or function run with -ErrorAction SilentlyContinue, and the run carries on.
+try { Get-DeviceLocationReport -TimeoutSeconds $TimeoutSeconds } catch { $PSCmdlet.ThrowTerminatingError($_) }
