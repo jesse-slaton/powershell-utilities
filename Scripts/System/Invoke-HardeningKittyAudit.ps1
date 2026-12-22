@@ -638,7 +638,7 @@ function Protect-HardeningKittyStagingFolder {
         $directoryInfo = [System.IO.DirectoryInfo]::new($Path)
         $acl = [System.IO.FileSystemAclExtensions]::GetAccessControl($directoryInfo)
         $acl.SetAccessRuleProtection($true, $false)
-        foreach ($existingRule in @($acl.Access)) { [void]$acl.RemoveAccessRule($existingRule) }
+        foreach ($existingRule in @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))) { [void]$acl.RemoveAccessRule($existingRule) }
         foreach ($identity in $identities) {
             $sid = [System.Security.Principal.SecurityIdentifier]::new($identity)
             $rule = [System.Security.AccessControl.FileSystemAccessRule]::new($sid, [System.Security.AccessControl.FileSystemRights]::FullControl, $inheritance, $propagation, [System.Security.AccessControl.AccessControlType]::Allow)

@@ -830,6 +830,8 @@ Describe 'Install-HardeningKittyPrerequisite' {
         $body | Should -Match 'S-1-5-32-544'
         $body | Should -Match 'S-1-5-18'
         $body | Should -Match 'FileSystemAccessRule'
+        $body | Should -Match 'GetAccessRules\(\$true, \$true, \[System\.Security\.Principal\.SecurityIdentifier\]\)'
+        $body | Should -Not -Match '\$acl\.Access\b'
         $body | Should -Match '\[System\.IO\.FileSystemAclExtensions\]::GetAccessControl\(\$directoryInfo\)'
         $body | Should -Match '\[System\.IO\.FileSystemAclExtensions\]::SetAccessControl\(\$directoryInfo, \$acl\)'
         $body | Should -Not -Match '\$directoryInfo\.(Get|Set)AccessControl\('
@@ -849,6 +851,11 @@ Describe 'Install-HardeningKittyPrerequisite' {
     It 'restricts a TestDrive staging folder ACL on Windows' -Skip:(-not $IsWindows) {
         $folder = Join-Path -Path $TestDrive -ChildPath ('acl-' + [guid]::NewGuid().ToString('N'))
         $null = New-Item -Path $folder -ItemType Directory -Force
+        $existingAcl = [System.IO.FileSystemAclExtensions]::GetAccessControl([System.IO.DirectoryInfo]::new($folder))
+        $extraSid = [System.Security.Principal.SecurityIdentifier]::new('S-1-1-0')
+        $extraRule = [System.Security.AccessControl.FileSystemAccessRule]::new($extraSid, [System.Security.AccessControl.FileSystemRights]::Read, [System.Security.AccessControl.InheritanceFlags]::None, [System.Security.AccessControl.PropagationFlags]::None, [System.Security.AccessControl.AccessControlType]::Allow)
+        $existingAcl.AddAccessRule($extraRule)
+        [System.IO.FileSystemAclExtensions]::SetAccessControl([System.IO.DirectoryInfo]::new($folder), $existingAcl)
 
         Protect-HardeningKittyStagingFolder -Path $folder
 
