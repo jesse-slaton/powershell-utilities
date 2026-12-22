@@ -1,15 +1,20 @@
 BeforeAll {
-    $script:ScriptPath = Join-Path $PSScriptRoot 'Install-TestDependencies.ps1'
+    $script:ScriptPath = Join-Path -Path $PSScriptRoot -ChildPath 'Install-TestDependencies.ps1'
 
     # Mock needs the command to exist, and older PowerShell 7 releases do not ship
     # Install-PSResource (PSResourceGet). Register-CommandStub stands in for it.
     Import-Module "$PSScriptRoot/TestHelpers.psm1" -Force
     Register-CommandStub -Name Install-PSResource -Parameter Name, Version, Repository, Scope -Switch TrustRepository, AcceptLicense, Quiet
 
+    $script:LoadedModulesMocked = $false
+    $script:PinnedVersionsInstalled = $false
+
     # Runs the installer with every install, load and unload call mocked, and returns what it
     # printed. Unless a test mocks Get-Module -ListAvailable itself, nothing is installed yet.
     function Invoke-Installer {
-        Mock Get-Module -ParameterFilter { -not $ListAvailable } { }
+        if (-not $script:LoadedModulesMocked) {
+            Mock Get-Module -ParameterFilter { -not $ListAvailable } { }
+        }
         if (-not $script:PinnedVersionsInstalled) {
             Mock Get-Module -ParameterFilter { $ListAvailable } { }
         }
@@ -57,6 +62,30 @@ Describe 'Install-TestDependencies.ps1' {
         }
     }
 
+    Context 'when other versions are already loaded' {
+        BeforeAll {
+            Mock Get-Command -ParameterFilter { $Name -eq 'Install-PSResource' } { [pscustomobject]@{ Name = 'Install-PSResource' } }
+            $script:LoadedModulesMocked = $true
+            Mock Get-Module -ParameterFilter { -not $ListAvailable } {
+                if ($Name -eq 'Pester') {
+                    [pscustomobject]@{ Name = 'Pester'; Version = [version]'5.5.0' }
+                    [pscustomobject]@{ Name = 'Pester'; Version = [version]'5.6.1' }
+                }
+            }
+            $script:Output = Invoke-Installer
+        }
+
+        AfterAll {
+            $script:LoadedModulesMocked = $false
+        }
+
+        It 'unloads only loaded versions that differ from the pin' {
+            Should -Invoke Remove-Module -Times 1 -Exactly -Scope Context
+            Should -Invoke Remove-Module -Times 1 -Exactly -Scope Context -ParameterFilter { $Name -match '5\.5\.0' }
+            Should -Invoke Remove-Module -Times 0 -Exactly -Scope Context -ParameterFilter { $Name -match '5\.6\.1' }
+        }
+    }
+
     Context 'when the pinned versions are already installed' {
         BeforeAll {
             Mock Get-Command -ParameterFilter { $Name -eq 'Install-PSResource' } { [pscustomobject]@{ Name = 'Install-PSResource' } }
@@ -66,6 +95,7 @@ Describe 'Install-TestDependencies.ps1' {
                     'Pester' { [pscustomobject]@{ Name = 'Pester'; Version = [version]'5.6.1' } }
                     'PSScriptAnalyzer' { [pscustomobject]@{ Name = 'PSScriptAnalyzer'; Version = [version]'1.23.0' } }
                     'InvokeBuild' { [pscustomobject]@{ Name = 'InvokeBuild'; Version = [version]'5.14.23' } }
+                    default { $null }
                 }
             }
             $script:Output = Invoke-Installer
@@ -95,6 +125,7 @@ Describe 'Install-TestDependencies.ps1' {
                         'Pester' { [pscustomobject]@{ Name = 'Pester'; Version = [version]'5.6.1' } }
                         'PSScriptAnalyzer' { [pscustomobject]@{ Name = 'PSScriptAnalyzer'; Version = [version]'1.23.0' } }
                         'InvokeBuild' { [pscustomobject]@{ Name = 'InvokeBuild'; Version = [version]'5.14.23' } }
+                        default { $null }
                     }
                 }
                 { Invoke-Installer } | Should -Not -Throw

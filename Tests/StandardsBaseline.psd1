@@ -316,46 +316,6 @@
         'LocalCasing' = 5
         'PositionalArgument' = 16
     }
-    'Tests/Encoding.Tests.ps1' = @{
-        'LocalCasing' = 2
-        'PositionalArgument' = 2
-    }
-    'Tests/Install-TestDependencies.ps1' = @{
-        'LocalCasing' = 2
-        'MissingStrictMode' = 1
-        'PositionalArgument' = 2
-        'PSAvoidUsingWriteHost' = 2
-        'SilentPreference' = 1
-    }
-    'Tests/Install-TestDependencies.Tests.ps1' = @{
-        'PositionalArgument' = 1
-        'SwitchNoDefault' = 2
-    }
-    'Tests/Modules.Tests.ps1' = @{
-        'LocalCasing' = 1
-        'PositionalArgument' = 11
-        'SilentPreference' = 6
-    }
-    'Tests/Repository.Tests.ps1' = @{
-        'LocalCasing' = 33
-        'PositionalArgument' = 12
-        'SilentPreference' = 2
-    }
-    'Tests/Smoke.Tests.ps1' = @{
-        'LocalCasing' = 2
-        'PositionalArgument' = 1
-    }
-    'Tests/TestHelpers.psm1' = @{
-        'LocalCasing' = 1
-        'MissingStrictMode' = 1
-        'PositionalArgument' = 3
-        'SilentPreference' = 3
-    }
-    'Tests/TestHelpers.Tests.ps1' = @{
-        'LocalCasing' = 1
-        'PositionalArgument' = 10
-        'SilentPreference' = 2
-    }
     'Tests/Unit/ChromeProfile.Tests.ps1' = @{
         'LocalCasing' = 2
         'PositionalArgument' = 145

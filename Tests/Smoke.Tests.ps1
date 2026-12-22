@@ -3,18 +3,18 @@
 # Files are parsed and analyzed only; nothing is dot-sourced or executed.
 
 BeforeDiscovery {
-    Import-Module (Join-Path $PSScriptRoot 'TestHelpers.psm1') -Force
+    Import-Module (Join-Path -Path $PSScriptRoot -ChildPath 'TestHelpers.psm1') -Force
     $repoRoot = Get-RepoRoot
-    $script:files = foreach ($file in Get-TrackedScript) {
+    $script:Files = foreach ($file in Get-TrackedScript) {
         @{
             Path         = $file.FullName
             RelativePath = $file.FullName.Substring($repoRoot.Length + 1) -replace '\\', '/'
         }
     }
-    $script:analyzerAvailable = [bool](Get-Module -ListAvailable -Name PSScriptAnalyzer)
+    $script:AnalyzerAvailable = [bool](Get-Module -ListAvailable -Name PSScriptAnalyzer)
 }
 
-Describe 'Smoke: <RelativePath>' -ForEach $script:files {
+Describe 'Smoke: <RelativePath>' -ForEach $script:Files {
     It 'parses with no syntax errors' {
         $tokens = $null
         $errors = $null
@@ -22,7 +22,7 @@ Describe 'Smoke: <RelativePath>' -ForEach $script:files {
         $errors | ForEach-Object { "line $($_.Extent.StartLineNumber): $($_.Message)" } | Should -BeNullOrEmpty
     }
 
-    It 'has no PSScriptAnalyzer Error-severity findings' -Skip:(-not $script:analyzerAvailable) {
+    It 'has no PSScriptAnalyzer Error-severity findings' -Skip:(-not $script:AnalyzerAvailable) {
         $findings = Invoke-ScriptAnalyzer -Path $Path -Severity Error
         $findings | ForEach-Object { "line $($_.Line): $($_.RuleName): $($_.Message)" } | Should -BeNullOrEmpty
     }
