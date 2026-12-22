@@ -16,10 +16,10 @@
 # later commit does not clear it.
 
 BeforeAll {
-    $script:repoRoot = Split-Path -Parent $PSScriptRoot
+    $script:RepoRoot = Split-Path -Parent $PSScriptRoot
     # The per-file decisions live in Get-PowerShellEncodingProblem and Get-Utf16ByteOrderMark,
     # unit-tested in TestHelpers.Tests.ps1.
-    Import-Module (Join-Path $PSScriptRoot 'TestHelpers.psm1') -Force
+    Import-Module (Join-Path -Path $PSScriptRoot -ChildPath 'TestHelpers.psm1') -Force
 
     # No silent skip: without git there is no tracked-file list, so the check cannot run.
     if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
@@ -78,7 +78,7 @@ BeforeAll {
 
     # -z stops git quoting or escaping names with spaces or non-ASCII characters. :(icase) also
     # matches upper-case extensions such as .PS1.
-    $script:trackedFiles = @(Invoke-GitNulField -RepositoryRoot $script:repoRoot -Argument @(
+    $script:TrackedFiles = @(Invoke-GitNulField -RepositoryRoot $script:RepoRoot -Argument @(
             'ls-files', '-z', '--', ':(icase)*.ps1', ':(icase)*.psm1', ':(icase)*.psd1'
         ) | Where-Object { $_ })
 
@@ -178,17 +178,17 @@ BeforeAll {
         }
     }
 
-    $script:TrackedEntries = @(Get-TrackedEntry -RepositoryRoot $script:repoRoot)
+    $script:TrackedEntries = @(Get-TrackedEntry -RepositoryRoot $script:RepoRoot)
 }
 
 Describe 'Tracked PowerShell files are UTF-8, not UTF-16' {
     It 'finds tracked PowerShell files to check' {
-        $script:trackedFiles.Count | Should -BeGreaterThan 0 -Because 'git ls-files returned no .ps1, .psm1 or .psd1 files, so the encoding check checked nothing'
+        $script:TrackedFiles.Count | Should -BeGreaterThan 0 -Because 'git ls-files returned no .ps1, .psm1 or .psd1 files, so the encoding check checked nothing'
     }
 
     It 'has only valid UTF-8 text, with no UTF-16 byte order mark or control byte, in any tracked .ps1, .psm1 or .psd1' {
-        $offenders = foreach ($relativePath in $script:trackedFiles) {
-            $bytes = [System.IO.File]::ReadAllBytes((Join-Path $script:repoRoot $relativePath))
+        $offenders = foreach ($relativePath in $script:TrackedFiles) {
+            $bytes = [System.IO.File]::ReadAllBytes((Join-Path -Path $script:RepoRoot -ChildPath $relativePath))
             $reason = Get-PowerShellEncodingProblem -Bytes $bytes
             if ($reason) { "$relativePath ($reason)" }
         }
@@ -204,7 +204,7 @@ Describe 'No tracked file starts with a UTF-16 byte order mark' {
     }
 
     It 'has no UTF-16 byte order mark at the start of any tracked working-tree file' {
-        $offenders = @(Get-Utf16BomOffender -RepositoryRoot $script:repoRoot -Entry $script:TrackedEntries)
+        $offenders = @(Get-Utf16BomOffender -RepositoryRoot $script:RepoRoot -Entry $script:TrackedEntries)
         $message = 'these tracked files must be re-saved as UTF-8 (secret scanners cannot read UTF-16 in any file type), or restored if missing from the working tree: ' + ($offenders -join '; ')
         $offenders | Should -BeNullOrEmpty -Because $message
     }
@@ -309,7 +309,7 @@ Describe 'Line endings are enforced by Git attributes' {
                 [string] $Attribute
             )
 
-            $output = & git -C $script:repoRoot check-attr -z $Attribute -- $Path
+            $output = & git -C $script:RepoRoot check-attr -z $Attribute -- $Path
             if ($LASTEXITCODE -ne 0) {
                 throw "git check-attr failed with exit code $LASTEXITCODE for '$Path'."
             }
