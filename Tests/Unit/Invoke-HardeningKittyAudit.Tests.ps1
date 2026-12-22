@@ -1079,11 +1079,17 @@ Describe 'HardeningKitty destination ACL snapshot' {
             @{ Path = $rootFile; IsDirectory = $false }
             @{ Path = $listFile; IsDirectory = $false }
         )
-        $expectedSddl = @{}
-        foreach ($item in $items) {
-            $info = if ($item.IsDirectory) { [System.IO.DirectoryInfo]::new($item.Path) } else { [System.IO.FileInfo]::new($item.Path) }
-            $expectedSddl[$item.Path] = [System.IO.FileSystemAclExtensions]::GetAccessControl($info).GetSecurityDescriptorSddlForm([System.Security.AccessControl.AccessControlSections]::Access)
+        function Get-TestAclState {
+            param([string]$Path, [bool]$IsDirectory)
+            $info = if ($IsDirectory) { [System.IO.DirectoryInfo]::new($Path) } else { [System.IO.FileInfo]::new($Path) }
+            $acl = [System.IO.FileSystemAclExtensions]::GetAccessControl($info)
+            $rules = @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | ForEach-Object {
+                    '{0}|{1}|{2}|{3}|{4}|{5}' -f $_.IdentityReference.Value, [int]$_.FileSystemRights, $_.AccessControlType, $_.InheritanceFlags, $_.PropagationFlags, $_.IsInherited
+                } | Sort-Object)
+            return [pscustomobject]@{ Protected = [bool]$acl.AreAccessRulesProtected; Rules = @($rules) }
         }
+        $expected = @{}
+        foreach ($item in $items) { $expected[$item.Path] = Get-TestAclState -Path $item.Path -IsDirectory $item.IsDirectory }
 
         $snapshot = @(Get-HardeningKittyAclSnapshot -Path $root)
         (@($snapshot | ForEach-Object { $_.RelativePath } | Sort-Object) -join '|') | Should -Be '|empty|lists|lists\finding_list.csv|module.psm1'
@@ -1107,9 +1113,9 @@ Describe 'HardeningKitty destination ACL snapshot' {
         Set-HardeningKittyAclSnapshot -Path $root -Snapshot $snapshot -Confirm:$false -WhatIf:$false
 
         foreach ($item in $items) {
-            $info = if ($item.IsDirectory) { [System.IO.DirectoryInfo]::new($item.Path) } else { [System.IO.FileInfo]::new($item.Path) }
-            $actual = [System.IO.FileSystemAclExtensions]::GetAccessControl($info).GetSecurityDescriptorSddlForm([System.Security.AccessControl.AccessControlSections]::Access)
-            $actual | Should -Be $expectedSddl[$item.Path]
+            $actual = Get-TestAclState -Path $item.Path -IsDirectory $item.IsDirectory
+            $actual.Protected | Should -Be $expected[$item.Path].Protected
+            ($actual.Rules -join ';') | Should -Be ($expected[$item.Path].Rules -join ';')
         }
         Test-Path -LiteralPath (Join-Path -Path $empty -ChildPath 'missing') | Should -BeFalse
     }

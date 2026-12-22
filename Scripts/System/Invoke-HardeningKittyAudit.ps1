@@ -674,7 +674,7 @@ function Get-HardeningKittyAclSnapshot {
     $snapshot.Add([pscustomobject]@{
             RelativePath = ''
             IsDirectory  = $true
-            Acl          = [System.IO.FileSystemAclExtensions]::GetAccessControl($root)
+            Sddl         = [System.IO.FileSystemAclExtensions]::GetAccessControl($root).GetSecurityDescriptorSddlForm([System.Security.AccessControl.AccessControlSections]::Access)
         })
     foreach ($item in @(Get-ChildItem -LiteralPath $Path -Recurse -Force -ErrorAction Stop)) {
         $isDirectory = [bool]$item.PSIsContainer
@@ -686,7 +686,7 @@ function Get-HardeningKittyAclSnapshot {
         $snapshot.Add([pscustomobject]@{
                 RelativePath = [System.IO.Path]::GetRelativePath($Path, $item.FullName)
                 IsDirectory  = $isDirectory
-                Acl          = $acl
+                Sddl         = $acl.GetSecurityDescriptorSddlForm([System.Security.AccessControl.AccessControlSections]::Access)
             })
     }
     return @($snapshot)
@@ -730,12 +730,18 @@ function Set-HardeningKittyAclSnapshot {
             if (-not (Test-Path -LiteralPath $itemPath -PathType Container)) {
                 throw "The previous destination folder '$itemPath' was not restored before its ACL."
             }
-            [System.IO.FileSystemAclExtensions]::SetAccessControl([System.IO.DirectoryInfo]::new($itemPath), $entry.Acl)
+            $acl = [System.Security.AccessControl.DirectorySecurity]::new()
         } else {
             if (-not (Test-Path -LiteralPath $itemPath -PathType Leaf)) {
                 throw "The previous destination file '$itemPath' was not restored before its ACL."
             }
-            [System.IO.FileSystemAclExtensions]::SetAccessControl([System.IO.FileInfo]::new($itemPath), $entry.Acl)
+            $acl = [System.Security.AccessControl.FileSecurity]::new()
+        }
+        $acl.SetSecurityDescriptorSddlForm([string]$entry.Sddl, [System.Security.AccessControl.AccessControlSections]::Access)
+        if ($entry.IsDirectory) {
+            [System.IO.FileSystemAclExtensions]::SetAccessControl([System.IO.DirectoryInfo]::new($itemPath), $acl)
+        } else {
+            [System.IO.FileSystemAclExtensions]::SetAccessControl([System.IO.FileInfo]::new($itemPath), $acl)
         }
     }
 }
