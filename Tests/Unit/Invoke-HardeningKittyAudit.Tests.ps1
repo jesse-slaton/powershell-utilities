@@ -554,6 +554,8 @@ Describe 'Install-HardeningKittyPrerequisite' {
         $text | Should -Match 'https://github\.com/scipag/HardeningKitty/archive/refs/tags/v\.0\.9\.4\.zip'
         $text | Should -Match 'cb1b9e8ec531de2e22f5dc0d178059e4a4836b54935dcd856ef4414a7ffdc14d'
         $text | Should -Match 'Invoke-WebRequest[^\r\n]*-TimeoutSec\s+300'
+        $text | Should -Not -Match 'Convert\]::ToHexString'
+        $text | Should -Not -Match 'SHA256\]::HashData'
     }
 
     It 'installs from a local archive without downloading and logs the result' {
@@ -828,7 +830,12 @@ Describe 'Install-HardeningKittyPrerequisite' {
         $body | Should -Match 'S-1-5-32-544'
         $body | Should -Match 'S-1-5-18'
         $body | Should -Match 'FileSystemAccessRule'
-        $body | Should -Match 'SetAccessControl\('
+        $body | Should -Match '\[System\.IO\.FileSystemAclExtensions\]::GetAccessControl\(\$directoryInfo\)'
+        $body | Should -Match '\[System\.IO\.FileSystemAclExtensions\]::SetAccessControl\(\$directoryInfo, \$acl\)'
+        $body | Should -Not -Match '\$directoryInfo\.(Get|Set)AccessControl\('
+        $body | Should -Match 'ThrowTerminatingError'
+        $scriptText = Get-Content -LiteralPath $script:ScriptPath -Raw
+        $scriptText | Should -Match 'Protect-HardeningKittyStagingFolder -Path \$tempFolder -ErrorAction Stop'
         Mock Protect-HardeningKittyStagingFolder { throw 'injected ACL failure' }
 
         { Install-HardeningKittyPrerequisite -Source $script:SourceArchive -Confirm:$false } | Should -Throw '*injected ACL failure*'
@@ -839,12 +846,62 @@ Describe 'Install-HardeningKittyPrerequisite' {
         Should -Invoke Expand-Archive -Times 0 -Exactly
     }
 
+    It 'restricts a TestDrive staging folder ACL on Windows' -Skip:(-not $IsWindows) {
+        $folder = Join-Path -Path $TestDrive -ChildPath ('acl-' + [guid]::NewGuid().ToString('N'))
+        $null = New-Item -Path $folder -ItemType Directory -Force
+
+        Protect-HardeningKittyStagingFolder -Path $folder
+
+        $acl = [System.IO.FileSystemAclExtensions]::GetAccessControl([System.IO.DirectoryInfo]::new($folder))
+        $acl.AreAccessRulesProtected | Should -BeTrue
+        $rules = @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))
+        $actualSids = @($rules | ForEach-Object { $_.IdentityReference.Value } | Sort-Object -Unique)
+        $expectedSids = @(([System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value), 'S-1-5-32-544', 'S-1-5-18') | Sort-Object -Unique
+        $actualSids | Should -Be $expectedSids
+        foreach ($rule in $rules) {
+            $rule.AccessControlType | Should -Be ([System.Security.AccessControl.AccessControlType]::Allow)
+            $rule.FileSystemRights | Should -Be ([System.Security.AccessControl.FileSystemRights]::FullControl)
+            $rule.InheritanceFlags | Should -Be ([System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit)
+            $rule.PropagationFlags | Should -Be ([System.Security.AccessControl.PropagationFlags]::None)
+        }
+    }
+
+    It 'cleans the temporary folder when rollback fails for a newly created destination' {
+        Mock Remove-Item {
+            if ([string]$LiteralPath -eq $script:Destination) { throw 'injected rollback remove failure' }
+            if ([System.IO.Directory]::Exists($LiteralPath)) { [System.IO.Directory]::Delete($LiteralPath, $true) }
+            if ([System.IO.File]::Exists($LiteralPath)) { [System.IO.File]::Delete($LiteralPath) }
+        }
+        $script:FailCopyOn = 3
+        $caught = $null
+        $warnings = $null
+        try {
+            Install-HardeningKittyPrerequisite -Source $script:SourceArchive -Confirm:$false -WarningAction Stop -WarningVariable warnings
+        } catch {
+            $caught = $_
+        }
+
+        $caught | Should -Not -BeNullOrEmpty
+        $caught.Exception.Message | Should -BeLike '*injected copy failure*'
+        "$warnings" | Should -Match 'Could not remove the partially installed HardeningKitty destination'
+        "$warnings" | Should -Not -Match 'preserved'
+        @(Get-ChildItem -LiteralPath $script:TempRoot -Directory).Count | Should -Be 0
+    }
+
     It 'serializes installs for the same destination with a named mutex' {
         $base = Join-Path -Path $TestDrive -ChildPath ('mutex-' + [guid]::NewGuid().ToString('N'))
         $null = New-Item -Path $base -ItemType Directory -Force
         $destinationPath = [System.IO.Path]::Combine($base, 'ProgramFiles', 'WindowsPowerShell', 'Modules', 'HardeningKitty', '0.9.4')
-        $key = [System.Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($destinationPath.ToLowerInvariant()))).Substring(0, 16)
-        $mutexName = 'Local\HardeningKittyPrerequisite-' + $key
+        $sha256 = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            $key = [System.BitConverter]::ToString($sha256.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($destinationPath.ToLowerInvariant()))).Replace('-', '').Substring(0, 16)
+        } finally {
+            $sha256.Dispose()
+        }
+        $scriptText = Get-Content -LiteralPath $script:ScriptPath -Raw
+        $scriptText | Should -Match 'Global\\HardeningKittyPrerequisite-'
+        $scriptText | Should -Not -Match 'Local\\HardeningKittyPrerequisite-'
+        $mutexName = 'Global\HardeningKittyPrerequisite-' + $key
         $child = Join-Path -Path $base -ChildPath 'mutex-child.ps1'
         Set-Content -LiteralPath $child -Value @'
 param($ScriptPath, $HelpersPath, $Base)

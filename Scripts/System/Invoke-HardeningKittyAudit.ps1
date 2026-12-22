@@ -627,20 +627,28 @@ function Protect-HardeningKittyStagingFolder {
     # The ACL API is Windows only; other hosts keep the default temp folder behavior.
     if ([System.Environment]::OSVersion.Platform -ne [System.PlatformID]::Win32NT) { return }
 
-    $installingIdentity = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-    $identities = @($installingIdentity, 'S-1-5-32-544', 'S-1-5-18')
-    $inheritance = [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit
-    $propagation = [System.Security.AccessControl.PropagationFlags]::None
-    $directoryInfo = [System.IO.DirectoryInfo]::new($Path)
-    $acl = $directoryInfo.GetAccessControl()
-    $acl.SetAccessRuleProtection($true, $false)
-    foreach ($existingRule in @($acl.Access)) { [void]$acl.RemoveAccessRule($existingRule) }
-    foreach ($identity in $identities) {
-        $sid = [System.Security.Principal.SecurityIdentifier]::new($identity)
-        $rule = [System.Security.AccessControl.FileSystemAccessRule]::new($sid, [System.Security.AccessControl.FileSystemRights]::FullControl, $inheritance, $propagation, [System.Security.AccessControl.AccessControlType]::Allow)
-        $acl.AddAccessRule($rule)
+    try {
+        if (-not ('System.IO.FileSystemAclExtensions' -as [type])) {
+            Add-Type -AssemblyName 'System.IO.FileSystem.AccessControl' -ErrorAction Stop
+        }
+        $installingIdentity = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        $identities = @($installingIdentity, 'S-1-5-32-544', 'S-1-5-18')
+        $inheritance = [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit
+        $propagation = [System.Security.AccessControl.PropagationFlags]::None
+        $directoryInfo = [System.IO.DirectoryInfo]::new($Path)
+        $acl = [System.IO.FileSystemAclExtensions]::GetAccessControl($directoryInfo)
+        $acl.SetAccessRuleProtection($true, $false)
+        foreach ($existingRule in @($acl.Access)) { [void]$acl.RemoveAccessRule($existingRule) }
+        foreach ($identity in $identities) {
+            $sid = [System.Security.Principal.SecurityIdentifier]::new($identity)
+            $rule = [System.Security.AccessControl.FileSystemAccessRule]::new($sid, [System.Security.AccessControl.FileSystemRights]::FullControl, $inheritance, $propagation, [System.Security.AccessControl.AccessControlType]::Allow)
+            $acl.AddAccessRule($rule)
+        }
+        [System.IO.FileSystemAclExtensions]::SetAccessControl($directoryInfo, $acl)
+    } catch {
+        $message = "Could not restrict the HardeningKitty staging folder ACL at '$Path': $($_.Exception.Message). Nothing was installed."
+        $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new($message), 'HardeningKittyStagingAclFailed', [System.Management.Automation.ErrorCategory]::InvalidOperation, $_.Exception))
     }
-    $directoryInfo.SetAccessControl($acl)
 }
 
 function Install-HardeningKittyPrerequisite {
@@ -689,8 +697,14 @@ function Install-HardeningKittyPrerequisite {
     }
     if (-not $approved) { return }
 
-    $destinationKey = [System.Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($destination.ToLowerInvariant()))).Substring(0, 16)
-    $mutexName = 'Local\HardeningKittyPrerequisite-' + $destinationKey
+    $sha256 = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $destinationHash = [System.BitConverter]::ToString($sha256.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($destination.ToLowerInvariant()))).Replace('-', '')
+    } finally {
+        $sha256.Dispose()
+    }
+    $destinationKey = $destinationHash.Substring(0, 16)
+    $mutexName = 'Global\HardeningKittyPrerequisite-' + $destinationKey
     $mutex = $null
     $mutexAcquired = $false
     $tempFolder = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ('hardeningkitty-install-{0}' -f [guid]::NewGuid().ToString('N'))
@@ -711,7 +725,7 @@ function Install-HardeningKittyPrerequisite {
         }
 
         $null = New-Item -ItemType Directory -Path $tempFolder -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false
-        Protect-HardeningKittyStagingFolder -Path $tempFolder
+        Protect-HardeningKittyStagingFolder -Path $tempFolder -ErrorAction Stop
         $archivePath = $localSource
         if ($archivePath -ne '') {
             # Copy the caller's archive into a private file after approval, then verify that
@@ -816,10 +830,12 @@ function Install-HardeningKittyPrerequisite {
                         }
                     }
                 } catch {
-                    $preserveTempFolder = $true
-                    $preservedPath = if ($destinationExisted) { $backupFolder } else { $tempFolder }
-                    $preservedLabel = if ($destinationExisted) { 'The previous HardeningKitty files are preserved at' } else { 'The temporary install folder is preserved at' }
-                    Write-Warning "Could not restore the previous HardeningKitty destination '$destination': $($_.Exception.Message). $preservedLabel '$preservedPath'; restore or remove it manually." -WarningAction Continue
+                    if ($destinationExisted) {
+                        $preserveTempFolder = $true
+                        Write-Warning "Could not restore the previous HardeningKitty destination '$destination': $($_.Exception.Message). The previous HardeningKitty files are preserved at '$backupFolder'; restore or remove it manually." -WarningAction Continue
+                    } else {
+                        Write-Warning "Could not remove the partially installed HardeningKitty destination or parent folders for '$destination': $($_.Exception.Message). The temporary folder will be removed." -WarningAction Continue
+                    }
                 }
             }
             $message = "Could not install HardeningKitty 0.9.4 to '$destination': $installError"
