@@ -3,9 +3,9 @@
 # only (its top-level code throws) and never run any script under Scripts/ or Modules/.
 
 BeforeAll {
-    Import-Module (Join-Path $PSScriptRoot 'TestHelpers.psm1') -Force
-    $script:fixture = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot 'Fixtures/CoverageSample.ps1')).ProviderPath
-    . (Get-ScriptFunctionDefinition -Path $script:fixture)
+    Import-Module (Join-Path -Path $PSScriptRoot -ChildPath 'TestHelpers.psm1') -Force
+    $script:Fixture = (Resolve-Path -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath 'Fixtures/CoverageSample.ps1')).ProviderPath
+    . (Get-ScriptFunctionDefinition -Path $script:Fixture)
 }
 
 Describe 'Get-ScriptFunctionDefinition' {
@@ -17,13 +17,13 @@ Describe 'Get-ScriptFunctionDefinition' {
 
     It 'keeps the original file and start line on each function' {
         $sign = (Get-Command Get-CoverageSampleSign).ScriptBlock
-        $sign.File | Should -Be $script:fixture
+        $sign.File | Should -Be $script:Fixture
         $sign.StartPosition.StartLine | Should -Be 12
         (Get-Command Get-CoverageSampleGreeting).ScriptBlock.StartPosition.StartLine | Should -Be 33
     }
 
     It 'loads only the named functions when -Name is given' {
-        $definition = Get-ScriptFunctionDefinition -Path $script:fixture -Name Get-CoverageSampleGreeting
+        $definition = Get-ScriptFunctionDefinition -Path $script:Fixture -Name Get-CoverageSampleGreeting
         $definition.Ast.EndBlock.Statements.Count | Should -Be 1
         $definition.Ast.EndBlock.Statements[0].Name | Should -Be 'Get-CoverageSampleGreeting'
     }
@@ -40,7 +40,7 @@ Describe 'Get-ScriptFunctionDefinition' {
     }
 
     It 'returns only function text, so re-parsing it never runs top-level code' {
-        $text = (Get-ScriptFunctionDefinition -Path $script:fixture).ToString()
+        $text = (Get-ScriptFunctionDefinition -Path $script:Fixture).ToString()
         $text | Should -Not -BeLike '*top-level code ran*'
         $text | Should -Not -BeLike '*.SYNOPSIS*Fixture for*'
         { & ([scriptblock]::Create($text)) } | Should -Not -Throw
@@ -49,43 +49,43 @@ Describe 'Get-ScriptFunctionDefinition' {
     It 'reports Pester code coverage against the original path and lines' {
         # Run a nested Pester in a child process, so its coverage breakpoints do not
         # interfere with this run, and read back which fixture lines it saw execute.
-        $inner = Join-Path $TestDrive 'Inner.Tests.ps1'
-        $helpers = Join-Path $PSScriptRoot 'TestHelpers.psm1'
+        $inner = Join-Path -Path $TestDrive -ChildPath 'Inner.Tests.ps1'
+        $helpers = Join-Path -Path $PSScriptRoot -ChildPath 'TestHelpers.psm1'
         Set-Content -LiteralPath $inner -Value @"
 BeforeAll {
     Import-Module '$helpers' -Force
-    . (Get-ScriptFunctionDefinition -Path '$script:fixture')
+    . (Get-ScriptFunctionDefinition -Path '$script:Fixture')
 }
 Describe 'inner' {
     It 'covers the positive branch only' { Get-CoverageSampleSign -Number 1 | Should -Be 'positive' }
 }
 "@
-        $runner = Join-Path $TestDrive 'run.ps1'
+        $runner = Join-Path -Path $TestDrive -ChildPath 'run.ps1'
         Set-Content -LiteralPath $runner -Value @"
-Import-Module '$(Join-Path (Get-Module Pester | Select-Object -First 1).ModuleBase 'Pester.psd1')' -Force
+Import-Module '$(Join-Path -Path (Get-Module Pester | Select-Object -First 1).ModuleBase -ChildPath 'Pester.psd1')' -Force
 `$config = New-PesterConfiguration
 `$config.Run.Path = '$inner'
 `$config.Run.PassThru = `$true
 `$config.Output.Verbosity = 'None'
 `$config.CodeCoverage.Enabled = `$true
-`$config.CodeCoverage.Path = '$script:fixture'
-`$config.CodeCoverage.OutputPath = '$(Join-Path $TestDrive 'coverage.xml')'
+`$config.CodeCoverage.Path = '$script:Fixture'
+`$config.CodeCoverage.OutputPath = '$(Join-Path -Path $TestDrive -ChildPath 'coverage.xml')'
 `$result = Invoke-Pester -Configuration `$config
 @(
     @(`$result.CodeCoverage.CommandsExecuted | ForEach-Object { "hit `$(`$_.File)|`$(`$_.Line)" })
     @(`$result.CodeCoverage.CommandsMissed | ForEach-Object { "miss `$(`$_.File)|`$(`$_.Line)" })
-) | Set-Content -LiteralPath '$(Join-Path $TestDrive 'lines.txt')'
+) | Set-Content -LiteralPath '$(Join-Path -Path $TestDrive -ChildPath 'lines.txt')'
 "@
         $shell = (Get-Process -Id $PID).Path
         & $shell -NoProfile -NonInteractive -File $runner
         $LASTEXITCODE | Should -Be 0
 
-        $lines = @(Get-Content -LiteralPath (Join-Path $TestDrive 'lines.txt'))
-        $lines | Should -Contain "hit $script:fixture|25"
-        $lines | Should -Contain "hit $script:fixture|26"
-        $lines | Should -Contain "miss $script:fixture|29"
-        $lines | Should -Contain "miss $script:fixture|34"
-        Join-Path $TestDrive 'coverage.xml' | Should -Exist
+        $lines = @(Get-Content -LiteralPath (Join-Path -Path $TestDrive -ChildPath 'lines.txt'))
+        $lines | Should -Contain "hit $script:Fixture|25"
+        $lines | Should -Contain "hit $script:Fixture|26"
+        $lines | Should -Contain "miss $script:Fixture|29"
+        $lines | Should -Contain "miss $script:Fixture|34"
+        Join-Path -Path $TestDrive -ChildPath 'coverage.xml' | Should -Exist
     }
 }
 
@@ -151,11 +151,11 @@ Describe 'Register-CommandStub' {
         try {
             Register-CommandStub -Name Get-TestHelperStubGone
             Remove-CommandStub -Name Get-TestHelperStubGone, Get-TestHelperNotAStub, Get-Date
-            Get-Command Get-TestHelperStubGone -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+            Get-Command Get-TestHelperStubGone -ErrorAction SilentlyContinue | Should -BeNullOrEmpty # the stub was just removed
             Get-TestHelperNotAStub | Should -Be 'real'
             (Get-Command Get-Date).CommandType | Should -Be 'Cmdlet'
         } finally {
-            Remove-Item -LiteralPath 'Function:\Get-TestHelperNotAStub', 'Function:\Get-TestHelperStubGone' -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath 'Function:\Get-TestHelperNotAStub', 'Function:\Get-TestHelperStubGone' -ErrorAction SilentlyContinue # nothing to remove when an earlier step failed
         }
     }
 }

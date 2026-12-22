@@ -12,6 +12,8 @@ Reads the UTF-8 JSON file that the HardeningKitty and PowerSTIG audit scripts wr
 
 An empty RecommendedValue is valid: some user-right findings recommend that no account holds the right, and the finding list stores that as an empty value. The reader never invents a value and never turns a missing value into an empty one.
 
+A row may carry an optional Operator: how the current value is compared with RecommendedValue. It must be one of \=, !\=, &lt;\=, &gt;\=, &lt;\=!0, \=\|0, contains or notcontains (the operators the HardeningKitty 0.9.4 CIS and Microsoft finding lists use). A row without one is compared for equality, so results saved before the field existed, and PowerSTIG results, still read.
+
 ## Syntax
 
 ```powershell

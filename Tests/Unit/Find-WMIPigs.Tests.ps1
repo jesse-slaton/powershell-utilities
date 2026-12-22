@@ -668,6 +668,8 @@ Describe 'Start-WmiTrace and Stop-WmiTrace' {
         $global:WmiPigCalls = [System.Collections.Generic.List[string]]::new()
         Mock Get-Item { [pscustomobject]@{ PSPath = 'Microsoft.PowerShell.Core\Registry::HKEY_LOCAL_MACHINE\audit' } }
         Mock New-ItemProperty { }
+        # Process Creation auditing starts off; the tests of the read itself are further down.
+        Mock Get-AuditSuccessSetting { @{ '{0CCE922B-69AE-11D9-BED3-505054503030}' = $false } }
     }
 
     It 'Start-WmiTrace disables then re-enables the log, answering the clear prompt with y' {
@@ -686,7 +688,7 @@ Describe 'Start-WmiTrace and Stop-WmiTrace' {
 
     It 'Start-WmiTrace enables success auditing for process creation only' {
         Start-WmiTrace -LogName $script:Log
-        $global:WmiPigCalls | Should -Contain 'auditpol.exe /set /subcategory:process creation /success:enable'
+        $global:WmiPigCalls | Should -Contain 'auditpol.exe /set /subcategory:{0CCE922B-69AE-11D9-BED3-505054503030} /success:enable'
         $global:WmiPigCalls.Count | Should -Be 3
     }
 
@@ -703,7 +705,7 @@ Describe 'Start-WmiTrace and Stop-WmiTrace' {
         { Start-WmiTrace -LogName $script:Log -Changed $changed -ErrorAction Stop } | Should -Throw '*no audit key*'
         $changed['TraceLog'] | Should -BeTrue
         $changed.ContainsKey('Auditing') | Should -BeFalse
-        $global:WmiPigCalls | Should -Not -Contain 'auditpol.exe /set /subcategory:process creation /success:enable'
+        $global:WmiPigCalls | Should -Not -Contain 'auditpol.exe /set /subcategory:{0CCE922B-69AE-11D9-BED3-505054503030} /success:enable'
     }
 
     It 'Stop-WmiTrace -Undo <Undo> runs only <Expected>' -ForEach @(
@@ -722,7 +724,7 @@ Describe 'Start-WmiTrace and Stop-WmiTrace' {
         }
         try {
             { Stop-WmiTrace -LogName $script:Log -ErrorAction Stop } | Should -Throw '*wevtutil set-log failed (5)*'
-            $global:WmiPigCalls | Should -Contain 'auditpol.exe /set /subcategory:process creation /success:disable'
+            $global:WmiPigCalls | Should -Contain 'auditpol.exe /set /subcategory:{0CCE922B-69AE-11D9-BED3-505054503030} /success:disable'
         } finally {
             function global:wevtutil {
                 $global:WmiPigCalls.Add(('wevtutil ' + ($args -join ' ') + ' | input=' + (@($input) -join ',')))
@@ -735,7 +737,7 @@ Describe 'Start-WmiTrace and Stop-WmiTrace' {
         Stop-WmiTrace -LogName $script:Log
         @($global:WmiPigCalls) | Should -Be @(
             "wevtutil set-log $script:Log /enabled:false | input="
-            'auditpol.exe /set /subcategory:process creation /success:disable'
+            'auditpol.exe /set /subcategory:{0CCE922B-69AE-11D9-BED3-505054503030} /success:disable'
         )
         Should -Invoke New-ItemProperty -Times 0 -Exactly
     }
@@ -822,5 +824,301 @@ $Call
         $LASTEXITCODE | Should -Not -Be 0
         $output | Should -Match 'NonInteractive'
         Test-Path -LiteralPath $marker | Should -BeFalse
+    }
+}
+
+Describe 'Get-AuditSuccessSetting' {
+    BeforeAll {
+        $script:ProcessCreation = '{0CCE922B-69AE-11D9-BED3-505054503030}'
+        $script:Header = 'Machine Name,Policy Target,Subcategory,Subcategory GUID,Inclusion Setting,Exclusion Setting,Setting Value'
+        # Writes the backup the way auditpol.exe /backup /file:<path> does; the CSV text and the
+        # exit code come from the test. $global:AuditBackupFile keeps the path it was given.
+        function global:auditpol.exe {
+            $global:AuditCalls.Add('auditpol.exe ' + ($args -join ' '))
+            $global:AuditBackupFile = $args[1] -replace '^/file:', ''
+            if ($null -ne $global:AuditBackupCsv) { Set-Content -LiteralPath $global:AuditBackupFile -Value $global:AuditBackupCsv -Encoding $global:AuditBackupEncoding -WhatIf:$false -Confirm:$false }
+            $global:LASTEXITCODE = $global:AuditBackupExit
+        }
+    }
+
+    AfterAll {
+        Remove-Item -LiteralPath 'Function:\auditpol.exe' -ErrorAction Stop
+        # Best effort: a variable is absent when the test failed before creating it.
+        Remove-Variable -Name AuditCalls, AuditBackupFile, AuditBackupCsv, AuditBackupExit, AuditBackupEncoding -Scope Global -ErrorAction SilentlyContinue
+    }
+
+    BeforeEach {
+        $global:AuditCalls = [System.Collections.Generic.List[string]]::new()
+        $global:AuditBackupFile = $null
+        $global:AuditBackupExit = 0
+        $global:AuditBackupEncoding = 'utf8NoBOM'
+        $global:AuditBackupCsv = @($script:Header, ",System,Process Creation,$script:ProcessCreation,No Auditing,,0")
+    }
+
+    It 'reads Setting Value <Value> as success auditing <Expected>, under -ErrorAction <Preference>' -ForEach @(
+        @{ Value = '0'; Expected = $false; Preference = 'Stop' }
+        @{ Value = '1'; Expected = $true; Preference = 'Stop' }
+        @{ Value = '2'; Expected = $false; Preference = 'Continue' }
+        @{ Value = '3'; Expected = $true; Preference = 'Continue' }
+    ) {
+        $global:AuditBackupCsv = @($script:Header, ",System,Process Creation,$script:ProcessCreation,x,,$Value")
+        $settings = Get-AuditSuccessSetting -SubcategoryGuid $script:ProcessCreation -ErrorAction $Preference
+        $settings[$script:ProcessCreation] | Should -Be $Expected
+        $global:AuditCalls[0] | Should -BeLike 'auditpol.exe /backup /file:*'
+    }
+
+    It 'goes by the number, not the translated text: "<Text>" with <Value> is <Expected>' -ForEach @(
+        @{ Text = 'Erfolg'; Name = 'Prozesserstellung'; Value = '0'; Expected = $false }
+        @{ Text = 'Keine Ueberwachung'; Name = 'Prozesserstellung'; Value = '1'; Expected = $true }
+        @{ Text = 'No Auditing'; Name = 'Creacion del proceso'; Value = '1'; Expected = $true }
+    ) {
+        $global:AuditBackupCsv = @($script:Header, ",Sistema,$Name,$script:ProcessCreation,$Text,,$Value")
+        (Get-AuditSuccessSetting -SubcategoryGuid $script:ProcessCreation)[$script:ProcessCreation] | Should -Be $Expected
+    }
+
+    It 'reads a backup written as <Encoding> with a translated name' -ForEach @(
+        @{ Encoding = 'unicode' }
+        @{ Encoding = 'latin1' }
+        @{ Encoding = 'utf8BOM' }
+    ) {
+        # A localized auditpol.exe may write the names in another encoding; the GUID and the number are ASCII.
+        $global:AuditBackupEncoding = $Encoding
+        $global:AuditBackupCsv = @($script:Header, ",Syst$([char]0x00E8)me,Cr$([char]0x00E9)ation du processus,$script:ProcessCreation,Succ$([char]0x00E8)s,,1")
+        (Get-AuditSuccessSetting -SubcategoryGuid $script:ProcessCreation)[$script:ProcessCreation] | Should -BeTrue
+        Test-Path -LiteralPath $global:AuditBackupFile | Should -BeFalse
+    }
+
+    It 'leaves the subcategory out when the backup has no row for it' {
+        $global:AuditBackupCsv = @($script:Header, ',System,Process Termination,{0CCE922C-69AE-11D9-BED3-505054503030},Success,,1')
+        $settings = Get-AuditSuccessSetting -SubcategoryGuid $script:ProcessCreation
+        $settings.ContainsKey($script:ProcessCreation) | Should -BeFalse
+    }
+
+    It 'leaves the subcategory out when <Case>, under -ErrorAction <Preference>' -ForEach @(
+        @{ Case = 'auditpol.exe exits nonzero'; Exit = 5; Csv = 'valid'; Preference = 'Stop' }
+        @{ Case = 'auditpol.exe exits nonzero'; Exit = 5; Csv = 'valid'; Preference = 'Continue' }
+        @{ Case = 'no backup file is written'; Exit = 0; Csv = $null; Preference = 'Stop' }
+        @{ Case = 'no backup file is written'; Exit = 0; Csv = $null; Preference = 'Continue' }
+        @{ Case = 'the columns are missing'; Exit = 0; Csv = 'columns'; Preference = 'Stop' }
+        @{ Case = 'the backup has only the header'; Exit = 0; Csv = 'header'; Preference = 'Stop' }
+        @{ Case = 'the backup is empty'; Exit = 0; Csv = 'empty'; Preference = 'Continue' }
+        @{ Case = 'the setting is text'; Exit = 0; Csv = 'Success'; Preference = 'Stop' }
+        @{ Case = 'the setting is out of range'; Exit = 0; Csv = '7'; Preference = 'Continue' }
+        @{ Case = 'the setting is negative'; Exit = 0; Csv = '-1'; Preference = 'Stop' }
+        @{ Case = 'two rows disagree'; Exit = 0; Csv = 'conflict'; Preference = 'Stop' }
+    ) {
+        $global:AuditBackupExit = $Exit
+        # A named case writes that file; any other value is the Setting Value of a single row.
+        $global:AuditBackupCsv = switch -Exact ($Csv) {
+            $null { $null }
+            'valid' { , @($script:Header, ",System,Process Creation,$script:ProcessCreation,Success,,1") }
+            'conflict' { , @($script:Header, ",System,Process Creation,$script:ProcessCreation,Success,,1", ",System,Process Creation,$script:ProcessCreation,No Auditing,,0") }
+            'columns' { , @('Name,Value', 'Process Creation,1') }
+            'header' { , @($script:Header) }
+            'empty' { '' }
+            default { , @($script:Header, ",System,Process Creation,$script:ProcessCreation,Success,,$Csv") }
+        }
+        $settings = Get-AuditSuccessSetting -SubcategoryGuid $script:ProcessCreation -ErrorAction $Preference
+        $settings.ContainsKey($script:ProcessCreation) | Should -BeFalse
+    }
+
+    It 'deletes the temporary backup file when <Case>' -ForEach @(
+        @{ Case = 'the read succeeds'; Exit = 0 }
+        @{ Case = 'auditpol.exe exits nonzero after writing it'; Exit = 5 }
+    ) {
+        $global:AuditBackupExit = $Exit
+        $null = Get-AuditSuccessSetting -SubcategoryGuid $script:ProcessCreation
+        $global:AuditBackupFile | Should -Not -BeNullOrEmpty
+        [System.IO.Path]::GetDirectoryName($global:AuditBackupFile) | Should -Be ([System.IO.Path]::GetDirectoryName([System.IO.Path]::GetTempPath() + 'x'))
+        Test-Path -LiteralPath $global:AuditBackupFile | Should -BeFalse
+    }
+
+    It 'deletes the temporary backup file when it cannot be parsed' {
+        Mock Import-Csv { throw 'unreadable' }
+        $settings = Get-AuditSuccessSetting -SubcategoryGuid $script:ProcessCreation -ErrorAction Stop
+        $settings.Count | Should -Be 0
+        Test-Path -LiteralPath $global:AuditBackupFile | Should -BeFalse
+    }
+
+    It 'warns, and does not fail, when the temporary backup file cannot be deleted' {
+        Mock Remove-Item { throw 'locked' }
+        Mock Write-Warning { }
+        $settings = Get-AuditSuccessSetting -SubcategoryGuid $script:ProcessCreation -ErrorAction Stop
+        $settings[$script:ProcessCreation] | Should -BeFalse
+        Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -like '*could not be deleted*locked*' }
+        [System.IO.File]::Delete($global:AuditBackupFile)
+    }
+}
+
+Describe 'Start-WmiTrace audit state' {
+    BeforeAll {
+        $script:Log = 'Microsoft-Windows-WMI-Activity/Trace'
+        $script:ProcessCreation = '{0CCE922B-69AE-11D9-BED3-505054503030}'
+        function global:wevtutil {
+            $global:WmiPigCalls.Add('wevtutil ' + ($args -join ' '))
+            $global:LASTEXITCODE = 0
+        }
+        function global:auditpol.exe {
+            $global:WmiPigCalls.Add('auditpol.exe ' + ($args -join ' '))
+            $global:LASTEXITCODE = 0
+        }
+    }
+
+    AfterAll {
+        Remove-Item -LiteralPath 'Function:\wevtutil', 'Function:\auditpol.exe' -ErrorAction Stop
+        # Best effort: the variable is absent when the test failed before creating it.
+        Remove-Variable -Name WmiPigCalls -Scope Global -ErrorAction SilentlyContinue
+    }
+
+    BeforeEach {
+        $global:WmiPigCalls = [System.Collections.Generic.List[string]]::new()
+        Mock Get-Item { [pscustomobject]@{ PSPath = 'Microsoft.PowerShell.Core\Registry::HKEY_LOCAL_MACHINE\audit' } }
+        Mock New-ItemProperty { }
+        Mock Write-Warning { $global:WmiPigCalls.Add("warning: $Message") }
+    }
+
+    It 'reads the setting before any trace change' {
+        Mock Get-AuditSuccessSetting { $global:WmiPigCalls.Add("read: $SubcategoryGuid"); @{ $script:ProcessCreation = $false } }
+        Start-WmiTrace -LogName $script:Log
+        $global:WmiPigCalls[0] | Should -Be "read: $script:ProcessCreation"
+        $global:WmiPigCalls[1] | Should -BeLike 'wevtutil *'
+    }
+
+    It 'leaves auditing that is already on alone, under -ErrorAction <Preference>' -ForEach @(
+        @{ Preference = 'Stop' }
+        @{ Preference = 'Continue' }
+    ) {
+        Mock Get-AuditSuccessSetting { @{ $script:ProcessCreation = $true } }
+        $changed = @{}
+        Start-WmiTrace -LogName $script:Log -Changed $changed -ErrorAction $Preference
+        @($global:WmiPigCalls | Where-Object { $_ -like 'auditpol.exe*' }) | Should -BeNullOrEmpty
+        $changed.ContainsKey('Auditing') | Should -BeFalse
+        $changed['TraceLog'] | Should -BeTrue
+        Should -Invoke Write-Warning -Times 0 -Exactly
+    }
+
+    It 'warns before any trace change and leaves auditing alone when the setting cannot be read, under -ErrorAction <Preference>' -ForEach @(
+        @{ Preference = 'Stop' }
+        @{ Preference = 'Continue' }
+    ) {
+        Mock Get-AuditSuccessSetting { @{} }
+        $changed = @{}
+        Start-WmiTrace -LogName $script:Log -Changed $changed -ErrorAction $Preference
+        $global:WmiPigCalls[0] | Should -BeLike 'warning: The Process Creation audit setting could not be read*'
+        @($global:WmiPigCalls | Where-Object { $_ -like 'auditpol.exe*' }) | Should -BeNullOrEmpty
+        $changed.ContainsKey('Auditing') | Should -BeFalse
+    }
+}
+
+Describe 'Invoke-WmiActivityCapture restores the auditing it found' {
+    BeforeAll {
+        Register-CommandStub -Name Get-WinEvent -Parameter FilterHashtable -Switch Oldest
+        $script:ProcessCreation = '{0CCE922B-69AE-11D9-BED3-505054503030}'
+        # A stand-in auditpol.exe with a policy: /backup writes it, /set changes success auditing.
+        function global:auditpol.exe {
+            $global:AuditCalls.Add('auditpol.exe ' + ($args -join ' '))
+            $global:LASTEXITCODE = 0
+            if ($args[0] -eq '/backup') {
+                if ($global:AuditBackupExit -ne 0) { $global:LASTEXITCODE = $global:AuditBackupExit; return }
+                $rows = @('Machine Name,Policy Target,Subcategory,Subcategory GUID,Inclusion Setting,Exclusion Setting,Setting Value')
+                foreach ($guid in $global:AuditPolicy.Keys) { $rows += ",System,translated name,$guid,translated text,,$($global:AuditPolicy[$guid])" }
+                Set-Content -LiteralPath ($args[1] -replace '^/file:', '') -Value $rows -WhatIf:$false -Confirm:$false
+            } elseif ($args[0] -eq '/set') {
+                $guid = $args[1] -replace '^/subcategory:', ''
+                $global:AuditPolicy[$guid] = if ($args[2] -eq '/success:enable') { $global:AuditPolicy[$guid] -bor 1 } else { $global:AuditPolicy[$guid] -band 2 }
+            }
+        }
+        function global:wevtutil { $global:LASTEXITCODE = 0 }
+    }
+
+    AfterAll {
+        Remove-CommandStub -Name Get-WinEvent
+        Remove-Item -LiteralPath 'Function:\wevtutil', 'Function:\auditpol.exe' -ErrorAction Stop
+        # Best effort: a variable is absent when the test failed before creating it.
+        Remove-Variable -Name AuditCalls, AuditPolicy, AuditBackupExit -Scope Global -ErrorAction SilentlyContinue
+    }
+
+    BeforeEach {
+        $global:AuditCalls = [System.Collections.Generic.List[string]]::new()
+        $global:AuditBackupExit = 0
+        Mock Get-Item { [pscustomobject]@{ PSPath = 'Microsoft.PowerShell.Core\Registry::HKEY_LOCAL_MACHINE\audit' } }
+        Mock New-ItemProperty { }
+        Mock Start-Sleep { }
+        Mock Get-WinEvent { @() }
+        Mock Export-WmiUsageReport { }
+        Mock Write-Warning { }
+        Mock Read-EnvironmentVariable -ModuleName SupportPath (New-SupportPathEnvironmentMock -Temp $TestDrive)
+        Mock Test-SystemIdentity -ModuleName SupportPath { $false }
+    }
+
+    It 'leaves success auditing that was on (<Before>) on, under -ErrorAction <Preference>' -ForEach @(
+        @{ Before = 1; Preference = 'Stop' }
+        @{ Before = 3; Preference = 'Continue' }
+    ) {
+        $ErrorActionPreference = $Preference
+        $global:AuditPolicy = @{ $script:ProcessCreation = $Before }
+        $null = Invoke-WmiActivityCapture -DurationSeconds 1 -Confirm:$false
+        $global:AuditPolicy[$script:ProcessCreation] | Should -Be $Before
+        @($global:AuditCalls | Where-Object { $_ -like 'auditpol.exe /set*' }) | Should -BeNullOrEmpty
+    }
+
+    It 'turns success auditing that was off (<Before>) on for the capture and off again, under -ErrorAction <Preference>' -ForEach @(
+        @{ Before = 0; Preference = 'Stop' }
+        @{ Before = 2; Preference = 'Continue' }
+    ) {
+        $ErrorActionPreference = $Preference
+        $global:AuditPolicy = @{ $script:ProcessCreation = $Before }
+        Mock Start-Sleep { $script:DuringCapture = $global:AuditPolicy[$script:ProcessCreation] }
+        $null = Invoke-WmiActivityCapture -DurationSeconds 1 -Confirm:$false
+        $script:DuringCapture | Should -Be ($Before -bor 1)
+        $global:AuditPolicy[$script:ProcessCreation] | Should -Be $Before
+        @($global:AuditCalls | Where-Object { $_ -like 'auditpol.exe /set*' }) | Should -Be @(
+            "auditpol.exe /set /subcategory:$script:ProcessCreation /success:enable"
+            "auditpol.exe /set /subcategory:$script:ProcessCreation /success:disable"
+        )
+    }
+
+    It 'changes no auditing when the setting cannot be read, under -ErrorAction <Preference>' -ForEach @(
+        @{ Preference = 'Stop' }
+        @{ Preference = 'Continue' }
+    ) {
+        $ErrorActionPreference = $Preference
+        $global:AuditPolicy = @{ $script:ProcessCreation = 1 }
+        $global:AuditBackupExit = 5
+        $null = Invoke-WmiActivityCapture -DurationSeconds 1 -Confirm:$false
+        @($global:AuditCalls | Where-Object { $_ -like 'auditpol.exe /set*' }) | Should -BeNullOrEmpty
+        Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -like '*Process Creation*could not be read*' }
+    }
+}
+
+Describe 'Find-WMIPigs.ps1 refusals outside a try' {
+    It 'opens no remote run for a refused -OutputPath under SilentlyContinue (<Mode>)' -ForEach @(
+        @{ Mode = 'Parameter' }
+        @{ Mode = 'Preference' }
+    ) {
+        # Pester runs each test inside a try, where any throw stops; a console run has no try, so
+        # the script runs at the top level of a child process. The stand-ins record what is reached;
+        # the valid path shows they are.
+        $child = Join-Path -Path $TestDrive -ChildPath 'silent.ps1'
+        Set-Content -LiteralPath $child -Value @'
+param($ScriptPath, $Mode)
+function Import-Module { $global:reached.Add('Import-Module') }
+function Invoke-ScriptOnTarget { $global:reached.Add('Invoke-ScriptOnTarget') }
+$common = @{ ErrorAction = 'SilentlyContinue' }
+if ($Mode -eq 'Preference') { $ErrorActionPreference = 'SilentlyContinue'; $common = @{} }
+foreach ($path in 'Reports', '\\server\share', 'D:\Reports') {
+    $global:reached = [System.Collections.Generic.List[string]]::new()
+    $Error.Clear()
+    & $ScriptPath -ComputerName PC01 -OutputPath $path @common
+    $message = if ($Error.Count -gt 0) { $Error[0].Exception.Message } else { '' }
+    "$($global:reached -join ',')|$message"
+}
+'@
+        $shell = (Get-Process -Id $PID).Path
+        $lines = @(& $shell -NoProfile -NonInteractive -File $child -ScriptPath $script:ScriptPath -Mode $Mode 2>$null)
+        $lines.Count | Should -Be 3
+        $lines[0] | Should -BeLike '|*-OutputPath must be a local full path*'
+        $lines[1] | Should -BeLike '|*-OutputPath must be a local full path*'
+        $lines[2] | Should -Be 'Import-Module,Invoke-ScriptOnTarget|'
     }
 }

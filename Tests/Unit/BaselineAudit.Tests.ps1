@@ -391,6 +391,39 @@ Describe 'Read-BaselineAuditResult' {
         { Read-BaselineAuditResult -Path $path } | Should -Throw -ExpectedMessage '*Result*'
     }
 
+    It 'accepts a row with Operator <Operator>' -ForEach @(
+        @{ Operator = '=' }, @{ Operator = '!=' }, @{ Operator = '<=' }, @{ Operator = '>=' }, @{ Operator = '<=!0' }, @{ Operator = '=|0' }, @{ Operator = 'contains' }, @{ Operator = 'notcontains' }
+    ) {
+        $row = New-AuditRow -Id '2.3.1.3' -Result 'Failed' -CurrentValue 'Administrator' -RecommendedValue 'Administrator'
+        $row | Add-Member -NotePropertyName Operator -NotePropertyValue $Operator
+        $path = Write-AuditJson -Name 'operator-known.json' -Document (New-AuditDocument -Results @($row))
+
+        (Read-BaselineAuditResult -Path $path).Results[0].Operator | Should -BeExactly $Operator
+    }
+
+    It 'accepts a saved result with no Operator, as written before the field existed' {
+        $path = Write-AuditJson -Name 'operator-absent.json' -Document (New-AuditDocument -Results @(New-AuditRow))
+
+        $document = Read-BaselineAuditResult -Path $path
+
+        $null -eq $document.Results[0].PSObject.Properties['Operator'] | Should -BeTrue
+    }
+
+    It 'refuses Operator <Name>, under <Preference>' -ForEach @(
+        @{ Name = 'an unknown operator'; Value = '=>'; Message = "*Operator '=>'*"; Preference = 'Stop' }
+        @{ Name = 'an upper-case operator'; Value = 'CONTAINS'; Message = "*Operator 'CONTAINS'*"; Preference = 'Continue' }
+        @{ Name = 'a blank operator'; Value = ''; Message = "*Operator ''*"; Preference = 'Stop' }
+        @{ Name = 'a null operator'; Value = $null; Message = '*Operator that is not a string*'; Preference = 'Continue' }
+        @{ Name = 'a numeric operator'; Value = 1; Message = '*Operator that is not a string*'; Preference = 'Stop' }
+    ) {
+        $row = New-AuditRow
+        $row | Add-Member -NotePropertyName Operator -NotePropertyValue $Value
+        $path = Write-AuditJson -Name 'operator-bad.json' -Document (New-AuditDocument -Results @($row))
+        $ErrorActionPreference = $Preference
+
+        { Read-BaselineAuditResult -Path $path } | Should -Throw -ExpectedMessage $Message
+    }
+
     It 'reads an ISO timestamp under fi-FI' {
         if (-not (Test-CultureData -Name 'fi-FI')) {
             Set-ItResult -Skipped -Because 'this host has no fi-FI culture data (globalization-invariant mode)'
@@ -596,6 +629,40 @@ Describe 'Export-BaselineAuditHtml' {
 
         { Export-BaselineAuditHtml -Path $source -OutputPath $output } | Should -Not -Throw
         Test-Path -LiteralPath $output -PathType Leaf | Should -BeTrue
+    }
+
+    It 'shows the operator <Operator> with the recommended value as <Expected>' -ForEach @(
+        @{ Operator = '!='; Value = 'Administrator'; Expected = 'anything except Administrator' }
+        @{ Operator = '>='; Value = '24'; Expected = '24 or more' }
+        @{ Operator = '<='; Value = '5'; Expected = '5 or less' }
+        @{ Operator = '<=!0'; Value = '365'; Expected = '365 or less, but not 0' }
+        @{ Operator = '=|0'; Value = '1'; Expected = '1, or not set' }
+        @{ Operator = 'contains'; Value = 'BUILTIN\Administrators'; Expected = 'contains BUILTIN\Administrators' }
+        @{ Operator = 'notcontains'; Value = 'TLS_RSA_'; Expected = 'does not contain TLS_RSA_' }
+        @{ Operator = '='; Value = 'False'; Expected = 'False' }
+        @{ Operator = '!='; Value = ''; Expected = 'anything except (empty)' }
+    ) {
+        $failedRow = New-AuditRow -Id '2.3.1.3' -Name 'Failed rule' -Result 'Failed' -Severity 'Medium' -CurrentValue 'current' -RecommendedValue $Value
+        $failedRow | Add-Member -NotePropertyName Operator -NotePropertyValue $Operator
+        $notReadRow = New-AuditRow -Id '2.3.1.4' -Name 'Unread rule' -Result 'NotRead' -Severity 'Low' -CurrentValue $null -RecommendedValue $Value
+        $notReadRow | Add-Member -NotePropertyName Operator -NotePropertyValue $Operator
+        $path = Write-AuditJson -Name 'operator-html.json' -Document (New-AuditDocument -Results @($failedRow, $notReadRow))
+        $output = Join-Path -Path $TestDrive -ChildPath 'operator.html'
+
+        $null = Export-BaselineAuditHtml -Path $path -OutputPath $output
+
+        $html = Get-Content -LiteralPath $output -Raw
+        $encoded = [regex]::Escape([System.Net.WebUtility]::HtmlEncode($Expected))
+        $html | Should -Match "<td>Failed rule</td><td>current</td><td>$encoded</td>"
+        $html | Should -Match "<td>Unread rule</td><td>$encoded</td>"
+    }
+
+    It 'shows a row with no Operator as the recommended value alone' {
+        $output = Join-Path -Path $TestDrive -ChildPath 'no-operator.html'
+
+        $null = Export-BaselineAuditHtml -Path $script:HtmlPath -OutputPath $output
+
+        (Get-Content -LiteralPath $output -Raw) | Should -Match '<td>Account lockout duration</td><td>30</td><td>15</td>'
     }
 
     It 'encodes every rendered value' {

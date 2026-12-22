@@ -72,6 +72,27 @@ ID,Category,Name,Severity,Result,Recommended,TestResult,SeverityFinding,DefaultV
 1.2.3,Account Policies,Reset account lockout counter,Passed,15,15,Passed,Medium,True
 3.1.1,Security Options,Network security LAN Manager authentication level,Medium,,5,Failed,Medium,False
 '@
+    # One row per operator that HardeningKitty 0.9.4 lists use, plus a blank one. 2.3.1.3 is the
+    # rename rule from #264: it passes when the account is NOT named Administrator.
+    $script:OperatorListCsv = @'
+ID,Category,Name,Method,RecommendedValue,Operator,Severity
+1.1.1,Account Policies,Length of password history maintained,accountpolicy,24,>=,Low
+1.1.2,Account Policies,Maximum password age,accountpolicy,365,<=!0,Low
+1.1.3,Account Policies,Minimum password age,accountpolicy,1,>=,Low
+1.2.1,Account Policies,Account lockout duration,accountpolicy,15,>=,High
+1.2.2,Account Policies,Account lockout threshold,accountpolicy,5,<=,Medium
+2.2.1,User Rights Assignment,Access this computer from the network,accesschk,BUILTIN\Administrators,contains,Medium
+2.3.1.3,Security Options,Accounts: Rename administrator account,localaccount,Administrator,!=,Medium
+2.3.1.4,Security Options,Interactive logon: Message title,Registry,,=|0,Low
+2.3.1.5,Security Options,Accounts: Guest account status,localaccount,False,=,Medium
+2.3.1.6,Security Options,A row with no operator,Registry,1,,Low
+18.6.18.1,Administrative Templates: Network,SSL Cipher Suite Order (RSA key transport),Registry,TLS_RSA_,notcontains,Medium
+'@
+    $script:OperatorReportCsv = @'
+ID,Category,Name,Severity,Result,Recommended,TestResult,SeverityFinding,DefaultValue
+2.3.1.3,Security Options,Accounts: Rename administrator account,Medium,Administrator,Administrator,Failed,Medium,False
+2.3.1.5,Security Options,Accounts: Guest account status,Passed,False,False,Passed,Medium,False
+'@
     function Write-Fixture {
         param(
             [Parameter(Mandatory)]
@@ -373,6 +394,30 @@ Describe 'Assert-BaselineAuditListPresent' {
         Assert-BaselineAuditListPresent -ModuleBase $TestDrive -List $list | Should -Be (Join-Path -Path $listsFolder -ChildPath $listFile)
         { Assert-BaselineAuditListPresent -ModuleBase $TestDrive -List ([pscustomobject]@{ ListFile = 'absent.csv' }) } | Should -Throw -ExpectedMessage '*absent.csv*'
     }
+
+    It 'accepts every operator the result format knows, and a blank one' {
+        $listsFolder = Join-Path -Path $TestDrive -ChildPath 'operators-known/lists'
+        $null = New-Item -Path $listsFolder -ItemType Directory -Force
+        [System.IO.File]::WriteAllText((Join-Path -Path $listsFolder -ChildPath 'known.csv'), $script:OperatorListCsv, [System.Text.UTF8Encoding]::new($false))
+
+        { Assert-BaselineAuditListPresent -ModuleBase (Split-Path -Parent $listsFolder) -List ([pscustomobject]@{ ListFile = 'known.csv' }) } | Should -Not -Throw
+    }
+
+    It 'refuses a list row with an operator the result format does not know, under <Preference>' -ForEach @(
+        @{ Preference = 'Stop' }
+        @{ Preference = 'Continue' }
+    ) {
+        $listsFolder = Join-Path -Path $TestDrive -ChildPath 'operators-unknown/lists'
+        $null = New-Item -Path $listsFolder -ItemType Directory -Force
+        [System.IO.File]::WriteAllText((Join-Path -Path $listsFolder -ChildPath 'unknown.csv'), @'
+ID,Category,Name,Method,RecommendedValue,Operator,Severity
+1.1.1,Account Policies,Length of password history maintained,accountpolicy,24,>=,Low
+1.1.2,Account Policies,Maximum password age,accountpolicy,365,=>,Low
+'@, [System.Text.UTF8Encoding]::new($false))
+        $ErrorActionPreference = $Preference
+
+        { Assert-BaselineAuditListPresent -ModuleBase (Split-Path -Parent $listsFolder) -List ([pscustomobject]@{ ListFile = 'unknown.csv' }) } | Should -Throw -ExpectedMessage "*'1.1.2'*operator '=>'*does not know*"
+    }
 }
 
 Describe 'Resolve-HardeningKittyModule' {
@@ -498,6 +543,51 @@ ID,Category,Name,Severity,Result,Recommended,TestResult,SeverityFinding,DefaultV
     }
 }
 
+Describe 'ConvertFrom-HardeningKittyReport operator' {
+    It 'carries the finding list operator on each row, after the recommended value' {
+        $listPath = Write-Fixture -Name 'operator-list.csv' -Content $script:OperatorListCsv
+        $reportPath = Write-Fixture -Name 'operator-report.csv' -Content $script:OperatorReportCsv
+
+        $rows = @(ConvertFrom-HardeningKittyReport -FindingListPath $listPath -Path $reportPath -Benchmark 'CIS Microsoft Windows 11 Enterprise' -BenchmarkVersion '4.0.0')
+
+        $rename = $rows | Where-Object { $_.Id -eq '2.3.1.3' }
+        $rename.Operator | Should -BeExactly '!='
+        $rename.RecommendedValue | Should -BeExactly 'Administrator'
+        $rename.Result | Should -Be 'Failed'
+        @($rename.PSObject.Properties.Name)[4] | Should -Be 'Operator'
+        ($rows | Where-Object { $_.Id -eq '1.1.2' }).Operator | Should -BeExactly '<=!0'
+        ($rows | Where-Object { $_.Id -eq '2.2.1' }).Operator | Should -BeExactly 'contains'
+        ($rows | Where-Object { $_.Id -eq '2.3.1.5' }).Operator | Should -BeExactly '='
+        $null -eq ($rows | Where-Object { $_.Id -eq '2.3.1.6' }).PSObject.Properties['Operator'] | Should -BeTrue -Because 'a blank operator is written as none, which means equality'
+    }
+
+    It 'writes no Operator for a list without an Operator column' {
+        $listPath = Write-Fixture -Name 'no-operator-list.csv' -Content $script:ListCsv
+        $reportPath = Write-Fixture -Name 'no-operator-report.csv' -Content $script:ReportCsv
+
+        $rows = @(ConvertFrom-HardeningKittyReport -FindingListPath $listPath -Path $reportPath -Benchmark 'CIS' -BenchmarkVersion '4.0.0')
+
+        @($rows | Where-Object { $null -ne $_.PSObject.Properties['Operator'] }).Count | Should -Be 0
+    }
+
+    It 'writes rows with every known operator that the reader accepts' {
+        $listPath = Write-Fixture -Name 'roundtrip-list.csv' -Content $script:OperatorListCsv
+        $reportPath = Write-Fixture -Name 'roundtrip-report.csv' -Content $script:OperatorReportCsv
+        $rows = @(ConvertFrom-HardeningKittyReport -FindingListPath $listPath -Path $reportPath -Benchmark 'CIS' -BenchmarkVersion '4.0.0')
+        $document = [pscustomobject][ordered]@{
+            SchemaVersion = 1; Tool = 'HardeningKitty'; ToolVersion = '0.9.4'; Benchmark = 'CIS'; BenchmarkVersion = '4.0.0'
+            ComputerName = 'HOST01'; OSCaption = 'Microsoft Windows 11 Enterprise'; OSVersion = '10.0.26100'; OSBuild = 26100
+            StartedUtc = '2026-12-14T21:00:00Z'; FinishedUtc = '2026-12-14T21:03:10Z'; Results = $rows
+        }
+        $path = Join-Path -Path $TestDrive -ChildPath 'roundtrip.json'
+
+        Write-BaselineAuditResultJson -Document $document -Path $path
+        $read = Read-BaselineAuditResult -Path $path
+
+        @($read.Results | ForEach-Object { if ($null -ne $_.PSObject.Properties['Operator']) { $_.Operator } } | Sort-Object -Unique -CaseSensitive) | Should -Be @('!=', '<=', '<=!0', '=', '=|0', '>=', 'contains', 'notcontains')
+    }
+}
+
 Describe 'ConvertFrom-HardeningKittyReport -Path' {
     It 'names the report parameter Path and keeps ReportPath as an alias' {
         (Get-Command ConvertFrom-HardeningKittyReport).Parameters['Path'].Aliases | Should -Contain 'ReportPath'
@@ -605,6 +695,41 @@ Describe 'Invoke-HardeningKittyAuditRun' {
         $document.BenchmarkVersion | Should -Be '4.0.0'
         $document.Results.Count | Should -Be 6
         Test-Path -LiteralPath ([System.IO.Path]::ChangeExtension($output, '.html')) | Should -BeTrue
+    }
+
+    It 'writes a != rule so that the JSON and the HTML report read correctly' {
+        $moduleBase = Join-Path -Path $TestDrive -ChildPath 'HardeningKittyOperators'
+        $null = New-Item -Path (Join-Path -Path $moduleBase -ChildPath 'lists') -ItemType Directory -Force
+        [System.IO.File]::WriteAllText((Join-Path -Path $moduleBase -ChildPath 'lists/finding_list_cis_microsoft_windows_11_enterprise_24h2_machine.csv'), $script:OperatorListCsv, [System.Text.UTF8Encoding]::new($false))
+        Mock Invoke-HardeningKitty { Set-Content -LiteralPath $ReportFile -Value $script:OperatorReportCsv -ErrorAction Stop }
+        Mock Test-BaselineAuditWindowsHost { $true }
+        Mock Test-BaselineAuditElevated { $true }
+        Mock Get-BaselineAuditTarget { New-TestTarget }
+        Mock Resolve-HardeningKittyModule { [pscustomobject]@{ ManifestPath = 'C:\fake\HardeningKitty.psd1'; Version = '0.9.4' } }
+        Mock Import-HardeningKittyModule { [pscustomobject]@{ ModuleBase = $moduleBase; Version = '0.9.4' } }
+        $output = Join-Path -Path $TestDrive -ChildPath 'operator-audit.json'
+
+        $null = Invoke-HardeningKittyAuditRun -Benchmark 'CIS' -Scope 'Machine' -OutputPath $output
+
+        $raw = Get-Content -LiteralPath $output -Raw
+        $raw | Should -Match '"RecommendedValue": "Administrator",\s*"Operator": "!="'
+        $html = Get-Content -LiteralPath ([System.IO.Path]::ChangeExtension($output, '.html')) -Raw
+        $html | Should -Match '<td>Accounts: Rename administrator account</td><td>Administrator</td><td>anything except Administrator</td>'
+    }
+
+    It 'stops before HardeningKitty runs when the list has an unknown operator' {
+        $moduleBase = Join-Path -Path $TestDrive -ChildPath 'HardeningKittyBadOperator'
+        $null = New-Item -Path (Join-Path -Path $moduleBase -ChildPath 'lists') -ItemType Directory -Force
+        [System.IO.File]::WriteAllText((Join-Path -Path $moduleBase -ChildPath 'lists/finding_list_cis_microsoft_windows_11_enterprise_24h2_machine.csv'), ($script:OperatorListCsv -replace ',<=,', ',=<,'), [System.Text.UTF8Encoding]::new($false))
+        Mock Invoke-HardeningKitty { }
+        Mock Test-BaselineAuditWindowsHost { $true }
+        Mock Test-BaselineAuditElevated { $true }
+        Mock Get-BaselineAuditTarget { New-TestTarget }
+        Mock Resolve-HardeningKittyModule { [pscustomobject]@{ ManifestPath = 'C:\fake\HardeningKitty.psd1'; Version = '0.9.4' } }
+        Mock Import-HardeningKittyModule { [pscustomobject]@{ ModuleBase = $moduleBase; Version = '0.9.4' } }
+
+        { Invoke-HardeningKittyAuditRun -Benchmark 'CIS' -Scope 'Machine' -OutputPath (Join-Path -Path $TestDrive -ChildPath 'bad-operator.json') } | Should -Throw -ExpectedMessage "*operator '=<'*"
+        Should -Invoke Invoke-HardeningKitty -Times 0 -Exactly
     }
 
     It 'refuses the Machine scope without an elevated session' {
@@ -1046,6 +1171,33 @@ foreach ($case in @(@{ Scope = 'User' }, @{ OutputPath = 'rel.json' }, @{ Harden
         $second = $sentModules[1] | ConvertFrom-Json
         $second.OutputPath | Should -BeExactly ''
         $second.HardeningKittyModulePath | Should -BeExactly ' '
+    }
+}
+
+Describe 'Invoke-HardeningKittyAudit.ps1 local refusal under SilentlyContinue' {
+    It 'stops at a refusal inside the audit function (<Mode>), under <Preference>' -ForEach @(
+        @{ Mode = 'Parameter'; Preference = 'Stop' }
+        @{ Mode = 'Preference'; Preference = 'Continue' }
+    ) {
+        # Pester runs each test inside a try, where any throw stops; a console run has no try, so
+        # the script runs at the top level of a child process. Without the guard, the .json refusal
+        # in Assert-BaselineAuditOutputPath is passed over and -WhatIf then describes the run.
+        $child = Join-Path -Path $TestDrive -ChildPath 'local-silent.ps1'
+        Set-Content -LiteralPath $child -Value @'
+param($ScriptPath, $OutputPath, $Mode)
+$common = @{ ErrorAction = 'SilentlyContinue' }
+if ($Mode -eq 'Preference') { $ErrorActionPreference = 'SilentlyContinue'; $common = @{} }
+$Error.Clear()
+& $ScriptPath -Benchmark CIS -OutputPath $OutputPath -WhatIf @common
+"ERROR|$(if ($Error.Count -gt 0) { $Error[0].Exception.Message })"
+'@
+        $ErrorActionPreference = $Preference
+        $shell = (Get-Process -Id $PID).Path
+
+        $lines = @(& $shell -NoProfile -NonInteractive -File $child -ScriptPath $script:ScriptPath -OutputPath (Join-Path -Path $TestDrive -ChildPath 'result.html') -Mode $Mode 2>$null) # the refusal also prints its error
+
+        ($lines -join "`n") | Should -Not -Match 'What if'
+        $lines[-1] | Should -BeLike 'ERROR|*must name a .json file*'
     }
 }
 
