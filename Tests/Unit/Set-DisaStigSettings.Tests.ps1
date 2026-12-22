@@ -387,7 +387,9 @@ try { $null = Set-StigSetting -AuditPath 'x' -RuleId 'V-100' -Confirm } catch { 
             $result.AppliedChanges[0].Before | Should -Be 'Failed'
             $result.AppliedChanges[0].After | Should -Be 'Passed'
             Should -Invoke Start-DscConfiguration -Times 1 -Exactly -ParameterFilter { $Wait -and "$Path" -eq $script:TempDirectory }
-            Should -Invoke Remove-DscConfigurationDocument -Times 1 -Exactly -ParameterFilter { ($Stage -join ',') -eq 'Current,Pending,Previous' }
+            # The real Windows cmdlet exposes -Stage as a generated enum type; its string may carry
+            # spaces around the comma-separated stages, unlike the array accepted by the Unix stub.
+            Should -Invoke Remove-DscConfigurationDocument -Times 1 -Exactly -ParameterFilter { (((@($Stage) | ForEach-Object { [string]$_ }) -join ',') -replace '\s', '') -eq 'Current,Pending,Previous' }
             Should -Invoke New-DscChecksum -Times 1 -Exactly
             Should -Invoke Test-DscConfiguration -Times 1 -Exactly
             Test-Path -LiteralPath $script:TempDirectory | Should -BeFalse
