@@ -479,6 +479,7 @@ Describe 'Install-HardeningKittyPrerequisite' {
         $script:CopyCalls = [System.Collections.Generic.List[string]]::new()
         $script:CopyCount = 0
         $script:FailCopyOn = $null
+        $script:FailRestoreCopy = $false
         $script:DownloadUri = $null
         Mock Test-BaselineAuditWindowsHost { $true }
         Mock Test-BaselineAuditElevated { $true }
@@ -499,6 +500,10 @@ Describe 'Install-HardeningKittyPrerequisite' {
             if ($null -ne $script:FailCopyOn -and $script:CopyCount -eq $script:FailCopyOn) {
                 $script:FailCopyOn = $null
                 throw 'injected copy failure'
+            }
+            if ($script:FailRestoreCopy -and $LiteralPath -like '*previous' -and $Destination -eq $script:Destination) {
+                $script:FailRestoreCopy = $false
+                throw 'injected restore failure'
             }
             if (Test-Path -LiteralPath $LiteralPath -PathType Container) {
                 $targetFolder = $Destination
@@ -731,6 +736,46 @@ Describe 'Install-HardeningKittyPrerequisite' {
         Test-Path -LiteralPath (Join-Path -Path $script:Destination -ChildPath 'HardeningKitty.psd1') -PathType Leaf | Should -BeTrue
         @(Get-ChildItem -LiteralPath $script:TempRoot -Directory).Count | Should -Be 0
     }
+
+    It 'keeps a successful install when temporary cleanup fails under -WarningAction Stop' {
+        Mock Remove-Item {
+            if ([string]$LiteralPath -like '*hardeningkitty-install-*') { throw 'injected cleanup failure' }
+        }
+        $warnings = $null
+        $caught = $null
+        try {
+            Install-HardeningKittyPrerequisite -Source $script:SourceArchive -Confirm:$false -WarningAction Stop -WarningVariable warnings
+        } catch {
+            $caught = $_
+        }
+
+        $caught | Should -BeNullOrEmpty
+        Test-Path -LiteralPath (Join-Path -Path $script:Destination -ChildPath 'HardeningKitty.psd1') -PathType Leaf | Should -BeTrue
+        "$warnings" | Should -Match 'Could not remove the HardeningKitty install temporary folder'
+        foreach ($dir in @(Get-ChildItem -LiteralPath $script:TempRoot -Directory)) {
+            [System.IO.Directory]::Delete($dir.FullName, $true)
+        }
+    }
+
+    It 'keeps the original install error when rollback fails under -WarningAction Stop' {
+        $null = New-Item -Path (Join-Path -Path $script:Destination -ChildPath 'lists') -ItemType Directory -Force
+        [System.IO.File]::WriteAllText((Join-Path -Path $script:Destination -ChildPath 'HardeningKitty.psd1'), "@{`n    ModuleVersion = '0.9.0'`n}`n")
+        $script:FailCopyOn = 4
+        $script:FailRestoreCopy = $true
+        $caught = $null
+        $warnings = $null
+
+        try {
+            Install-HardeningKittyPrerequisite -Source $script:SourceArchive -Confirm:$false -WarningAction Stop -WarningVariable warnings
+        } catch {
+            $caught = $_
+        }
+
+        $caught | Should -Not -BeNullOrEmpty
+        $caught.Exception.Message | Should -BeLike '*Could not install HardeningKitty 0.9.4*injected copy failure*'
+        "$warnings" | Should -Match 'Could not restore the previous HardeningKitty destination'
+        @(Get-ChildItem -LiteralPath $script:TempRoot -Directory).Count | Should -Be 0
+    }
 }
 
 Describe 'Install-HardeningKittyPrerequisite confirmation' {
@@ -810,6 +855,43 @@ while ($unread -lt 5 -and $Host.UI.ReadLine()) { $unread++ }
         $accepted | Should -Match 'COPY:lists'
         @(Get-ChildItem -LiteralPath (Join-Path -Path $acceptedBase -ChildPath 'temp-root') -Directory).Count | Should -Be 0
         Test-Path -LiteralPath (Join-Path -Path $acceptedBase -ChildPath 'logs/Invoke-HardeningKittyAudit.log') -PathType Leaf | Should -BeTrue
+    }
+
+    It 'reports a failed confirmation prompt without installing in a non-interactive session' {
+        $child = Join-Path -Path $TestDrive -ChildPath 'install-confirm-failure-child.ps1'
+        Set-Content -LiteralPath $child -Value @'
+param($ScriptPath, $HelpersPath, $Base)
+Set-StrictMode -Version 3.0
+Import-Module -Name $HelpersPath -Force
+. (Get-ScriptFunctionDefinition -Path $ScriptPath)
+$env:ProgramFiles = Join-Path -Path $Base -ChildPath 'ProgramFiles'
+$null = New-Item -Path $env:ProgramFiles -ItemType Directory -Force
+$tempRoot = Join-Path -Path $Base -ChildPath 'temp-root'
+$null = New-Item -Path $tempRoot -ItemType Directory -Force
+$archivePath = Join-Path -Path $Base -ChildPath 'HardeningKitty-v.0.9.4.zip'
+[System.IO.File]::WriteAllText($archivePath, 'zip fixture')
+function Test-BaselineAuditWindowsHost { $true }
+function Test-BaselineAuditElevated { $true }
+function Get-FileHash { [pscustomobject]@{ Hash = 'cb1b9e8ec531de2e22f5dc0d178059e4a4836b54935dcd856ef4414a7ffdc14d' } }
+try {
+    Install-HardeningKittyPrerequisite -Source $archivePath -Confirm
+    'DONE'
+} catch {
+    "CAUGHT:$($_.Exception.Message)"
+}
+'@
+        $base = Join-Path -Path $TestDrive -ChildPath 'confirm-prompt-failure'
+        $null = New-Item -Path $base -ItemType Directory -Force
+        $shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+        $helpersPath = Join-Path -Path $PSScriptRoot -ChildPath '../TestHelpers.psm1'
+
+        $output = @(& $shell -NoProfile -NonInteractive -File $child -ScriptPath $script:ScriptPath -HelpersPath $helpersPath -Base $base 2>$null) -join "`n"
+
+        $output | Should -Match 'CAUGHT:HardeningKitty was not installed because the confirmation prompt failed'
+        $output | Should -Not -Match 'DONE'
+        Test-Path -LiteralPath ([System.IO.Path]::Combine($base, 'ProgramFiles', 'WindowsPowerShell', 'Modules', 'HardeningKitty', '0.9.4')) | Should -BeFalse
+        @(Get-ChildItem -LiteralPath (Join-Path -Path $base -ChildPath 'temp-root') -Directory).Count | Should -Be 0
+        Test-Path -LiteralPath (Join-Path -Path $base -ChildPath 'logs') | Should -BeFalse
     }
 }
 
