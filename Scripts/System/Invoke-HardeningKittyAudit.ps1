@@ -707,7 +707,13 @@ function Set-HardeningKittyAclSnapshot {
     if (-not ('System.IO.FileSystemAclExtensions' -as [type])) {
         Add-Type -AssemblyName 'System.IO.FileSystem.AccessControl' -ErrorAction Stop
     }
-    if (-not $PSCmdlet.ShouldProcess($Path, 'Restore the HardeningKitty destination ACL snapshot')) { return }
+    $proceed = $false
+    try {
+        $proceed = $PSCmdlet.ShouldProcess($Path, 'Restore the HardeningKitty destination ACL snapshot')
+    } catch {
+        throw "The destination ACL snapshot was not restored because the confirmation prompt failed: $($_.Exception.Message)"
+    }
+    if (-not $proceed) { return }
     # Apply deeper entries first so a restrictive parent ACL restored last cannot block them.
     $ordered = @($Snapshot | Sort-Object -Property @{
             Expression = {
