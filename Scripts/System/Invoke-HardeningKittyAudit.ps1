@@ -20,9 +20,13 @@
     and -Confirm:$false installs without a prompt. -PrerequisiteSource takes a local copy of the
     pinned archive instead of downloading it; the caller's file is hash-checked before the prompt,
     then copied to a private temporary file whose hash is checked again before extraction, so a
-    replacement while the prompt is open cannot be extracted. A wrong hash or a failed copy leaves
-    the destination as it was and cleans up the temporary folder. What was installed is logged to
-    the support logs folder (SUPPORT_LOGS_PATH).
+    replacement while the prompt is open cannot be extracted. Installs for the same destination are
+    serialized, and on Windows the temporary staging folder is restricted to the installing
+    identity, Administrators and SYSTEM before any file is written. The module and complete lists
+    folder are copied before the manifest is published last with an atomic rename. A wrong hash or
+    a failed copy leaves the destination as it was and cleans up the temporary folder; if a
+    rollback cannot restore the previous files, the preserved backup path is named in a warning.
+    What was installed is logged to the support logs folder (SUPPORT_LOGS_PATH).
 
     The script selects the one HardeningKitty finding list that matches the installed Windows
     product, release, edition and, for Microsoft server baselines, the server role. When no list
@@ -613,6 +617,32 @@ function Assert-HardeningKittyArchiveHash {
     }
 }
 
+function Protect-HardeningKittyStagingFolder {
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Path
+    )
+
+    # The ACL API is Windows only; other hosts keep the default temp folder behavior.
+    if ([System.Environment]::OSVersion.Platform -ne [System.PlatformID]::Win32NT) { return }
+
+    $installingIdentity = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $identities = @($installingIdentity, 'S-1-5-32-544', 'S-1-5-18')
+    $inheritance = [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit
+    $propagation = [System.Security.AccessControl.PropagationFlags]::None
+    $directoryInfo = [System.IO.DirectoryInfo]::new($Path)
+    $acl = $directoryInfo.GetAccessControl()
+    $acl.SetAccessRuleProtection($true, $false)
+    foreach ($existingRule in @($acl.Access)) { [void]$acl.RemoveAccessRule($existingRule) }
+    foreach ($identity in $identities) {
+        $sid = [System.Security.Principal.SecurityIdentifier]::new($identity)
+        $rule = [System.Security.AccessControl.FileSystemAccessRule]::new($sid, [System.Security.AccessControl.FileSystemRights]::FullControl, $inheritance, $propagation, [System.Security.AccessControl.AccessControlType]::Allow)
+        $acl.AddAccessRule($rule)
+    }
+    $directoryInfo.SetAccessControl($acl)
+}
+
 function Install-HardeningKittyPrerequisite {
     [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
     param(
@@ -633,9 +663,9 @@ function Install-HardeningKittyPrerequisite {
         $message = "Installing HardeningKitty 0.9.4 copies files into '$destination' and needs an elevated PowerShell 7 session. Start PowerShell 7 as administrator and run the command again."
         $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new($message), 'HardeningKittyPrerequisiteNotElevated', [System.Management.Automation.ErrorCategory]::PermissionDenied, $null))
     }
+    $destinationNotFolderMessage = "The HardeningKitty destination '$destination' exists and is not a folder. Remove or move it, then run the command again. Nothing was changed."
     if ((Test-Path -LiteralPath $destination) -and -not (Test-Path -LiteralPath $destination -PathType Container)) {
-        $message = "The HardeningKitty destination '$destination' exists and is not a folder. Remove or move it, then run the command again. Nothing was changed."
-        $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new($message), 'HardeningKittyDestinationNotDirectory', [System.Management.Automation.ErrorCategory]::InvalidOperation, $null))
+        $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new($destinationNotFolderMessage), 'HardeningKittyDestinationNotDirectory', [System.Management.Automation.ErrorCategory]::InvalidOperation, $null))
     }
 
     $localSource = ''
@@ -659,9 +689,29 @@ function Install-HardeningKittyPrerequisite {
     }
     if (-not $approved) { return }
 
+    $destinationKey = [System.Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($destination.ToLowerInvariant()))).Substring(0, 16)
+    $mutexName = 'Local\HardeningKittyPrerequisite-' + $destinationKey
+    $mutex = $null
+    $mutexAcquired = $false
     $tempFolder = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ('hardeningkitty-install-{0}' -f [guid]::NewGuid().ToString('N'))
+    $preserveTempFolder = $false
     try {
+        $mutex = [System.Threading.Mutex]::new($false, $mutexName)
+        try {
+            $mutexAcquired = $mutex.WaitOne([TimeSpan]::FromMinutes(10))
+        } catch [System.Threading.AbandonedMutexException] {
+            $mutexAcquired = $true
+        }
+        if (-not $mutexAcquired) {
+            $message = "Timed out waiting for another HardeningKitty 0.9.4 install to finish for destination '$destination'. Nothing was changed."
+            $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new($message), 'HardeningKittyPrerequisiteLockTimeout', [System.Management.Automation.ErrorCategory]::ResourceUnavailable, $null))
+        }
+        if ((Test-Path -LiteralPath $destination) -and -not (Test-Path -LiteralPath $destination -PathType Container)) {
+            $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new($destinationNotFolderMessage), 'HardeningKittyDestinationNotDirectory', [System.Management.Automation.ErrorCategory]::InvalidOperation, $null))
+        }
+
         $null = New-Item -ItemType Directory -Path $tempFolder -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false
+        Protect-HardeningKittyStagingFolder -Path $tempFolder
         $archivePath = $localSource
         if ($archivePath -ne '') {
             # Copy the caller's archive into a private file after approval, then verify that
@@ -699,7 +749,14 @@ function Install-HardeningKittyPrerequisite {
             $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new($message), 'HardeningKittyArchiveInvalid', [System.Management.Automation.ErrorCategory]::InvalidData, $null))
         }
 
-        $destinationExisted = Test-Path -LiteralPath $destination -PathType Container
+        if (Test-Path -LiteralPath $destination) {
+            if (-not (Test-Path -LiteralPath $destination -PathType Container)) {
+                $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new($destinationNotFolderMessage), 'HardeningKittyDestinationNotDirectory', [System.Management.Automation.ErrorCategory]::InvalidOperation, $null))
+            }
+            $destinationExisted = $true
+        } else {
+            $destinationExisted = $false
+        }
         $createdDestination = $false
         $destinationChanged = $false
         $backupFolder = Join-Path -Path $tempFolder -ChildPath 'previous'
@@ -722,10 +779,21 @@ function Install-HardeningKittyPrerequisite {
                 $null = New-Item -ItemType Directory -Path $destination -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false
                 $createdDestination = $true
             }
-            Copy-Item -LiteralPath $sourceManifestPath -Destination (Join-Path -Path $destination -ChildPath 'HardeningKitty.psd1') -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false
             Copy-Item -LiteralPath $sourceModulePath -Destination (Join-Path -Path $destination -ChildPath 'HardeningKitty.psm1') -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false
             Copy-Item -LiteralPath $sourceListsPath -Destination $destination -Recurse -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false
             $installedManifestPath = Join-Path -Path $destination -ChildPath 'HardeningKitty.psd1'
+            $stagedManifestPath = Join-Path -Path $destination -ChildPath ('HardeningKitty.psd1.staging-{0}' -f [guid]::NewGuid().ToString('N'))
+            Copy-Item -LiteralPath $sourceManifestPath -Destination $stagedManifestPath -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false
+            $stagedManifest = Import-PowerShellDataFile -LiteralPath $stagedManifestPath -ErrorAction Stop
+            $stagedVersion = if ($stagedManifest.ContainsKey('ModuleVersion')) { [string]$stagedManifest.ModuleVersion } else { 'unknown' }
+            if ($stagedVersion -ne '0.9.4') {
+                throw "The staged manifest at '$stagedManifestPath' reports version '$stagedVersion', not 0.9.4."
+            }
+            if ([System.IO.File]::Exists($installedManifestPath)) {
+                [System.IO.File]::Move($stagedManifestPath, $installedManifestPath, $true)
+            } else {
+                [System.IO.File]::Move($stagedManifestPath, $installedManifestPath)
+            }
             $installedManifest = Import-PowerShellDataFile -LiteralPath $installedManifestPath -ErrorAction Stop
             $installedVersion = if ($installedManifest.ContainsKey('ModuleVersion')) { [string]$installedManifest.ModuleVersion } else { 'unknown' }
             if ($installedVersion -ne '0.9.4') {
@@ -748,7 +816,10 @@ function Install-HardeningKittyPrerequisite {
                         }
                     }
                 } catch {
-                    Write-Warning "Could not restore the previous HardeningKitty destination '$destination': $($_.Exception.Message)" -WarningAction Continue
+                    $preserveTempFolder = $true
+                    $preservedPath = if ($destinationExisted) { $backupFolder } else { $tempFolder }
+                    $preservedLabel = if ($destinationExisted) { 'The previous HardeningKitty files are preserved at' } else { 'The temporary install folder is preserved at' }
+                    Write-Warning "Could not restore the previous HardeningKitty destination '$destination': $($_.Exception.Message). $preservedLabel '$preservedPath'; restore or remove it manually." -WarningAction Continue
                 }
             }
             $message = "Could not install HardeningKitty 0.9.4 to '$destination': $installError"
@@ -758,7 +829,15 @@ function Install-HardeningKittyPrerequisite {
         $origin = if ($localSource -ne '') { $localSource } else { $archiveUrl }
         Write-HardeningKittyPrerequisiteLog -Message ("Installed HardeningKitty 0.9.4 to '{0}' from '{1}' (SHA256 {2})." -f $destination, $origin, $pinnedHash)
     } finally {
-        if (Test-Path -LiteralPath $tempFolder) {
+        if ($mutexAcquired -and $null -ne $mutex) {
+            try {
+                $mutex.ReleaseMutex()
+            } catch {
+                Write-Warning "Could not release the HardeningKitty prerequisite install lock '$mutexName': $($_.Exception.Message)" -WarningAction Continue
+            }
+        }
+        if ($null -ne $mutex) { $mutex.Dispose() }
+        if (-not $preserveTempFolder -and (Test-Path -LiteralPath $tempFolder)) {
             try {
                 Remove-Item -LiteralPath $tempFolder -Recurse -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false
             } catch {
@@ -1153,6 +1232,7 @@ function Assert-BaselineAuditListPresent {${function:Assert-BaselineAuditListPre
 function Resolve-HardeningKittyModule {${function:Resolve-HardeningKittyModule}}
 function Write-HardeningKittyPrerequisiteLog {${function:Write-HardeningKittyPrerequisiteLog}}
 function Assert-HardeningKittyArchiveHash {${function:Assert-HardeningKittyArchiveHash}}
+function Protect-HardeningKittyStagingFolder {${function:Protect-HardeningKittyStagingFolder}}
 function Install-HardeningKittyPrerequisite {${function:Install-HardeningKittyPrerequisite}}
 function Import-HardeningKittyModule {${function:Import-HardeningKittyModule}}
 function ConvertFrom-HardeningKittyReport {${function:ConvertFrom-HardeningKittyReport}}

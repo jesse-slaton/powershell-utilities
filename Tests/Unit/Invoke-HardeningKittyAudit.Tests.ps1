@@ -481,6 +481,10 @@ Describe 'Install-HardeningKittyPrerequisite' {
         $script:FailCopyOn = $null
         $script:FailRestoreCopy = $false
         $script:DownloadUri = $null
+        $script:ManifestPresentDuringStaging = $null
+        $script:NewManifestDuringStaging = $null
+        $script:ModuleReadyDuringStaging = $null
+        $script:ListsReadyDuringStaging = $null
         Mock Test-BaselineAuditWindowsHost { $true }
         Mock Test-BaselineAuditElevated { $true }
         Mock Resolve-SupportPath { $script:LogFolder }
@@ -504,6 +508,13 @@ Describe 'Install-HardeningKittyPrerequisite' {
             if ($script:FailRestoreCopy -and $LiteralPath -like '*previous' -and $Destination -eq $script:Destination) {
                 $script:FailRestoreCopy = $false
                 throw 'injected restore failure'
+            }
+            if ($Destination -like '*HardeningKitty.psd1.staging-*') {
+                $publishedManifest = Join-Path -Path $script:Destination -ChildPath 'HardeningKitty.psd1'
+                $script:ManifestPresentDuringStaging = Test-Path -LiteralPath $publishedManifest
+                $script:NewManifestDuringStaging = $script:ManifestPresentDuringStaging -and ((Get-Content -LiteralPath $publishedManifest -Raw) -match "ModuleVersion = '0\.9\.4'")
+                $script:ModuleReadyDuringStaging = Test-Path -LiteralPath (Join-Path -Path $script:Destination -ChildPath 'HardeningKitty.psm1') -PathType Leaf
+                $script:ListsReadyDuringStaging = Test-Path -LiteralPath (Join-Path -Path $script:Destination -ChildPath 'lists/finding_list.csv') -PathType Leaf
             }
             if (Test-Path -LiteralPath $LiteralPath -PathType Container) {
                 $targetFolder = $Destination
@@ -562,9 +573,13 @@ Describe 'Install-HardeningKittyPrerequisite' {
         Should -Invoke Expand-Archive -Times 1 -Exactly -ParameterFilter { $LiteralPath -like '*HardeningKitty-source-*.zip' -and $LiteralPath -ne $script:SourceArchive }
         Should -Invoke Copy-Item -Times 4 -Exactly
         $script:CopyCalls[0] | Should -Match 'HardeningKitty-v\.0\.9\.4\.zip\|.*HardeningKitty-source-.*\.zip$'
-        $script:CopyCalls[1] | Should -Match 'HardeningKitty\.psd1\|.*HardeningKitty\.psd1$'
-        $script:CopyCalls[2] | Should -Match 'HardeningKitty\.psm1\|.*HardeningKitty\.psm1$'
-        $script:CopyCalls[3] | Should -Match 'lists\|'
+        $script:CopyCalls[1] | Should -Match 'HardeningKitty\.psm1\|.*HardeningKitty\.psm1$'
+        $script:CopyCalls[2] | Should -Match 'lists\|'
+        $script:CopyCalls[3] | Should -Match 'HardeningKitty\.psd1\|.*HardeningKitty\.psd1\.staging-[0-9a-f]+$'
+        $script:ManifestPresentDuringStaging | Should -BeFalse
+        $script:ModuleReadyDuringStaging | Should -BeTrue
+        $script:ListsReadyDuringStaging | Should -BeTrue
+        @(Get-ChildItem -LiteralPath $script:Destination -Filter 'HardeningKitty.psd1.staging-*').Count | Should -Be 0
     }
 
     It 'downloads the pinned archive when no local source is supplied' {
@@ -718,6 +733,23 @@ Describe 'Install-HardeningKittyPrerequisite' {
         Test-Path -LiteralPath $script:LogPath | Should -BeFalse
     }
 
+    It 'updates an existing destination and publishes the replacement manifest last' {
+        $null = New-Item -Path (Join-Path -Path $script:Destination -ChildPath 'lists') -ItemType Directory -Force
+        $oldManifest = Join-Path -Path $script:Destination -ChildPath 'HardeningKitty.psd1'
+        [System.IO.File]::WriteAllText($oldManifest, "@{`n    ModuleVersion = '0.9.0'`n}`n")
+
+        Install-HardeningKittyPrerequisite -Source $script:SourceArchive -Confirm:$false
+
+        (Get-Content -LiteralPath $oldManifest -Raw) | Should -Match "ModuleVersion = '0\.9\.4'"
+        Test-Path -LiteralPath (Join-Path -Path $script:Destination -ChildPath 'lists/finding_list.csv') -PathType Leaf | Should -BeTrue
+        $script:NewManifestDuringStaging | Should -BeFalse
+        $script:CopyCalls[2] | Should -Match 'HardeningKitty\.psm1\|'
+        $script:CopyCalls[3] | Should -Match 'lists\|'
+        $script:CopyCalls[4] | Should -Match 'HardeningKitty\.psd1\.staging-'
+        @(Get-ChildItem -LiteralPath $script:Destination -Filter 'HardeningKitty.psd1.staging-*').Count | Should -Be 0
+        @(Get-ChildItem -LiteralPath $script:TempRoot -Directory).Count | Should -Be 0
+    }
+
     It 'does not undo a successful install when the log cannot be written' {
         Mock Resolve-SupportPath { throw 'log folder unavailable' }
         $warnings = $null
@@ -774,7 +806,137 @@ Describe 'Install-HardeningKittyPrerequisite' {
         $caught | Should -Not -BeNullOrEmpty
         $caught.Exception.Message | Should -BeLike '*Could not install HardeningKitty 0.9.4*injected copy failure*'
         "$warnings" | Should -Match 'Could not restore the previous HardeningKitty destination'
+        $remainingFolders = @(Get-ChildItem -LiteralPath $script:TempRoot -Directory)
+        $remainingFolders.Count | Should -Be 1
+        $preservedBackup = Join-Path -Path $remainingFolders[0].FullName -ChildPath 'previous'
+        Test-Path -LiteralPath (Join-Path -Path $preservedBackup -ChildPath 'HardeningKitty.psd1') -PathType Leaf | Should -BeTrue
+        "$warnings" | Should -Match ([regex]::Escape($preservedBackup))
+    }
+
+    It 'restricts the Windows staging folder ACL before writing any file' {
+        $tokens = $null
+        $errors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$tokens, [ref]$errors)
+        $helper = @($ast.FindAll({
+                    param($node)
+                    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Protect-HardeningKittyStagingFolder'
+                }, $true))[0]
+        $body = $helper.Body.Extent.Text
+
+        $body | Should -Match 'OSVersion\.Platform\s*-ne\s*\[System\.PlatformID\]::Win32NT'
+        $body | Should -Match 'SetAccessRuleProtection\(\$true, \$false\)'
+        $body | Should -Match 'S-1-5-32-544'
+        $body | Should -Match 'S-1-5-18'
+        $body | Should -Match 'FileSystemAccessRule'
+        $body | Should -Match 'SetAccessControl\('
+        Mock Protect-HardeningKittyStagingFolder { throw 'injected ACL failure' }
+
+        { Install-HardeningKittyPrerequisite -Source $script:SourceArchive -Confirm:$false } | Should -Throw '*injected ACL failure*'
+
+        Test-Path -LiteralPath $script:Destination | Should -BeFalse
         @(Get-ChildItem -LiteralPath $script:TempRoot -Directory).Count | Should -Be 0
+        Should -Invoke Copy-Item -Times 0 -Exactly
+        Should -Invoke Expand-Archive -Times 0 -Exactly
+    }
+
+    It 'serializes installs for the same destination with a named mutex' {
+        $base = Join-Path -Path $TestDrive -ChildPath ('mutex-' + [guid]::NewGuid().ToString('N'))
+        $null = New-Item -Path $base -ItemType Directory -Force
+        $destinationPath = [System.IO.Path]::Combine($base, 'ProgramFiles', 'WindowsPowerShell', 'Modules', 'HardeningKitty', '0.9.4')
+        $key = [System.Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($destinationPath.ToLowerInvariant()))).Substring(0, 16)
+        $mutexName = 'Local\HardeningKittyPrerequisite-' + $key
+        $child = Join-Path -Path $base -ChildPath 'mutex-child.ps1'
+        Set-Content -LiteralPath $child -Value @'
+param($ScriptPath, $HelpersPath, $Base)
+Set-StrictMode -Version 3.0
+Import-Module -Name $HelpersPath -Force
+. (Get-ScriptFunctionDefinition -Path $ScriptPath)
+$env:ProgramFiles = Join-Path -Path $Base -ChildPath 'ProgramFiles'
+$null = New-Item -Path $env:ProgramFiles -ItemType Directory -Force
+$script:TempRoot = Join-Path -Path $Base -ChildPath 'temp-root'
+$null = New-Item -Path $script:TempRoot -ItemType Directory -Force
+$env:TMPDIR = $script:TempRoot
+$env:TEMP = $script:TempRoot
+$env:TMP = $script:TempRoot
+$script:LogFolder = Join-Path -Path $Base -ChildPath 'logs'
+$archivePath = Join-Path -Path $Base -ChildPath 'HardeningKitty-v.0.9.4.zip'
+[System.IO.File]::WriteAllText($archivePath, 'zip fixture')
+function Test-BaselineAuditWindowsHost { $true }
+function Test-BaselineAuditElevated { $true }
+function Resolve-SupportPath { $script:LogFolder }
+function Get-FileHash {
+    [System.IO.File]::WriteAllText((Join-Path -Path $Base -ChildPath 'ready.marker'), 'ready')
+    [pscustomobject]@{ Hash = 'cb1b9e8ec531de2e22f5dc0d178059e4a4836b54935dcd856ef4414a7ffdc14d' }
+}
+function Protect-HardeningKittyStagingFolder {
+    param($Path)
+    [System.IO.File]::WriteAllText((Join-Path -Path $Base -ChildPath 'lock-acquired.marker'), 'locked')
+}
+function Expand-Archive {
+    param($LiteralPath, $DestinationPath)
+    $extractRoot = Join-Path -Path $DestinationPath -ChildPath 'HardeningKitty-v.0.9.4'
+    $null = New-Item -Path (Join-Path -Path $extractRoot -ChildPath 'lists') -ItemType Directory -Force
+    [System.IO.File]::WriteAllText((Join-Path -Path $extractRoot -ChildPath 'HardeningKitty.psd1'), "@{ ModuleVersion = '0.9.4' }`n")
+    [System.IO.File]::WriteAllText((Join-Path -Path $extractRoot -ChildPath 'HardeningKitty.psm1'), "# fixture`n")
+    [System.IO.File]::WriteAllText((Join-Path -Path $extractRoot -ChildPath 'lists/finding_list.csv'), "ID`n1`n")
+}
+try {
+    Install-HardeningKittyPrerequisite -Source $archivePath -Confirm:$false
+    'DONE'
+} catch {
+    "CAUGHT:$($_.Exception.Message)"
+}
+'@
+        $shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+        $helpersPath = Join-Path -Path $PSScriptRoot -ChildPath '../TestHelpers.psm1'
+        $mutex = $null
+        $process = $null
+        try {
+            $mutex = [System.Threading.Mutex]::new($false, $mutexName)
+            $null = $mutex.WaitOne([TimeSpan]::FromSeconds(10))
+            $startInfo = [System.Diagnostics.ProcessStartInfo]::new($shell)
+            foreach ($argument in @('-NoProfile', '-File', $child, '-ScriptPath', $script:ScriptPath, '-HelpersPath', $helpersPath, '-Base', $base)) {
+                $startInfo.ArgumentList.Add($argument)
+            }
+            $startInfo.UseShellExecute = $false
+            $startInfo.RedirectStandardOutput = $true
+            $startInfo.RedirectStandardError = $true
+            $process = [System.Diagnostics.Process]::Start($startInfo)
+
+            $deadline = [datetime]::UtcNow.AddSeconds(15)
+            while (-not (Test-Path -LiteralPath (Join-Path -Path $base -ChildPath 'ready.marker')) -and [datetime]::UtcNow -lt $deadline) {
+                Start-Sleep -Milliseconds 50
+            }
+            Test-Path -LiteralPath (Join-Path -Path $base -ChildPath 'ready.marker') | Should -BeTrue
+            Start-Sleep -Milliseconds 500
+            $process.HasExited | Should -BeFalse
+            Test-Path -LiteralPath (Join-Path -Path $base -ChildPath 'lock-acquired.marker') | Should -BeFalse
+            Test-Path -LiteralPath $destinationPath | Should -BeFalse
+
+            $mutex.ReleaseMutex()
+            $mutex.Dispose()
+            $mutex = $null
+            $process.WaitForExit(30000) | Should -BeTrue
+            $stdout = $process.StandardOutput.ReadToEnd()
+            $null = $process.StandardError.ReadToEnd()
+
+            $stdout | Should -Match 'DONE'
+            Test-Path -LiteralPath (Join-Path -Path $base -ChildPath 'lock-acquired.marker') | Should -BeTrue
+            Test-Path -LiteralPath (Join-Path -Path $destinationPath -ChildPath 'HardeningKitty.psd1') -PathType Leaf | Should -BeTrue
+        } finally {
+            if ($null -ne $mutex) {
+                try {
+                    $mutex.ReleaseMutex()
+                } catch {
+                    Write-Verbose "Mutex release failed during test cleanup: $($_.Exception.Message)"
+                }
+                $mutex.Dispose()
+            }
+            if ($null -ne $process) {
+                if (-not $process.HasExited) { $process.Kill() }
+                $process.Dispose()
+            }
+        }
     }
 }
 
@@ -822,6 +984,9 @@ function Import-PowerShellDataFile { param($LiteralPath) @{ ModuleVersion = '0.9
 function Copy-Item {
     param($LiteralPath, $Destination, [switch]$Recurse, [switch]$Force)
     [Console]::Out.WriteLine("COPY:$([System.IO.Path]::GetFileName($LiteralPath))")
+    if ($LiteralPath -like '*HardeningKitty.psd1' -and $Destination -like '*.staging-*') {
+        [System.IO.File]::WriteAllText($Destination, "@{ ModuleVersion = '0.9.4' }`n")
+    }
 }
 try {
     Install-HardeningKittyPrerequisite -Source $archivePath

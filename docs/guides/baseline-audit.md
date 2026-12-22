@@ -58,9 +58,14 @@ install is opt-in and High impact, so it asks once first; `-WhatIf` installs not
 unchanged. `-PrerequisiteSource` takes a local copy of the same archive, still checked against the
 pinned hash, so no download is made; it requires `-InstallPrerequisites`. The caller's archive is
 hash-checked before the prompt and copied to a private temporary file whose hash is checked again
-before extraction. What was installed is logged to the support logs folder (`SUPPORT_LOGS_PATH`).
-With a remote target the install runs on each target and needs `-Confirm:$false` unless `-WhatIf`
-is given, because a remote session cannot show the High-impact confirmation:
+before extraction. Installs for the same destination are serialized, and on Windows the temporary
+staging folder is restricted to the installing identity, Administrators and SYSTEM before any file
+is written. The module and complete lists folder are copied before the manifest is published last
+with an atomic rename; if rollback cannot restore a previous install, the warning names the
+preserved backup path. What was installed is logged to the support logs folder
+(`SUPPORT_LOGS_PATH`). With a remote target the install runs on each target and needs
+`-Confirm:$false` unless `-WhatIf` is given, because a remote session cannot show the High-impact
+confirmation:
 
 ```powershell
 ./Scripts/System/Invoke-HardeningKittyAudit.ps1 -Benchmark CIS -InstallPrerequisites -Confirm:$false -OutputPath C:\Audit\cis.json
