@@ -46,6 +46,30 @@ the user scope as the user:
 ./Scripts/System/Invoke-HardeningKittyAudit.ps1 -Benchmark CIS -Scope Machine -OutputPath C:\Audit\cis.json
 ```
 
+HardeningKitty 0.9.4 must already be installed under
+`$env:ProgramFiles\WindowsPowerShell\Modules\HardeningKitty\0.9.4` with its `lists` folder. To let
+the script install it on a clean computer, pass `-InstallPrerequisites` from an elevated Windows
+PowerShell 7 session. It downloads
+`https://github.com/scipag/HardeningKitty/archive/refs/tags/v.0.9.4.zip`, verifies the pinned
+SHA256 before extraction, extracts to a temporary folder that is removed afterward, and copies
+`HardeningKitty.psd1`, `HardeningKitty.psm1` and the whole `lists` folder into that folder. The
+install is opt-in and High impact, so it asks once first; `-WhatIf` installs nothing, and
+`-Confirm:$false` installs without a prompt. A wrong hash or a failed copy leaves the destination
+unchanged. `-PrerequisiteSource` takes a local copy of the same archive, still checked against the
+pinned hash, so no download is made; it requires `-InstallPrerequisites`. What was installed is
+logged to the support logs folder (`SUPPORT_LOGS_PATH`). With a remote target the install runs on
+each target and needs `-Confirm:$false` unless `-WhatIf` is given, because a remote session cannot
+show the High-impact confirmation:
+
+```powershell
+./Scripts/System/Invoke-HardeningKittyAudit.ps1 -Benchmark CIS -InstallPrerequisites -Confirm:$false -OutputPath C:\Audit\cis.json
+./Scripts/System/Invoke-HardeningKittyAudit.ps1 -Benchmark CIS -InstallPrerequisites -PrerequisiteSource C:\Packages\HardeningKitty-v.0.9.4.zip -Confirm:$false -OutputPath C:\Audit\cis.json
+```
+
+Without `-InstallPrerequisites`, a missing module still stops the audit with the manual install
+steps. The install needs elevated Windows PowerShell 7 and never bootstraps anything beyond the
+pinned archive.
+
 The PowerSTIG audit uses the `DisaStig` module to check the host, find the matching STIG and
 compile a DSC configuration. It then tests the computer with
 `Test-DscConfiguration -ReferenceConfiguration` and never calls `Start-DscConfiguration`. With

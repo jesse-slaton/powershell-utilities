@@ -7,8 +7,20 @@
 .DESCRIPTION
     Runs Invoke-HardeningKitty in Audit mode only and never changes a setting. The script has no
     parameter that reaches another HardeningKitty mode, passes no write-mode parameter, and calls
-    no command that changes a registry value, a service or a policy. The only files it writes are
-    the JSON result and the HTML report.
+    no command that changes a registry value, a service or a policy. Apart from an opt-in
+    -InstallPrerequisites install of the pinned HardeningKitty 0.9.4 release, the only files it
+    writes are the JSON result and the HTML report.
+
+    HardeningKitty 0.9.4 must be installed under a PSModulePath folder with its lists folder.
+    Without -InstallPrerequisites, a missing module stops the audit with the manual install steps.
+    With -InstallPrerequisites, the script downloads the pinned v.0.9.4 archive, verifies its
+    SHA256 hash before extraction, and copies HardeningKitty.psd1, HardeningKitty.psm1 and the
+    whole lists folder into $env:ProgramFiles\WindowsPowerShell\Modules\HardeningKitty\0.9.4. The
+    install is opt-in and High impact: it asks once before installing, -WhatIf installs nothing,
+    and -Confirm:$false installs without a prompt. -PrerequisiteSource takes a local copy of the
+    pinned archive instead of downloading it and is still checked against the same hash. A wrong
+    hash or a failed copy leaves the destination as it was and cleans up the temporary folder.
+    What was installed is logged to the support logs folder (SUPPORT_LOGS_PATH).
 
     The script selects the one HardeningKitty finding list that matches the installed Windows
     product, release, edition and, for Microsoft server baselines, the server role. When no list
@@ -102,6 +114,23 @@
 .PARAMETER ThrottleLimit
     The most targets to connect to and run on at once. Defaults to 32.
 
+.PARAMETER InstallPrerequisites
+    Installs the pinned HardeningKitty 0.9.4 release into
+    $env:ProgramFiles\WindowsPowerShell\Modules\HardeningKitty\0.9.4 when the module is missing,
+    verifies the archive SHA256 before extraction, and logs the install to the support logs folder.
+    Opt-in and High impact: without it the audit only checks and reports the install steps.
+    -WhatIf installs nothing; -Confirm:$false installs without a prompt. Needs Windows and an
+    elevated PowerShell 7 session. With a remote target the install runs on the target, and
+    -Confirm:$false is required unless -WhatIf is given, because a remote session cannot show the
+    High-impact confirmation. Never bootstraps anything beyond the pinned archive.
+
+.PARAMETER PrerequisiteSource
+    Path to a local copy of the pinned HardeningKitty v.0.9.4 zip archive, such as one copied to an
+    offline computer. Requires -InstallPrerequisites; the script refuses it without the switch.
+    The archive is still checked against the pinned SHA256 and no download is made. With a remote
+    target it must be a local full path on the target, such as
+    C:\Packages\HardeningKitty-v.0.9.4.zip. Empty (the default) downloads the archive from GitHub.
+
 .EXAMPLE
     .\Invoke-HardeningKittyAudit.ps1 -Benchmark CIS -Scope Machine -OutputPath C:\Audit\cis.json
 
@@ -127,11 +156,24 @@
     installed on each. Each target writes D:\Audit\cis.json and D:\Audit\cis.html on itself, and
     every row comes back on the pipeline with PSComputerName set to the target.
 
+.EXAMPLE
+    .\Invoke-HardeningKittyAudit.ps1 -Benchmark CIS -InstallPrerequisites -Confirm:$false -OutputPath C:\Audit\cis.json
+
+    Downloads the pinned HardeningKitty 0.9.4 archive, verifies its SHA256, installs it for all
+    users without a prompt, and runs the CIS machine audit. Add -PrerequisiteSource
+    C:\Packages\HardeningKitty-v.0.9.4.zip to install from a local copy of the archive instead of
+    downloading it.
+
 .NOTES
     Requires Windows and PowerShell 7.0 or later. HardeningKitty 0.9.4 must be installed under a
     PSModulePath folder such as %ProgramFiles%\WindowsPowerShell\Modules\HardeningKitty\0.9.4 with
-    its lists folder; the audit stops with install steps when it is missing. Download the pinned
-    release from https://github.com/scipag/HardeningKitty/archive/refs/tags/v.0.9.4.zip.
+    its lists folder; without -InstallPrerequisites the audit stops with install steps when it is
+    missing. The pinned release is https://github.com/scipag/HardeningKitty/archive/refs/tags/v.0.9.4.zip
+    with SHA256 cb1b9e8ec531de2e22f5dc0d178059e4a4836b54935dcd856ef4414a7ffdc14d.
+    -InstallPrerequisites downloads or reads the pinned archive, verifies that hash, extracts it to
+    a temporary folder that is removed afterward, and installs to the machine module folder, so it
+    needs an elevated session. It refuses a non-Windows or non-elevated run and never bootstraps
+    any other dependency.
 
     NotRead rule: a setting is NotRead when HardeningKitty did not read a value. When
     HardeningKitty used the finding list's default because the setting is absent or could not be
@@ -155,9 +197,13 @@
     the target. The connecting account must be an administrator on the target, because the Machine
     scope needs an elevated session there; over WinRM, UAC remote restrictions filter a local
     administrator's token unless it is the built-in Administrator or a domain account. -Verbose
-    reports where each target wrote its files. HardeningKitty 0.9.4 with its lists folder must already
-    be installed on each target, in a PSModulePath folder or at -HardeningKittyModulePath; this
-    script does not install it, and a target without it reports the install steps as its error.
+    reports where each target wrote its files. HardeningKitty 0.9.4 with its lists folder must be
+    installed on each target, in a PSModulePath folder or at -HardeningKittyModulePath; without
+    -InstallPrerequisites this script does not install it, and a target without it reports the
+    install steps as its error. With -InstallPrerequisites the target installs the missing module
+    itself, but a remote session cannot show the High-impact confirmation, so a remote run with
+    -InstallPrerequisites is refused before any session opens unless -Confirm:$false is given (or
+    -WhatIf, which installs nothing).
 .LINK
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/Invoke-HardeningKittyAudit/
 #>
@@ -232,10 +278,20 @@ param(
     [Parameter(ParameterSetName = 'HostName')]
     [Parameter(ParameterSetName = 'Session')]
     [ValidateRange(1, 2147483647)]
-    [int]$ThrottleLimit
+    [int]$ThrottleLimit,
+
+    [Parameter()]
+    [switch]$InstallPrerequisites,
+
+    [Parameter()]
+    [string]$PrerequisiteSource
 )
 
 Set-StrictMode -Version 3.0
+
+if (-not [string]::IsNullOrWhiteSpace($PrerequisiteSource) -and -not $InstallPrerequisites) {
+    $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.ArgumentException]::new('-PrerequisiteSource requires -InstallPrerequisites; it names the local HardeningKitty 0.9.4 archive to install from.'), 'PrerequisiteSourceRequiresInstall', [System.Management.Automation.ErrorCategory]::InvalidArgument, $null))
+}
 
 function Test-BaselineAuditWindowsHost {
     [CmdletBinding()]
@@ -516,6 +572,171 @@ function Resolve-HardeningKittyModule {
     [pscustomobject]@{ ManifestPath = $found[0].Path; Version = $RequiredVersion }
 }
 
+function Write-HardeningKittyPrerequisiteLog {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Message
+    )
+
+    try {
+        $folder = Resolve-SupportPath -Kind Logs
+        if ([string]::IsNullOrWhiteSpace($folder)) {
+            throw 'No folder could be resolved for the HardeningKitty prerequisite log.'
+        }
+        if (-not (Test-Path -LiteralPath $folder -PathType Container)) {
+            $null = New-Item -ItemType Directory -Path $folder -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false
+        }
+        $entry = '{0} [INFO] HardeningKitty {1}' -f (Get-Date -Format 'yyyy-MM-ddTHH:mm:sszzz'), $Message
+        Add-Content -LiteralPath (Join-Path -Path $folder -ChildPath 'Invoke-HardeningKittyAudit.log') -Value $entry -Encoding ASCII -ErrorAction Stop -Confirm:$false
+    } catch {
+        Write-Warning "Could not write the HardeningKitty prerequisite install log: $($_.Exception.Message)"
+    }
+}
+
+function Assert-HardeningKittyArchiveHash {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Path
+    )
+
+    $expectedHash = 'cb1b9e8ec531de2e22f5dc0d178059e4a4836b54935dcd856ef4414a7ffdc14d'
+    $actualHash = (Get-FileHash -LiteralPath $Path -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
+    if ($actualHash -ne $expectedHash) {
+        $message = "The HardeningKitty 0.9.4 archive '$Path' has SHA256 hash '$actualHash', not the pinned hash '$expectedHash'. Nothing was extracted or installed."
+        $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new($message), 'HardeningKittyArchiveHashMismatch', [System.Management.Automation.ErrorCategory]::SecurityError, $null))
+    }
+}
+
+function Install-HardeningKittyPrerequisite {
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [string]$Source
+    )
+
+    $pinnedHash = 'cb1b9e8ec531de2e22f5dc0d178059e4a4836b54935dcd856ef4414a7ffdc14d'
+    $archiveUrl = 'https://github.com/scipag/HardeningKitty/archive/refs/tags/v.0.9.4.zip'
+
+    if (-not (Test-BaselineAuditWindowsHost)) {
+        $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new('HardeningKitty -InstallPrerequisites runs on Windows only. HardeningKitty reads Windows registry, security policy and audit policy settings.'), 'HardeningKittyPrerequisiteUnsupportedHost', [System.Management.Automation.ErrorCategory]::InvalidOperation, $null))
+    }
+    if ([string]::IsNullOrWhiteSpace($env:ProgramFiles)) {
+        $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new('The ProgramFiles environment variable is not defined, so the HardeningKitty module folder cannot be resolved.'), 'HardeningKittyPrerequisiteNoProgramFiles', [System.Management.Automation.ErrorCategory]::ObjectNotFound, $null))
+    }
+    $destination = Join-Path -Path $env:ProgramFiles -ChildPath 'WindowsPowerShell\Modules\HardeningKitty\0.9.4'
+    if (-not (Test-BaselineAuditElevated)) {
+        $message = "Installing HardeningKitty 0.9.4 copies files into '$destination' and needs an elevated PowerShell 7 session. Start PowerShell 7 as administrator and run the command again."
+        $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new($message), 'HardeningKittyPrerequisiteNotElevated', [System.Management.Automation.ErrorCategory]::PermissionDenied, $null))
+    }
+
+    $localSource = ''
+    if (-not [string]::IsNullOrWhiteSpace($Source)) {
+        if (-not (Test-Path -LiteralPath $Source -PathType Leaf)) {
+            $message = "The HardeningKitty 0.9.4 archive '$Source' was not found. Pass a local path to the v.0.9.4 zip archive, or leave -PrerequisiteSource empty to download it."
+            $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new($message), 'HardeningKittyArchiveNotFound', [System.Management.Automation.ErrorCategory]::ObjectNotFound, $null))
+        }
+        Assert-HardeningKittyArchiveHash -Path $Source
+        $localSource = $Source
+    }
+
+    $target = "HardeningKitty 0.9.4 at '$destination'"
+    $action = if ($localSource -ne '') { "Install HardeningKitty 0.9.4 from the archive '$localSource'" } else { 'Download and install HardeningKitty 0.9.4 from the pinned v.0.9.4 archive' }
+    $approved = $false
+    try {
+        $approved = $PSCmdlet.ShouldProcess($target, $action)
+    } catch {
+        $message = "HardeningKitty was not installed because the confirmation prompt failed: $($_.Exception.Message)"
+        $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new($message), 'HardeningKittyPrerequisiteConfirmationFailed', [System.Management.Automation.ErrorCategory]::InvalidOperation, $_.Exception))
+    }
+    if (-not $approved) { return }
+
+    $tempFolder = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ('hardeningkitty-install-{0}' -f [guid]::NewGuid().ToString('N'))
+    try {
+        $null = New-Item -ItemType Directory -Path $tempFolder -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false
+        $archivePath = $localSource
+        if ($archivePath -eq '') {
+            $archivePath = Join-Path -Path $tempFolder -ChildPath 'HardeningKitty-0.9.4.zip'
+            Invoke-WebRequest -Uri $archiveUrl -OutFile $archivePath -TimeoutSec 300 -ErrorAction Stop
+            Assert-HardeningKittyArchiveHash -Path $archivePath
+        }
+
+        $extractFolder = Join-Path -Path $tempFolder -ChildPath 'extracted'
+        $null = New-Item -ItemType Directory -Path $extractFolder -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false
+        Expand-Archive -LiteralPath $archivePath -DestinationPath $extractFolder -Force -ErrorAction Stop
+        $manifests = @(Get-ChildItem -LiteralPath $extractFolder -Filter 'HardeningKitty.psd1' -File -Recurse -ErrorAction Stop)
+        if ($manifests.Count -ne 1) {
+            $message = "The HardeningKitty 0.9.4 archive did not contain exactly one HardeningKitty.psd1 manifest; found $($manifests.Count). Nothing was installed."
+            $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new($message), 'HardeningKittyArchiveInvalid', [System.Management.Automation.ErrorCategory]::InvalidData, $null))
+        }
+        $sourceRoot = $manifests[0].Directory.FullName
+        $sourceManifestPath = $manifests[0].FullName
+        $sourceModulePath = Join-Path -Path $sourceRoot -ChildPath 'HardeningKitty.psm1'
+        $sourceListsPath = Join-Path -Path $sourceRoot -ChildPath 'lists'
+        if (-not (Test-Path -LiteralPath $sourceModulePath -PathType Leaf) -or -not (Test-Path -LiteralPath $sourceListsPath -PathType Container)) {
+            $message = "The HardeningKitty 0.9.4 archive at '$archivePath' is missing HardeningKitty.psm1 or the lists folder. Nothing was installed."
+            $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new($message), 'HardeningKittyArchiveInvalid', [System.Management.Automation.ErrorCategory]::InvalidData, $null))
+        }
+        $sourceManifest = Import-PowerShellDataFile -LiteralPath $sourceManifestPath -ErrorAction Stop
+        $sourceVersion = if ($sourceManifest.ContainsKey('ModuleVersion')) { [string]$sourceManifest.ModuleVersion } else { 'unknown' }
+        if ($sourceVersion -ne '0.9.4') {
+            $message = "The extracted HardeningKitty manifest reports version '$sourceVersion', not 0.9.4. Nothing was installed."
+            $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new($message), 'HardeningKittyArchiveInvalid', [System.Management.Automation.ErrorCategory]::InvalidData, $null))
+        }
+
+        $destinationExisted = Test-Path -LiteralPath $destination -PathType Container
+        $createdDestination = $false
+        $destinationChanged = $false
+        $backupFolder = Join-Path -Path $tempFolder -ChildPath 'previous'
+        try {
+            if ($destinationExisted) {
+                Copy-Item -LiteralPath $destination -Destination $backupFolder -Recurse -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false
+                $destinationChanged = $true
+            } else {
+                $null = New-Item -ItemType Directory -Path $destination -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false
+                $createdDestination = $true
+                $destinationChanged = $true
+            }
+            Copy-Item -LiteralPath $sourceManifestPath -Destination (Join-Path -Path $destination -ChildPath 'HardeningKitty.psd1') -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false
+            Copy-Item -LiteralPath $sourceModulePath -Destination (Join-Path -Path $destination -ChildPath 'HardeningKitty.psm1') -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false
+            Copy-Item -LiteralPath $sourceListsPath -Destination $destination -Recurse -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false
+            $installedManifestPath = Join-Path -Path $destination -ChildPath 'HardeningKitty.psd1'
+            $installedManifest = Import-PowerShellDataFile -LiteralPath $installedManifestPath -ErrorAction Stop
+            $installedVersion = if ($installedManifest.ContainsKey('ModuleVersion')) { [string]$installedManifest.ModuleVersion } else { 'unknown' }
+            if ($installedVersion -ne '0.9.4') {
+                throw "The installed manifest at '$installedManifestPath' reports version '$installedVersion', not 0.9.4."
+            }
+        } catch {
+            $installError = $_.Exception.Message
+            if ($destinationChanged) {
+                try {
+                    if (Test-Path -LiteralPath $destination) {
+                        Remove-Item -LiteralPath $destination -Recurse -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false
+                    }
+                    if ($destinationExisted) {
+                        Copy-Item -LiteralPath $backupFolder -Destination $destination -Recurse -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false
+                    }
+                } catch {
+                    Write-Warning "Could not restore the previous HardeningKitty destination '$destination': $($_.Exception.Message)"
+                }
+            }
+            $message = "Could not install HardeningKitty 0.9.4 to '$destination': $installError"
+            $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new($message), 'HardeningKittyPrerequisiteInstallFailed', [System.Management.Automation.ErrorCategory]::InvalidOperation, $null))
+        }
+
+        $origin = if ($localSource -ne '') { $localSource } else { $archiveUrl }
+        Write-HardeningKittyPrerequisiteLog -Message ("Installed HardeningKitty 0.9.4 to '{0}' from '{1}' (SHA256 {2})." -f $destination, $origin, $pinnedHash)
+    } finally {
+        if (Test-Path -LiteralPath $tempFolder) {
+            try {
+                Remove-Item -LiteralPath $tempFolder -Recurse -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false
+            } catch {
+                Write-Warning "Could not remove the HardeningKitty install temporary folder '$tempFolder': $($_.Exception.Message)"
+            }
+        }
+    }
+}
+
 function Import-HardeningKittyModule {
     [CmdletBinding()]
     [OutputType([pscustomobject])]
@@ -698,7 +919,11 @@ function Invoke-BaselineAuditCommand {
 
         [string]$OutputPath,
 
-        [string]$HardeningKittyModulePath
+        [string]$HardeningKittyModulePath,
+
+        [switch]$InstallPrerequisites,
+
+        [string]$PrerequisiteSource
     )
 
     $resolvedOutputPath = if ([string]::IsNullOrWhiteSpace($OutputPath)) {
@@ -724,11 +949,15 @@ function Invoke-BaselineAuditCommand {
         return
     }
 
-    Invoke-HardeningKittyAuditRun -Benchmark $Benchmark -Scope $Scope -OutputPath $resolvedOutputPath -HardeningKittyModulePath $HardeningKittyModulePath
+    $runConfirm = @{}
+    if ($PSBoundParameters.ContainsKey('Confirm')) {
+        $runConfirm['Confirm'] = [bool]$PSBoundParameters['Confirm']
+    }
+    Invoke-HardeningKittyAuditRun -Benchmark $Benchmark -Scope $Scope -OutputPath $resolvedOutputPath -HardeningKittyModulePath $HardeningKittyModulePath -InstallPrerequisites:$InstallPrerequisites -PrerequisiteSource $PrerequisiteSource @runConfirm
 }
 
 function Invoke-HardeningKittyAuditRun {
-    [CmdletBinding()]
+    [CmdletBinding(SupportsShouldProcess = $true)]
     param(
         [Parameter(Mandatory)]
         [string]$Benchmark,
@@ -739,7 +968,11 @@ function Invoke-HardeningKittyAuditRun {
         [Parameter(Mandatory)]
         [string]$OutputPath,
 
-        [string]$HardeningKittyModulePath
+        [string]$HardeningKittyModulePath,
+
+        [switch]$InstallPrerequisites,
+
+        [string]$PrerequisiteSource
     )
 
     Assert-BaselineAuditOutputPath -Path $OutputPath
@@ -762,7 +995,23 @@ function Invoke-HardeningKittyAuditRun {
 
     $target = Get-BaselineAuditTarget
     $list = Resolve-BaselineAuditFindingList -Target $target -Benchmark $Benchmark -Scope $Scope
-    $module = Resolve-HardeningKittyModule -ModulePath $HardeningKittyModulePath
+    try {
+        $module = Resolve-HardeningKittyModule -ModulePath $HardeningKittyModulePath
+    } catch {
+        if (-not $InstallPrerequisites) {
+            throw
+        }
+        $installArguments = @{ Source = $PrerequisiteSource }
+        if ($PSBoundParameters.ContainsKey('Confirm')) { $installArguments['Confirm'] = [bool]$PSBoundParameters['Confirm'] }
+        if ($WhatIfPreference) { $installArguments['WhatIf'] = $true }
+        Install-HardeningKittyPrerequisite @installArguments
+        try {
+            $module = Resolve-HardeningKittyModule -ModulePath $HardeningKittyModulePath
+        } catch {
+            $message = "HardeningKitty prerequisites are still missing or not valid: $($_.Exception.Message)"
+            $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new($message), 'HardeningKittyPrerequisiteIncomplete', [System.Management.Automation.ErrorCategory]::InvalidOperation, $null))
+        }
+    }
     $moduleInfo = Import-HardeningKittyModule -ManifestPath $module.ManifestPath
     $listPath = Assert-BaselineAuditListPresent -ModuleBase $moduleInfo.ModuleBase -List $list
 
@@ -782,7 +1031,7 @@ function Invoke-HardeningKittyAuditRun {
     } finally {
         if (Test-Path -LiteralPath $reportPath -PathType Leaf) {
             # HardeningKitty's report is a temporary file; a failure to delete it is not an audit failure.
-            Remove-Item -LiteralPath $reportPath -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $reportPath -Force -ErrorAction SilentlyContinue -WhatIf:$false -Confirm:$false
         }
     }
 
@@ -821,7 +1070,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Local') {
     # A refusal thrown inside the function does not stop a run with -ErrorAction SilentlyContinue:
     # the function and the script carry on past it. ThrowTerminatingError stops it (#346).
     try {
-        Invoke-BaselineAuditCommand -Benchmark $Benchmark -Scope $Scope -OutputPath $OutputPath -HardeningKittyModulePath $HardeningKittyModulePath -WhatIf:$WhatIfPreference @confirmParameter
+        Invoke-BaselineAuditCommand -Benchmark $Benchmark -Scope $Scope -OutputPath $OutputPath -HardeningKittyModulePath $HardeningKittyModulePath -InstallPrerequisites:$InstallPrerequisites -PrerequisiteSource $PrerequisiteSource -WhatIf:$WhatIfPreference @confirmParameter
     } catch {
         $PSCmdlet.ThrowTerminatingError($_)
     }
@@ -836,7 +1085,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Local') {
     }
     # On a target, the current location is the connecting user's own folder, so a path must be a
     # local full path there. A blank value means "not given": the target fills in its default.
-    $pathExamples = [ordered]@{ OutputPath = 'D:\Audit\cis.json'; HardeningKittyModulePath = 'C:\Tools\HardeningKitty\0.9.4' }
+    $pathExamples = [ordered]@{ OutputPath = 'D:\Audit\cis.json'; HardeningKittyModulePath = 'C:\Tools\HardeningKitty\0.9.4'; PrerequisiteSource = 'C:\Packages\HardeningKitty-v.0.9.4.zip' }
     foreach ($name in $pathExamples.Keys) {
         if ($null -eq $refusal -and $PSBoundParameters.ContainsKey($name) -and -not [string]::IsNullOrWhiteSpace($PSBoundParameters[$name]) -and $PSBoundParameters[$name] -notmatch '^[A-Za-z]:[\\/]') {
             $refusal = "With a remote target, -$name must be a local full path on the target, such as $($pathExamples[$name]) (a UNC path cannot be reached from a remote session), not '$($PSBoundParameters[$name])'."
@@ -845,6 +1094,11 @@ if ($PSCmdlet.ParameterSetName -eq 'Local') {
     # The extension needs nothing from the target, so a wrong one fails here, not once per target.
     if ($null -eq $refusal -and -not [string]::IsNullOrWhiteSpace($OutputPath) -and [System.IO.Path]::GetExtension($OutputPath) -ne '.json') {
         $refusal = 'The -OutputPath must name a .json file, for example C:\Audit\cis.json. The HTML report is written beside it with the same base name and the .html extension.'
+    }
+    # The install is High impact and a remote session cannot show its confirmation; require an
+    # explicit -Confirm:$false (or -WhatIf, which installs nothing) before any session opens.
+    if ($null -eq $refusal -and $InstallPrerequisites -and -not $WhatIfPreference -and -not ($PSBoundParameters.ContainsKey('Confirm') -and -not [bool]$PSBoundParameters['Confirm'])) {
+        $refusal = 'With a remote target, -InstallPrerequisites downloads and installs HardeningKitty 0.9.4 on the target with a High-impact confirmation that a remote session cannot show; run with -Confirm:$false to approve the install, or -WhatIf to preview it.'
     }
     if ($null -ne $refusal) {
         $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.ArgumentException]::new($refusal), 'RemoteTargetArgumentRefused', [System.Management.Automation.ErrorCategory]::InvalidArgument, $null))
@@ -866,6 +1120,9 @@ function Get-BaselineAuditTarget {${function:Get-BaselineAuditTarget}}
 function Resolve-BaselineAuditFindingList {${function:Resolve-BaselineAuditFindingList}}
 function Assert-BaselineAuditListPresent {${function:Assert-BaselineAuditListPresent}}
 function Resolve-HardeningKittyModule {${function:Resolve-HardeningKittyModule}}
+function Write-HardeningKittyPrerequisiteLog {${function:Write-HardeningKittyPrerequisiteLog}}
+function Assert-HardeningKittyArchiveHash {${function:Assert-HardeningKittyArchiveHash}}
+function Install-HardeningKittyPrerequisite {${function:Install-HardeningKittyPrerequisite}}
 function Import-HardeningKittyModule {${function:Import-HardeningKittyModule}}
 function ConvertFrom-HardeningKittyReport {${function:ConvertFrom-HardeningKittyReport}}
 function Write-BaselineAuditResultJson {${function:Write-BaselineAuditResultJson}}
@@ -876,8 +1133,11 @@ Invoke-BaselineAuditCommand @Arguments
 "@)
     # The target does not see -WhatIf, -Confirm, -ErrorAction or the preferences behind them, so
     # the values in effect here are sent. Like a local run of this Low-impact audit, it asks only
-    # when $ConfirmPreference is Low, which -Confirm sets.
-    $arguments = @{ WhatIf = [bool]$WhatIfPreference; Confirm = "$ConfirmPreference" -eq 'Low'; ErrorAction = "$ErrorActionPreference" }
+    # when $ConfirmPreference is Low, which -Confirm sets. An explicit -Confirm:$false is sent as
+    # false, even when $ConfirmPreference is Low, so the High-impact install cannot ask remotely.
+    $remoteConfirm = "$ConfirmPreference" -eq 'Low'
+    if ($PSBoundParameters.ContainsKey('Confirm')) { $remoteConfirm = [bool]$PSBoundParameters['Confirm'] }
+    $arguments = @{ WhatIf = [bool]$WhatIfPreference; Confirm = $remoteConfirm; ErrorAction = "$ErrorActionPreference"; InstallPrerequisites = [bool]$InstallPrerequisites; PrerequisiteSource = $PrerequisiteSource }
     foreach ($name in 'Benchmark', 'Scope', 'OutputPath', 'HardeningKittyModulePath') {
         if ($PSBoundParameters.ContainsKey($name)) { $arguments[$name] = $PSBoundParameters[$name] }
     }

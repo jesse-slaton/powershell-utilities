@@ -52,6 +52,7 @@ BeforeAll {
     Register-CommandStub -Name Get-CimInstance -Parameter ClassName, Filter, ComputerName
     Register-CommandStub -Name Get-ItemProperty -Parameter LiteralPath, Name, Path
     Register-CommandStub -Name Invoke-HardeningKitty -Parameter Mode, FileFindingList, ReportFile -Switch Report, SkipMachineInformation, SkipUserInformation
+    Register-CommandStub -Name Expand-Archive -Parameter LiteralPath, DestinationPath -Switch Force
 
     . (Get-ScriptFunctionDefinition -Path $script:ScriptPath)
 
@@ -138,7 +139,7 @@ ID,Category,Name,Severity,Result,Recommended,TestResult,SeverityFinding,DefaultV
 
 AfterAll {
     # The stubs are global; removing them keeps a later file from passing only because of them.
-    Remove-CommandStub -Name Get-CimInstance, Get-ItemProperty, Invoke-HardeningKitty -ErrorAction SilentlyContinue
+    Remove-CommandStub -Name Get-CimInstance, Get-ItemProperty, Invoke-HardeningKitty, Expand-Archive -ErrorAction SilentlyContinue
     Remove-Module -Name SupportPath -Force -ErrorAction SilentlyContinue # nothing to remove when the import failed
 }
 
@@ -446,6 +447,317 @@ Describe 'Resolve-HardeningKittyModule' {
 
         $errorMessage | Should -Match 'v\.0\.9\.4\.zip'
         $errorMessage | Should -Match 'WindowsPowerShell\\Modules\\HardeningKitty\\0\.9\.4'
+    }
+}
+
+Describe 'Install-HardeningKittyPrerequisite' {
+    BeforeEach {
+        $script:InstallRoot = Join-Path -Path $TestDrive -ChildPath ("install-{0}" -f [guid]::NewGuid().ToString('N'))
+        $null = New-Item -Path $script:InstallRoot -ItemType Directory -Force
+        $script:ProgramFiles = Join-Path -Path $script:InstallRoot -ChildPath 'ProgramFiles'
+        $null = New-Item -Path $script:ProgramFiles -ItemType Directory -Force
+        $script:OriginalProgramFiles = [Environment]::GetEnvironmentVariable('ProgramFiles', 'Process')
+        $env:ProgramFiles = $script:ProgramFiles
+        $script:TempRoot = Join-Path -Path $script:InstallRoot -ChildPath 'temp-root'
+        $null = New-Item -Path $script:TempRoot -ItemType Directory -Force
+        $script:OriginalTemp = @{
+            TMPDIR = [Environment]::GetEnvironmentVariable('TMPDIR', 'Process')
+            TEMP   = [Environment]::GetEnvironmentVariable('TEMP', 'Process')
+            TMP    = [Environment]::GetEnvironmentVariable('TMP', 'Process')
+        }
+        $env:TMPDIR = $script:TempRoot
+        $env:TEMP = $script:TempRoot
+        $env:TMP = $script:TempRoot
+        $script:Destination = Join-Path -Path $script:ProgramFiles -ChildPath 'WindowsPowerShell\Modules\HardeningKitty\0.9.4'
+        $script:LogFolder = Join-Path -Path $script:InstallRoot -ChildPath 'logs'
+        $script:LogPath = Join-Path -Path $script:LogFolder -ChildPath 'Invoke-HardeningKittyAudit.log'
+        $script:SourceFolder = Join-Path -Path $script:InstallRoot -ChildPath 'packages'
+        $null = New-Item -Path $script:SourceFolder -ItemType Directory -Force
+        $script:SourceArchive = Join-Path -Path $script:SourceFolder -ChildPath 'HardeningKitty-v.0.9.4.zip'
+        [System.IO.File]::WriteAllText($script:SourceArchive, 'zip fixture')
+        $script:PinnedHash = 'cb1b9e8ec531de2e22f5dc0d178059e4a4836b54935dcd856ef4414a7ffdc14d'
+        $script:CopyCalls = [System.Collections.Generic.List[string]]::new()
+        $script:CopyCount = 0
+        $script:FailCopyOn = $null
+        $script:DownloadUri = $null
+        Mock Test-BaselineAuditWindowsHost { $true }
+        Mock Test-BaselineAuditElevated { $true }
+        Mock Resolve-SupportPath { $script:LogFolder }
+        Mock Write-Warning { $script:LoggedWarning = $Message }
+        Mock Get-FileHash { [pscustomobject]@{ Hash = $script:PinnedHash } }
+        Mock Invoke-WebRequest { throw 'must not download when -PrerequisiteSource is supplied' }
+        Mock Invoke-RestMethod { throw 'must not call Invoke-RestMethod' }
+        Mock Expand-Archive {
+            $extractRoot = Join-Path -Path $DestinationPath -ChildPath 'HardeningKitty-v.0.9.4'
+            $null = New-Item -Path (Join-Path -Path $extractRoot -ChildPath 'lists') -ItemType Directory -Force
+            [System.IO.File]::WriteAllText((Join-Path -Path $extractRoot -ChildPath 'HardeningKitty.psd1'), "@{`n    RootModule = 'HardeningKitty.psm1'`n    ModuleVersion = '0.9.4'`n}`n")
+            [System.IO.File]::WriteAllText((Join-Path -Path $extractRoot -ChildPath 'HardeningKitty.psm1'), "# fixture`n")
+            [System.IO.File]::WriteAllText((Join-Path -Path $extractRoot -ChildPath 'lists/finding_list.csv'), "ID,Name`n1,test`n")
+        }
+        Mock Copy-Item {
+            $script:CopyCalls.Add("$LiteralPath|$Destination")
+            $script:CopyCount++
+            if ($null -ne $script:FailCopyOn -and $script:CopyCount -eq $script:FailCopyOn) {
+                $script:FailCopyOn = $null
+                throw 'injected copy failure'
+            }
+            if (Test-Path -LiteralPath $LiteralPath -PathType Container) {
+                $targetFolder = $Destination
+                if (Test-Path -LiteralPath $Destination -PathType Container) {
+                    $targetFolder = Join-Path -Path $Destination -ChildPath (Split-Path -Path $LiteralPath -Leaf)
+                }
+                $null = New-Item -Path $targetFolder -ItemType Directory -Force
+                foreach ($file in @(Get-ChildItem -LiteralPath $LiteralPath -Recurse -File)) {
+                    $relativePath = [System.IO.Path]::GetRelativePath($LiteralPath, $file.FullName)
+                    $targetFile = Join-Path -Path $targetFolder -ChildPath $relativePath
+                    $parentFolder = Split-Path -Path $targetFile -Parent
+                    if (-not (Test-Path -LiteralPath $parentFolder -PathType Container)) {
+                        $null = New-Item -Path $parentFolder -ItemType Directory -Force
+                    }
+                    [System.IO.File]::Copy($file.FullName, $targetFile, $true)
+                }
+            } else {
+                $parentFolder = Split-Path -Path $Destination -Parent
+                if (-not (Test-Path -LiteralPath $parentFolder -PathType Container)) {
+                    $null = New-Item -Path $parentFolder -ItemType Directory -Force
+                }
+                [System.IO.File]::Copy($LiteralPath, $Destination, $true)
+            }
+        }
+    }
+
+    AfterEach {
+        foreach ($name in @('TMPDIR', 'TEMP', 'TMP', 'ProgramFiles')) {
+            $value = if ($name -eq 'ProgramFiles') { $script:OriginalProgramFiles } else { $script:OriginalTemp[$name] }
+            [Environment]::SetEnvironmentVariable($name, $value, 'Process')
+        }
+    }
+
+    It 'pins the v0.9.4 archive URL and SHA256 and gives the download a timeout' {
+        $text = Get-Content -LiteralPath $script:ScriptPath -Raw
+
+        $text | Should -Match 'https://github\.com/scipag/HardeningKitty/archive/refs/tags/v\.0\.9\.4\.zip'
+        $text | Should -Match 'cb1b9e8ec531de2e22f5dc0d178059e4a4836b54935dcd856ef4414a7ffdc14d'
+        $text | Should -Match 'Invoke-WebRequest[^\r\n]*-TimeoutSec\s+300'
+    }
+
+    It 'installs from a local archive without downloading and logs the result' {
+        Install-HardeningKittyPrerequisite -Source $script:SourceArchive -Confirm:$false
+
+        Test-Path -LiteralPath (Join-Path -Path $script:Destination -ChildPath 'HardeningKitty.psd1') -PathType Leaf | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path -Path $script:Destination -ChildPath 'HardeningKitty.psm1') -PathType Leaf | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path -Path $script:Destination -ChildPath 'lists/finding_list.csv') -PathType Leaf | Should -BeTrue
+        Test-Path -LiteralPath $script:LogPath -PathType Leaf | Should -BeTrue
+        (Get-Content -LiteralPath $script:LogPath -Raw) | Should -Match 'Installed HardeningKitty 0\.9\.4 .*HardeningKitty-v\.0\.9\.4\.zip'
+        @(Get-ChildItem -LiteralPath $script:TempRoot -Directory).Count | Should -Be 0
+        Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+        Should -Invoke Invoke-RestMethod -Times 0 -Exactly
+        Should -Invoke Get-FileHash -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq $script:SourceArchive -and $Algorithm -eq 'SHA256' }
+        Should -Invoke Expand-Archive -Times 1 -Exactly
+        Should -Invoke Copy-Item -Times 3 -Exactly
+        $script:CopyCalls[0] | Should -Match 'HardeningKitty\.psd1\|.*HardeningKitty\.psd1$'
+        $script:CopyCalls[1] | Should -Match 'HardeningKitty\.psm1\|.*HardeningKitty\.psm1$'
+        $script:CopyCalls[2] | Should -Match 'lists\|'
+    }
+
+    It 'downloads the pinned archive when no local source is supplied' {
+        Mock Invoke-WebRequest {
+            $script:DownloadUri = $Uri
+            [System.IO.File]::WriteAllText($OutFile, 'downloaded zip')
+        }
+
+        Install-HardeningKittyPrerequisite -Confirm:$false
+
+        $script:DownloadUri | Should -Be 'https://github.com/scipag/HardeningKitty/archive/refs/tags/v.0.9.4.zip'
+        Test-Path -LiteralPath (Join-Path -Path $script:Destination -ChildPath 'HardeningKitty.psd1') -PathType Leaf | Should -BeTrue
+        @(Get-ChildItem -LiteralPath $script:TempRoot -Directory).Count | Should -Be 0
+        Should -Invoke Invoke-WebRequest -Times 1 -Exactly
+        Should -Invoke Get-FileHash -Times 1 -Exactly
+    }
+
+    It 'refuses a wrong hash from -PrerequisiteSource without extracting or installing' {
+        Mock Get-FileHash { [pscustomobject]@{ Hash = ('0' * 64) } }
+
+        { Install-HardeningKittyPrerequisite -Source $script:SourceArchive -Confirm:$false } | Should -Throw '*SHA256*not the pinned hash*'
+
+        Test-Path -LiteralPath $script:Destination | Should -BeFalse
+        @(Get-ChildItem -LiteralPath $script:TempRoot -Directory).Count | Should -Be 0
+        Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+        Should -Invoke Expand-Archive -Times 0 -Exactly
+        Should -Invoke Copy-Item -Times 0 -Exactly
+        Test-Path -LiteralPath $script:LogPath | Should -BeFalse
+    }
+
+    It 'removes the temporary download when its hash does not match' {
+        Mock Invoke-WebRequest { [System.IO.File]::WriteAllText($OutFile, 'tampered zip') }
+        Mock Get-FileHash { [pscustomobject]@{ Hash = ('f' * 64) } }
+
+        { Install-HardeningKittyPrerequisite -Confirm:$false } | Should -Throw '*SHA256*not the pinned hash*'
+
+        Test-Path -LiteralPath $script:Destination | Should -BeFalse
+        @(Get-ChildItem -LiteralPath $script:TempRoot -Directory).Count | Should -Be 0
+        Should -Invoke Expand-Archive -Times 0 -Exactly
+        Should -Invoke Copy-Item -Times 0 -Exactly
+    }
+
+    It 'refuses a missing -PrerequisiteSource archive clearly' {
+        $missing = Join-Path -Path $script:InstallRoot -ChildPath 'missing.zip'
+
+        { Install-HardeningKittyPrerequisite -Source $missing -Confirm:$false } | Should -Throw '*was not found*local path*'
+
+        Test-Path -LiteralPath $script:Destination | Should -BeFalse
+        Should -Invoke Get-FileHash -Times 0 -Exactly
+        Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+        Should -Invoke Copy-Item -Times 0 -Exactly
+    }
+
+    It 'installs nothing under -WhatIf' {
+        $null = Install-HardeningKittyPrerequisite -WhatIf
+
+        Test-Path -LiteralPath $script:Destination | Should -BeFalse
+        @(Get-ChildItem -LiteralPath $script:TempRoot -Directory).Count | Should -Be 0
+        Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+        Should -Invoke Get-FileHash -Times 0 -Exactly
+        Should -Invoke Expand-Archive -Times 0 -Exactly
+        Should -Invoke Copy-Item -Times 0 -Exactly
+    }
+
+    It 'refuses a non-Windows host' {
+        Mock Test-BaselineAuditWindowsHost { $false }
+
+        { Install-HardeningKittyPrerequisite -Source $script:SourceArchive -Confirm:$false } | Should -Throw '*runs on Windows only*'
+
+        Should -Invoke Get-FileHash -Times 0 -Exactly
+        Should -Invoke Copy-Item -Times 0 -Exactly
+    }
+
+    It 'refuses a non-elevated session' {
+        Mock Test-BaselineAuditElevated { $false }
+
+        { Install-HardeningKittyPrerequisite -Source $script:SourceArchive -Confirm:$false } | Should -Throw '*needs an elevated PowerShell 7 session*'
+
+        Test-Path -LiteralPath $script:Destination | Should -BeFalse
+        Should -Invoke Get-FileHash -Times 0 -Exactly
+        Should -Invoke Copy-Item -Times 0 -Exactly
+    }
+
+    It 'rolls back a partial install and removes the temporary folder when a copy fails' {
+        $script:FailCopyOn = 2
+
+        { Install-HardeningKittyPrerequisite -Source $script:SourceArchive -Confirm:$false } | Should -Throw '*Could not install HardeningKitty 0.9.4*injected copy failure*'
+
+        Test-Path -LiteralPath $script:Destination | Should -BeFalse
+        @(Get-ChildItem -LiteralPath $script:TempRoot -Directory).Count | Should -Be 0
+        Test-Path -LiteralPath $script:LogPath | Should -BeFalse
+    }
+
+    It 'restores an existing destination when a copy fails' {
+        $null = New-Item -Path (Join-Path -Path $script:Destination -ChildPath 'lists') -ItemType Directory -Force
+        $oldManifest = Join-Path -Path $script:Destination -ChildPath 'HardeningKitty.psd1'
+        $oldModule = Join-Path -Path $script:Destination -ChildPath 'HardeningKitty.psm1'
+        $marker = Join-Path -Path $script:Destination -ChildPath 'old-marker.txt'
+        [System.IO.File]::WriteAllText($oldManifest, "@{`n    ModuleVersion = '0.9.0'`n}`n")
+        [System.IO.File]::WriteAllText($oldModule, "# old module`n")
+        [System.IO.File]::WriteAllText($marker, 'keep')
+        $script:FailCopyOn = 3
+
+        { Install-HardeningKittyPrerequisite -Source $script:SourceArchive -Confirm:$false } | Should -Throw '*Could not install HardeningKitty 0.9.4*injected copy failure*'
+
+        (Get-Content -LiteralPath $oldManifest -Raw) | Should -Match "ModuleVersion = '0\.9\.0'"
+        (Get-Content -LiteralPath $oldModule -Raw) | Should -Be "# old module`n"
+        Test-Path -LiteralPath $marker -PathType Leaf | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path -Path $script:Destination -ChildPath 'lists/finding_list.csv') | Should -BeFalse
+        @(Get-ChildItem -LiteralPath $script:TempRoot -Directory).Count | Should -Be 0
+        Test-Path -LiteralPath $script:LogPath | Should -BeFalse
+    }
+
+    It 'does not undo a successful install when the log cannot be written' {
+        Mock Resolve-SupportPath { throw 'log folder unavailable' }
+
+        { Install-HardeningKittyPrerequisite -Source $script:SourceArchive -Confirm:$false } | Should -Not -Throw
+
+        Test-Path -LiteralPath (Join-Path -Path $script:Destination -ChildPath 'HardeningKitty.psd1') -PathType Leaf | Should -BeTrue
+        $script:LoggedWarning | Should -Match 'Could not write the HardeningKitty prerequisite install log'
+    }
+}
+
+Describe 'Install-HardeningKittyPrerequisite confirmation' {
+    It 'declares High impact and asks once by default' {
+        $tokens = $null
+        $errors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$tokens, [ref]$errors)
+        $function = @($ast.FindAll({
+                    param($node)
+                    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Install-HardeningKittyPrerequisite'
+                }, $true))[0]
+
+        $function.Body.ParamBlock.Attributes.Extent.Text | Should -Match "ConfirmImpact\s*=\s*'High'"
+        $function.Body.Extent.Text | Should -Match '\$PSCmdlet\.ShouldProcess\('
+    }
+
+    It 'asks before installing and installs nothing when declined, then installs when accepted' {
+        $child = Join-Path -Path $TestDrive -ChildPath 'install-confirm-child.ps1'
+        Set-Content -LiteralPath $child -Value @'
+param($ScriptPath, $HelpersPath, $Base, $Mode)
+Set-StrictMode -Version 3.0
+Import-Module -Name $HelpersPath -Force
+. (Get-ScriptFunctionDefinition -Path $ScriptPath)
+$env:ProgramFiles = Join-Path -Path $Base -ChildPath 'ProgramFiles'
+$null = New-Item -Path $env:ProgramFiles -ItemType Directory -Force
+$script:TempRoot = Join-Path -Path $Base -ChildPath 'temp-root'
+$null = New-Item -Path $script:TempRoot -ItemType Directory -Force
+$script:LogFolder = Join-Path -Path $Base -ChildPath 'logs'
+$archivePath = Join-Path -Path $Base -ChildPath 'HardeningKitty-v.0.9.4.zip'
+[System.IO.File]::WriteAllText($archivePath, 'zip fixture')
+function Test-BaselineAuditWindowsHost { $true }
+function Test-BaselineAuditElevated { $true }
+function Resolve-SupportPath { $script:LogFolder }
+function Get-FileHash { [pscustomobject]@{ Hash = 'cb1b9e8ec531de2e22f5dc0d178059e4a4836b54935dcd856ef4414a7ffdc14d' } }
+function Expand-Archive {
+    param($LiteralPath, $DestinationPath)
+    $extractRoot = Join-Path -Path $DestinationPath -ChildPath 'HardeningKitty-v.0.9.4'
+    $null = New-Item -Path (Join-Path -Path $extractRoot -ChildPath 'lists') -ItemType Directory -Force
+    [System.IO.File]::WriteAllText((Join-Path -Path $extractRoot -ChildPath 'HardeningKitty.psd1'), "@{ ModuleVersion = '0.9.4' }`n")
+    [System.IO.File]::WriteAllText((Join-Path -Path $extractRoot -ChildPath 'HardeningKitty.psm1'), "# fixture`n")
+    [System.IO.File]::WriteAllText((Join-Path -Path $extractRoot -ChildPath 'lists/finding_list.csv'), "ID`n1`n")
+}
+function Import-PowerShellDataFile { param($LiteralPath) @{ ModuleVersion = '0.9.4' } }
+function Copy-Item {
+    param($LiteralPath, $Destination, [switch]$Recurse, [switch]$Force)
+    [Console]::Out.WriteLine("COPY:$([System.IO.Path]::GetFileName($LiteralPath))")
+}
+try {
+    Install-HardeningKittyPrerequisite -Source $archivePath
+    'DONE'
+} catch {
+    "CAUGHT:$($_.Exception.Message)"
+}
+$unread = 0
+while ($unread -lt 5 -and $Host.UI.ReadLine()) { $unread++ }
+"UNREAD:$unread"
+'@
+        $ErrorActionPreference = 'Continue'
+        $shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+        $helpersPath = Join-Path -Path $PSScriptRoot -ChildPath '../TestHelpers.psm1'
+        $declinedBase = Join-Path -Path $TestDrive -ChildPath 'confirm-declined'
+        $acceptedBase = Join-Path -Path $TestDrive -ChildPath 'confirm-accepted'
+        $null = New-Item -Path $declinedBase, $acceptedBase -ItemType Directory -Force
+
+        $declined = @('N' | & $shell -NoProfile -File $child -ScriptPath $script:ScriptPath -HelpersPath $helpersPath -Base $declinedBase -Mode 'Decline' 2>$null) -join "`n"
+        $accepted = @('Y' | & $shell -NoProfile -File $child -ScriptPath $script:ScriptPath -HelpersPath $helpersPath -Base $acceptedBase -Mode 'Accept' 2>$null) -join "`n"
+
+        $declined | Should -Match 'DONE'
+        $declined | Should -Not -Match 'COPY:'
+        Test-Path -LiteralPath (Join-Path -Path $declinedBase -ChildPath 'ProgramFiles/WindowsPowerShell\Modules\HardeningKitty\0.9.4') | Should -BeFalse
+        @(Get-ChildItem -LiteralPath (Join-Path -Path $declinedBase -ChildPath 'temp-root') -Directory).Count | Should -Be 0
+        Test-Path -LiteralPath (Join-Path -Path $declinedBase -ChildPath 'logs/Invoke-HardeningKittyAudit.log') | Should -BeFalse
+
+        $accepted | Should -Match 'DONE'
+        $accepted | Should -Match 'COPY:HardeningKitty\.psd1'
+        $accepted | Should -Match 'COPY:HardeningKitty\.psm1'
+        $accepted | Should -Match 'COPY:lists'
+        @(Get-ChildItem -LiteralPath (Join-Path -Path $acceptedBase -ChildPath 'temp-root') -Directory).Count | Should -Be 0
+        Test-Path -LiteralPath (Join-Path -Path $acceptedBase -ChildPath 'logs/Invoke-HardeningKittyAudit.log') -PathType Leaf | Should -BeTrue
     }
 }
 
@@ -834,6 +1146,80 @@ Describe 'Invoke-HardeningKittyAuditRun' {
         $raw | Should -Match '"StartedUtc": "\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z"'
         { Read-BaselineAuditResult -Path $output } | Should -Not -Throw
     }
+
+    It 'stops with the install steps when HardeningKitty is missing without -InstallPrerequisites' {
+        Mock Invoke-HardeningKitty { }
+        Mock Test-BaselineAuditWindowsHost { $true }
+        Mock Test-BaselineAuditElevated { $true }
+        Mock Get-BaselineAuditTarget { New-TestTarget }
+        Mock Resolve-HardeningKittyModule { throw 'HardeningKitty 0.9.4 is not installed in a PSModulePath folder. Download https://github.com/scipag/HardeningKitty/archive/refs/tags/v.0.9.4.zip and copy the files.' }
+        Mock Install-HardeningKittyPrerequisite { throw 'must not install without the switch' }
+
+        { Invoke-HardeningKittyAuditRun -Benchmark 'CIS' -Scope 'Machine' -OutputPath (Join-Path -Path $TestDrive -ChildPath 'missing.json') } | Should -Throw '*not installed*Download*'
+        Should -Invoke Install-HardeningKittyPrerequisite -Times 0 -Exactly
+        Should -Invoke Invoke-HardeningKitty -Times 0 -Exactly
+    }
+
+    It 'installs missing prerequisites with -InstallPrerequisites and then runs the audit' {
+        $script:ResolveCalls = 0
+        Mock Invoke-HardeningKitty {
+            Set-Content -LiteralPath $ReportFile -Value $script:ReportCsv -ErrorAction Stop
+        }
+        Mock Test-BaselineAuditWindowsHost { $true }
+        Mock Test-BaselineAuditElevated { $true }
+        Mock Get-BaselineAuditTarget { New-TestTarget }
+        Mock Resolve-HardeningKittyModule {
+            $script:ResolveCalls++
+            if ($script:ResolveCalls -eq 1) { throw 'HardeningKitty 0.9.4 is not installed in a PSModulePath folder.' }
+            [pscustomobject]@{ ManifestPath = 'C:\fake\HardeningKitty.psd1'; Version = '0.9.4' }
+        }
+        Mock Install-HardeningKittyPrerequisite {
+            $script:InstallSource = $Source
+            $script:InstallConfirm = if ($PesterBoundParameters.ContainsKey('Confirm')) { [bool]$PesterBoundParameters['Confirm'] } else { 'absent' }
+        }
+        Mock Import-HardeningKittyModule { [pscustomobject]@{ ModuleBase = $script:ModuleBase; Version = '0.9.4' } }
+        $output = Join-Path -Path $TestDrive -ChildPath 'installed-audit.json'
+
+        $rows = @(Invoke-HardeningKittyAuditRun -Benchmark 'CIS' -Scope 'Machine' -OutputPath $output -InstallPrerequisites -PrerequisiteSource 'C:\Packages\HardeningKitty-v.0.9.4.zip' -Confirm:$false)
+
+        $rows.Count | Should -Be 6
+        $script:ResolveCalls | Should -Be 2
+        $script:InstallSource | Should -Be 'C:\Packages\HardeningKitty-v.0.9.4.zip'
+        $script:InstallConfirm | Should -BeFalse
+        Should -Invoke Install-HardeningKittyPrerequisite -Times 1 -Exactly
+        Should -Invoke Invoke-HardeningKitty -Times 1 -Exactly
+    }
+
+    It 'stops when HardeningKitty is still not valid after -InstallPrerequisites' {
+        Mock Invoke-HardeningKitty { }
+        Mock Test-BaselineAuditWindowsHost { $true }
+        Mock Test-BaselineAuditElevated { $true }
+        Mock Get-BaselineAuditTarget { New-TestTarget }
+        Mock Resolve-HardeningKittyModule { throw 'HardeningKitty 0.9.4 is not installed in a PSModulePath folder.' }
+        Mock Install-HardeningKittyPrerequisite { }
+
+        { Invoke-HardeningKittyAuditRun -Benchmark 'CIS' -Scope 'Machine' -OutputPath (Join-Path -Path $TestDrive -ChildPath 'still-missing.json') -InstallPrerequisites -Confirm:$false } | Should -Throw '*still missing or not valid*not installed*'
+
+        Should -Invoke Install-HardeningKittyPrerequisite -Times 1 -Exactly
+        Should -Invoke Invoke-HardeningKitty -Times 0 -Exactly
+    }
+
+    It 'does not install when HardeningKitty 0.9.4 is already valid' {
+        Mock Invoke-HardeningKitty {
+            Set-Content -LiteralPath $ReportFile -Value $script:ReportCsv -ErrorAction Stop
+        }
+        Mock Test-BaselineAuditWindowsHost { $true }
+        Mock Test-BaselineAuditElevated { $true }
+        Mock Get-BaselineAuditTarget { New-TestTarget }
+        Mock Resolve-HardeningKittyModule { [pscustomobject]@{ ManifestPath = 'C:\fake\HardeningKitty.psd1'; Version = '0.9.4' } }
+        Mock Install-HardeningKittyPrerequisite { throw 'must not install a valid module' }
+        Mock Import-HardeningKittyModule { [pscustomobject]@{ ModuleBase = $script:ModuleBase; Version = '0.9.4' } }
+
+        $null = Invoke-HardeningKittyAuditRun -Benchmark 'CIS' -Scope 'Machine' -OutputPath (Join-Path -Path $TestDrive -ChildPath 'already-valid.json') -InstallPrerequisites -Confirm:$false
+
+        Should -Invoke Install-HardeningKittyPrerequisite -Times 0 -Exactly
+        Should -Invoke Invoke-HardeningKitty -Times 1 -Exactly
+    }
 }
 
 Describe 'Invoke-BaselineAuditCommand output folder' {
@@ -906,7 +1292,7 @@ Describe 'Invoke-HardeningKittyAudit.ps1 -Confirm forwarding' {
         $topLevel = @($branch.Clauses[0].Item2.Statements)
         $importIndex = [array]::FindLastIndex($topLevel, [Predicate[object]] { param($Statement) $Statement.Extent.Text -like 'Import-Module*' })
         $body = ($topLevel[($importIndex + 1)..($topLevel.Count - 1)] | ForEach-Object { $_.Extent.Text }) -join [Environment]::NewLine
-        $script:ForwardingBlock = [scriptblock]::Create("[CmdletBinding(SupportsShouldProcess)] param([string]`$Benchmark, [string]`$Scope, [string]`$OutputPath, [string]`$HardeningKittyModulePath)`n$body")
+        $script:ForwardingBlock = [scriptblock]::Create("[CmdletBinding(SupportsShouldProcess)] param([string]`$Benchmark, [string]`$Scope, [string]`$OutputPath, [string]`$HardeningKittyModulePath, [switch]`$InstallPrerequisites, [string]`$PrerequisiteSource)`n$body")
     }
 
     It 'forwards -Confirm:<Given> as <Expected>' -TestCases @(
@@ -918,7 +1304,7 @@ Describe 'Invoke-HardeningKittyAudit.ps1 -Confirm forwarding' {
         # in the test scope stands in for the real command.
         function Invoke-BaselineAuditCommand {
             [CmdletBinding(SupportsShouldProcess)]
-            param($Benchmark, $Scope, $OutputPath, $HardeningKittyModulePath)
+            param($Benchmark, $Scope, $OutputPath, $HardeningKittyModulePath, [switch]$InstallPrerequisites, [string]$PrerequisiteSource)
             $script:ForwardedConfirm = if ($PSBoundParameters.ContainsKey('Confirm')) { [string][bool]$PSBoundParameters['Confirm'] } else { 'absent' }
         }
 
@@ -932,13 +1318,27 @@ Describe 'Invoke-HardeningKittyAudit.ps1 -Confirm forwarding' {
         # in the test scope stands in for the real command.
         function Invoke-BaselineAuditCommand {
             [CmdletBinding(SupportsShouldProcess)]
-            param($Benchmark, $Scope, $OutputPath, $HardeningKittyModulePath)
+            param($Benchmark, $Scope, $OutputPath, $HardeningKittyModulePath, [switch]$InstallPrerequisites, [string]$PrerequisiteSource)
             $script:ForwardedConfirm = if ($PSBoundParameters.ContainsKey('Confirm')) { [string][bool]$PSBoundParameters['Confirm'] } else { 'absent' }
         }
 
         & $script:ForwardingBlock -Benchmark 'CIS' -Scope 'Machine'
 
         $script:ForwardedConfirm | Should -Be 'absent'
+    }
+
+    It 'forwards -InstallPrerequisites and -PrerequisiteSource to the audit command' {
+        function Invoke-BaselineAuditCommand {
+            [CmdletBinding(SupportsShouldProcess)]
+            param($Benchmark, $Scope, $OutputPath, $HardeningKittyModulePath, [switch]$InstallPrerequisites, [string]$PrerequisiteSource)
+            $script:ForwardedInstall = [bool]$InstallPrerequisites
+            $script:ForwardedSource = $PrerequisiteSource
+        }
+
+        & $script:ForwardingBlock -Benchmark 'CIS' -Scope 'Machine' -InstallPrerequisites -PrerequisiteSource 'C:\Packages\HardeningKitty-v.0.9.4.zip'
+
+        $script:ForwardedInstall | Should -BeTrue
+        $script:ForwardedSource | Should -Be 'C:\Packages\HardeningKitty-v.0.9.4.zip'
     }
 }
 
@@ -1065,6 +1465,82 @@ Describe 'Invoke-HardeningKittyAudit.ps1 on remote targets' {
         Should -Invoke Invoke-HardeningKitty -Times 0 -Exactly
     }
 
+    It 'installs on the target when HardeningKitty is missing with -InstallPrerequisites -Confirm:$false' {
+        $resolveAttempts = [System.Collections.Generic.List[string]]::new()
+        $installCalls = [System.Collections.Generic.List[object]]::new()
+        Mock Resolve-HardeningKittyModule {
+            $resolveAttempts.Add('call')
+            if ($resolveAttempts.Count -eq 1) { throw 'HardeningKitty 0.9.4 is not installed in a PSModulePath folder.' }
+            [pscustomobject]@{ ManifestPath = 'C:\fake\HardeningKitty.psd1'; Version = '0.9.4' }
+        }
+        Mock Install-HardeningKittyPrerequisite {
+            $installCalls.Add([pscustomobject]@{
+                    Source       = $Source
+                    ConfirmBound = $PesterBoundParameters.ContainsKey('Confirm')
+                    Confirm      = if ($PesterBoundParameters.ContainsKey('Confirm')) { [bool]$PesterBoundParameters['Confirm'] } else { $null }
+                })
+        }
+
+        $rows = @(& $script:ScriptPath -Benchmark CIS -ComputerName 'PC01' -InstallPrerequisites -PrerequisiteSource 'D:\Packages\HardeningKitty-v.0.9.4.zip' -Confirm:$false)
+
+        $rows.Count | Should -Be 6
+        $resolveAttempts.Count | Should -Be 2
+        $installCalls.Count | Should -Be 1
+        $installCalls[0].Source | Should -Be 'D:\Packages\HardeningKitty-v.0.9.4.zip'
+        $installCalls[0].ConfirmBound | Should -BeTrue
+        $installCalls[0].Confirm | Should -BeFalse
+    }
+
+    It 'forwards -InstallPrerequisites and -PrerequisiteSource to the target with -Confirm:$false' {
+        Mock Resolve-HardeningKittyModule { [pscustomobject]@{ ManifestPath = 'C:\fake\HardeningKitty.psd1'; Version = '0.9.4' } }
+
+        $null = & $script:ScriptPath -Benchmark CIS -ComputerName 'PC01' -InstallPrerequisites -PrerequisiteSource 'D:\Packages\HardeningKitty-v.0.9.4.zip' -Confirm:$false
+
+        $sentArguments[0]['InstallPrerequisites'] | Should -BeTrue
+        $sentArguments[0]['PrerequisiteSource'] | Should -Be 'D:\Packages\HardeningKitty-v.0.9.4.zip'
+        $sentArguments[0]['Confirm'] | Should -BeFalse
+        Should -Invoke Invoke-Command -ModuleName RemoteTarget -Times 1 -Exactly
+    }
+
+    It 'refuses remote -InstallPrerequisites without -Confirm:$false before any session opens under <Preference>' -ForEach @(
+        @{ Preference = 'Stop' }
+        @{ Preference = 'Continue' }
+    ) {
+        $ErrorActionPreference = $Preference
+
+        { & $script:ScriptPath -Benchmark CIS -ComputerName 'PC01' -InstallPrerequisites } | Should -Throw '*High-impact confirmation*Confirm:$false*'
+        Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+        Should -Invoke Invoke-Command -ModuleName RemoteTarget -Times 0 -Exactly
+    }
+
+    It 'allows remote -InstallPrerequisites with -WhatIf without -Confirm:$false' {
+        $null = & $script:ScriptPath -Benchmark CIS -ComputerName 'PC01' -InstallPrerequisites -WhatIf
+
+        $sentArguments[0]['WhatIf'] | Should -BeTrue
+        $sentArguments[0]['Confirm'] | Should -BeFalse
+        Should -Invoke Invoke-HardeningKitty -Times 0 -Exactly
+    }
+
+    It 'refuses a remote -PrerequisiteSource that is not a local full path on the target under <Preference>' -ForEach @(
+        @{ Preference = 'Stop' }
+        @{ Preference = 'Continue' }
+    ) {
+        $ErrorActionPreference = $Preference
+
+        { & $script:ScriptPath -Benchmark CIS -ComputerName 'PC01' -InstallPrerequisites -Confirm:$false -PrerequisiteSource '.\HardeningKitty-v.0.9.4.zip' } | Should -Throw '*-PrerequisiteSource must be a local full path on the target*'
+        Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+    }
+
+    It 'refuses -PrerequisiteSource without -InstallPrerequisites before any session opens under <Preference>' -ForEach @(
+        @{ Preference = 'Stop' }
+        @{ Preference = 'Continue' }
+    ) {
+        $ErrorActionPreference = $Preference
+
+        { & $script:ScriptPath -Benchmark CIS -ComputerName 'PC01' -PrerequisiteSource 'D:\Packages\HardeningKitty-v.0.9.4.zip' } | Should -Throw '*-PrerequisiteSource requires -InstallPrerequisites*'
+        Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
+    }
+
     It 'refuses -Scope User with <Case> before any session opens under <Preference>' -ForEach @(
         @{ Case = '-ComputerName'; Target = @{ ComputerName = 'PC01' }; Preference = 'Stop' }
         @{ Case = '-ComputerName'; Target = @{ ComputerName = 'PC01' }; Preference = 'Continue' }
@@ -1175,6 +1651,35 @@ foreach ($case in @(@{ Scope = 'User' }, @{ OutputPath = 'rel.json' }, @{ Harden
 }
 
 Describe 'Invoke-HardeningKittyAudit.ps1 local refusal under SilentlyContinue' {
+    It 'refuses -PrerequisiteSource without -InstallPrerequisites on a local run under <Preference>' -ForEach @(
+        @{ Preference = 'Stop' }
+        @{ Preference = 'Continue' }
+    ) {
+        $ErrorActionPreference = $Preference
+
+        { & $script:ScriptPath -Benchmark CIS -PrerequisiteSource 'C:\Packages\HardeningKitty-v.0.9.4.zip' } | Should -Throw '*-PrerequisiteSource requires -InstallPrerequisites*'
+    }
+
+    It 'stops at -PrerequisiteSource without -InstallPrerequisites under SilentlyContinue outside a try (<Mode>)' -ForEach @(
+        @{ Mode = 'Parameter' }
+        @{ Mode = 'Preference' }
+    ) {
+        $child = Join-Path -Path $TestDrive -ChildPath 'source-silent.ps1'
+        Set-Content -LiteralPath $child -Value @'
+param($ScriptPath, $Mode)
+$common = @{ ErrorAction = 'SilentlyContinue' }
+if ($Mode -eq 'Preference') { $ErrorActionPreference = 'SilentlyContinue'; $common = @{} }
+$Error.Clear()
+& $ScriptPath -Benchmark CIS -PrerequisiteSource 'C:\Packages\HardeningKitty-v.0.9.4.zip' @common
+"ERROR|$(if ($Error.Count -gt 0) { $Error[0].Exception.Message })"
+'@
+        $shell = (Get-Process -Id $PID).Path
+
+        $lines = @(& $shell -NoProfile -NonInteractive -File $child -ScriptPath $script:ScriptPath -Mode $Mode 2>$null) # the refusal also prints its error
+
+        $lines[-1] | Should -BeLike 'ERROR|*-PrerequisiteSource requires -InstallPrerequisites*'
+    }
+
     It 'stops at a refusal inside the audit function (<Mode>), under <Preference>' -ForEach @(
         @{ Mode = 'Parameter'; Preference = 'Stop' }
         @{ Mode = 'Preference'; Preference = 'Continue' }
