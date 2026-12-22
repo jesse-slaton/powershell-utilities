@@ -68,6 +68,15 @@ Describe 'Set-DisaStigSettings source' {
         $text | Should -Match '(?m)^#Requires -Version 5\.1\r?$'
         $text | Should -Match '(?m)^#Requires -PSEdition Desktop\r?$'
     }
+    It 'reads raw registry values, suppresses nested prompts, and terminates apply-stage errors' {
+        $text = [System.IO.File]::ReadAllText($script:ScriptPath)
+        $text | Should -Match '\[Microsoft\.Win32\.RegistryValueOptions\]::DoNotExpandEnvironmentNames'
+        $text | Should -Not -Match '\[Microsoft\.Win32\.RegistryValueOptions\]::None'
+        $text | Should -Match 'Start-DscConfiguration -Wait -Path \$compile\.TempDirectory -Confirm:\$false -WhatIf:\$false -ErrorAction Stop'
+        $text | Should -Match 'New-DscChecksum -Path \$compile\.MofPath -Force -Confirm:\$false -WhatIf:\$false -ErrorAction Stop'
+        $text | Should -Match 'Get-DscConfigurationStatus -ErrorAction Stop'
+        $text | Should -Match 'Remove-DscConfigurationDocument -Stage Current, Pending, Previous -Confirm:\$false -WhatIf:\$false -ErrorAction Stop'
+    }
     It 'binds only RuleId from the pipeline, by value and by the Id and RuleId names' {
         $tokens = $null; $errors = $null
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$tokens, [ref]$errors)
@@ -368,13 +377,21 @@ try { $null = Set-StigSetting -AuditPath 'x' -RuleId 'V-100' -Confirm } catch { 
             Mock Get-StigRegistryValue { [pscustomobject]@{ Exists = $true; ValueType = 'DWord'; ValueData = 0 } }
             Mock Get-DscConfigurationStatus { @() }
             Mock Test-StigExistingDscDocument { $false }
+            Mock Test-StigDscDocumentPresent { $false }
             Mock New-DscChecksum { }
             Mock Start-DscConfiguration { }
             Mock Remove-DscConfigurationDocument { }
+            $script:TestDscCalls = 0
+            Mock Test-DscConfiguration {
+                $script:TestDscCalls++
+                if ($script:TestDscCalls -eq 1) {
+                    [pscustomobject]@{ ResourcesInDesiredState = @(); ResourcesNotInDesiredState = @([pscustomobject]@{ ResourceId = '[Registry][V-100][high][SRG-OS-1]::[WindowsClient]Baseline' }) }
+                } else {
+                    [pscustomobject]@{ ResourcesInDesiredState = @([pscustomobject]@{ ResourceId = '[Registry][V-100][high][SRG-OS-1]::[WindowsClient]Baseline' }); ResourcesNotInDesiredState = @() }
+                }
+            }
         }
         It 'backs up, applies once, cleans up the documents and reports the change' {
-            Mock Test-DscConfiguration { [pscustomobject]@{ ResourcesInDesiredState = @([pscustomobject]@{ ResourceId = '[Registry][V-100][high][SRG-OS-1]::[WindowsClient]Baseline' }); ResourcesNotInDesiredState = @() } }
-
             $result = Set-StigSetting -AuditPath $script:AuditPath -RuleId 'V-100' -Apply -BackupPath $script:BackupPath -Confirm:$false
 
             $result.Applied | Should -BeTrue
@@ -391,8 +408,47 @@ try { $null = Set-StigSetting -AuditPath 'x' -RuleId 'V-100' -Confirm } catch { 
             # spaces around the comma-separated stages, unlike the array accepted by the Unix stub.
             Should -Invoke Remove-DscConfigurationDocument -Times 1 -Exactly -ParameterFilter { (((@($Stage) | ForEach-Object { [string]$_ }) -join ',') -replace '\s', '') -eq 'Current,Pending,Previous' }
             Should -Invoke New-DscChecksum -Times 1 -Exactly
-            Should -Invoke Test-DscConfiguration -Times 1 -Exactly
+            Should -Invoke Test-DscConfiguration -Times 2 -Exactly
             Test-Path -LiteralPath $script:TempDirectory | Should -BeFalse
+        }
+        It 'uses pre-apply compliance rather than a stale saved audit result for Before and Changed' {
+            $report = New-TestReport
+            $row = @($report.Results | Where-Object { $_.Id -eq 'V-100' })[0]
+            $row.Result = 'Passed'
+            [System.IO.File]::WriteAllText($script:AuditPath, ($report | ConvertTo-Json -Depth 5))
+
+            $result = Set-StigSetting -AuditPath $script:AuditPath -RuleId 'V-100' -Apply -BackupPath $script:BackupPath -Confirm:$false
+
+            $result.AppliedChanges[0].Before | Should -Be 'Failed'
+            $result.AppliedChanges[0].After | Should -Be 'Passed'
+            $result.Changed | Should -Be @('V-100')
+        }
+        It 'does not report a change when the setting was already compliant before applying' {
+            Mock Test-DscConfiguration { [pscustomobject]@{ ResourcesInDesiredState = @([pscustomobject]@{ ResourceId = '[Registry][V-100][high][SRG-OS-1]::[WindowsClient]Baseline' }); ResourcesNotInDesiredState = @() } }
+
+            $result = Set-StigSetting -AuditPath $script:AuditPath -RuleId 'V-100' -Apply -BackupPath $script:BackupPath -Confirm:$false
+
+            $result.AppliedChanges[0].Before | Should -Be 'Passed'
+            $result.AppliedChanges[0].After | Should -Be 'Passed'
+            $result.Changed | Should -Be @()
+        }
+        It 'reports a cleanup failure with the backup path instead of returning success' {
+            Mock Remove-DscConfigurationDocument { throw 'cleanup boom' }
+
+            { Set-StigSetting -AuditPath $script:AuditPath -RuleId 'V-100' -Apply -BackupPath $script:BackupPath -Confirm:$false } | Should -Throw "*removing the DSC configuration documents failed: cleanup boom*backup is at '$($script:BackupPath)'*"
+            Should -Invoke Start-DscConfiguration -Times 1 -Exactly
+            Should -Invoke Test-DscConfiguration -Times 2 -Exactly
+        }
+        It 'fails when DSC documents remain after cleanup' {
+            Mock Test-StigDscDocumentPresent { $true }
+
+            { Set-StigSetting -AuditPath $script:AuditPath -RuleId 'V-100' -Apply -BackupPath $script:BackupPath -Confirm:$false } | Should -Throw "*still present after removal*backup is at '$($script:BackupPath)'*"
+        }
+        It 'reports apply and cleanup failures together with the backup path' {
+            Mock Start-DscConfiguration { throw 'apply boom' }
+            Mock Remove-DscConfigurationDocument { throw 'cleanup boom' }
+
+            { Set-StigSetting -AuditPath $script:AuditPath -RuleId 'V-100' -Apply -BackupPath $script:BackupPath -Confirm:$false } | Should -Throw "*apply boom*also failed: cleanup boom*backup at '$($script:BackupPath)'*"
         }
         It 'writes the reduced MOF back in the compiler encoding before checksumming: <Case>' -ForEach @(
             @{ Case = 'UTF-16 LE'; Encoding = [System.Text.Encoding]::Unicode }

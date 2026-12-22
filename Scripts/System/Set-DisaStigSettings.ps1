@@ -35,7 +35,7 @@
     unless -ReplaceExistingDscConfiguration is given. It applies once with
     Start-DscConfiguration -Wait, then audits the chosen settings again with Test-DscConfiguration,
     reporting what changed, what failed and whether a restart is needed. By default it removes the
-    DSC documents afterwards so the configuration does not apply itself again; -Enforce instead
+    DSC documents afterward so the configuration does not apply itself again; -Enforce instead
     leaves the applied configuration active in the Local Configuration Manager so it keeps enforcing
     the settings, and only when the apply and the re-audit both complete without error.
 
@@ -101,16 +101,19 @@
     when an existing DSC configuration is present, -ReplaceExistingDscConfiguration is also
     required. Local only. The switch is honored only when the apply and the re-audit complete
     without error; a failed apply still removes the documents. The script never changes the Local
-    Configuration Manager, so its RebootNodeIfNeeded setting keeps its current value (off by
-    default) and no automatic reboot is scheduled.
+    Configuration Manager, so its RebootNodeIfNeeded setting keeps its current value. If that value
+    is already true, DSC can still reboot automatically when a setting requests a restart; the
+    report includes the restart request in NeedsRestart.
 .PARAMETER ReplaceExistingDscConfiguration
     Applies even when the DSC Local Configuration Manager already has an applied configuration.
     Requires -Apply. Local only. Without it, an existing configuration refuses the apply and
     changes nothing.
 .PARAMETER BackupPath
-    Path of the JSON backup the script writes before applying, recording the current value of every
-    chosen setting so a later release can restore them. Required with -Apply and refused without it.
-    Local only.
+    Path of the JSON backup the script writes before applying. It records the current value of every
+    chosen HKEY_LOCAL_MACHINE setting only; it does not preserve prior Registry.pol entries, other
+    Group Policy or registry state, or the DSC configuration documents removed after the apply.
+    Restoring from the backup is not part of this release. Required with -Apply and refused without
+    it. Local only.
 .INPUTS
     System.String
     Rule IDs, or objects with an Id or RuleId property such as the Results rows of an
@@ -140,7 +143,7 @@
     .\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -RuleId V-253291 -Apply -BackupPath C:\Temp\stig-backup.json -Enforce -ReplaceExistingDscConfiguration
 
     Applies the reduced configuration and leaves it active in the DSC Local Configuration Manager
-    so it keeps enforcing the settings, instead of removing the documents afterwards.
+    so it keeps enforcing the settings, instead of removing the documents afterward.
 .EXAMPLE
     .\Set-DisaStigSettings.ps1 -ComputerName PC01, PC02 -AuditPath D:\Audit\stig.json -RuleId V-253291 -Confirm:$false
 
@@ -167,14 +170,19 @@
 
     Applying records the current value of every chosen setting in the JSON backup at -BackupPath
     before anything is applied, and refuses to apply when that backup cannot be written or read
-    back. Restoring from that backup is not part of this release: the script cannot undo an apply,
-    so keep a virtual machine snapshot or another recovery point before you apply. A restart may be
-    needed for some settings to take effect; the report reads the reboot request from the DSC Local
-    Configuration Manager's status (RebootRequested). By default the applied configuration is
-    removed from the Local Configuration Manager afterwards, so it applies once and does not come
-    back; with -Enforce the configuration is left active there and keeps enforcing the settings
-    under the Local Configuration Manager's existing mode, which the script does not change. A Group
-    Policy Object that manages a setting can still reapply it at its next refresh.
+    back. The backup covers only those selected effective HKEY_LOCAL_MACHINE values: it does not
+    preserve prior Registry.pol entries, other Group Policy or registry state, or the DSC
+    configuration documents removed after the apply. Restoring from that backup is not part of
+    this release: the script cannot undo an apply, so keep a virtual machine snapshot or another
+    recovery point before you apply. A restart may be needed for some settings to take effect;
+    the report reads the reboot request from the DSC Local Configuration Manager's status
+    (RebootRequested). The script does not change the Local Configuration Manager, so its
+    RebootNodeIfNeeded setting keeps its current value; if that value is already true, DSC can
+    reboot automatically when a setting requests a restart. By default the applied configuration
+    is removed from the Local Configuration Manager afterward, so it applies once and does not
+    come back; with -Enforce the configuration is left active there and keeps enforcing the
+    settings under the Local Configuration Manager's existing mode. A Group Policy Object that
+    manages a setting can still reapply it at its next refresh.
 
     Not standalone: the script imports this repository's DisaStig module from
     ../../Modules/DisaStig relative to the script, so copy that folder with it. Remote targets
@@ -595,7 +603,7 @@ begin {
             if ($mofBytes.Length -ge 2 -and $mofBytes[0] -eq 0xFF -and $mofBytes[1] -eq 0xFE) { $mofEncoding = [System.Text.Encoding]::Unicode }
             elseif ($mofBytes.Length -ge 3 -and $mofBytes[0] -eq 0xEF -and $mofBytes[1] -eq 0xBB -and $mofBytes[2] -eq 0xBF) { $mofEncoding = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $true }
             [System.IO.File]::WriteAllText($compile.MofPath, $reduced.Text, $mofEncoding)
-            New-DscChecksum -Path $compile.MofPath -Force -Confirm:$false -WhatIf:$false
+            New-DscChecksum -Path $compile.MofPath -Force -Confirm:$false -WhatIf:$false -ErrorAction Stop
             # A configuration already on the node applies itself again at the next consistency check.
             # Refuse it unless the caller said to replace it, before anything is backed up or applied.
             if ((Test-StigExistingDscDocument) -and -not $ReplaceExistingDscConfiguration) {
@@ -603,32 +611,51 @@ begin {
             }
             $resolvedBackup = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($BackupPath)
             $result.BackupPath = Write-StigSettingsBackup -Changes $changes -BackupPath $resolvedBackup -ComputerName $result.ComputerName -Benchmark $definition.Benchmark -BenchmarkVersion $definition.BenchmarkVersion
+            # Capture actual compliance immediately before applying; the saved audit report can be stale.
+            $beforeRows = @(Get-StigSettingState -MofPath $compile.MofPath -Changes $changes)
             $afterRows = $null; $applySucceeded = $false; $rebootRequested = $false
+            $applyFailure = $null; $cleanupFailure = $null
             try {
-                Start-DscConfiguration -Wait -Path $compile.TempDirectory
-                $rebootRequested = [bool](Get-StigObjectValue -InputObject (Get-DscConfigurationStatus | Select-Object -First 1) -Name 'RebootRequested')
-                $afterRows = @(Test-StigAppliedSettings -MofPath $compile.MofPath -Changes $changes)
+                Start-DscConfiguration -Wait -Path $compile.TempDirectory -Confirm:$false -WhatIf:$false -ErrorAction Stop
+                $rebootRequested = [bool](Get-StigObjectValue -InputObject (Get-DscConfigurationStatus -ErrorAction Stop | Select-Object -First 1) -Name 'RebootRequested')
+                $afterRows = @(Get-StigSettingState -MofPath $compile.MofPath -Changes $changes)
                 $applySucceeded = $true
             } catch {
-                # A visible failure with the recovery location. The re-audit is all-or-nothing, so a
-                # throw from the apply or the re-audit leaves no per-rule rows to attach.
-                throw ("Applying the selected rules ($($selectedIds -join ', ')) failed: $($_.Exception.Message). The DSC documents were removed; the previous values are in the backup at '$($result.BackupPath)' or a snapshot.")
-            } finally {
-                # Leave no configuration that applies itself again, unless -Enforce asked to keep it
-                # and the apply and re-audit both succeeded.
-                if (-not $Enforce -or -not $applySucceeded) { Remove-DscConfigurationDocument -Stage Current, Pending, Previous -Confirm:$false -WhatIf:$false }
+                $applyFailure = $_
             }
-            $beforeById = @{}
-            foreach ($row in @($report.Results)) { $beforeById[[string]$row.Id] = [string]$row.Result }
+            # Leave no configuration that applies itself again, unless -Enforce asked to keep it
+            # and the apply and re-audit both completed without error.
+            if (-not $Enforce -or -not $applySucceeded) {
+                try {
+                    Remove-DscConfigurationDocument -Stage Current, Pending, Previous -Confirm:$false -WhatIf:$false -ErrorAction Stop
+                    if (Test-StigDscDocumentPresent) { throw 'The DSC configuration documents are still present after removal' }
+                } catch {
+                    $cleanupFailure = $_
+                }
+            }
+            if ($null -ne $applyFailure) {
+                $failureMessage = "Applying the selected rules ($($selectedIds -join ', ')) failed: $($applyFailure.Exception.Message)."
+                if ($null -eq $cleanupFailure) {
+                    $failureMessage += ' The DSC configuration documents were removed.'
+                } else {
+                    $failureMessage += " Removing the DSC configuration documents also failed: $($cleanupFailure.Exception.Message)."
+                }
+                $failureMessage += " The previous values are in the backup at '$($result.BackupPath)' or a snapshot."
+                throw $failureMessage
+            }
+            if ($null -ne $cleanupFailure) {
+                throw "The selected rules ($($selectedIds -join ', ')) were applied and audited, but removing the DSC configuration documents failed: $($cleanupFailure.Exception.Message). The backup is at '$($result.BackupPath)'; remove the documents manually or use a snapshot."
+            }
             $applied = @(); $changedIds = @(); $failedIds = @()
             foreach ($selectedId in $selectedIds) {
-                $before = 'NotRead'
-                if ($beforeById.ContainsKey($selectedId)) { $before = $beforeById[$selectedId] }
+                $ruleBefore = @($beforeRows | Where-Object { $_.RuleId -eq $selectedId })
+                $beforeState = 'Passed'
+                if (@($ruleBefore | Where-Object { $_.State -ne 'Passed' }).Count -gt 0) { $beforeState = 'Failed' }
                 $ruleAfter = @($afterRows | Where-Object { $_.RuleId -eq $selectedId })
                 $afterState = 'Passed'
-                if (@($ruleAfter | Where-Object { $_.After -ne 'Passed' }).Count -gt 0) { $afterState = 'Failed' }
-                $applied += [pscustomobject]@{ RuleId = $selectedId; Before = $before; After = $afterState }
-                if ($afterState -ne 'Passed') { $failedIds += $selectedId } elseif ($before -ne 'Passed') { $changedIds += $selectedId }
+                if (@($ruleAfter | Where-Object { $_.State -ne 'Passed' }).Count -gt 0) { $afterState = 'Failed' }
+                $applied += [pscustomobject]@{ RuleId = $selectedId; Before = $beforeState; After = $afterState }
+                if ($afterState -ne 'Passed') { $failedIds += $selectedId } elseif ($beforeState -ne 'Passed') { $changedIds += $selectedId }
             }
             $result.Applied = $true
             $result.AppliedChanges = @($applied)
@@ -660,21 +687,25 @@ begin {
         if ($null -eq $registryKey) { return [pscustomobject]@{ Exists = $false; ValueType = ''; ValueData = $null } }
         try {
             if (@($registryKey.GetValueNames()) -notcontains $ValueName) { return [pscustomobject]@{ Exists = $false; ValueType = ''; ValueData = $null } }
-            $value = $registryKey.GetValue($ValueName, $null, [Microsoft.Win32.RegistryValueOptions]::None)
+            $value = $registryKey.GetValue($ValueName, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
             $kind = $registryKey.GetValueKind($ValueName).ToString()
             return [pscustomobject]@{ Exists = $true; ValueType = $kind; ValueData = $value }
         } finally { $registryKey.Dispose() }
     }
-    function Test-StigExistingDscDocument {
-        # Detects an applied DSC configuration from the Local Configuration Manager's documents rather
-        # than its consistency history (which survives Remove-DscConfigurationDocument). Windows stores
-        # the current, pending and previous configuration as Current.mof, Pending.mof and Previous.mof
-        # under $env:windir\System32\Configuration; any of them means a configuration is (or was) applied.
+    function Test-StigDscDocumentPresent {
+        # Windows stores the current, pending and previous DSC configuration as Current.mof,
+        # Pending.mof and Previous.mof under $env:windir\System32\Configuration.
         $configurationFolder = Join-Path -Path $env:windir -ChildPath 'System32\Configuration'
         foreach ($name in 'Current.mof', 'Pending.mof', 'Previous.mof') {
             if (Test-Path -LiteralPath (Join-Path -Path $configurationFolder -ChildPath $name) -PathType Leaf) { return $true }
         }
         return $false
+    }
+    function Test-StigExistingDscDocument {
+        # Detects an applied DSC configuration from the Local Configuration Manager's documents rather
+        # than its consistency history (which survives Remove-DscConfigurationDocument); any of the
+        # three documents means a configuration is (or was) applied.
+        return (Test-StigDscDocumentPresent)
     }
     function Write-StigSettingsBackup {
         # Writes the script's own JSON backup of the chosen values and reads it back. Stops (throws)
@@ -707,9 +738,9 @@ begin {
         }
         return $BackupPath
     }
-    function Test-StigAppliedSettings {
-        # Audits the chosen settings again against the reduced MOF and returns one row per sub-rule
-        # with its After state (Passed or Failed). A sub-rule with no DSC result entry is Failed.
+    function Get-StigSettingState {
+        # Audits the chosen settings against the reduced MOF and returns one row per sub-rule with
+        # its State (Passed or Failed). A sub-rule with no DSC result entry is Failed.
         param([string]$MofPath, [object[]]$Changes)
         $dscResult = Test-DscConfiguration -ReferenceConfiguration $MofPath -ErrorAction Stop
         $states = @{}
@@ -723,9 +754,9 @@ begin {
         }
         $rows = @()
         foreach ($change in @($Changes)) {
-            $after = 'Failed'
-            if ($states.ContainsKey($change.SubRuleId)) { $after = $states[$change.SubRuleId] }
-            $rows += [pscustomobject]@{ RuleId = $change.RuleId; SubRuleId = $change.SubRuleId; After = $after }
+            $state = 'Failed'
+            if ($states.ContainsKey($change.SubRuleId)) { $state = $states[$change.SubRuleId] }
+            $rows += [pscustomobject]@{ RuleId = $change.RuleId; SubRuleId = $change.SubRuleId; State = $state }
         }
         return @($rows)
     }
