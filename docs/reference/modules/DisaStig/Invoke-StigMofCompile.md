@@ -8,12 +8,12 @@ Module: [DisaStig](index.md). Source: [`Modules/DisaStig/Public/Invoke-StigMofCo
 
 ## Description
 
-Writes the configuration from Get-StigConfigurationText to a unique folder under \$env:TEMP, dot-sources and runs it, and returns MofPath and TempDirectory; the caller removes the folder. When compiling fails, the folder is removed and the original error is thrown. Compiling a MOF applies no configuration.
+Writes the configuration from Get-StigConfigurationText to a unique folder under \$env:TEMP, dot-sources and runs it, and returns MofPath and TempDirectory; the caller removes the folder. When -Definition is given, removes compiled resource instances whose rule ID the definition marks as manual, because PowerSTIG 4.30.0 can emit a resource for a malformed rule with dscresource None inside an automated rule type (Windows Server 2025 STIG V-278193.c). The file keeps its original encoding and byte order mark. When compiling fails, the folder is removed and the original error is thrown. Compiling a MOF applies no configuration.
 
 ## Syntax
 
 ```powershell
-Invoke-StigMofCompile [[-Target] <object>] [[-StigVersion] <string>] [[-DomainName] <string>] [[-ForestName] <string>] [[-SkipRule] <string[]>]
+Invoke-StigMofCompile [[-Target] <object>] [[-StigVersion] <string>] [[-DomainName] <string>] [[-ForestName] <string>] [[-SkipRule] <string[]>] [[-Definition] <object>]
 ```
 
 ## Parameters
@@ -68,6 +68,16 @@ Rule IDs for PowerSTIG to skip, such as 'V-253291'. Empty by default, which comp
 - Default value: `@()`
 - Pipeline input: No
 
+### -Definition
+
+Optional definition from Get-StigDefinition for the target and STIG version. When given, any compiled resource instance whose rule ID the definition marks as manual is removed from the MOF. Empty by default, which leaves the compiled MOF unchanged.
+
+- Type: `object`
+- Mandatory: No
+- Position: 5
+- Default value: None
+- Pipeline input: No
+
 ## Examples
 
 ### Example 1
@@ -89,10 +99,10 @@ Compiles the MOF with the domain and forest names.
 ### Example 3
 
 ```powershell
-Invoke-StigMofCompile -Target $target -StigVersion $stigVersion -SkipRule 'V-253260', 'V-253261'
+Invoke-StigMofCompile -Target $target -StigVersion $stigVersion -SkipRule 'V-253260', 'V-253261' -Definition $definition
 ```
 
-Compiles the MOF with the two rules turned into PowerSTIG skip resources.
+Compiles the MOF with the two rules turned into PowerSTIG skip resources and removes any leaked resource for a manual rule.
 
 ## Notes
 
