@@ -114,6 +114,15 @@ Describe 'Backup-ChromeProfile' {
         Test-Path -LiteralPath (Join-Path -Path $out -ChildPath 'Default') | Should -BeFalse -Because 'the zip holds the contents, not a folder named after the profile'
     }
 
+    It 'creates nothing when New-ChromeBackupZip previews with -WhatIf' {
+        $zip = Join-Path -Path $backup -ChildPath 'preview.zip'
+        InModuleScope ChromeProfile -Parameters @{ Source = $chromeProfile; Zip = $zip } {
+            param($Source, $Zip)
+            New-ChromeBackupZip -SourcePath $Source -ZipPath $Zip -WhatIf
+        }
+        Test-Path -LiteralPath $zip | Should -BeFalse
+    }
+
     It 'writes into a bracketed destination literally, never into a folder the brackets match as a wildcard' {
         # 'Backup [1]' read as a wildcard pattern matches 'Backup 1'.
         $decoy = Join-Path -Path $root -ChildPath 'Backup 1'

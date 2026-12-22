@@ -94,6 +94,14 @@ function New-ChromeBackupZip {
         [string]$ZipPath
     )
 
+    $approved = $false
+    try {
+        $approved = $PSCmdlet.ShouldProcess($ZipPath, "Create zip from $SourcePath")
+    } catch {
+        throw
+    }
+    if (-not $approved) { return }
+
     Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [System.IO.Compression.ZipFile]::CreateFromDirectory(
