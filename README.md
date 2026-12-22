@@ -5,6 +5,9 @@ Policy, networking and time, Office, storage health, security posture, and every
 Every script and every exported module command carries comment-based help, and every one has
 Pester behavior tests that run in CI on each pull request.
 
+The [documentation site](https://jesse-slaton.github.io/powershell-utilities/) has the guides, one
+generated reference page per script and exported module command, and the standards.
+
 ## Requirements
 
 - PowerShell 7.0 or later. Windows PowerShell 5.1 is not supported.
@@ -165,29 +168,16 @@ instead.
 
 ## Contributing
 
-Install the pinned test modules (Pester 5.6.1, PSScriptAnalyzer 1.23.0). The installer uses
-`Install-PSResource`, which ships with PowerShell 7.4; on 7.0 to 7.3, install the
-`Microsoft.PowerShell.PSResourceGet` module first:
+Install the pinned test modules, follow the coding standard, write tests, and run the local gate
+before pushing:
 
 ```powershell
 . ./Tests/Install-TestDependencies.ps1
 ```
 
-1. Follow the [PowerShell coding standard](./STANDARDS.md), including approved PowerShell verbs (`Get-Verb`) for new script and function names
-2. Write tests for all new scripts
-3. Add comment-based help that meets the standard below
-4. Run the local gate before pushing, as listed in `.gates.toml`: the Pester suite (it includes
-   the analyzer and standards checks), `Tools/Test-ScriptPatterns.ps1`, `typos`,
-   `markdownlint-cli2`, and `actionlint` when a workflow changes (a missing tool skips that step)
-5. Create feature branches for changes
-6. Save PowerShell files (`.ps1`, `.psm1`, `.psd1`) as UTF-8. A BOM is allowed but not
-   required. Never UTF-16: secret scanners cannot read it. `Tests/Encoding.Tests.ps1` fails on a
-   tracked UTF-16 file, and the Gitleaks workflow scans the new commits of each pull request and
-   of each push to `main` for credentials.
-7. Keep UTF-16 out of every file type. Any added or changed file that starts with a UTF-16 byte
-   order mark fails, and PowerShell files must be UTF-8 and never UTF-16 without a byte order
-   mark. The Gitleaks workflow checks every commit, so re-encoding the file in a later commit
-   does not clear it.
+The [contributor guide](https://jesse-slaton.github.io/powershell-utilities/guides/contributing/)
+covers the coding standard, the module layout, and the checks a change must pass. It links to
+[STANDARDS.md](./STANDARDS.md) rather than repeating it.
 
 `Get-DriveHealth`, `Get-ShadowStorageMaxSize`, `Get-OfficeC2RVersion` and `Get-MalformedPathEntry`
 also exist as Windows PowerShell 5.1 copies in tanium-powershell, inlined into its packages and
@@ -274,8 +264,8 @@ is set in `BeforeDiscovery`.
 
 ## Documentation
 
-- [STANDARDS.md](./STANDARDS.md) - The PowerShell coding standard and how each rule is checked
-- [Tests/README.md](./Tests/README.md) - How the test suite is organized and run
-- [BASELINE-AUDIT.md](./BASELINE-AUDIT.md) - Which tools audit CIS, Microsoft and DISA STIG baselines
+The [documentation site](https://jesse-slaton.github.io/powershell-utilities/) has the guides, the
+reference pages, and the standards. In this repository:
+
 - [SECURITY.md](./SECURITY.md) - How to report a vulnerability
-- [EXTERNAL_REPOS.txt](./EXTERNAL_REPOS.txt) - External projects some scripts depend on
+- [Tests/README.md](./Tests/README.md) - How the test suite is organized and run

@@ -91,10 +91,40 @@ To import it by name, copy its folder into a folder on `$env:PSModulePath`, then
 `Import-Module MsiTools`. Some commands also answer to an older name through an alias, for
 example `Colorize-MsiLog`. `Get-Command -Module <Name>` lists them.
 
+## Output folders
+
+A script writes its output where its help says. When a script takes a `-Path` or `-OutputPath`
+parameter, that folder wins:
+
+```powershell
+New-Item -ItemType Directory -Path C:\Audit -Force
+./Scripts/System/Invoke-HardeningKittyAudit.ps1 -Benchmark CIS -OutputPath C:\Audit\cis.json
+```
+
+The output folder must exist before the script runs.
+
+For scripts that use the [SupportPath](../reference/modules/SupportPath/index.md) module's
+`Resolve-SupportPath`, when no parameter names a folder the folder comes from the machine
+`SUPPORT_PATH` (or `SUPPORT_LOGS_PATH` for logs), which
+[CreateSupportPath](../reference/scripts/General/CreateSupportPath.md) sets:
+
+```powershell
+./Scripts/General/CreateSupportPath.ps1 -Path D:\Support
+```
+
+When neither a parameter nor the machine variable names a folder, those scripts fall back to the
+TEMP folder: the machine TEMP when it runs as SYSTEM, otherwise the user TEMP. Other scripts may
+write elsewhere; for example `ChangeOLP.ps1` writes `configure.xml` in the current directory.
+Check each script's help for its output location.
+
 ## Find help
 
 - In the shell, run `Get-Help <path> -Full` for a script, or `Get-Help <Command> -Full` for a
   module command after you import the module.
+- `Get-Help <name> -Online` opens the command's reference page in your browser: the first `.LINK`
+  of every script and exported function is its page URL. For example,
+  `Get-Help ./Scripts/System/Get-LoadAvg.ps1 -Online`. It works for a module command after you
+  import the module, for a dot-sourced function, and for a script run by path.
 - On this site, the [reference](../reference/index.md) has one page per script and per exported
   module command. It is generated from the same comment-based help.
 - Scripts that were removed are listed in
