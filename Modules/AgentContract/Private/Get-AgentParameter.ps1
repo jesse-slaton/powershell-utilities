@@ -5,8 +5,8 @@ function Get-AgentParameterRule {
 
     .DESCRIPTION
         Adds the parameters every agent-callable script has. A mistake in the script, such as a
-        parameter with no entry or a misspelled rule, stops with the internal kind on every run, so
-        it cannot silently turn a check off.
+        parameter with no entry, a misspelled rule or a type that PowerShell would check itself,
+        stops with the internal kind on every run, so it cannot silently turn a check off.
 
     .PARAMETER Contract
         The contract hashtable built by Invoke-AgentContract.
@@ -29,7 +29,7 @@ function Get-AgentParameterRule {
 
     $common = [ordered]@{
         Apply     = @{ Type = 'switch'; Description = 'Make the changes. Needs -PlanToken. Without it the run is a dry run.' }
-        PlanToken = @{ Type = 'string'; Description = 'The planToken value of the dry run to apply.' }
+        PlanToken = @{ Type = 'string'; Description = 'The planToken value of the dry run to apply. Needs -Apply.' }
         Describe  = @{ Type = 'switch'; Description = 'Print the parameters and exit codes, and do nothing else.' }
         WhatIf    = @{ Type = 'switch'; Description = 'Force a dry run, even with -Apply.' }
     }
@@ -38,20 +38,35 @@ function Get-AgentParameterRule {
     if ($command -isnot [System.Management.Automation.ExternalScriptInfo]) {
         Exit-AgentContract -Kind internal -Message 'Invoke-AgentContract was not called from a script file.' -Hint 'Report this to the script owner.'
     }
+    if ([System.Management.Automation.CommandMetadata]::new($command).ConfirmImpact -eq 'High') { $problem.Add('ConfirmImpact is High, so every apply run would ask a question') }
     if ($Contract.MaxItem -lt 1) { $problem.Add('MaxItem is less than 1') }
     if (@($Contract.PathProperty).Count -eq 0) { $problem.Add('PathProperty is empty') }
-    $names = @($Contract.Parameter.Keys) + @($common.Keys)
+    # Not .Keys: with a parameter named Keys, that is its entry.
+    $ownNames = @(foreach ($entry in $Contract.Parameter.GetEnumerator()) { $entry.Key })
+    $names = $ownNames + @($common.Keys)
     foreach ($name in $names) {
-        if (-not $command.Parameters.ContainsKey($name)) { $problem.Add("the script does not declare -$name") }
+        $declared = $command.Parameters[$name]
+        if (-not $declared) {
+            $problem.Add("the script does not declare -$name")
+            continue
+        }
+        $rule = if ($common.Contains($name)) { $common[$name] } else { $Contract.Parameter[$name] }
+        $type = if ($rule -is [System.Collections.IDictionary] -and $rule['Type'] -eq 'switch') { [switch] } else { [string] }
+        if ($declared.ParameterType -ne $type) { $problem.Add("-$name is not declared as [$($type.Name -replace 'Parameter$')]") }
+        foreach ($attribute in $declared.Attributes) {
+            if ($attribute -is [System.Management.Automation.ValidateArgumentsAttribute]) { $problem.Add("-$name has a validation attribute") }
+            if ($attribute -is [System.Management.Automation.ParameterAttribute] -and $attribute.Mandatory) { $problem.Add("-$name is Mandatory") }
+        }
     }
     $builtIn = @([System.Management.Automation.PSCmdlet]::CommonParameters) + @([System.Management.Automation.PSCmdlet]::OptionalCommonParameters)
-    foreach ($name in $command.Parameters.Keys) {
+    foreach ($entry in $command.Parameters.GetEnumerator()) {
+        $name = $entry.Key
         if ($name -notin $names -and $name -notin $builtIn) { $problem.Add("-$name has no entry in the parameter table") }
     }
     foreach ($declared in $command.ScriptBlock.Ast.ParamBlock.Parameters) {
         if ($declared.DefaultValue) { $problem.Add("-$($declared.Name.VariablePath.UserPath) has a default in the param block, not in the table") }
     }
-    foreach ($name in $Contract.Parameter.Keys) {
+    foreach ($name in $ownNames) {
         $rule = $Contract.Parameter[$name]
         if ($rule -isnot [System.Collections.IDictionary]) {
             $problem.Add("the entry for -$name is not a hashtable")
@@ -60,7 +75,7 @@ function Get-AgentParameterRule {
         if ($common.Contains($name)) { $problem.Add("-$name is reserved") }
         if ($rule['Type'] -notin 'path', 'string', 'int', 'switch') { $problem.Add("-$name has an unknown Type") }
         if ([string]::IsNullOrWhiteSpace($rule['Description'])) { $problem.Add("-$name has no Description") }
-        foreach ($key in $rule.Keys) {
+        foreach ($key in @(foreach ($entry in $rule.GetEnumerator()) { $entry.Key })) {
             $usedBy = switch ($key) {
                 'Minimum' { 'int' }
                 'Maximum' { 'int' }
@@ -73,14 +88,23 @@ function Get-AgentParameterRule {
             }
             if ($rule['Type'] -notin @($usedBy)) { $problem.Add("-$name has a rule that does not apply, '$key'") }
         }
+        $default = $rule['Default']
+        if ($rule['Type'] -eq 'int' -and $null -ne $default) {
+            if ($default -isnot [int] -and $default -isnot [long]) {
+                $problem.Add("the Default of -$name is not a whole number")
+            } elseif (($null -ne $rule['Minimum'] -and $default -lt $rule['Minimum']) -or ($null -ne $rule['Maximum'] -and $default -gt $rule['Maximum'])) {
+                $problem.Add("the Default of -$name is out of range")
+            }
+        }
     }
     if ($problem.Count -gt 0) {
         Exit-AgentContract -Kind internal -Message "The script does not follow the agent contract: $($problem -join '; ')." -Hint 'Report this to the script owner.'
     }
 
     foreach ($table in $Contract.Parameter, $common) {
-        foreach ($name in $table.Keys) {
-            $rule = $table[$name]
+        foreach ($entry in $table.GetEnumerator()) {
+            $name = $entry.Key
+            $rule = $entry.Value
             [pscustomobject][ordered]@{
                 name        = $name
                 type        = $rule['Type']

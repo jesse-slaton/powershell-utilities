@@ -31,11 +31,11 @@ pwsh -NoProfile -NonInteractive -File ./New-ProjectFolder.ps1 -Path D:\AgentWork
 1. `-Describe` prints the parameters and exit codes.
 2. Without `-Apply` the run is a dry run. It lists the items and returns a `planToken`.
 3. `-Apply` with that token makes the changes. If the item list is no longer the same, the token
-   does not match and nothing is written.
+   does not match and nothing is written. `-PlanToken` without `-Apply` stops with exit code 64.
 
 The same apply command again reports `"changed": false` and exits 0. `-WhatIf` always means a dry
-run. An approved apply run asks no question; with `-Confirm` and nobody to answer, it stops with
-exit code 10.
+run. The module never asks a question. Where PowerShell would ask one, as with `-Confirm`, the run
+stops with exit code 10.
 
 ## Output
 
@@ -84,7 +84,7 @@ param(
 
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
-Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/AgentContract/AgentContract.psd1') -Verbose:$false
+Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/AgentContract/AgentContract.psd1') -Verbose:$false 3>$null
 
 $contract = @{
     Cmdlet    = $PSCmdlet
@@ -103,19 +103,44 @@ $contract = @{
 Invoke-AgentContract @contract
 ```
 
-- Print nothing before the call, and do not call `exit` in a script block.
-- Declare your own parameters as `[string]` or `[switch]`, without `Mandatory` or a default. Put the
-  type, range and default in the `Parameter` table, so that a bad value gets the JSON error and
-  `-Describe` shows the rule.
+- Keep the `$ErrorActionPreference = 'Stop'` line. Without it, a mistake in the call itself, such as
+  a missing `SetItem`, can print an error and still exit 0.
+- Print nothing before the call. The module cannot stop output from before it runs, and warnings go
+  to stdout too, so end each import with `3>$null`.
+- Start native programs with `&`. The module cannot stop the output of `Start-Process -NoNewWindow`,
+  which lands on stdout next to the JSON, and PowerShell does not check the exit code of a program
+  that `Start-Process` started.
+- Do not leave a script block with `exit`, `break` or `continue`; use `return`. The run stops with
+  exit code 70. The module cannot stop `[Environment]::Exit()`, which ends the run with no JSON.
+- Do not change preference variables in a script block. They are set again before each block, but a
+  change can still hide an error in the same block.
+- Declare your own parameters as `[string]`, or `[switch]` for a switch, without `Mandatory`, a
+  default or a validation attribute. Put the type, range and default in the `Parameter` table, so
+  that a bad value gets the JSON error and `-Describe` shows the rule. A `Mandatory` parameter that
+  is missing stops the script before the module can check it.
+- Leave `ConfirmImpact` out. `High` would ask a question on every apply run, so it is refused.
+- `TestItem` runs again after each `SetItem`. The run stops with exit code 70 unless it then returns
+  `$true`, so it must check the same thing that `SetItem` changes.
 - `GetItem` must list what the result should be, not what is left to do. A list that gets shorter as
   the work is done gives a new token, so the second run stops with exit code 10. A script that
   deletes should therefore list the names it was asked to delete, also when they are already gone.
 - Put every value that decides what is written into the item, and name every property that holds a
-  path in `PathProperty`. Only those are covered by the token and the path check.
+  path in `PathProperty`. Only those are covered by the token and the path check. Each block gets
+  its own copy of the item. The allowed root itself is refused as an item path.
 - Use [Exit-AgentContract](../reference/modules/AgentContract/Exit-AgentContract.md) to stop with a
   kind of your own, such as `not_found`. Other errors are reported as `internal`, without their text.
 - Do not put secrets in items, warnings or messages. They are printed.
 - Do not let a parameter set `MaxItem`.
+
+## Paths
+
+A path must be local and absolute. A path with a link or junction in it is refused, and so is one with
+a part that ends in a space or a dot, such as `..`. A path outside the root gets the same answer
+whether or not it exists, but on Windows a short name such as `PROGRA~1` can be looked up on disk
+before that check.
+
+On Windows, the same path in another letter case gives another plan token. That fails safe: the apply
+run stops with exit code 10. Pass the path exactly as in the dry run.
 
 ## What this does not protect against
 

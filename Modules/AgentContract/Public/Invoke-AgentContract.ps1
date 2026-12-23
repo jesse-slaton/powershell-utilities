@@ -14,7 +14,8 @@ function Invoke-AgentContract {
 
         Success prints one JSON document on stdout. Failure prints nothing on stdout and one JSON
         line with kind, message and hint on stderr. Warnings from the script blocks go into the
-        warnings array of the result. Other text they print is dropped.
+        warnings array of the result. Other text they print is dropped, except what a program
+        started with Start-Process -NoNewWindow prints. The module never asks a question.
 
         Every path must be under the folder in the machine-level AGENT_ALLOWED_ROOT environment
         variable, with no link or junction in it. Without that variable the script does not run.
@@ -29,16 +30,16 @@ function Invoke-AgentContract {
     .PARAMETER Parameter
         One entry for each of the script's own parameters: a hashtable with Type (path, string, int
         or switch) and Description, and optionally Required, Default, Minimum and Maximum (int) and
-        MustExist (path). The checks and -Describe both use this table. Leave Mandatory, defaults
-        and types other than string and switch out of the param block, because PowerShell reports
-        those failures itself, outside the contract.
+        MustExist (path). The checks and -Describe both use this table. In the param block, declare
+        a switch as [switch] and the rest as [string], without Mandatory, a default or a validation
+        attribute, because PowerShell reports those failures itself, outside the contract.
 
     .PARAMETER MaxItem
         The most items one run may change. A dry run over it is cut short and has no plan token.
 
     .PARAMETER PathProperty
         The item properties that hold a path. Every item must have each of them, and each is
-        checked against the allowed root. The default is Path.
+        checked against the allowed root. The root itself is refused. The default is Path.
 
     .PARAMETER GetItem
         Lists the items, changing nothing. It receives one object with the checked parameter values
@@ -48,7 +49,7 @@ function Invoke-AgentContract {
 
     .PARAMETER TestItem
         Returns $true when the item it receives is already as wanted, and $false when it needs the
-        change.
+        change. It runs again after SetItem, and the run fails unless it then returns $true.
 
     .PARAMETER SetItem
         Changes the one item it receives. It runs only in an approved apply run.

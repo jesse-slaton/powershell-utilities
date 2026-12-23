@@ -5,7 +5,7 @@ function ConvertTo-AgentItem {
 
     .DESCRIPTION
         Only simple values are allowed, so the plan token covers all of the item. Each path
-        property must be present and is checked against the allowed root.
+        property must be present and is checked against the allowed root. The root itself is refused.
 
     .PARAMETER InputObject
         The item that the script's GetItem block returned.
@@ -46,7 +46,8 @@ function ConvertTo-AgentItem {
 
     $source = [System.Collections.Generic.SortedDictionary[string, object]]::new([System.StringComparer]::Ordinal)
     if ($InputObject -is [System.Collections.IDictionary]) {
-        foreach ($key in $InputObject.Keys) { $source[[string]$key] = $InputObject[$key] }
+        # Not .Keys: on a dictionary that has an entry named Keys, that is the entry.
+        foreach ($entry in $InputObject.GetEnumerator()) { $source[[string]$entry.Key] = $entry.Value }
     } elseif ($InputObject -is [System.Management.Automation.PSCustomObject]) {
         foreach ($property in $InputObject.PSObject.Properties) { $source[$property.Name] = $property.Value }
     } else {
@@ -54,8 +55,9 @@ function ConvertTo-AgentItem {
     }
 
     $item = [ordered]@{}
-    foreach ($name in $source.Keys) {
-        $value = $source[$name]
+    foreach ($entry in $source.GetEnumerator()) {
+        $name = $entry.Key
+        $value = $entry.Value
         if ($null -ne $value) {
             $value = $value.PSObject.BaseObject
             if ($value -isnot [string] -and $value -isnot [bool] -and $value -isnot [int] -and $value -isnot [long]) {
@@ -69,6 +71,10 @@ function ConvertTo-AgentItem {
             Exit-AgentContract -Kind internal -Message "Item $Number has no $name value." -Hint 'Report this to the script owner.'
         }
         $item[$name] = Resolve-AgentPath -Path $item[$name] -Root $Root -Label "Item $Number ($name)"
+        # The path is the root or below it, so only the root itself can have the same length.
+        if ($item[$name].Length -eq $Root.Length) {
+            Exit-AgentContract -Kind refused -Message "Item $Number ($name) is the allowed root itself." -Hint "Use a path below $Root."
+        }
     }
     [pscustomobject]$item
 }
@@ -119,60 +125,51 @@ function Get-AgentPlanToken {
     [System.Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
 }
 
-function Confirm-AgentPlan {
+function Test-AgentItem {
     <#
     .SYNOPSIS
-        Asks the script's ShouldProcess once for the whole plan, before the first change.
+        Runs the script's TestItem block on one item and returns its answer.
 
     .DESCRIPTION
-        Stops with the confirmation_required kind when the answer is no, or when -Confirm is in
-        effect and nobody can answer.
+        Stops with the internal kind when the answer is not one boolean.
 
-    .PARAMETER Cmdlet
-        The script's $PSCmdlet.
+    .PARAMETER Contract
+        The contract hashtable built by Invoke-AgentContract.
 
-    .PARAMETER Target
-        What will be changed.
+    .PARAMETER Item
+        The item from ConvertTo-AgentItem.
 
-    .PARAMETER Action
-        The operation name.
-
-    .EXAMPLE
-        Confirm-AgentPlan -Cmdlet $Cmdlet -Target '3 item(s)' -Action 'create folders'
+    .PARAMETER Warning
+        The list that collects warnings.
 
     .EXAMPLE
-        Confirm-AgentPlan -Cmdlet $contract.Cmdlet -Target $target -Action $contract.Operation
+        Test-AgentItem -Contract $Contract -Item $item -Warning $warnings
+
+    .EXAMPLE
+        if (-not (Test-AgentItem -Contract $Contract -Item $item -Warning $warnings)) { 'pending' }
 
     .NOTES
         Private to the AgentContract module.
     #>
     [CmdletBinding()]
+    [OutputType([bool])]
     param (
         [Parameter(Mandatory)]
-        [System.Management.Automation.PSCmdlet]$Cmdlet,
+        [hashtable]$Contract,
 
         [Parameter(Mandatory)]
-        [string]$Target,
+        [pscustomobject]$Item,
 
         [Parameter(Mandatory)]
-        [string]$Action
+        [AllowEmptyCollection()]
+        [System.Collections.Generic.List[string]]$Warning
     )
 
-    $approved = $false
-    try {
-        # With -Verbose, ShouldProcess writes to the console, which must stay out of stdout. A
-        # person at a real console still gets the question.
-        if ([System.Console]::IsOutputRedirected) {
-            $approved = Invoke-AgentQuietly -QuietBlock { $Cmdlet.ShouldProcess($Target, $Action) }
-        } else {
-            $approved = $Cmdlet.ShouldProcess($Target, $Action)
-        }
-    } catch {
-        $approved = $false
+    $answer = @(Invoke-AgentCallback -ScriptBlock $Contract.TestItem -ArgumentObject $Item -Warning $Warning -Scope $Contract.Cmdlet.SessionState.PSVariable)
+    if ($answer.Count -ne 1 -or $answer[0] -isnot [bool]) {
+        Exit-AgentContract -Kind internal -Message 'The TestItem block did not return one boolean.' -Hint 'Report this to the script owner.'
     }
-    if (-not $approved) {
-        Exit-AgentContract -Kind confirmation_required -Message 'The change was not confirmed.' -Hint 'Leave out -Confirm for an approved unattended run, or run the script at a console.'
-    }
+    $answer[0]
 }
 
 function Invoke-AgentRun {
@@ -183,7 +180,7 @@ function Invoke-AgentRun {
     .DESCRIPTION
         Checks in this order: the script's own table, the parameter values, the allowed root, the
         paths, every item, the item cap, the plan token. Only then are items tested and changed.
-        Prints nothing.
+        Each changed item is tested again. Prints nothing and asks nothing.
 
     .PARAMETER Contract
         The contract hashtable built by Invoke-AgentContract.
@@ -221,7 +218,10 @@ function Invoke-AgentRun {
             return [pscustomobject]@{ ExitCode = 0; Json = ConvertTo-AgentJson -InputObject $description }
         }
 
-        $ownRules = @($rules | Where-Object { $_.name -in @($Contract.Parameter.Keys) })
+        if ($bound.ContainsKey('PlanToken') -and -not ($bound.ContainsKey('Apply') -and $bound['Apply'])) {
+            Exit-AgentContract -Kind usage -Message '-PlanToken was given without -Apply.' -Hint 'Add -Apply to make the changes, or leave out -PlanToken for a dry run.'
+        }
+        $ownRules = @($rules | Where-Object { $Contract.Parameter.Contains($_.name) })
         $values = [ordered]@{}
         if ($ownRules.Count -gt 0) {
             $values = Get-AgentParameterValue -Rule $ownRules -BoundParameter $bound
@@ -233,19 +233,15 @@ function Invoke-AgentRun {
             }
         }
 
-        # The script's blocks run in the script's scope, so its preferences are set there: errors
-        # and failing native commands stop the run, and warnings are always collected.
+        # Read before the first block runs, because the preferences are set for each block.
         $scope = $cmdlet.SessionState.PSVariable
         $isApply = $bound.ContainsKey('Apply') -and [bool]$bound['Apply'] -and -not $scope.GetValue('WhatIfPreference')
-        $scope.Set('ErrorActionPreference', 'Stop')
-        $scope.Set('PSNativeCommandUseErrorActionPreference', $true)
-        $scope.Set('WarningPreference', 'Continue')
-        $scope.Set('ProgressPreference', 'SilentlyContinue')  # a progress bar is console text
+        $confirmLevel = [System.Management.Automation.ConfirmImpact]$scope.GetValue('ConfirmPreference')
 
         $warnings = [System.Collections.Generic.List[string]]::new()
         $number = 0
         $items = @(
-            foreach ($raw in @(Invoke-AgentCallback -ScriptBlock $Contract.GetItem -ArgumentObject ([pscustomobject]$values) -Warning $warnings)) {
+            foreach ($raw in @(Invoke-AgentCallback -ScriptBlock $Contract.GetItem -ArgumentObject ([pscustomobject]$values) -Warning $warnings -Scope $scope)) {
                 $number++
                 ConvertTo-AgentItem -InputObject $raw -PathProperty $Contract.PathProperty -Root $root -Number $number
             }
@@ -272,24 +268,33 @@ function Invoke-AgentRun {
 
         $steps = @(
             foreach ($item in ($items | Select-Object -First $Contract.MaxItem)) {
-                $answer = @(Invoke-AgentCallback -ScriptBlock $Contract.TestItem -ArgumentObject $item -Warning $warnings)
-                if ($answer.Count -ne 1 -or $answer[0] -isnot [bool]) {
-                    Exit-AgentContract -Kind internal -Message 'The TestItem block did not return one boolean.' -Hint 'Report this to the script owner.'
-                }
-                [pscustomobject][ordered]@{ state = if ($answer[0]) { 'unchanged' } else { 'pending' }; item = $item }
+                $isDone = Test-AgentItem -Contract $Contract -Item $item -Warning $warnings
+                [pscustomobject][ordered]@{ state = if ($isDone) { 'unchanged' } else { 'pending' }; item = $item }
             }
         )
         $pending = @($steps | Where-Object { $_.state -eq 'pending' })
         if ($isApply -and $pending.Count -gt 0) {
-            Confirm-AgentPlan -Cmdlet $cmdlet -Target "$($pending.Count) item(s) under $root" -Action $Contract.Operation
-            # The plan is confirmed as a whole; a second question halfway would leave it half done.
-            $scope.Set('ConfirmPreference', 'None')
+            # ShouldProcess asks when the script's impact reaches the preference. Nobody may be there
+            # to answer, so the run stops instead.
+            $impact = [System.Management.Automation.CommandMetadata]::new($cmdlet.MyInvocation.MyCommand).ConfirmImpact
+            if ($confirmLevel -ne 'None' -and $impact -ge $confirmLevel) {
+                $hint = if ($bound.ContainsKey('Confirm')) { 'Leave out -Confirm. The plan token is the confirmation.' } else { "ConfirmPreference is $confirmLevel. Report this to the script owner." }
+                Exit-AgentContract -Kind confirmation_required -Message 'PowerShell would ask for a confirmation, and an agent-callable script never asks.' -Hint $hint
+            }
+            $scope.Set('ConfirmPreference', 'None')  # a block may have changed it
+            # With -Verbose, ShouldProcess writes to the console, which must stay out of stdout.
+            if (-not (Invoke-AgentQuietly -QuietBlock { $cmdlet.ShouldProcess("$($pending.Count) item(s) under $root", $Contract.Operation) })) {
+                Exit-AgentContract -Kind internal -Message 'ShouldProcess declined the approved plan.' -Hint 'A script block may have turned on WhatIfPreference. Report this to the script owner.'
+            }
             foreach ($step in $pending) {
                 foreach ($name in $Contract.PathProperty) {
                     $null = Resolve-AgentPath -Path $step.item.$name -Root $root -Label "A planned item ($name)"
                 }
                 $hasStarted = $true
-                $null = Invoke-AgentCallback -ScriptBlock $Contract.SetItem -ArgumentObject $step.item -Warning $warnings
+                $null = Invoke-AgentCallback -ScriptBlock $Contract.SetItem -ArgumentObject $step.item -Warning $warnings -Scope $scope
+                if (-not (Test-AgentItem -Contract $Contract -Item $step.item -Warning $warnings)) {
+                    Exit-AgentContract -Kind internal -Message 'An item was not as wanted after its change.' -Hint 'Report this to the script owner.'
+                }
                 $step.state = 'changed'
                 $changedCount++
             }

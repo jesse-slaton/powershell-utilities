@@ -114,8 +114,10 @@ function ConvertTo-AgentFullPath {
         Normalizes a local absolute path, or returns nothing when the form is not allowed.
 
     .DESCRIPTION
-        Refuses relative and drive-relative paths, any .. part, and on Windows also network,
-        device and provider paths and alternate data streams.
+        Refuses relative and drive-relative paths, any part that ends in a space or a dot (.. too,
+        but not a single dot), and on Windows also network, device and provider paths and alternate
+        data streams. Windows drops such an ending in some places and keeps it in others, so the
+        path that is checked could differ from the one that is written.
 
     .PARAMETER Path
         The path as given.
@@ -129,7 +131,8 @@ function ConvertTo-AgentFullPath {
         Returns nothing.
 
     .NOTES
-        Private to the AgentContract module. Works on the text only.
+        Private to the AgentContract module. Works on the text, but Windows may look up a short
+        name (one with a ~) on disk to expand it.
     #>
     [CmdletBinding()]
     [OutputType([string])]
@@ -142,7 +145,7 @@ function ConvertTo-AgentFullPath {
     if ([string]::IsNullOrWhiteSpace($Path) -or $Path.Contains([char]0) -or -not [System.IO.Path]::IsPathFullyQualified($Path)) { return }
     if ($IsWindows -and $Path -notmatch '^[A-Za-z]:[\\/][^:]*$') { return }
     $separators = [char[]]@([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
-    if ($Path.Split($separators) -contains '..') { return }
+    if (@($Path.Split($separators) -match '[ .]\z' -ne '.').Count -gt 0) { return }
     [System.IO.Path]::TrimEndingDirectorySeparator([System.IO.Path]::GetFullPath($Path))
 }
 
@@ -175,7 +178,7 @@ function Get-AgentAllowedRoot {
         if ([string]::IsNullOrWhiteSpace($value)) {
             $problem = 'is not set'
         } elseif (-not $root) {
-            $problem = 'is not a local absolute path'
+            $problem = 'is not an acceptable local absolute path'
         } else {
             switch (Get-AgentPathState -Path $root) {
                 'Directory' { $problem = $null }
@@ -198,8 +201,9 @@ function Resolve-AgentPath {
         Checks one path against the allowed root and returns its normalized form.
 
     .DESCRIPTION
-        First compares the text with the root, both ending in a separator, and only then looks at
-        the file system, so a path outside the root gives the same answer whether or not it exists.
+        First compares the path with the root, both ending in a separator, and only then checks
+        attributes, so a path outside the root gives the same answer whether or not it exists. On
+        Windows, expanding a short name (one with a ~) can touch the disk before the comparison.
         A link or junction anywhere in the path is refused, not resolved. Stops with the refused
         kind, or with not_found when -MustExist is given and the path is missing.
 
@@ -247,7 +251,7 @@ function Resolve-AgentPath {
         Write-Debug -Message 'The path could not be normalized, so it is refused below.'
     }
     if (-not $full) {
-        Exit-AgentContract -Kind refused -Message "$Label is not an acceptable path." -Hint "Use a local absolute path under $Root, without '..'."
+        Exit-AgentContract -Kind refused -Message "$Label is not an acceptable path." -Hint "Use a local absolute path under $Root, with no part that ends in a space or a dot, such as '..'."
     }
     $separator = [string][System.IO.Path]::DirectorySeparatorChar
     $comparison = if ($IsWindows) { [System.StringComparison]::OrdinalIgnoreCase } else { [System.StringComparison]::Ordinal }

@@ -168,27 +168,33 @@ function Invoke-AgentQuietly {
 function Invoke-AgentCallback {
     <#
     .SYNOPSIS
-        Runs one of the script's own script blocks and returns only its output.
+        Runs one of the script's own script blocks on a copy of its argument and returns only its
+        output.
 
     .DESCRIPTION
         Adds warnings, and the stderr lines of native commands, to the warning list. Verbose, debug
         and information text is dropped. An error that did not stop the block, such as Write-Error
-        -ErrorAction Continue, stops the run, so it cannot pass as success.
+        -ErrorAction Continue, stops the run, so it cannot pass as success. So does a break,
+        continue or exit that leaves the block. The preferences are set again before each block,
+        because an earlier block may have changed them.
 
     .PARAMETER ScriptBlock
         The script's block.
 
     .PARAMETER ArgumentObject
-        The one argument the block receives.
+        The one argument the block receives, as a copy, so the block cannot change the original.
 
     .PARAMETER Warning
         The list that collects warnings.
 
-    .EXAMPLE
-        Invoke-AgentCallback -ScriptBlock $GetItem -ArgumentObject $values -Warning $warnings
+    .PARAMETER Scope
+        The variables of the script's scope, where its blocks run.
 
     .EXAMPLE
-        $null = Invoke-AgentCallback -ScriptBlock $SetItem -ArgumentObject $item -Warning $warnings
+        Invoke-AgentCallback -ScriptBlock $GetItem -ArgumentObject $values -Warning $warnings -Scope $scope
+
+    .EXAMPLE
+        $null = Invoke-AgentCallback -ScriptBlock $SetItem -ArgumentObject $item -Warning $warnings -Scope $scope
 
     .NOTES
         Private to the AgentContract module.
@@ -203,11 +209,34 @@ function Invoke-AgentCallback {
 
         [Parameter(Mandatory)]
         [AllowEmptyCollection()]
-        [System.Collections.Generic.List[string]]$Warning
+        [System.Collections.Generic.List[string]]$Warning,
+
+        [Parameter(Mandatory)]
+        [System.Management.Automation.PSVariableIntrinsics]$Scope
     )
 
-    # relative-import-ok: the calling script's own script block, not a path
-    $records = @(Invoke-AgentQuietly -QuietBlock { & $ScriptBlock $ArgumentObject *>&1 })
+    # Errors and failing native commands stop the run, warnings are always collected, and nothing
+    # asks a question.
+    $Scope.Set('ErrorActionPreference', 'Stop')
+    $Scope.Set('PSNativeCommandUseErrorActionPreference', $true)
+    $Scope.Set('WarningPreference', 'Continue')
+    $Scope.Set('ConfirmPreference', 'None')
+    $Scope.Set('ProgressPreference', 'SilentlyContinue')  # with -OutputFormat XML, progress goes to stderr
+
+    # A stray break, continue or exit skips the catch, and would end the run as a success.
+    $hasEnded = $false
+    try {
+        # relative-import-ok: the calling script's own script block, not a path
+        $records = @(Invoke-AgentQuietly -QuietBlock { & $ScriptBlock $ArgumentObject.PSObject.Copy() *>&1 })
+        $hasEnded = $true
+    } catch {
+        $hasEnded = $true
+        throw
+    } finally {
+        if (-not $hasEnded) {
+            Exit-AgentContract -Kind internal -Message 'A script block was left with break, continue or exit.' -Hint 'Report this to the script owner.'
+        }
+    }
     foreach ($record in $records) {
         if ($record -is [System.Management.Automation.WarningRecord]) {
             $Warning.Add($record.Message)

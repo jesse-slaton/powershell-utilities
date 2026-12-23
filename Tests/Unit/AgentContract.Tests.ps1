@@ -17,9 +17,11 @@ BeforeAll {
     Import-Module -Name $script:Manifest -Force -ErrorAction Stop
 
     function Invoke-Fixture {
-        param([string[]]$Argument = @(), [string]$Root = $script:Root, [hashtable]$Environment = @{})
+        # -OpenInput starts pwsh without -NonInteractive and leaves stdin open, so a question hangs.
+        param([string[]]$Argument = @(), [string]$Root = $script:Root, [hashtable]$Environment = @{}, [string]$Script = $script:Fixture, [string[]]$HostArgument = @(), [switch]$OpenInput)
         $start = [System.Diagnostics.ProcessStartInfo]::new($script:Pwsh)
-        foreach ($text in @('-NoProfile', '-NonInteractive', '-File', $script:Fixture) + $Argument) { $start.ArgumentList.Add($text) }
+        $mode = if ($OpenInput) { @() } else { @('-NonInteractive') }
+        foreach ($text in @('-NoProfile') + $mode + $HostArgument + @('-File', $Script) + $Argument) { $start.ArgumentList.Add($text) }
         $start.RedirectStandardOutput = $true
         $start.RedirectStandardError = $true
         $start.RedirectStandardInput = $true
@@ -28,11 +30,29 @@ BeforeAll {
         $start.Environment['AGENT_CONTRACT_TEST_ROOT'] = $Root
         foreach ($name in $Environment.Keys) { $start.Environment[$name] = $Environment[$name] }
         $process = [System.Diagnostics.Process]::Start($start)
-        $process.StandardInput.Close()
+        if (-not $OpenInput) { $process.StandardInput.Close() }
         $stdout = $process.StandardOutput.ReadToEndAsync()
         $stderr = $process.StandardError.ReadToEndAsync()
         if (-not $process.WaitForExit(60000)) { $process.Kill($true); throw 'The fixture did not finish in 60 seconds.' }
         [pscustomobject]@{ Code = $process.ExitCode; Out = $stdout.GetAwaiter().GetResult(); Err = $stderr.GetAwaiter().GetResult() }
+    }
+
+    function New-Variant {
+        # Copies the fixture with changes: -Edit replaces text, and -GetItem, -TestItem and -SetItem
+        # each put a statement first in that block. Returns the path of the copy.
+        param([hashtable]$Edit = @{}, [string]$GetItem, [string]$TestItem, [string]$SetItem)
+        $text = (Get-Content -LiteralPath $script:Fixture -Raw).Replace("`r`n", "`n")
+        $change = @{ '$PSScriptRoot' = "'$((Split-Path -Path $script:Fixture).Replace("'", "''"))'" } + $Edit
+        if ($GetItem) { $change["GetItem   = {`n        param(`$Value)"] = "GetItem   = {`n        param(`$Value)`n        $GetItem" }
+        if ($TestItem) { $change["TestItem  = {`n        param(`$Item)"] = "TestItem  = {`n        param(`$Item)`n        $TestItem" }
+        if ($SetItem) { $change["SetItem   = {`n        param(`$Item)"] = "SetItem   = {`n        param(`$Item)`n        $SetItem" }
+        foreach ($old in $change.Keys) {
+            if (-not $text.Contains($old)) { throw "The fixture does not contain: $old" }
+            $text = $text.Replace($old, $change[$old])
+        }
+        $path = Join-Path -Path $TestDrive -ChildPath "$([guid]::NewGuid().ToString('N')).ps1"
+        Set-Content -LiteralPath $path -Value $text -NoNewline
+        $path
     }
 
     function Get-Tree {
@@ -121,6 +141,23 @@ Describe 'AgentContract' {
             @($result.warnings).Count | Should -Be 0
         }
 
+        It 'keeps the progress of a block off stderr when pwsh writes its streams as XML' {
+            # This is why the module sets ProgressPreference. After the first progress record, here
+            # from before the call, pwsh keeps its stderr writer, so muting the console is not enough.
+            $script = New-Variant -Edit @{ '$contract = @{' = "Write-Progress -Activity 'early'`n`$contract = @{" } -GetItem "Write-Progress -Activity 'late'"
+            $run = Invoke-Fixture -Script $script -Argument '-Path', $Folder -HostArgument '-OutputFormat', 'XML'
+            $run.Code | Should -Be 0
+            $run.Err | Should -Match 'early'
+            $run.Err | Should -Not -Match 'late'
+        }
+
+        It 'sets the preferences again before each block' {
+            $change = '$script:ErrorActionPreference = $script:WarningPreference = "SilentlyContinue"; $script:PSNativeCommandUseErrorActionPreference = $false; $script:ConfirmPreference = "Low"; $script:ProgressPreference = "Continue"'
+            $show = 'Write-Warning "$ErrorActionPreference $WarningPreference $PSNativeCommandUseErrorActionPreference $ConfirmPreference $ProgressPreference"'
+            $script = New-Variant -GetItem $change -TestItem $show
+            @((Get-Success (Invoke-Fixture -Script $script -Argument '-Path', $Folder, '-Count', '1')).warnings) | Should -Be @('Stop Continue True None SilentlyContinue')
+        }
+
         It 'returns warnings in the warnings array, also with -WarningAction SilentlyContinue' {
             $run = Invoke-Fixture -Argument '-Path', $Folder, '-Mode', 'warn', '-WarningAction', 'SilentlyContinue'
             @((Get-Success $run).warnings) | Should -Be @('careful')
@@ -179,6 +216,25 @@ Describe 'AgentContract' {
             (Assert-Failure -Run $run -Code 64 -Kind 'usage' -Before $before).message | Should -Be $Message
         }
 
+        It 'exits 64 for -PlanToken without -Apply' {
+            foreach ($extra in @(), @('-Apply:$false'), @('-WhatIf')) {
+                $run = Invoke-Fixture -Argument (@('-Path', $Folder, '-PlanToken', 'junk') + $extra)
+                (Assert-Failure -Run $run -Code 64 -Kind 'usage' -Before (Get-Tree)).message | Should -Match 'without -Apply'
+            }
+        }
+
+        It 'reads a parameter and an item property named Keys like any other' {
+            $script = New-Variant -Edit @{
+                '[string]$Text,'          = '[string]$Text, [string]$Keys,'
+                'Parameter = [ordered]@{' = "Parameter = [ordered]@{`n Keys = @{ Type = 'string'; Description = 'x' }"
+                'Text = $Value.Text }'    = 'Text = $Value.Text; Keys = $Value.Keys }'
+            }
+            $result = Get-Success (Invoke-Fixture -Script $script -Argument '-Path', $Folder, '-Keys', 'Path')
+            @($result.items[0].item.PSObject.Properties.Name) -join ',' | Should -Be 'Keys,Path,Text'
+            $result.items[0].item.Keys | Should -Be 'Path'
+            @((Get-Success (Invoke-Fixture -Script $script -Argument '-Describe')).parameters.name) -join ',' | Should -Be 'Keys,Path,Count,Text,Mode,Apply,PlanToken,Describe,WhatIf'
+        }
+
         It 'accepts both ends of the range' {
             (Get-Success (Invoke-Fixture -Argument '-Path', $Folder, '-Count', '1')).totalItems | Should -Be 1
             (Get-Success (Invoke-Fixture -Argument '-Path', $Folder, '-Count', '9')).totalItems | Should -Be 9
@@ -195,7 +251,7 @@ Describe 'AgentContract' {
         It 'exits 78 when the machine variable is <Name>' -ForEach @(
             @{ Name = 'not set'; Value = 'UNSET'; Message = 'is not set' }
             @{ Name = 'unreadable'; Value = 'THROW'; Message = 'could not be read' }
-            @{ Name = 'a relative path'; Value = 'data'; Message = 'not a local absolute path' }
+            @{ Name = 'a relative path'; Value = 'data'; Message = 'not an acceptable local absolute path' }
             @{ Name = 'a missing folder'; Value = 'MISSING'; Message = 'existing folder' }
             @{ Name = 'a file'; Value = 'FILE'; Message = 'existing folder' }
             @{ Name = 'a link'; Value = 'LINK'; Message = 'link or junction' }
@@ -222,13 +278,15 @@ Describe 'AgentContract' {
         }
 
         It 'reads the machine scope only' {
-            $saved = $env:AGENT_ALLOWED_ROOT
-            $env:AGENT_ALLOWED_ROOT = 'process-value'
-            try {
-                & (Get-Module -Name AgentContract) { Read-MachineVariable -Name 'AGENT_ALLOWED_ROOT' } | Should -Not -Be 'process-value'
-            } finally {
-                $env:AGENT_ALLOWED_ROOT = $saved
-            }
+            # The user scope cannot be told from the machine scope by its value without changing a
+            # setting, so this reads the code: one call, with the Machine target, and no $env:.
+            $body = (& (Get-Module -Name AgentContract) { Get-Command -Name Read-MachineVariable }).ScriptBlock.Ast.Body.EndBlock
+            @($body.Statements).Count | Should -Be 1
+            $calls = @($body.FindAll({ $args[0] -is [System.Management.Automation.Language.InvokeMemberExpressionAst] }, $true))
+            $calls.Count | Should -Be 1
+            $calls[0].Extent.Text | Should -Be $body.Statements[0].Extent.Text
+            $calls[0].Member.Value | Should -Be 'GetEnvironmentVariable'
+            @($calls[0].Arguments.Extent.Text) | Should -Be @('$Name', '[System.EnvironmentVariableTarget]::Machine')
         }
 
         It 'has no parameter that sets the root' {
@@ -268,11 +326,41 @@ Describe 'AgentContract' {
             (Assert-Failure -Run (Invoke-Fixture -Argument '-Path', $Folder, '-Mode', 'outside') -Code 77 -Kind 'refused' -Before $before).message | Should -Match '^Item 1 '
         }
 
+        It 'exits 77 when an item is the root itself, which is allowed as a parameter value' {
+            $before = Get-Tree
+            $null = Get-Success (Invoke-Fixture -Argument '-Path', $Root)
+            $run = Invoke-Fixture -Script (New-Variant -GetItem 'return @{ Path = $Value.Path }') -Argument '-Path', $Root
+            (Assert-Failure -Run $run -Code 77 -Kind 'refused' -Before $before).message | Should -Match 'the allowed root itself'
+        }
+
+        It 'refuses a part that ends in a space or a dot: <Suffix>' -ForEach @(
+            @{ Suffix = 'data ' }
+            @{ Suffix = 'data.' }
+            @{ Suffix = 'link /sub' }
+            @{ Suffix = 'link./sub' }
+            @{ Suffix = '.. /outside' }
+            @{ Suffix = '. /data' }
+            @{ Suffix = '.../data' }
+        ) {
+            InModuleScope AgentContract -Parameters @{ Root = $Root; Suffix = $Suffix } {
+                param($Root, $Suffix)
+                { Resolve-AgentPath -Path "$Root/$Suffix" -Root $Root -Label 'x' } | Should -Throw '*not an acceptable path*'
+            }
+        }
+
+        It 'accepts a single dot as a part, and a space or a dot elsewhere in a name' {
+            InModuleScope AgentContract -Parameters @{ Root = $Root; Folder = $Folder } {
+                param($Root, $Folder)
+                Resolve-AgentPath -Path "$Root/./data" -Root $Root -Label 'x' | Should -Be $Folder
+                Resolve-AgentPath -Path "$Root/ a.b c" -Root $Root -Label 'x' | Should -Be (Join-Path -Path $Root -ChildPath ' a.b c')
+            }
+        }
+
         It 'exits 66 for a missing path inside the root' {
             $null = Assert-Failure -Run (Invoke-Fixture -Argument '-Path', (Join-Path -Path $Root -ChildPath 'nope')) -Code 66 -Kind 'not_found' -Before (Get-Tree)
         }
 
-        It 'never looks at the file system for a path outside the root' {
+        It 'does not check the attributes of a path outside the root' {
             InModuleScope AgentContract -Parameters @{ Root = $Root; Outside = $Outside } {
                 param($Root, $Outside)
                 Mock Get-AgentPathAttribute { throw 'probed' }
@@ -399,11 +487,52 @@ Describe 'AgentContract' {
             (Get-Item -LiteralPath (Join-Path -Path $Folder -ChildPath '1/file.txt')).LastWriteTimeUtc | Should -Be $stamp
         }
 
-        It 'exits 10 when -Confirm is given and nobody can answer, also with silenced errors' {
-            $token = Get-Token
+        It 'exits 10 without asking when -Confirm is given, also with silenced errors and an open stdin' {
+            $arguments = '-Path', $Folder, '-Apply', '-PlanToken', (Get-Token), '-Confirm', '-ErrorAction', 'SilentlyContinue'
             $before = Get-Tree
-            $run = Invoke-Fixture -Argument '-Path', $Folder, '-Apply', '-PlanToken', $token, '-Confirm', '-ErrorAction', 'SilentlyContinue'
-            (Assert-Failure -Run $run -Code 10 -Kind 'confirmation_required' -Before $before).message | Should -Match 'not confirmed'
+            foreach ($open in $false, $true) {
+                (Assert-Failure -Run (Invoke-Fixture -Argument $arguments -OpenInput:$open) -Code 10 -Kind 'confirmation_required' -Before $before).hint | Should -Match 'Leave out -Confirm'
+            }
+        }
+
+        It 'exits 10 without asking when the script lowers ConfirmPreference to its own impact, and says so' {
+            $arguments = '-Path', $Folder, '-Apply', '-PlanToken', (Get-Token)
+            $edit = @{ "`$ErrorActionPreference = 'Stop'" = "`$ErrorActionPreference = 'Stop'; `$ConfirmPreference = 'Medium'" }
+            $failure = Assert-Failure -Run (Invoke-Fixture -Script (New-Variant -Edit $edit) -Argument $arguments -OpenInput) -Code 10 -Kind 'confirmation_required' -Before (Get-Tree)
+            $failure.hint | Should -Match 'ConfirmPreference is Medium'
+            $edit['CmdletBinding(SupportsShouldProcess)'] = "CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Low')"
+            (Get-Success (Invoke-Fixture -Script (New-Variant -Edit $edit) -Argument $arguments -OpenInput)).changed | Should -BeTrue
+        }
+
+        It 'asks nothing when a block lowers ConfirmPreference' {
+            $script = New-Variant -TestItem '$script:ConfirmPreference = "Low"'
+            (Get-Success (Invoke-Fixture -Script $script -Argument '-Path', $Folder, '-Apply', '-PlanToken', (Get-Token) -OpenInput)).changed | Should -BeTrue
+        }
+
+        It 'exits 70 when ShouldProcess declines the plan' {
+            $script = New-Variant -GetItem '$script:WhatIfPreference = $true'
+            $run = Invoke-Fixture -Script $script -Argument '-Path', $Folder, '-Apply', '-PlanToken', (Get-Token)
+            (Assert-Failure -Run $run -Code 70 -Kind 'internal' -Before (Get-Tree)).message | Should -Match 'declined'
+        }
+
+        It 'exits 70 when an item did not change: <Name>' -ForEach @(
+            @{ Name = 'an early return'; GetItem = ''; SetItem = 'return'; Message = 'not as wanted' }
+            @{ Name = 'a silenced error'; GetItem = ''; SetItem = '$ErrorActionPreference = "SilentlyContinue"; Copy-Item -LiteralPath "$($Item.Path).nope" -Destination $Item.Path; return'; Message = 'not as wanted' }
+            @{ Name = 'a failing program after an earlier block turned its check off'; GetItem = '$script:PSNativeCommandUseErrorActionPreference = $false'; SetItem = '& (Get-Process -Id $PID).Path -NoProfile -Command "exit 3"; return'; Message = 'NativeCommandExitException' }
+            @{ Name = 'a block that changed its copy of the item'; GetItem = ''; SetItem = '$Item.Text = "other"'; Message = 'not as wanted' }
+        ) {
+            $script = New-Variant -GetItem $GetItem -SetItem $SetItem
+            $failure = Assert-Failure -Run (Invoke-Fixture -Script $script -Argument '-Path', $Folder, '-Apply', '-PlanToken', (Get-Token)) -Code 70 -Kind 'internal'
+            $failure.message | Should -Match $Message
+            $failure.hint | Should -Match 'finished changing 0 item'
+            Join-Path -Path $Folder -ChildPath '2' | Should -Not -Exist
+        }
+
+        It 'gives SetItem the approved item, whatever TestItem did to its own copy' {
+            $script = New-Variant -TestItem 'if (-not (Test-Path -LiteralPath $Item.Path)) { $Item.Text = "other" }'
+            $result = Get-Success (Invoke-Fixture -Script $script -Argument '-Path', $Folder, '-Apply', '-PlanToken', (Get-Token))
+            $result.items[0].item.Text | Should -Be 'hello'
+            Get-Content -LiteralPath (Join-Path -Path $Folder -ChildPath '1/file.txt') -Raw | Should -Be 'hello'
         }
 
         It 'says how far it got when a change fails' {
@@ -433,6 +562,16 @@ Describe 'AgentContract' {
             $run.Err | Should -Not -Match 'hunter2|nope|   at |ScriptBlock'
         }
 
+        It 'exits 70 when <Block> is left with <Statement>' -ForEach @(
+            foreach ($block in 'GetItem', 'TestItem', 'SetItem') {
+                foreach ($statement in 'break', 'continue', 'exit 0') { @{ Block = $block; Statement = $statement } }
+            }
+        ) {
+            $change = @{ $Block = $Statement }
+            $run = Invoke-Fixture -Script (New-Variant @change) -Argument '-Path', $Folder, '-Apply', '-PlanToken', (Get-Token)
+            (Assert-Failure -Run $run -Code 70 -Kind 'internal' -Before (Get-Tree)).message | Should -Match 'left with break, continue or exit'
+        }
+
         It 'exits 70 for the script mistake <Mode>' -ForEach @(
             @{ Mode = 'badkind'; Message = 'unknown failure kind' }
             @{ Mode = 'nopath'; Message = 'has no Path value' }
@@ -452,6 +591,22 @@ Describe 'AgentContract' {
         ) {
             $run = Invoke-Fixture -Argument '-Describe' -Environment @{ AGENT_CONTRACT_TEST_MISTAKE = $Mistake }
             (Assert-Failure -Run $run -Code 70 -Kind 'internal').message | Should -Match $Message
+        }
+
+        It 'exits 70 on every run, -Describe included, when the script declares <Name>' -ForEach @(
+            @{ Name = 'a high ConfirmImpact'; Old = '(SupportsShouldProcess)'; New = "(SupportsShouldProcess, ConfirmImpact = 'High')"; Message = 'ConfirmImpact is High' }
+            @{ Name = 'a mandatory parameter'; Old = '[string]$Count'; New = '[Parameter(Mandatory)][string]$Count'; Message = '-Count is Mandatory' }
+            @{ Name = 'a validation attribute'; Old = '[string]$Count'; New = "[ValidateSet('2')][string]`$Count"; Message = '-Count has a validation attribute' }
+            @{ Name = 'a number type'; Old = '[string]$Count'; New = '[int]$Count'; Message = '-Count is not declared as \[String\]' }
+            @{ Name = 'a string for a switch entry'; Old = "Type = 'string'; Default = 'hello'"; New = "Type = 'switch'"; Message = '-Text is not declared as \[Switch\]' }
+            @{ Name = 'a string for -Apply'; Old = '[switch]$Apply'; New = '[string]$Apply'; Message = '-Apply is not declared as \[Switch\]' }
+            @{ Name = 'a default below the range'; Old = 'Default = 2'; New = 'Default = 0'; Message = 'Default of -Count is out of range' }
+            @{ Name = 'a default above the range'; Old = 'Default = 2'; New = 'Default = 10'; Message = 'Default of -Count is out of range' }
+            @{ Name = 'a default that is not a number'; Old = 'Default = 2'; New = "Default = 'two'"; Message = 'Default of -Count is not a whole number' }
+            @{ Name = 'a misspelled rule next to one named Keys'; Old = 'Minimum = 1'; New = "Min = 1; Keys = 'Type'"; Message = "does not apply, 'Min'" }
+        ) {
+            $script = New-Variant -Edit @{ $Old = $New }
+            (Assert-Failure -Run (Invoke-Fixture -Script $script -Argument '-Describe', '-Count', '2') -Code 70 -Kind 'internal').message | Should -Match $Message
         }
 
         It 'passes on a kind, message and hint from Exit-AgentContract' {

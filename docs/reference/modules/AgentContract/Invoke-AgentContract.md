@@ -12,7 +12,7 @@ The one call an agent-callable script makes, as its last statement. It prints th
 
 The script declares -Apply, -PlanToken and -Describe next to its own parameters, and SupportsShouldProcess. By default the run is a dry run: it lists the items and returns a plan token. With -Apply and that token it changes the items that still need it. -WhatIf always means a dry run. -Describe prints the parameters and exit codes.
 
-Success prints one JSON document on stdout. Failure prints nothing on stdout and one JSON line with kind, message and hint on stderr. Warnings from the script blocks go into the warnings array of the result. Other text they print is dropped.
+Success prints one JSON document on stdout. Failure prints nothing on stdout and one JSON line with kind, message and hint on stderr. Warnings from the script blocks go into the warnings array of the result. Other text they print is dropped, except what a program started with Start-Process -NoNewWindow prints. The module never asks a question.
 
 Every path must be under the folder in the machine-level AGENT\_ALLOWED\_ROOT environment variable, with no link or junction in it. Without that variable the script does not run. The agent-callable scripts guide describes the contract and its limits.
 
@@ -46,7 +46,7 @@ A short name of what the script does. It is part of the plan token.
 
 ### -Parameter
 
-One entry for each of the script's own parameters: a hashtable with Type (path, string, int or switch) and Description, and optionally Required, Default, Minimum and Maximum (int) and MustExist (path). The checks and -Describe both use this table. Leave Mandatory, defaults and types other than string and switch out of the param block, because PowerShell reports those failures itself, outside the contract.
+One entry for each of the script's own parameters: a hashtable with Type (path, string, int or switch) and Description, and optionally Required, Default, Minimum and Maximum (int) and MustExist (path). The checks and -Describe both use this table. In the param block, declare a switch as \[switch\] and the rest as \[string\], without Mandatory, a default or a validation attribute, because PowerShell reports those failures itself, outside the contract.
 
 - Type: `System.Collections.IDictionary`
 - Mandatory: Yes
@@ -66,7 +66,7 @@ The most items one run may change. A dry run over it is cut short and has no pla
 
 ### -PathProperty
 
-The item properties that hold a path. Every item must have each of them, and each is checked against the allowed root. The default is Path.
+The item properties that hold a path. Every item must have each of them, and each is checked against the allowed root. The root itself is refused. The default is Path.
 
 - Type: `string[]`
 - Mandatory: No
@@ -86,7 +86,7 @@ Lists the items, changing nothing. It receives one object with the checked param
 
 ### -TestItem
 
-Returns \$true when the item it receives is already as wanted, and \$false when it needs the change.
+Returns \$true when the item it receives is already as wanted, and \$false when it needs the change. It runs again after SetItem, and the run fails unless it then returns \$true.
 
 - Type: `scriptblock`
 - Mandatory: Yes
