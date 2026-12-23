@@ -902,6 +902,17 @@ Describe 'The restore' {
         $result = Invoke-TestRestore
         $result.Settings[0].NeedsRestart, $result.NeedsRestart | Should -Be @($Expected, $Expected)
     }
+    It 'keeps the reason of a failed read before the restore, also when the restore <Case>' -ForEach @(
+        @{ Case = 'works'; Denied = @(); Outcome = 'Restored'; Expected = 'The current value could not be read: denied' }
+        @{ Case = 'fails'; Denied = @('EnableLUA'); Outcome = 'Failed'; Expected = 'The current value could not be read: denied The value could not be written*' }
+    ) {
+        $null = Invoke-TestApply -Id '12'
+        $script:Denied = $Denied; $script:Reads = 0
+        Mock Get-SettingRegistryValue { $script:Reads++; if ($script:Reads -eq 1) { throw 'denied' }; Get-TestValue -Key $Key -Name $ValueName }
+        $result = Invoke-TestRestore
+        $result.Settings[0].Outcome | Should -Be $Outcome
+        $result.Settings[0].Reason | Should -BeLike $Expected
+    }
     It 'does not end after a change when warnings and errors stop the caller' {
         $script:MissingKeys = @($script:TestKey)
         $null = Invoke-TestApply -Id '1', '2'

@@ -190,7 +190,8 @@ A restore is not a full undo. It cannot undo:
 - registry keys that the apply created and something else now uses: they stay, and the row says so
 - changes made between the backup and the apply, which are not in the backup
 A value that changed after the apply is replaced too, with a warning. Do not use another tool on
-the same settings or keys during a restore.
+the same settings or keys during a restore. A value that Group Policy or another tool writes to a
+created key just before the key is deleted is lost with it.
 ```
 
 Not standalone: the script needs Invoke-HardeningKittyAudit.ps1 in the same folder, and the repository's BaselineAudit and SettingsBackup modules in ../../Modules.

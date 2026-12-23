@@ -1436,6 +1436,7 @@ Describe 'Restore-StigSetting' {
         $result.Restored | Should -Be $Restored
         @($result.Failed | ForEach-Object { $_.SubRuleId }) | Should -Be $Failed
         @($script:Log | Where-Object { $_ -like 'warning:V-300: The current registry value could not be read: access denied*' }).Count | Should -Be 1
+        $result.Values[2].Reason | Should -BeLike 'The current registry value could not be read: access denied*'
         @($script:Log | Where-Object { $_ -like 'warning:*changed after the apply*' }) | Should -BeNullOrEmpty
     }
     It 'names an unreadable current value in the -WhatIf plan, and changes nothing' {

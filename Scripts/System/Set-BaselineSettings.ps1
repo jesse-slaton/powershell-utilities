@@ -159,7 +159,8 @@
     - registry keys that the apply created and something else now uses: they stay, and the row says so
     - changes made between the backup and the apply, which are not in the backup
     A value that changed after the apply is replaced too, with a warning. Do not use another tool on
-    the same settings or keys during a restore.
+    the same settings or keys during a restore. A value that Group Policy or another tool writes to a
+    created key just before the key is deleted is lost with it.
 
     Not standalone: the script needs Invoke-HardeningKittyAudit.ps1 in the same folder, and the
     repository's BaselineAudit and SettingsBackup modules in ../../Modules.
@@ -971,7 +972,8 @@ namespace BaselineSettings
             # Not a failure: the value is back. The lowest key explains the ones above it.
             $keptKey = Get-BaselineCreatedKey -Row $row | Where-Object { $keptKeys.ContainsKey($_) } | Select-Object -First 1
             if ($keptKey) { $reasons += "The registry key '$keptKey' did not exist before the apply, but stays: $($keptKeys[$keptKey])." }
-            $item.Reason = $reasons -join ' '
+            # The plan can already hold the reason why the earlier read failed.
+            $item.Reason = (@($item.Reason) + $reasons | Where-Object { $_ }) -join ' '
         }
         foreach ($outcome in 'Restored', 'Failed') { $result.$outcome = @(for ($i = 0; $i -lt $plan.Count; $i++) { if ($plan[$i].Outcome -eq $outcome) { $backup.Values[$i].SettingIds } }) }
         if (@($plan | Where-Object { $_.NeedsRestart -eq 'Yes' }).Count -gt 0) { $result.NeedsRestart = 'Yes' }
