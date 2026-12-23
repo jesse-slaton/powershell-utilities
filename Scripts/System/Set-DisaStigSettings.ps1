@@ -1248,7 +1248,8 @@ begin {
             }
             if ($isPolicy -and ($policyFailure -or $result.PolicyRefresh -like 'Failed*')) { $reasons += 'Fix the cause, then run the same -Restore again.' }
             $plan[$i].Outcome = if ($reasons.Count -gt 0) { 'Failed' } else { 'Restored' }
-            $plan[$i].Reason = $reasons -join ' '
+            # The plan can already hold the reason why the earlier read failed.
+            $plan[$i].Reason = (@($plan[$i].Reason) + $reasons | Where-Object { $_ }) -join ' '
         }
         $result.Restored = @($plan | Where-Object { $_.Outcome -eq 'Restored' } | ForEach-Object { $_.SubRuleId })
         $result.Failed = @($plan | Where-Object { $_.Outcome -eq 'Failed' } | Select-Object -Property RuleId, SubRuleId, Reason)

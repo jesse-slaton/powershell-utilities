@@ -102,6 +102,17 @@ function Resolve-BaselineSelection { [pscustomobject]@{ SettingId = '1'; Name = 
 function Get-BaselineState { $state }
 '@
         }
+        @{ Script = 'Scripts/System/Set-BaselineSettings.ps1'; Site = 'Restore-BaselineSetting'; Call = "Restore-BaselineSetting -BackupPath 'b.json'"
+            Changes = @('Restore-SettingRegistryValue', 'Write-BaselineAuditPolicyFlag', 'Clear-BaselineCreatedKey')
+            Setup = @'
+foreach ($name in 'Assert-BaselineProcess', 'Get-BaselineAccessWarning', 'Get-BaselinePolicyWarning', 'Write-Warning') { Set-Item -Path "function:$name" -Value { } }
+Import-Module -Name (Join-Path -Path (Split-Path -Parent $Script) -ChildPath '../../Modules/SettingsBackup/SettingsBackup.psd1') -Function Get-SettingValueText
+$state = [pscustomobject]@{ Exists = $false; ValueType = ''; ValueData = $null }
+function Get-BaselineAuditTarget { [pscustomobject]@{ ComputerName = 'HOST01'; Version = '10.0'; BuildNumber = 1 } }
+function Read-BaselineBackup { [pscustomobject]@{ ComputerName = 'HOST01'; OSVersion = '10.0'; OSBuild = 1; CreatedUtc = 'x'; Values = @([pscustomobject]@{ SettingIds = @('1'); Method = 'Registry'; Key = 'K'; ValueName = 'V'; FirstMissingKey = ''; Subcategory = ''; Target = 'k|v'; Previous = $state; Applied = $state }) } }
+function Get-BaselineState { $state }
+'@
+        }
         @{ Script = 'Scripts/System/Set-DisaStigSettings.ps1'; Site = 'Set-StigSetting'; Call = "Set-StigSetting -AuditPath 'stig.json' -RuleId 'V-100'"
             Changes = @('Resolve-StigAuditDomain', 'Invoke-StigMofCompile')
             Setup = @'
