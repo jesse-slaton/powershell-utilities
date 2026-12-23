@@ -109,6 +109,9 @@ Invoke-AgentContract @contract
 - Keep the `# agent-callable` line. It marks the script, and the pattern gate checks marked scripts.
   The rules, and which of them a person must review, are in
   [STANDARDS.md](https://github.com/jesse-slaton/powershell-utilities/blob/main/STANDARDS.md#agent-callable-scripts).
+- Add a case file in `Tests/AgentReplay/`, or CI fails. The tests use it to replay agent misuse against
+  the script. [Tests/README.md](https://github.com/jesse-slaton/powershell-utilities/blob/main/Tests/README.md#agent-replay-cases)
+  describes it.
 - Keep the `$ErrorActionPreference = 'Stop'` line. Without it, a mistake in the call itself, such as
   a missing `SetItem`, can print an error and still exit 0.
 - Print nothing before the call. The module cannot stop output from before it runs, and warnings go

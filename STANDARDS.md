@@ -692,7 +692,13 @@ Checked by machine:
 the module collects them. The blocks of `ForEach-Object`, `&` and `.` count as the code around them. The
 module checks the rest of the parameter table on every run, and stops with exit code 70 when it is wrong.
 
-Needs review, because the gate reads the code and does not run it:
+Each marked script also needs a case file in `Tests/AgentReplay/`. `Tests/AgentReplay.Tests.ps1` uses it
+to run the script the way an agent misuses it: paths outside the root, missing and out-of-range values,
+no token or the token of another plan, too many items, an invented flag, and the same apply run twice
+(#376). CI fails when a marked script has no case file. [Tests/README.md](./Tests/README.md#agent-replay-cases)
+describes the file.
+
+Needs review, because neither the gate nor the replay can tell:
 
 - How the script is started: documentation, scheduled tasks and agent instructions follow the launch rule.
 - Nothing else prints before the contract call: a command whose output is not captured, a function that
@@ -708,7 +714,8 @@ Why: an agent acts on exit codes and on what it reads from stdout, and it repeat
 stray line breaks the JSON, and a script without a dry run and a token changes things on the first guess.
 
 How it is checked: `Tools/Test-ScriptPatterns.ps1` ([Pattern gate](#pattern-gate)), with a passing and
-a failing example of each rule in `Tests/PatternPolicy.Tests.ps1`, and the header check of rule 8.
+a failing example of each rule in `Tests/PatternPolicy.Tests.ps1`, the header check of rule 8, and the
+replay in `Tests/AgentReplay.Tests.ps1`.
 
 ## 14. Enforcement
 

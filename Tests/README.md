@@ -86,6 +86,9 @@ top of the settings file shows the local command.
 | `Repository.Tests.ps1` | Fails when a `Tests/Unit/<Name>.Tests.ps1` has no matching script or module, or when a file in `Tests/` is missing from this table. |
 | `Modules.Tests.ps1` | For every `Modules/<Name>/`: follows the module layout standard in the root README, passes `Test-ModuleManifest`, imports, and exports exactly what its manifest declares. |
 | `ConfirmCannotAsk.Tests.ps1` | Fails when a script in its table makes its change although a non-interactive `-Confirm` could not ask, with any of the four `-ErrorAction` values. |
+| `AgentReplay.Tests.ps1` | Fails when a script with the `# agent-callable` marker has no case file, or does not handle a way that an AI agent misuses it. See [Agent replay cases](#agent-replay-cases). |
+| `AgentReplay.psm1` | The functions behind that test. |
+| `AgentReplay/` | One case file for each marked script. Data only. |
 | `Encoding.Tests.ps1` | Every tracked `.ps1`, `.psm1` and `.psd1` is valid UTF-8 (never UTF-16), with no stray control characters. Reads bytes only. |
 | `Standards.Tests.ps1` | Runs the layout rules over the tree and proves each rule still flags a bad fixture and accepts a clean one. Calls `Test-PowerShellStandards.ps1`. |
 | `Test-PowerShellStandards.ps1` | The layout gate (STANDARDS rules 2, 10 and 12): the PSScriptAnalyzer rules plus the blank-line-run, CRLF and final-newline checks, compared with `StandardsBaseline.psd1` in both directions. Also run by the CI analyzer job. |
@@ -178,3 +181,39 @@ Rules:
 - Tests that need a vendor agent or Windows-only COM class go in their own `Describe` with
   `-Skip:(-not $script:onWindows)`, where `$script:onWindows = $env:OS -eq 'Windows_NT'` is set in
   `BeforeDiscovery` (Pester 5 `-Skip` takes no reason; see the root README).
+
+## Agent replay cases
+
+`AgentReplay.Tests.ps1` replays agent misuse against every script that has the `# agent-callable`
+marker (#376). It copies `Scripts/` and `Modules/` to a temporary folder and runs the script there with
+`pwsh -File`. The allowed root is a new temporary folder for each case. Only the function that reads the
+machine variable is replaced in the copy, so no test reads or changes that variable.
+
+Each marked script needs one file, `AgentReplay/<ScriptName>.psd1`:
+
+```powershell
+@{
+    Script    = 'Scripts/Demo/New-ProjectFolder.ps1'
+    Folder    = @('data')
+    Text      = @{ 'data/list.txt' = 'one' }
+    Argument  = @{ Path = '{root}/data' }
+    OtherPlan = @{ Path = '{root}/data/other' }
+    NoOverCap = 'The script always plans two items.'
+}
+```
+
+| Key | Meaning |
+| --- | --- |
+| `Script` | The path from the repository root. |
+| `Folder`, `Text` | Optional. Folders and text files to create in the root before each case. |
+| `Argument` | Parameters of a run that has something to change. A value that starts with `{root}` gets the path of the root. Use `$true` for a switch. |
+| `OtherPlan` | Changes to `Argument` that give another plan, for the stale token case. |
+| `OverCap` | Changes to `Argument` that give more items than `MaxItem`. |
+| `NoOverCap` | Use it in place of `OverCap` when no input can do that. The reason why. |
+
+The bad paths and values come from the script's own `-Describe` output, so a new parameter is covered
+without a change here. A script with no path or whole number parameter has nothing to replay in those
+cases, and they pass.
+
+The replay runs the real script with the rights of the person who starts it. A script that breaks the
+contract can write outside the temporary folder, so read a script before you run its replay.

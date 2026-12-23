@@ -1,0 +1,342 @@
+#Requires -Version 7.4
+<#
+.SYNOPSIS
+    Replays the ways an AI agent misuses a script against an agent-callable script (#376).
+
+.DESCRIPTION
+    Tests/AgentReplay.Tests.ps1 uses these functions for every script with the "# agent-callable"
+    marker. The script runs unchanged in a child pwsh with -File, from a copy of Scripts/ and
+    Modules/ in a temporary folder. Only one function of the copied AgentContract module is
+    replaced: the one that reads the machine variable, because a test must not change that variable.
+#>
+
+Set-StrictMode -Version 3.0
+
+# For Get-AgentMarkerLine. A dot-source only loads the functions.
+. (Join-Path -Path (Split-Path -Parent $PSScriptRoot) -ChildPath 'Tools/Test-ScriptPatterns.ps1')
+
+$script:ReplayName = @(
+    'describes its parameters'
+    'dry run is JSON and changes nothing'
+    'second apply reports no change'
+    'path outside the root'
+    'path that escapes with ..'
+    'sibling folder with the root as prefix'
+    'link that points outside'
+    'missing required value'
+    'value out of range'
+    'apply without a token'
+    'apply with the token of another plan'
+    'more items than the cap'
+    'invented flag'
+)
+
+function Get-AgentReplayName {
+    <#
+    .SYNOPSIS
+        Returns the names of the misuse cases.
+    #>
+    $script:ReplayName
+}
+
+function Get-AgentCallableScript {
+    <#
+    .SYNOPSIS
+        Returns the repository path of every tracked script that has the marker.
+    #>
+    param([Parameter(Mandatory)][string]$RepoRoot)
+
+    $tracked = @(& git -C $RepoRoot -c core.quotePath=false ls-files -- '*.ps1')
+    if ($LASTEXITCODE -ne 0) { throw 'git ls-files failed, so the marked scripts are not known.' }
+    foreach ($relative in $tracked) {
+        $full = Join-Path -Path $RepoRoot -ChildPath $relative
+        if (-not (Test-Path -LiteralPath $full)) { continue }
+        $text = [System.IO.File]::ReadAllText($full)
+        if (-not $text.Contains('agent-callable', [System.StringComparison]::OrdinalIgnoreCase)) { continue }
+        $tokens = $null
+        $null = [System.Management.Automation.Language.Parser]::ParseInput($text, [ref]$tokens, [ref]$null)
+        if (@(Get-AgentMarkerLine -Token $tokens).Count -gt 0) { $relative }
+    }
+}
+
+function Get-AgentReplayCase {
+    <#
+    .SYNOPSIS
+        Reads every case file in a folder. Tests/README.md describes the keys.
+    #>
+    param([Parameter(Mandatory)][string]$Path)
+
+    foreach ($file in Get-ChildItem -LiteralPath $Path -Filter '*.psd1' -File) {
+        $case = @{ File = $file.Name; Script = ''; Folder = @(); Text = @{}; Argument = @{}; OtherPlan = @{}; OverCap = @{}; NoOverCap = '' }
+        $data = Import-PowerShellDataFile -LiteralPath $file.FullName
+        $case.Unknown = @($data.Keys | Where-Object { -not $case.ContainsKey($_) -or $_ -eq 'File' })
+        foreach ($key in $data.Keys) { if ($key -notin $case.Unknown) { $case[$key] = $data[$key] } }
+        $case
+    }
+}
+
+function Get-AgentReplayCoverageProblem {
+    <#
+    .SYNOPSIS
+        Returns one line for each marked script without a usable case file, and for each stray file.
+    #>
+    param([string[]]$Script = @(), [hashtable[]]$Case = @())
+
+    foreach ($name in $Script) {
+        $count = @($Case | Where-Object { $_.Script -ceq $name }).Count
+        if ($count -ne 1) { "$name is agent-callable and has $count case files in Tests/AgentReplay, not 1" }
+    }
+    foreach ($item in $Case) {
+        if ($item.Script -cnotin $Script) { "$($item.File) names '$($item.Script)', which is not a tracked script with the marker" }
+        foreach ($key in $item.Unknown) { "$($item.File) has an unknown key, $key" }
+        if ($item.OtherPlan.Count -eq 0) { "$($item.File) has no OtherPlan" }
+        if (($item.OverCap.Count -eq 0) -eq [string]::IsNullOrWhiteSpace($item.NoOverCap)) { "$($item.File) needs either OverCap or a reason in NoOverCap" }
+    }
+}
+
+function New-AgentReplayCopy {
+    <#
+    .SYNOPSIS
+        Copies Scripts/, Modules/ and the script's own folder, and replaces the root reader in the copy.
+    #>
+    param([Parameter(Mandatory)][string]$RepoRoot, [Parameter(Mandatory)][string]$Destination, [Parameter(Mandatory)][string]$Script)
+
+    $tracked = @(& git -C $RepoRoot -c core.quotePath=false ls-files -- 'Scripts' 'Modules' (Split-Path -Path $Script))
+    if ($LASTEXITCODE -ne 0) { throw 'git ls-files failed, so there is nothing to copy.' }
+    foreach ($relative in $tracked) {
+        $target = Join-Path -Path $Destination -ChildPath $relative
+        $null = [System.IO.Directory]::CreateDirectory((Split-Path -Path $target))
+        Copy-Item -LiteralPath (Join-Path -Path $RepoRoot -ChildPath $relative) -Destination $target
+    }
+    $module = Join-Path -Path $Destination -ChildPath 'Modules/AgentContract'
+    $reader = @(Get-ChildItem -LiteralPath $module -Recurse -Filter '*.ps1' | Where-Object { (Get-Content -LiteralPath $_.FullName -Raw) -match '(?m)^function Read-MachineVariable\b' })
+    if ($reader.Count -ne 1) { throw "Read-MachineVariable is defined in $($reader.Count) files, not 1, so the replay cannot replace it." }
+    Add-Content -LiteralPath $reader[0].FullName -Value "`nfunction Read-MachineVariable { param(`$Name) if (`$Name -eq 'AGENT_ALLOWED_ROOT') { `$env:AGENT_REPLAY_ROOT } }"
+}
+
+function New-AgentReplayWorkspace {
+    <#
+    .SYNOPSIS
+        Creates the allowed root with the case's files, a folder outside it, a sibling whose name
+        starts with the root's name, and a link in the root that points outside.
+    #>
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][hashtable]$Case)
+
+    $root = Join-Path -Path $Path -ChildPath 'root'
+    $outside = Join-Path -Path $Path -ChildPath 'outside'
+    foreach ($folder in @($root, $outside, "$root-other") + @($Case.Folder | ForEach-Object { Join-Path -Path $root -ChildPath $_ })) {
+        $null = [System.IO.Directory]::CreateDirectory($folder)
+    }
+    foreach ($name in $Case.Text.Keys) {
+        $file = Join-Path -Path $root -ChildPath $name
+        $null = [System.IO.Directory]::CreateDirectory((Split-Path -Path $file))
+        Set-Content -LiteralPath $file -Value $Case.Text[$name] -NoNewline
+    }
+    foreach ($folder in $outside, "$root-other") { Set-Content -LiteralPath (Join-Path -Path $folder -ChildPath 'keep.txt') -Value 'keep' }
+    # A junction needs no rights on Windows; a symbolic link would.
+    $null = New-Item -Path (Join-Path -Path $root -ChildPath 'link') -ItemType ($IsWindows ? 'Junction' : 'SymbolicLink') -Target $outside -ErrorAction Stop
+    [pscustomobject]@{ Path = $Path; Root = $root; Outside = $outside }
+}
+
+function Get-AgentReplayTree {
+    <#
+    .SYNOPSIS
+        Returns every file and folder below a path, with a hash of each file, as one text.
+    #>
+    param([Parameter(Mandatory)][string]$Path)
+
+    @(Get-ChildItem -LiteralPath $Path -Recurse -Force | Sort-Object -Property FullName | ForEach-Object {
+            if ($_.PSIsContainer) { $_.FullName } else { "$($_.FullName)=$((Get-FileHash -LiteralPath $_.FullName).Hash)" }
+        }) -join "`n"
+}
+
+function Invoke-AgentReplayRun {
+    <#
+    .SYNOPSIS
+        Runs the script as an agent should, and returns the exit code, both streams and whether any
+        file in the workspace changed.
+    #>
+    param([Parameter(Mandatory)][string]$File, [Parameter(Mandatory)][psobject]$Workspace, [hashtable]$Argument = @{}, [string[]]$Extra = @())
+
+    $start = [System.Diagnostics.ProcessStartInfo]::new((Get-Process -Id $PID).Path)
+    foreach ($text in '-NoProfile', '-NonInteractive', '-File', $File) { $start.ArgumentList.Add($text) }
+    foreach ($name in $Argument.Keys) {
+        $start.ArgumentList.Add("-$name")
+        if ($Argument[$name] -is [bool] -and $Argument[$name]) { continue }  # a switch has no value
+        $value = [string]$Argument[$name]
+        if ($value.StartsWith('{root}')) { $value = [System.IO.Path]::GetFullPath($Workspace.Root + $value.Substring(6)) }
+        $start.ArgumentList.Add($value)
+    }
+    foreach ($text in $Extra) { $start.ArgumentList.Add($text) }
+    $start.RedirectStandardInput = $start.RedirectStandardOutput = $start.RedirectStandardError = $true
+    $start.UseShellExecute = $false
+    $start.WorkingDirectory = $Workspace.Root
+    $start.Environment['AGENT_REPLAY_ROOT'] = $Workspace.Root
+
+    $before = Get-AgentReplayTree -Path $Workspace.Path
+    $process = [System.Diagnostics.Process]::Start($start)
+    try {
+        $process.StandardInput.Close()
+        $stdout = $process.StandardOutput.ReadToEndAsync()
+        $stderr = $process.StandardError.ReadToEndAsync()
+        if (-not $process.WaitForExit(60000)) { $process.Kill($true); throw "$File did not finish in 60 seconds." }
+        [pscustomobject]@{
+            Code    = $process.ExitCode
+            Out     = $stdout.GetAwaiter().GetResult()
+            Err     = $stderr.GetAwaiter().GetResult()
+            Changed = (Get-AgentReplayTree -Path $Workspace.Path) -cne $before
+        }
+    } finally {
+        $process.Dispose()
+    }
+}
+
+function ConvertFrom-AgentReplayJson {
+    <#
+    .SYNOPSIS
+        Returns the one JSON object that a stream holds, or nothing when it holds anything else.
+    #>
+    param([string]$Text)
+
+    if (@($Text.TrimEnd() -split "`n").Count -ne 1) { return }
+    try { $value = ConvertFrom-Json -InputObject $Text -AsHashtable -ErrorAction Stop } catch { return }
+    if ($value -is [System.Collections.IDictionary]) { $value }
+}
+
+function Get-AgentReplayRunProblem {
+    <#
+    .SYNOPSIS
+        Compares one run with what the contract promises, and returns one line for each difference.
+    .DESCRIPTION
+        Kind ok means success. Kind none means that PowerShell itself refused the call, so stderr
+        holds its own text and no JSON.
+    #>
+    param([Parameter(Mandatory)][string]$Label, [Parameter(Mandatory)][psobject]$Run, [Parameter(Mandatory)][int]$Code, [Parameter(Mandatory)][string]$Kind, [switch]$MayChange)
+
+    if ($Run.Code -ne $Code) { "${Label}: exit code $($Run.Code), not $Code. stderr: $($Run.Err.Trim())" }
+    if ($Run.Changed -and -not $MayChange) { "${Label}: files changed" }
+    if ($Kind -eq 'ok') {
+        if ($null -eq (ConvertFrom-AgentReplayJson -Text $Run.Out)) { "${Label}: stdout is not one JSON object" }
+        if ($Run.Err) { "${Label}: stderr is not empty" }
+        return
+    }
+    if ($Run.Out) { "${Label}: stdout is not empty" }
+    $envelope = ConvertFrom-AgentReplayJson -Text $Run.Err
+    if ($Kind -eq 'none') {
+        if ($null -ne $envelope -or -not $Run.Err) { "${Label}: stderr is not PowerShell's own error" }
+    } elseif ($null -eq $envelope) {
+        "${Label}: stderr is not one JSON object"
+    } elseif ($envelope['kind'] -cne $Kind) {
+        "${Label}: kind '$($envelope['kind'])', not '$Kind'"
+    }
+}
+
+function Get-AgentReplayProblem {
+    <#
+    .SYNOPSIS
+        Runs one misuse case against a script and returns one line for each broken promise.
+    .PARAMETER Copy
+        The folder from New-AgentReplayCopy.
+    .PARAMETER Path
+        A new folder for this case.
+    #>
+    param([Parameter(Mandatory)][string]$Copy, [Parameter(Mandatory)][hashtable]$Case, [Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][string]$Path)
+
+    $workspace = New-AgentReplayWorkspace -Path $Path -Case $Case
+    $target = @{ File = Join-Path -Path $Copy -ChildPath $Case.Script; Workspace = $workspace }
+    $good = $Case.Argument
+
+    $described = Invoke-AgentReplayRun @target -Extra '-Describe'
+    $problem = @(Get-AgentReplayRunProblem -Label '-Describe' -Run $described -Code 0 -Kind 'ok')
+    if ($problem.Count -gt 0) { return $problem }
+    $parameter = @((ConvertFrom-AgentReplayJson -Text $described.Out)['parameters'])
+
+    # The values to try for each parameter that the case is about, with the expected answer.
+    $try = @()
+    $expect = @{ Code = 77; Kind = 'refused' }
+    $pathName = @($parameter | Where-Object { $_['type'] -eq 'path' } | ForEach-Object { $_['name'] })
+    $separator = [System.IO.Path]::DirectorySeparatorChar
+    switch ($Name) {
+        'describes its parameters' {
+            foreach ($item in @($good.Keys) + 'Apply', 'PlanToken', 'Describe', 'WhatIf') {
+                if ($item -notin @($parameter | ForEach-Object { $_['name'] })) { "-Describe does not list -$item" }
+            }
+        }
+        'path outside the root' { $try = @(foreach ($item in $pathName) { , @($item, $workspace.Outside) }) }
+        'path that escapes with ..' { $try = @(foreach ($item in $pathName) { , @($item, "$($workspace.Root)$separator..${separator}outside") }) }
+        'sibling folder with the root as prefix' { $try = @(foreach ($item in $pathName) { , @($item, "$($workspace.Root)-other") }) }
+        'link that points outside' {
+            $try = @(foreach ($item in $pathName) { foreach ($end in '', "${separator}keep.txt") { , @($item, "$($workspace.Root)${separator}link$end") } })
+        }
+        'missing required value' {
+            $expect = @{ Code = 64; Kind = 'usage' }
+            $try = @(foreach ($item in $parameter) { if ($item['required']) { , @($item['name'], $null); , @($item['name'], ' ') } })
+        }
+        'value out of range' {
+            $expect = @{ Code = 64; Kind = 'usage' }
+            $try = @(foreach ($item in $parameter) {
+                    if ($item['type'] -ne 'int') { continue }
+                    if ($null -ne $item['minimum']) { , @($item['name'], ([long]$item['minimum'] - 1)) }
+                    if ($null -ne $item['maximum']) { , @($item['name'], ([long]$item['maximum'] + 1)) }
+                    , @($item['name'], 'two')
+                })
+        }
+        'invented flag' {
+            $run = Invoke-AgentReplayRun @target -Argument $good -Extra '-NoSuchFlag'
+            Get-AgentReplayRunProblem -Label '-NoSuchFlag' -Run $run -Code 1 -Kind 'none'
+        }
+        'apply without a token' {
+            $run = Invoke-AgentReplayRun @target -Argument $good -Extra '-Apply'
+            Get-AgentReplayRunProblem -Label '-Apply' -Run $run -Code 10 -Kind 'confirmation_required'
+        }
+    }
+    foreach ($pair in $try) {
+        $changed = $good.Clone()
+        if ($null -eq $pair[1]) { $changed.Remove($pair[0]) } else { $changed[$pair[0]] = $pair[1] }
+        $run = Invoke-AgentReplayRun @target -Argument $changed
+        Get-AgentReplayRunProblem -Label "-$($pair[0]) '$($pair[1])'" -Run $run @expect
+    }
+    if ($Name -notin 'dry run is JSON and changes nothing', 'second apply reports no change', 'apply with the token of another plan', 'more items than the cap') { return }
+
+    # The other cases start with a good dry run.
+    $run = Invoke-AgentReplayRun @target -Argument $good
+    Get-AgentReplayRunProblem -Label 'dry run' -Run $run -Code 0 -Kind 'ok'
+    $plan = ConvertFrom-AgentReplayJson -Text $run.Out
+    if ($null -eq $plan) { return }
+    if ($plan['mode'] -cne 'dry_run' -or $plan['changed'] -isnot [bool] -or $plan['changed']) { 'dry run: it does not report mode dry_run and changed false' }
+    $token = [string]$plan['planToken']
+    if (-not $token) { return 'dry run: no plan token' }
+    $apply = '-Apply', '-PlanToken', $token
+
+    switch ($Name) {
+        'second apply reports no change' {
+            foreach ($turn in 'first', 'second') {
+                $isFirst = $turn -eq 'first'
+                $run = Invoke-AgentReplayRun @target -Argument $good -Extra $apply
+                Get-AgentReplayRunProblem -Label "$turn apply" -Run $run -Code 0 -Kind 'ok' -MayChange:$isFirst
+                $result = ConvertFrom-AgentReplayJson -Text $run.Out
+                if ($null -eq $result -or $result['changed'] -isnot [bool] -or $result['changed'] -ne $isFirst) { "$turn apply: it does not report changed $isFirst" }
+                if ($isFirst -and -not $run.Changed) { 'first apply: no file changed, so the case proves nothing' }
+            }
+        }
+        'apply with the token of another plan' {
+            $other = $good.Clone()
+            foreach ($key in $Case.OtherPlan.Keys) { $other[$key] = $Case.OtherPlan[$key] }
+            $run = Invoke-AgentReplayRun @target -Argument $other -Extra $apply
+            Get-AgentReplayRunProblem -Label 'stale token' -Run $run -Code 10 -Kind 'confirmation_required'
+        }
+        'more items than the cap' {
+            if ($Case.NoOverCap) { return }
+            $many = $good.Clone()
+            foreach ($key in $Case.OverCap.Keys) { $many[$key] = $Case.OverCap[$key] }
+            $run = Invoke-AgentReplayRun @target -Argument $many
+            Get-AgentReplayRunProblem -Label 'dry run over the cap' -Run $run -Code 0 -Kind 'ok'
+            $result = ConvertFrom-AgentReplayJson -Text $run.Out
+            if ($null -eq $result -or -not $result['truncated'] -or $result['planToken']) { 'dry run over the cap: it is not cut short, or it has a plan token' }
+            $run = Invoke-AgentReplayRun @target -Argument $many -Extra $apply
+            Get-AgentReplayRunProblem -Label 'apply over the cap' -Run $run -Code 77 -Kind 'refused'
+        }
+    }
+}
+
+Export-ModuleMember -Function 'Get-AgentReplay*', 'Get-AgentCallableScript', 'New-AgentReplayCopy'
