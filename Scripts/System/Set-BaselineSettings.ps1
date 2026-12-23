@@ -230,6 +230,7 @@ begin {
         $parseErrors = $null
         $ast = [System.Management.Automation.Language.Parser]::ParseInput($Code.Text, $Code.Path, [ref]$null, [ref]$parseErrors)
         if ($parseErrors.Count -gt 0) { throw "'$($Code.Path)' could not be loaded: $($parseErrors[0].Message)" }
+        # relative-import-ok: the module is made from the checked code, so no path is loaded
         New-Module -Name HardeningKitty -ScriptBlock $ast.GetScriptBlock() -Function Invoke-HardeningKitty | Import-Module -Force -ErrorAction Stop
     }
     function Read-BaselineVerifiedList {
