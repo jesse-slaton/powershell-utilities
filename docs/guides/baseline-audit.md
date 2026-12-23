@@ -1,7 +1,9 @@
 # Baseline audits
 
 Two scripts check this computer against a security baseline. Both write the same result file, a
-UTF-8 JSON document with schema version 1, and neither changes a setting. The `BaselineAudit`
+UTF-8 JSON document with schema version 1, and neither changes a setting. Two more scripts,
+`Set-BaselineSettings.ps1` and `Set-DisaStigSettings.ps1`, change settings that you choose from a
+result. The `BaselineAudit`
 module reads that file later. Why each tool was chosen is recorded in
 [BASELINE-AUDIT.md](https://github.com/jesse-slaton/powershell-utilities/blob/main/BASELINE-AUDIT.md).
 
@@ -31,6 +33,9 @@ flowchart TB
   json --> reader["BaselineAudit: Read-BaselineAuditResult"]
   reader --> summary["Get-BaselineAuditSummary"]
   reader --> html["Export-BaselineAuditHtml: HTML report"]
+  json -->|"HardeningKitty results only"| base["Set-BaselineSettings.ps1"]
+  base --> basePlan["List of settings"]
+  base -.->|"-Apply"| baseApply["Backup, apply once, read again"]
   json -->|"PowerSTIG results only"| set["Set-DisaStigSettings.ps1"]
   set --> plan["Reduced MOF and list of settings"]
   set -.->|"-Apply"| apply["Backup, apply once, audit again"]
@@ -178,6 +183,87 @@ described apart from the table because its name contains a pipe, which a Markdow
 column separator.
 
 The tool still decides `Passed` and `Failed`; the operator only explains the recommended value.
+
+## Set CIS and Microsoft settings
+
+`Set-BaselineSettings.ps1` takes a HardeningKitty result of the machine scope and the IDs of the
+settings to change. It runs on the local computer only, elevated, in 64-bit PowerShell 7. Without
+`-Apply` it checks everything, returns the list of settings with their current and new values, and
+changes nothing.
+
+Take a snapshot or a system backup before you apply. No restore point is made, because PowerShell 7
+cannot make one and Windows Server has none. Also create a folder for the backup that only
+administrators can write to. The two IDs are the Administrators group and the SYSTEM account:
+
+```powershell
+New-Item -ItemType Directory -Path C:\BaselineBackup
+icacls C:\BaselineBackup /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F'
+```
+
+Then list the settings and apply them:
+
+```powershell
+./Scripts/System/Set-BaselineSettings.ps1 -AuditPath C:\Audit\cis.json -SettingId 18.10.8.2, 17.1.1
+./Scripts/System/Set-BaselineSettings.ps1 -AuditPath C:\Audit\cis.json -SettingId 18.10.8.2, 17.1.1 -Apply -BackupPath C:\BaselineBackup\1.json
+```
+
+The script stops before it asks when the result is from another computer or another Windows version,
+or when its rows are not those of the finding list for this computer. It checks the SHA-256 of the
+HardeningKitty module code, the signature of the list manifest, the certificate that signed it and
+the SHA-256 of the list. Paths and values come only from that list, not from the result.
+
+If the module code is not that of the 0.9.4 release, delete the folder that the error names. Then
+install the release again with `Invoke-HardeningKittyAudit.ps1 -InstallPrerequisites`, which installs
+only when no copy is found.
+
+With `-Apply` it asks once. It then writes the earlier values, with their exact registry type, to
+`-BackupPath` and reads the file back. The backup also names the registry keys that the apply has to
+create. It never replaces an existing backup file. HardeningKitty gets
+a list with only the chosen rows. Afterwards the script reads each value itself, so `Changed`,
+`AlreadySet` and `Failed` do not depend on what HardeningKitty reports. A setting that cannot
+be written does not stop the others. If HardeningKitty itself stops early, the settings it did not reach
+are not tried again. Each `Failed` setting has its reason in the result, and the script writes an error
+that names the backup.
+
+Do not change the same settings with another tool during an apply. A change that lands between the
+backup and the write is replaced, and it is not in the backup.
+
+Restoring from the backup comes in a later release.
+
+### Settings it does not change
+
+The script sets registry values under `HKEY_LOCAL_MACHINE` and audit policy subcategories. It does
+not set user rights, password and account policy, Defender attack surface reduction (ASR) rules and
+exclusions, the service rows of a list, or user settings. So it cannot make a computer meet a full CIS
+or Microsoft baseline. Other Defender policy values in the registry are set like any other value.
+
+It refuses settings for another server role. On a domain controller these are the ones marked
+`(Member)` or `(MS only)`. On all other computers these are the ones marked `(DC)` or `(DC only)`, and
+the ones named `Domain controller: ...`.
+
+It also refuses registry settings that HardeningKitty 0.9.4 would write wrongly:
+
+- The baseline asks for anything but the listed value, or for a value without it. HardeningKitty
+  would write the listed value itself. Examples are the logon message text and the list of TLS cipher
+  suites.
+- The listed value is empty. HardeningKitty would write empty text and not remove the value.
+- Windows keeps the number as text, such as the number of cached logons, and HardeningKitty would
+  write a DWord.
+- Another row of the list sets the same value to something else, for example one row for domain
+  controllers and one for member servers.
+
+If one chosen ID cannot be set, nothing is changed, and the error names every such ID.
+
+### What to look for in the warnings
+
+- Some settings can cut off remote access or sign-in. The script warns about the ones it knows, but
+  that list is not complete. Keep console access that does not need the network.
+- HardeningKitty always writes the listed value. For a limit such as "5 or less" it can replace a
+  stricter value. The script warns when the current value already meets the baseline.
+- Group Policy or another tool can set a value again later. The script warns when the local policy
+  file has an entry for it. It cannot see what a domain policy will do.
+- `NeedsRestart` is `Yes` for settings that are known to need a restart. `Unknown` does not mean that
+  no restart is needed.
 
 ## Prepare STIG settings
 

@@ -52,6 +52,7 @@ One page per script and per exported module function, generated from the comment
 | [RemoveWSUSSettings](scripts/System/RemoveWSUSSettings.md) | System | Removes the Windows Update (WSUS) policy settings and restarts the Windows Update service. |
 | [Reset-AclInheritance](scripts/System/Reset-AclInheritance.md) | System | Defines Reset-AclInheritance, a function that removes explicit ACEs and re-enables inheritance on this computer or on remote targets. |
 | [ResetDisplay](scripts/System/ResetDisplay.md) | System | Disables and re-enables every monitor device to reset the displays. |
+| [Set-BaselineSettings](scripts/System/Set-BaselineSettings.md) | System | Checks chosen CIS or Microsoft baseline settings against a saved audit result, and with -Apply backs up, applies and re-reads them on this computer with HardeningKitty 0.9.4. |
 | [Set-DisaStigSettings](scripts/System/Set-DisaStigSettings.md) | System | Checks chosen DISA STIG registry rules against an audit report and compiles a reduced PowerSTIG configuration for them, on the local computer or over WinRM; with -Apply it applies and audits them again on the local computer only, and with -Restore it puts back the values recorded in a backup. |
 | [UpdatePSModules](scripts/System/UpdatePSModules.md) | System | Defines Update-Modules, a function that updates installed PowerShell Gallery modules and removes older versions, on this computer or on remote targets. |
 | [GPOAudit](scripts/Utilities/GPOAudit.md) | Utilities | Exports an HTML report for every Group Policy Object in the domain. |

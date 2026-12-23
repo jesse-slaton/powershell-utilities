@@ -108,6 +108,7 @@
                 './Tests/Unit/Invoke-PowerStigAudit.Tests.ps1'
                 './Tests/Unit/PathRepair.Tests.ps1'
                 './Tests/Unit/RemoveTableauDesktop.Tests.ps1'
+                './Tests/Unit/Set-BaselineSettings.Tests.ps1'
                 './Tests/Unit/Set-DisaStigSettings.Tests.ps1'
             )
         }

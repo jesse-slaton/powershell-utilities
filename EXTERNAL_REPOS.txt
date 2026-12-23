@@ -10,8 +10,9 @@ Updated: 2025-10-27, 2026-12-14
 ### scipag/HardeningKitty
 - Original: https://github.com/scipag/HardeningKitty
 - Pinned release: v.0.9.4 (2026-07-21), MIT, ModuleVersion 0.9.4
-- Used by: `Scripts/System/Invoke-HardeningKittyAudit.ps1`, audit mode only. The tool is not
-  copied into this repository and is never installed unless `-InstallPrerequisites` is passed.
+- Used by: `Scripts/System/Invoke-HardeningKittyAudit.ps1`, audit mode only, and
+  `Scripts/System/Set-BaselineSettings.ps1`, which applies chosen settings. The tool is not copied
+  into this repository and is never installed unless `-InstallPrerequisites` is passed to the audit.
 - Status: [ ] Starred
 - Install (the tool is not on the PowerShell Gallery, so Install-PSResource cannot fetch it):
   1. Download https://github.com/scipag/HardeningKitty/archive/refs/tags/v.0.9.4.zip
@@ -21,8 +22,11 @@ Updated: 2025-10-27, 2026-12-14
      archive automatically after its SHA256 is verified
 - Notes: the finding lists are attested by `lists/hardeningkitty_lists_manifest.psd1` with the
   detached signature `lists/hardeningkitty_lists_manifest.psd1.p7s`, and audit mode reports the
-  verification result. A different release is refused: the list names, the report columns and the
-  benchmark versions used by the audit were checked against 0.9.4.
+  verification result. The apply script checks that signature, the pinned signing certificate, the
+  SHA-256 of the list and the pinned SHA-256 of `HardeningKitty.psm1`, and stops when one is wrong.
+  Update the certificate and that hash with the pinned release. A different
+  release is refused: the list names, the report columns and the benchmark versions used by the
+  audit were checked against 0.9.4.
 
 ## Action Items
 

@@ -77,6 +77,7 @@ nav = [
         { "RemoveWSUSSettings" = "reference/scripts/System/RemoveWSUSSettings.md" },
         { "Reset-AclInheritance" = "reference/scripts/System/Reset-AclInheritance.md" },
         { "ResetDisplay" = "reference/scripts/System/ResetDisplay.md" },
+        { "Set-BaselineSettings" = "reference/scripts/System/Set-BaselineSettings.md" },
         { "Set-DisaStigSettings" = "reference/scripts/System/Set-DisaStigSettings.md" },
         { "UpdatePSModules" = "reference/scripts/System/UpdatePSModules.md" },
       ] },
