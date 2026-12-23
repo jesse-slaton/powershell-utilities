@@ -173,37 +173,39 @@ function Get-AgentReplayTree {
         }) -join "`n"
 }
 
-function Stop-AgentReplayLeftover {
+function Start-AgentReplayProcess {
     <#
     .SYNOPSIS
-        Ends the programs that a script started and left running after its own end.
+        Starts a process so that everything it starts can be ended with it, and returns the process
+        and a script block that does so.
     .DESCRIPTION
-        Windows keeps the ID of a parent that has ended. Linux does not, but there the environment of
-        a process shows the root of the run, which no other run has. This is only a cleanup after a
-        failed run: it finds nothing on macOS, and on Windows it misses a program whose own parent has
-        ended too.
+        The system keeps track of the descendants, also of one whose own parent has ended: with a job
+        object on Windows, and with a process group on Linux and macOS. Perl makes the group and then
+        becomes the program, so the process ID stays the same.
     #>
-    param([Parameter(Mandatory)][int]$ParentId, [Parameter(Mandatory)][datetime]$Since, [Parameter(Mandatory)][string]$Root)
+    param([Parameter(Mandatory)][System.Diagnostics.ProcessStartInfo]$StartInfo)
 
-    $found = @()
-    if ($IsWindows) {
-        $all = @(Get-CimInstance -ClassName Win32_Process | Where-Object { $_.CreationDate -ge $Since })
-        $parent = @($ParentId)
-        while ($parent.Count -gt 0) {
-            $parent = @($all | Where-Object { $_.ParentProcessId -in $parent -and $_.ProcessId -notin $found } | ForEach-Object { [int]$_.ProcessId })
-            $found += $parent
-        }
-    } elseif ($IsLinux) {
-        $found = @(foreach ($folder in Get-ChildItem -LiteralPath '/proc' -Directory | Where-Object { $_.Name -match '^\d+$' -and [int]$_.Name -ne $PID }) {
-                # Another user's process cannot be read, and any process can end meanwhile.
-                try { $text = [System.IO.File]::ReadAllText("$($folder.FullName)/environ") } catch { continue }
-                if ($text -split "`0" -ccontains "AGENT_REPLAY_ROOT=$Root") { [int]$folder.Name }
-            })
+    if (-not $IsWindows) {
+        $StartInfo.ArgumentList.Insert(0, $StartInfo.FileName)
+        foreach ($text in 'setpgrp(0, 0) or die; exec { $ARGV[0] } @ARGV or die', '-e') { $StartInfo.ArgumentList.Insert(0, $text) }
+        $StartInfo.FileName = 'perl'
+        $process = [System.Diagnostics.Process]::Start($StartInfo)
+        # The group is gone already when nothing is left in it, and then kill has nothing to do.
+        return $process, { $null = & '/bin/kill' -KILL -- "-$($process.Id)" 2>&1 }.GetNewClosure()
     }
-    if ($found.Count -eq 0) { return }
-    # One of them may have ended by itself. The end of a process is not immediate, so wait for it.
-    Stop-Process -Id $found -Force -ErrorAction SilentlyContinue
-    Wait-Process -Id $found -Timeout 10 -ErrorAction SilentlyContinue # gone already, or still ending: nothing more to do
+    if (-not ('AgentReplay.Job' -as [type])) {
+        Add-Type -Namespace AgentReplay -Name Job -MemberDefinition @'
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern IntPtr CreateJobObject(IntPtr attributes, string name);
+[DllImport("kernel32.dll", SetLastError = true)] public static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+[DllImport("kernel32.dll", SetLastError = true)] public static extern bool TerminateJobObject(IntPtr job, uint exitCode);
+[DllImport("kernel32.dll", SetLastError = true)] public static extern bool CloseHandle(IntPtr handle);
+'@
+    }
+    $job = [AgentReplay.Job]::CreateJobObject([IntPtr]::Zero, $null)
+    $process = [System.Diagnostics.Process]::Start($StartInfo)
+    # pwsh needs far longer to reach the script than this call, so nothing can start before it.
+    if (-not [AgentReplay.Job]::AssignProcessToJobObject($job, $process.Handle)) { $process.Kill($true); throw 'The replay could not put the script in a job object.' }
+    $process, { $null = [AgentReplay.Job]::TerminateJobObject($job, 1); $null = [AgentReplay.Job]::CloseHandle($job) }.GetNewClosure()
 }
 
 function Invoke-AgentReplayRun {
@@ -232,16 +234,14 @@ function Invoke-AgentReplayRun {
     $start.Environment['AGENT_REPLAY_ROOT'] = $Workspace.Root
 
     $before = Get-AgentReplayTree -Workspace $Workspace
-    $since = (Get-Date).AddSeconds(-1)
-    $process = [System.Diagnostics.Process]::Start($start)
+    $process, $stop = Start-AgentReplayProcess -StartInfo $start
     try {
         $process.StandardInput.Close()
         $stdout = $process.StandardOutput.ReadToEndAsync()
         $stderr = $process.StandardError.ReadToEndAsync()
-        if (-not $process.WaitForExit(60000)) { $process.Kill($true); throw "$File did not finish in 60 seconds." }
+        if (-not $process.WaitForExit(60000)) { throw "$File did not finish in 60 seconds." }
         # A program that the script started and left running keeps the streams open.
         if (-not [System.Threading.Tasks.Task]::WaitAll(@($stdout, $stderr), 10000)) {
-            Stop-AgentReplayLeftover -ParentId $process.Id -Since $since -Root $Workspace.Root
             throw "$File ended, but a program it started still held its output."
         }
         [pscustomobject]@{
@@ -251,6 +251,7 @@ function Invoke-AgentReplayRun {
             Changed = (Get-AgentReplayTree -Workspace $Workspace) -cne $before
         }
     } finally {
+        & $stop
         $process.Dispose()
     }
 }

@@ -221,5 +221,6 @@ next to it and in the copy of the scripts, but not changes to access rights. Onl
 load a file from another folder.
 
 The replay runs the real script with the rights of the person who starts it. A script that breaks the
-contract can write outside the temporary folder, so read a script before you run its replay. A program that such a script starts and leaves running can stay
-on a Mac, and in some cases on Windows.
+contract can write outside the temporary folder, so read a script before you run its replay. Programs
+that the script leaves running are ended after each run. On Linux and macOS that needs Perl, which both
+have.

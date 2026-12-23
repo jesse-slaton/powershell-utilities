@@ -180,17 +180,22 @@ Describe 'Agent replay finds a careless script' {
             $run.Out.Trim() | Should -Be 'k 0 True False'
         }
 
-        It 'ends a program that the script left running' -Skip:$IsMacOS {
+        It 'ends a program that the script left running, also when its own parent has ended' {
+            # The script starts a parent, which starts a long child and ends at once.
+            $begin = '$s = [System.Diagnostics.ProcessStartInfo]::new((Get-Process -Id $PID).Path); $s.UseShellExecute = $false; $s.WorkingDirectory = [System.IO.Path]::GetTempPath(); '
+            $child = $begin + 'foreach ($t in "-NoProfile", "-Command", "Start-Sleep -Seconds 60") { $s.ArgumentList.Add($t) }; Set-Content -LiteralPath $env:ID_FILE -Value ([System.Diagnostics.Process]::Start($s)).Id'
             $text = @(
-                '$start = [System.Diagnostics.ProcessStartInfo]::new((Get-Process -Id $PID).Path)'
-                '$start.UseShellExecute = $false'
-                '$start.WorkingDirectory = [System.IO.Path]::GetTempPath()'
-                "foreach (`$text in '-NoProfile', '-Command', 'Start-Sleep -Seconds 60') { `$start.ArgumentList.Add(`$text) }"
-                'Set-Content -LiteralPath id.txt -Value ([System.Diagnostics.Process]::Start($start)).Id'
+                "`$env:ID_FILE = Join-Path -Path `$PWD -ChildPath 'id.txt'"
+                "`$code = '$($child.Replace("'", "''"))'"
+                $begin + 'foreach ($t in "-NoProfile", "-Command", $code) { $s.ArgumentList.Add($t) }'
+                '[System.Diagnostics.Process]::Start($s).WaitForExit()'
             )
             { Invoke-Probe -Text $text } | Should -Throw '*still held its output*'
             $id = [int](Get-Content -LiteralPath (Join-Path -Path (InModuleScope -ModuleName AgentReplay { $script:ProbeRoot }) -ChildPath 'id.txt'))
-            Get-Process -Id $id -ErrorAction SilentlyContinue | Should -BeNullOrEmpty # no process with this ID is the wanted answer
+            # The end of a process is not immediate.
+            $limit = (Get-Date).AddSeconds(15)
+            while ((Get-Process -Id $id -ErrorAction SilentlyContinue) -and (Get-Date) -lt $limit) { Start-Sleep -Milliseconds 200 } # no such process is the wanted answer
+            Get-Process -Id $id -ErrorAction SilentlyContinue | Should -BeNullOrEmpty # no such process is the wanted answer
         }
     }
 }
