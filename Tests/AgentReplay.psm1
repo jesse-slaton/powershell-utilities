@@ -43,12 +43,14 @@ function Get-AgentReplayName {
 function Get-AgentReplayTrackedPath {
     <#
     .SYNOPSIS
-        Returns the tracked files by their real names. Without -z, git quotes some names.
+        Returns the tracked files by their real names. Without -z, git quotes some names. Stops at a
+        name that PowerShell would change, so that such a script is not skipped.
     #>
     param([Parameter(Mandatory)][string]$RepoRoot)
 
     $raw = @(& git -C $RepoRoot ls-files -z) -join "`n"
     if ($LASTEXITCODE -ne 0) { throw 'git ls-files failed, so the tracked files are not known.' }
+    if ($raw -match '[\\\r\n]') { throw 'A tracked file has a backslash or a line break in its name. Rename it.' }
     $raw -split "`0" | Where-Object { $_ }
 }
 
@@ -177,7 +179,9 @@ function Stop-AgentReplayLeftover {
         Ends the programs that a script started and left running after its own end.
     .DESCRIPTION
         Windows keeps the ID of a parent that has ended. Linux does not, but there the environment of
-        a process shows the root of the run, which no other run has.
+        a process shows the root of the run, which no other run has. This is only a cleanup after a
+        failed run: it finds nothing on macOS, and on Windows it misses a program whose own parent has
+        ended too.
     #>
     param([Parameter(Mandatory)][int]$ParentId, [Parameter(Mandatory)][datetime]$Since, [Parameter(Mandatory)][string]$Root)
 

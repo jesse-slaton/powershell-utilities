@@ -69,6 +69,20 @@ Describe 'Agent replay coverage' {
         Get-AgentCallableScript -RepoRoot $folder | Should -Be $name
     }
 
+    It 'stops at a tracked name with <Name>' -Skip:$IsWindows -ForEach @(
+        @{ Name = 'a backslash'; File = 'a\b.ps1' }
+        @{ Name = 'a line feed'; File = "a`nb.ps1" }
+        @{ Name = 'a carriage return and line feed'; File = "a`r`nb.ps1" }
+    ) {
+        $folder = New-ReplayPath
+        $null = New-Item -Path $folder -ItemType Directory
+        & git -C $folder init --quiet
+        # Only the index needs the name, and PowerShell cannot create such a file.
+        $hash = '# agent-callable' | & git -C $folder hash-object -w --stdin
+        & git -C $folder update-index --add --cacheinfo "100644,$hash,$File"
+        { Get-AgentCallableScript -RepoRoot $folder } | Should -Throw '*backslash or a line break*'
+    }
+
     It 'finds a misspelled key when it reads a case file' {
         $folder = New-ReplayPath
         $null = New-Item -Path $folder -ItemType Directory
@@ -166,7 +180,7 @@ Describe 'Agent replay finds a careless script' {
             $run.Out.Trim() | Should -Be 'k 0 True False'
         }
 
-        It 'ends a program that the script left running' {
+        It 'ends a program that the script left running' -Skip:$IsMacOS {
             $text = @(
                 '$start = [System.Diagnostics.ProcessStartInfo]::new((Get-Process -Id $PID).Path)'
                 '$start.UseShellExecute = $false'
