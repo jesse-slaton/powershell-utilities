@@ -148,6 +148,13 @@ nav = [
         { "Get-DeviceGuardSecurityProperty" = "reference/modules/SecurityPosture/Get-DeviceGuardSecurityProperty.md" },
         { "Get-DeviceGuardStatus" = "reference/modules/SecurityPosture/Get-DeviceGuardStatus.md" },
       ] },
+      { "SettingsBackup" = [
+        { "Overview" = "reference/modules/SettingsBackup/index.md" },
+        { "Get-SettingBackupState" = "reference/modules/SettingsBackup/Get-SettingBackupState.md" },
+        { "Get-SettingRegistryValue" = "reference/modules/SettingsBackup/Get-SettingRegistryValue.md" },
+        { "Get-SettingValueText" = "reference/modules/SettingsBackup/Get-SettingValueText.md" },
+        { "Restore-SettingRegistryValue" = "reference/modules/SettingsBackup/Restore-SettingRegistryValue.md" },
+      ] },
       { "StorageHealth" = [
         { "Overview" = "reference/modules/StorageHealth/index.md" },
         { "Enable-SystemDriveRestore" = "reference/modules/StorageHealth/Enable-SystemDriveRestore.md" },

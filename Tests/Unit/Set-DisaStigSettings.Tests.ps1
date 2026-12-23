@@ -15,6 +15,8 @@ BeforeAll {
     Register-CommandStub -Name New-DscChecksum -Parameter Path -Switch Force, Confirm, WhatIf
     $script:ScriptPath = Resolve-ScriptUnderTest -Name $PSCommandPath
     Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/DisaStig/DisaStig.psd1') -Force
+    $script:SettingsBackupPath = Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/SettingsBackup/SettingsBackup.psd1'
+    Import-Module -Name $script:SettingsBackupPath -Force
     . (Get-ScriptFunctionDefinition -Path $script:ScriptPath)
     function New-TestDefinition {
         $sub = { param($Id, $Resource, $Key, $Name, $Type, $Data) [pscustomobject]@{ Id = $Id; ResourceName = $Resource; Skipped = $false; Properties = @{ Key = $Key; ValueName = $Name; ValueType = $Type; ValueData = $Data; Ensure = 'Present' } } }
@@ -48,8 +50,8 @@ BeforeAll {
     function Get-TestChange { param([string[]]$RuleId) Resolve-StigRuleSelection -RuleId $RuleId -Report (New-TestReport) -Definition (New-TestDefinition) }
 }
 AfterAll {
-    # The module may already be gone; cleanup must not fail the run.
-    Remove-Module -Name DisaStig -Force -ErrorAction SilentlyContinue
+    # The modules may already be gone; cleanup must not fail the run.
+    Remove-Module -Name DisaStig, SettingsBackup -Force -ErrorAction SilentlyContinue
     Remove-CommandStub -Name Get-CimInstance, Get-DscResource, Get-ExecutionPolicy, Get-Service, Get-Stig, Start-DscConfiguration, Test-DscConfiguration, Get-DscConfigurationStatus, Remove-DscConfigurationDocument, New-DscChecksum
 }
 
@@ -75,10 +77,8 @@ Describe 'Set-DisaStigSettings source' {
         $text | Should -Match '(?m)^#Requires -Version 5\.1\r?$'
         $text | Should -Match '(?m)^#Requires -PSEdition Desktop\r?$'
     }
-    It 'reads raw registry values, suppresses nested prompts, and terminates apply-stage errors' {
+    It 'suppresses nested prompts and terminates apply-stage errors' {
         $text = [System.IO.File]::ReadAllText($script:ScriptPath)
-        $text | Should -Match '\[Microsoft\.Win32\.RegistryValueOptions\]::DoNotExpandEnvironmentNames'
-        $text | Should -Not -Match '\[Microsoft\.Win32\.RegistryValueOptions\]::None'
         $text | Should -Match 'Start-DscConfiguration -Wait -Path \$compile\.TempDirectory -ErrorAction Stop'
         $text | Should -Not -Match 'Start-DscConfiguration[^\r\n]*-Confirm'
         $text | Should -Match 'New-DscChecksum -Path \$compile\.MofPath -Force -Confirm:\$false -WhatIf:\$false -ErrorAction Stop'
@@ -91,8 +91,6 @@ Describe 'Set-DisaStigSettings source' {
         @{ Name = 'Invoke-StigPolicyRefresh'; Expected = 'ExitCode = $LASTEXITCODE;' }
         # A mock of the real command does not see -WarningAction in PowerShell 7 on Windows.
         @{ Name = 'Restore-StigSetting'; Expected = 'Remove-DscConfigurationDocument -Stage Current, Pending, Previous -Confirm:$false -WhatIf:$false -ErrorAction Stop -WarningAction Continue' }
-        @{ Name = 'Open-StigRegistryKey'; Expected = 'if ($Create) { return [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey($subKey) }' }
-        @{ Name = 'Open-StigRegistryKey'; Expected = 'return [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($subKey, $true)' }
         @{ Name = 'Test-StigRestoreElevated'; Expected = 'return (New-Object -TypeName Security.Principal.WindowsPrincipal -ArgumentList ([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)' }
         @{ Name = 'Switch-StigPolicyFile'; Expected = '[System.IO.File]::Replace($New, $Path, $Saved)' }
         @{ Name = 'Get-StigPolicyFilePath'; Expected = 'return (Join-Path -Path $env:SystemRoot -ChildPath ''System32\GroupPolicy\Machine\registry.pol'')' }
@@ -404,7 +402,7 @@ try { $null = Set-StigSetting -AuditPath 'x' -RuleId 'V-100' -Confirm } catch { 
     Context 'applying with -Apply' {
         BeforeEach {
             $script:BackupPath = Join-Path -Path $TestDrive -ChildPath ('stig-backup-' + [guid]::NewGuid().ToString('N') + '.json')
-            Mock Get-StigRegistryValue { [pscustomobject]@{ Exists = $true; ValueType = 'DWord'; ValueData = 0 } }
+            Mock Get-SettingRegistryValue { [pscustomobject]@{ Exists = $true; ValueType = 'DWord'; ValueData = 0 } }
             Mock Get-DscConfigurationStatus { @() }
             Mock Get-StigPolicyFilePath { Join-Path -Path $TestDrive -ChildPath 'no-policy/registry.pol' }
             Mock Test-StigExistingDscDocument { $false }
@@ -543,10 +541,10 @@ try { $null = Set-StigSetting -AuditPath 'x' -RuleId 'V-100' -Confirm } catch { 
             @($backup.Values.SubRuleId) | Should -Be @('V-100', 'V-200.a')
             $backup.Values[0].Existed | Should -BeTrue
             $backup.Values[0].Key | Should -Be 'HKEY_LOCAL_MACHINE\SOFTWARE\Test'
-            Should -Invoke Get-StigRegistryValue -Times 2 -Exactly
+            Should -Invoke Get-SettingRegistryValue -Times 2 -Exactly
         }
         It 'stops before applying when reading the current values for the backup fails' {
-            Mock Get-StigRegistryValue { throw 'registry read failed' }
+            Mock Get-SettingRegistryValue { throw 'registry read failed' }
 
             { Set-StigSetting -AuditPath $script:AuditPath -RuleId 'V-100' -Apply -BackupPath $script:BackupPath -Confirm:$false } | Should -Throw '*registry read failed*'
             Should -Invoke Start-DscConfiguration -Times 0 -Exactly
@@ -1037,7 +1035,7 @@ Describe 'Registry.pol editing' {
         $expected = New-TestPolicyFile -Entry ($script:Unrelated + , (New-TestPolicyEntry -Key 'SOFTWARE\Policies\Test' -Name 'Mode' -Type $Type -Data $Bytes))
         [BitConverter]::ToString([System.IO.File]::ReadAllBytes($script:PolicyPath)) | Should -BeExactly ([BitConverter]::ToString($expected))
         $entry = Get-StigPolicyEntry -Policy (Read-StigPolicyFile -Path $script:PolicyPath) -Key 'HKEY_LOCAL_MACHINE\Software\Policies\Test\' -ValueName 'MODE'
-        Get-StigValueText -Exists $entry.Exists -Kind $entry.ValueType -Data $entry.ValueData | Should -BeExactly (Get-StigValueText -Exists $true -Kind $Kind -Data $Data)
+        Get-SettingValueText -Exists $entry.Exists -Kind $entry.ValueType -Data $entry.ValueData | Should -BeExactly (Get-SettingValueText -Exists $true -Kind $Kind -Data $Data)
     }
     It 'creates the file and its folder for a recorded entry, and creates nothing when there is none' {
         $path = Join-Path -Path $script:PolicyFolder -ChildPath 'Machine/registry.pol'
@@ -1146,7 +1144,7 @@ Describe 'Registry.pol editing' {
 
 Describe 'Restore-StigSetting' {
     BeforeEach {
-        # A fake registry: the real Restore-StigRegistryValue runs against key objects that write here.
+        # A fake registry: the real Restore-SettingRegistryValue runs against key objects that write here.
         $script:Hive = @{
             'software\test|enabled' = @{ Kind = 'DWord'; Data = 1 }
             'software\policies\test|mode' = @{ Kind = 'DWord'; Data = 2 }
@@ -1183,12 +1181,14 @@ Describe 'Restore-StigSetting' {
             $script:Hive.Remove('software\policies\test|mode')
             [pscustomobject]@{ ExitCode = 0; Output = '' }
         }
-        Mock Get-StigRegistryValue {
+        Mock Get-SettingRegistryValue {
             $value = $script:Hive[(ConvertTo-StigRegistryTarget -Key $Key -ValueName $ValueName)]
             if ($null -eq $value) { return [pscustomobject]@{ Exists = $false; ValueType = ''; ValueData = $null } }
             [pscustomobject]@{ Exists = $true; ValueType = $value.Kind; ValueData = $value.Data }
         }
-        Mock Open-StigRegistryKey {
+        # Restore-SettingRegistryValue calls this inside its module: a mock without -ModuleName would
+        # not apply, and on Windows the tests would write the real registry.
+        Mock Open-SettingRegistryKey -ModuleName SettingsBackup {
             $script:Log.Add("open:$(($Key -split '\\')[-1]):$([bool]$Create)")
             if ($script:FailWrite -and $Key -like "*\$($script:FailWrite)") { throw 'access denied' }
             $fake = [pscustomobject]@{ Key = $Key; Hive = $script:Hive }
@@ -1269,7 +1269,7 @@ Describe 'Restore-StigSetting' {
         $result.Failed | Should -BeNullOrEmpty
         $script:Hive[$target].Kind | Should -BeExactly $Kind
         , $script:Hive[$target].Data | Should -BeOfType $Type
-        Get-StigValueText -Exists $true -Kind $Kind -Data $script:Hive[$target].Data | Should -BeExactly (Get-StigValueText -Exists $true -Kind $Kind -Data $Data)
+        Get-SettingValueText -Exists $true -Kind $Kind -Data $script:Hive[$target].Data | Should -BeExactly (Get-SettingValueText -Exists $true -Kind $Kind -Data $Data)
         Get-TestPolicyHex | Should -BeExactly $before
     }
     It 'refuses <Case> and changes nothing' -ForEach @(
@@ -1356,7 +1356,7 @@ Describe 'Restore-StigSetting' {
         $result.Values[0].Outcome | Should -BeExactly 'Failed'
     }
     It 'fails a policy row, and names a domain GPO, when its registry value comes back' {
-        Mock Get-StigRegistryValue -ParameterFilter { $ValueName -eq 'Mode' } { [pscustomobject]@{ Exists = $true; ValueType = 'DWord'; ValueData = 2 } }
+        Mock Get-SettingRegistryValue -ParameterFilter { $ValueName -eq 'Mode' } { [pscustomobject]@{ Exists = $true; ValueType = 'DWord'; ValueData = 2 } }
         $result = Restore-StigSetting -BackupPath $script:BackupPath -Confirm:$false
         $result.Failed.SubRuleId | Should -Be 'V-200.a'
         $result.Failed[0].Reason | Should -BeLike '*domain Group Policy Object*'
@@ -1369,7 +1369,7 @@ Describe 'Restore-StigSetting' {
         $result.Failed[0].Reason | Should -BeExactly 'The policy file entry does not match the recorded state after the restore.'
     }
     It 'fails a value that reads back with the right data and another kind' {
-        Mock Get-StigRegistryValue -ParameterFilter { $ValueName -eq 'Level' } { [pscustomobject]@{ Exists = $true; ValueType = 'String'; ValueData = '%Low%' } }
+        Mock Get-SettingRegistryValue -ParameterFilter { $ValueName -eq 'Level' } { [pscustomobject]@{ Exists = $true; ValueType = 'String'; ValueData = '%Low%' } }
         (Restore-StigSetting -BackupPath $script:BackupPath -Confirm:$false).Failed.SubRuleId | Should -Be 'V-300'
     }
     It 'fails only the policy rows when the policy file cannot be written' {
@@ -1428,7 +1428,7 @@ Describe 'Restore-StigSetting' {
         @{ Case = 'before and after'; Failures = 9; Restored = 'V-100', 'V-200.a'; Failed = @('V-300') }
     ) {
         $script:ReadFailures = $Failures
-        Mock Get-StigRegistryValue -ParameterFilter { $ValueName -eq 'Level' } {
+        Mock Get-SettingRegistryValue -ParameterFilter { $ValueName -eq 'Level' } {
             if ($script:ReadFailures-- -gt 0) { throw 'access denied' }
             [pscustomobject]@{ Exists = $true; ValueType = $script:Hive['software\other|level'].Kind; ValueData = $script:Hive['software\other|level'].Data }
         }
@@ -1439,7 +1439,7 @@ Describe 'Restore-StigSetting' {
         @($script:Log | Where-Object { $_ -like 'warning:*changed after the apply*' }) | Should -BeNullOrEmpty
     }
     It 'names an unreadable current value in the -WhatIf plan, and changes nothing' {
-        Mock Get-StigRegistryValue -ParameterFilter { $ValueName -eq 'Level' } { throw 'access denied' }
+        Mock Get-SettingRegistryValue -ParameterFilter { $ValueName -eq 'Level' } { throw 'access denied' }
         $before = Get-TestPolicyHex
         $result = Restore-StigSetting -BackupPath $script:BackupPath -WhatIf
         $result.Values.Count | Should -Be 3
@@ -1483,28 +1483,29 @@ Describe 'Restore-StigSetting' {
         # A child process reads the answers from standard input, so the real prompt is used.
         $child = Join-Path -Path $TestDrive -ChildPath 'restore-confirm.ps1'
         Set-Content -LiteralPath $child -Value @'
-param($Helpers, $Script, $Backup)
+param($Helpers, $Script, $Backup, $SettingsBackup)
 Import-Module $Helpers
+Import-Module $SettingsBackup
 . (Get-ScriptFunctionDefinition -Path $Script)
 function Test-StigAuditHost { }
 function Test-StigRestoreElevated { $true }
 function Get-StigAuditOperatingSystem { [pscustomobject]@{ CSName = 'HOST01'; Version = '10.0.26100'; BuildNumber = 26100 } }
 function Get-StigPolicyFilePath { Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ([guid]::NewGuid()) }
-function Get-StigRegistryValue { [pscustomobject]@{ Exists = $false; ValueType = ''; ValueData = $null } }
+function Get-SettingRegistryValue { [pscustomobject]@{ Exists = $false; ValueType = ''; ValueData = $null } }
 function Write-Warning { }
 function Test-StigExistingDscDocument { $true }
 function Test-StigDscDocumentPresent { $false }
 function Remove-DscConfigurationDocument { [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')] param($Stage) if ($PSCmdlet.ShouldProcess('documents')) { [Console]::Out.WriteLine('CALL:dsc') } }
 function Restore-StigPolicyEntry { [Console]::Out.WriteLine('CALL:policy') }
 function Invoke-StigPolicyRefresh { [Console]::Out.WriteLine('CALL:refresh'); [pscustomobject]@{ ExitCode = 0; Output = '' } }
-function Restore-StigRegistryValue { [Console]::Out.WriteLine('CALL:registry') }
+function Restore-SettingRegistryValue { [Console]::Out.WriteLine('CALL:registry') }
 $null = Restore-StigSetting -BackupPath $Backup -ReplaceExistingDscConfiguration
 $unread = 0
 while ($unread -lt 5 -and $Host.UI.ReadLine()) { $unread++ }
 "UNREAD:$unread"
 '@
         $shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
-        $output = @($Answer, 'N', 'N' | & $shell -NoProfile -File $child "$PSScriptRoot/../TestHelpers.psm1" $script:ScriptPath $script:BackupPath) -join "`n"
+        $output = @($Answer, 'N', 'N' | & $shell -NoProfile -File $child "$PSScriptRoot/../TestHelpers.psm1" $script:ScriptPath $script:BackupPath $script:SettingsBackupPath) -join "`n"
         ([regex]::Matches($output, 'CALL:(\w+)') | ForEach-Object { $_.Groups[1].Value }) -join ',' | Should -Be $Expected
         $output | Should -Match 'UNREAD:2\b'
     }
@@ -1575,6 +1576,38 @@ if ($Mode -eq 'Piped') { 'V-100' | & $Script @splat } else { & $Script @splat }
         $output = @(& $shell -NoProfile -NonInteractive -File $child $script:RefusalHarness $Mode 2>&1) -join "`n"
         $output | Should -Match ([regex]::Escape($Expected))
         $output | Should -Not -Match 'CALL:os'
+    }
+}
+
+Describe 'Set-DisaStigSettings.ps1 module imports' {
+    It 'loads <Expected> for <Case>' -ForEach @(
+        @{ Case = 'a compile-only run'; Mode = 'Compile'; Expected = 'DisaStig' }
+        @{ Case = '-Apply'; Mode = 'Apply'; Expected = 'DisaStig,SettingsBackup' }
+        @{ Case = '-Restore'; Mode = 'Restore'; Expected = 'DisaStig,SettingsBackup' }
+    ) {
+        # A child process with the real Import-Module: this file already has both modules loaded,
+        # which would hide a missing import. Only the call that does the work is replaced.
+        $harness = Join-Path -Path $TestDrive -ChildPath 'Set-DisaStigSettings-imports.ps1'
+        $scriptFolder = (Split-Path -Parent $script:ScriptPath) -replace "'", "''"
+        $text = [System.IO.File]::ReadAllText($script:ScriptPath) -replace '(?m)^#Requires[^\r\n]*\r?\n', ''
+        foreach ($call in 'try { Set-StigSetting -AuditPath $AuditPath', '$restoreResult = Restore-StigSetting -BackupPath') { $text.Contains($call) | Should -BeTrue }
+        $text = $text.Replace('try { Set-StigSetting -AuditPath $AuditPath', 'try { Show-TestModule -AuditPath $AuditPath').Replace('$restoreResult = Restore-StigSetting -BackupPath', '$restoreResult = Show-TestModule -BackupPath')
+        [System.IO.File]::WriteAllText($harness, $text.Replace('$PSScriptRoot', "'$scriptFolder'"))
+        $child = Join-Path -Path $TestDrive -ChildPath 'imports-child.ps1'
+        Set-Content -LiteralPath $child -Value @'
+param($Script, $Mode)
+function global:Show-TestModule {
+    [Console]::Out.WriteLine("LOADED:$(@(Get-Module -Name DisaStig, SettingsBackup | ForEach-Object { $_.Name } | Sort-Object) -join ',')")
+    [pscustomobject]@{ Failed = @() }
+}
+$splat = @{ Confirm = $false }
+if ($Mode -ne 'Restore') { $splat.AuditPath = 'C:\a.json'; $splat.RuleId = 'V-100' }
+if ($Mode -ne 'Compile') { $splat[$Mode] = $true; $splat.BackupPath = 'C:\b.json' }
+$null = & $Script @splat
+'@
+        $ErrorActionPreference = 'Continue'
+        $shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+        @(& $shell -NoProfile -NonInteractive -File $child $harness $Mode 2>&1) -join "`n" | Should -BeExactly "LOADED:$Expected"
     }
 }
 
@@ -1730,6 +1763,7 @@ Describe 'Set-DisaStigSettings.ps1 on remote targets' {
         Mock Test-StigAuditHost { }
         Mock Get-StigMissingPrerequisite { @() }
         Mock Import-Module -ParameterFilter { $Name -eq 'PowerSTIG' } { }
+        Mock Import-Module -ParameterFilter { "$Name" -like '*SettingsBackup*' } { throw 'A remote run must not need SettingsBackup.' }
         Mock Get-StigPowerStigModuleBase { 'C:\Program Files\WindowsPowerShell\Modules\PowerSTIG\4.30.0' }
         Mock Get-StigAuditOperatingSystem { [pscustomobject]@{ Caption = 'Microsoft Windows 11 Enterprise'; Version = '10.0.26100'; BuildNumber = 26100; ProductType = 1; OperatingSystemSKU = 4; CSName = 'PC01'; DomainRole = 1; PartOfDomain = $false; Domain = 'WORKGROUP' } }
         Mock Resolve-StigAuditTarget { [pscustomobject]@{ Technology = 'WindowsClient'; OsVersion = '11'; OsRole = ''; Benchmark = 'Windows 11 STIG' } }

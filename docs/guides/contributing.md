@@ -62,8 +62,9 @@ flowchart LR
   the public functions.
 - Each `Public/` file holds one function and is named after it. To add a command, add its file
   and add its name to `FunctionsToExport`.
-- Every module declares PowerShell 7.0 and the Core edition, except `DisaStig`, which declares
-  Windows PowerShell 5.1 and the Desktop edition for the PowerSTIG audit.
+- Every module declares PowerShell 7.0 and the Core edition, with three exceptions. `DisaStig`
+  declares Windows PowerShell 5.1 and the Desktop edition for the PowerSTIG audit. `RemoteTarget`
+  and `SettingsBackup` declare PowerShell 5.1 and both editions, because scripts on both use them.
 
 ## Run the checks locally
 
@@ -134,10 +135,11 @@ flowchart LR
 - **gitleaks** scans the new commits of the pull request for credentials. It runs the copy of
   the workflow on the base branch, so a pull request cannot change its own scan.
 - The other jobs report on every pull request but do not block a merge. **Pester (Windows
-  PowerShell 5.1)** runs the PowerSTIG script tests on a real 5.1 host. **Pattern check (AST
-  rules)**, **Text characters (no emoji)** and **Text check (spelling, Markdown structure)** run
-  the same checks as the local gate. **PSScriptAnalyzer (informational)** lists analyzer
-  warnings and runs the layout rules again, so a violation names its file and rule.
+  PowerShell 5.1)** runs the PowerSTIG script and `SettingsBackup` tests on a real 5.1 host.
+  **Pattern check (AST rules)**, **Text characters (no emoji)** and **Text check (spelling,
+  Markdown structure)** run the same checks as the local gate. **PSScriptAnalyzer
+  (informational)** lists analyzer warnings and runs the layout rules again, so a violation names
+  its file and rule.
 - The PR labels and PR milestone workflows copy labels and the milestone from the issues the
   pull request body references, such as `Closes #12` or `Part of #12`. They never block a merge.
 - After the merge, the Docs workflow publishes the site to GitHub Pages from `main`.
