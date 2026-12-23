@@ -50,6 +50,7 @@ or copy its folder into a folder on `$env:PSModulePath` and run `Import-Module M
 | `RemoteTarget` | Run a script block locally, or on remote computers over WinRM (`-ComputerName`) or SSH (`-HostName`), with the target parameters of `Invoke-Command`. Loads on Windows PowerShell 5.1 and PowerShell 7. | `Invoke-ScriptOnTarget` |
 | `SearchableLog` | A synchronous single-file logger: plain ASCII, one line per entry, plus a console status mark. | `Initialize-LogSession`, `Write-Log`, `Close-LogSession`, `Format-LogText`, `Format-StatusMark` |
 | `SecurityPosture` | BitLocker volume status with its Active Directory recovery backup, and Device Guard properties and status. | `Get-BitLockerVolumeStatus`, `Get-DeviceGuardSecurityProperty`, `Get-DeviceGuardStatus` |
+| `SettingsBackup` | Read, compare and restore registry values under `HKEY_LOCAL_MACHINE` with their exact kind and data, for scripts that back up a setting before they change it. Loads on Windows PowerShell 5.1 and PowerShell 7. | `Get-SettingRegistryValue`, `Get-SettingBackupState`, `Get-SettingValueText`, `Restore-SettingRegistryValue` |
 | `StorageHealth` | Disk, SMART, SSD and Volume Shadow Copy checks for the local computer. | `Get-DriveHealth`, `Get-SmartAttribute`, `Test-SSD`, `Test-ShadowCopy`, `Get-LastShadowCopyDate`, `Get-ShadowStorageMaxSize`, `Enable-SystemDriveRestore` |
 | `SupportPath` | Pick the folder a script writes to: its own parameter, else the machine `SUPPORT_PATH` or `SUPPORT_LOGS_PATH` variable that `CreateSupportPath.ps1` sets, else the user or SYSTEM temp folder. | `Resolve-SupportPath` |
 
@@ -251,7 +252,8 @@ Exceptions: `DisaStig` declares `PowerShellVersion = '5.1'` and `CompatiblePSEdi
 because the PowerSTIG audit it serves runs only on Windows PowerShell 5.1. `RemoteTarget` declares
 `PowerShellVersion = '5.1'` and `CompatiblePSEditions = @('Desktop', 'Core')`, because scripts on
 both editions use it for their remote target parameters (STANDARDS.md, "Remote targets").
-`Tests/Modules.Tests.ps1` lists both by name; every other module follows the table.
+`SettingsBackup` declares the same two values, because scripts on both editions back up settings.
+`Tests/Modules.Tests.ps1` lists all three by name; every other module follows the table.
 
 Module behavior tests live in `Tests/Unit/` with the script tests rather than inside the module
 folder: CI runs the test files listed in `Tests/shards.psd1` on PowerShell 7, the shared harness

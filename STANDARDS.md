@@ -308,6 +308,8 @@ load the shared test helpers. The existing `.ps1` files of the `Modules/DisaStig
 manifests (`PowerShellVersion = '5.1'` for DisaStig with `CompatiblePSEditions = @('Desktop')`, and
 both editions for RemoteTarget); an edition line would stop the PowerShell 7 tests from importing
 either module. Those headers are allowed but not required under the module function file rule below.
+`Modules/SettingsBackup` (#255) has the same manifest values as RemoteTarget, and its files have no
+header.
 No other file has an exception.
 
 Module function files (#262): a file in a module's `Public/` or `Private/` folder that only defines

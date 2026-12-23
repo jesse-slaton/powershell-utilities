@@ -256,8 +256,9 @@
     refresh.
 
     Not standalone: the script imports this repository's DisaStig module from
-    ../../Modules/DisaStig relative to the script, so copy that folder with it. Remote targets
-    also need ../../Modules/RemoteTarget on this computer.
+    ../../Modules/DisaStig relative to the script, so copy that folder with it. -Apply and -Restore
+    also need ../../Modules/SettingsBackup. Remote targets also need ../../Modules/RemoteTarget on
+    this computer.
 
     Remote targets: WinRM only, on the default Microsoft.PowerShell endpoint (64-bit Windows
     PowerShell 5.1) unless -ConfigurationName names another; a PowerShell 7 or 32-bit endpoint is
@@ -770,21 +771,6 @@ begin {
         if ($match.Success) { return $match.Groups[1].Value }
         return ''
     }
-    function Get-StigRegistryValue {
-        # Reads the current value of a chosen setting from the registry for the backup. Registry keys
-        # are full HKEY_LOCAL_MACHINE paths; a RegistryPolicyFile key is relative to HKEY_LOCAL_MACHINE.
-        param([string]$Key, [string]$ValueName)
-        $subKey = $Key
-        if ($subKey -match '^HKEY_LOCAL_MACHINE\\(?<rest>.+)$') { $subKey = $Matches['rest'] }
-        $registryKey = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($subKey)
-        if ($null -eq $registryKey) { return [pscustomobject]@{ Exists = $false; ValueType = ''; ValueData = $null } }
-        try {
-            if (@($registryKey.GetValueNames()) -notcontains $ValueName) { return [pscustomobject]@{ Exists = $false; ValueType = ''; ValueData = $null } }
-            $value = $registryKey.GetValue($ValueName, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
-            $kind = $registryKey.GetValueKind($ValueName).ToString()
-            return [pscustomobject]@{ Exists = $true; ValueType = $kind; ValueData = $value }
-        } finally { $registryKey.Dispose() }
-    }
     function Test-StigDscDocumentPresent {
         # Windows stores the current, pending and previous DSC configuration as Current.mof,
         # Pending.mof and Previous.mof under $env:windir\System32\Configuration.
@@ -810,7 +796,7 @@ begin {
         if (@($Changes | Where-Object { $_.ResourceName -eq 'RegistryPolicyFile' }).Count -gt 0) { $policy = Read-StigPolicyFile -Path (Get-StigPolicyFilePath) }
         $values = @()
         foreach ($change in @($Changes)) {
-            $current = Get-StigRegistryValue -Key $change.Key -ValueName $change.ValueName
+            $current = Get-SettingRegistryValue -Key $change.Key -ValueName $change.ValueName
             $row = [pscustomobject][ordered]@{
                 RuleId = $change.RuleId; SubRuleId = $change.SubRuleId; ResourceName = $change.ResourceName
                 Key = $change.Key; ValueName = $change.ValueName; ValueType = $change.ValueType; StigValueData = $change.ValueData
@@ -846,8 +832,8 @@ begin {
                 if (-not $recorded.ContainsKey($row.SubRuleId)) { throw "It does not record sub-rule $($row.SubRuleId)." }
                 $read = $recorded[$row.SubRuleId]
                 foreach ($name in 'RuleId', 'ResourceName', 'Key', 'ValueName', 'ValueType', 'StigValueData') { if ([string]$read.$name -cne [string]$row.$name) { throw "$name of sub-rule $($row.SubRuleId) does not match what was written." } }
-                if ((Get-StigValueText -Exists $read.Existed -Kind $read.CurrentValueType -Data $read.ValueData) -cne (Get-StigValueText -Exists $row.Existed -Kind $row.CurrentValueType -Data $row.ValueData)) { throw "The registry value of sub-rule $($row.SubRuleId) does not match what was written." }
-                if ((Get-StigValueText -Exists ([bool]$read.PolicyEntryExisted) -Kind $read.PolicyEntryType -Data $read.PolicyEntryData) -cne (Get-StigValueText -Exists ([bool]$row.PolicyEntryExisted) -Kind $row.PolicyEntryType -Data $row.PolicyEntryData)) { throw "The policy file entry of sub-rule $($row.SubRuleId) does not match what was written." }
+                if ((Get-SettingValueText -Exists $read.Existed -Kind $read.CurrentValueType -Data $read.ValueData) -cne (Get-SettingValueText -Exists $row.Existed -Kind $row.CurrentValueType -Data $row.ValueData)) { throw "The registry value of sub-rule $($row.SubRuleId) does not match what was written." }
+                if ((Get-SettingValueText -Exists ([bool]$read.PolicyEntryExisted) -Kind $read.PolicyEntryType -Data $read.PolicyEntryData) -cne (Get-SettingValueText -Exists ([bool]$row.PolicyEntryExisted) -Kind $row.PolicyEntryType -Data $row.PolicyEntryData)) { throw "The policy file entry of sub-rule $($row.SubRuleId) does not match what was written." }
             }
         } catch {
             throw "The backup at '$BackupPath' could not be read back; nothing was applied. $($_.Exception.Message)"
@@ -1090,91 +1076,6 @@ begin {
         }
         if ($policy.Exists) { Clear-StigPolicyCopy -Path $saved }
     }
-    function Open-StigRegistryKey {
-        param([string]$Key, [switch]$Create)
-        $subKey = $Key -replace '^HKEY_LOCAL_MACHINE\\', ''
-        if ($Create) { return [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey($subKey) }
-        return [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($subKey, $true)
-    }
-    function Restore-StigRegistryValue {
-        # Writes the recorded value with its original kind, or deletes a value that did not exist.
-        # A key that is gone is created again for a write; a key left empty stays.
-        param($Row)
-        $registryKey = Open-StigRegistryKey -Key $Row.Key -Create:$Row.Existed
-        if ($null -eq $registryKey) {
-            if ($Row.Existed) { throw "The registry key '$($Row.Key)' could not be opened." }
-            return
-        }
-        try {
-            if (-not $Row.Existed) { $registryKey.DeleteValue($Row.ValueName, $false); return }
-            $kind = [Microsoft.Win32.RegistryValueKind]$Row.CurrentValueType
-            switch ($Row.CurrentValueType) {
-                'DWord' { $registryKey.SetValue($Row.ValueName, [int]$Row.ValueData, $kind) }
-                'QWord' { $registryKey.SetValue($Row.ValueName, [long]$Row.ValueData, $kind) }
-                'Binary' { $registryKey.SetValue($Row.ValueName, [byte[]]$Row.ValueData, $kind) }
-                'MultiString' { $registryKey.SetValue($Row.ValueName, [string[]]$Row.ValueData, $kind) }
-                default { $registryKey.SetValue($Row.ValueName, [string]$Row.ValueData, $kind) }
-            }
-        } finally { $registryKey.Dispose() }
-    }
-    function Get-StigValueText {
-        # One comparable text for a value: kind and data, or 'absent'. A DWord is compared as
-        # unsigned, because .NET reads 0xFFFFFFFF as -1 and the STIG data writes it as 4294967295.
-        param([bool]$Exists, [string]$Kind, $Data)
-        if (-not $Exists) { return 'absent' }
-        $text = switch ($Kind) {
-            'DWord' { ([long]$Data -band 4294967295).ToString([Globalization.CultureInfo]::InvariantCulture) }
-            'QWord' { ([long]$Data).ToString([Globalization.CultureInfo]::InvariantCulture) }
-            'Binary' { [System.BitConverter]::ToString([byte[]]@($Data)) }
-            'MultiString' { "$(@($Data).Count):$(@($Data) -join [char]0)" }
-            default { [string]$Data }
-        }
-        return "$($Kind.ToLowerInvariant())|$text"
-    }
-    function ConvertTo-StigBackupData {
-        # Turns JSON data back into the type its registry kind needs, and refuses data that does not
-        # fit. Arrays are returned whole, so an empty MultiString or Binary value stays an array.
-        param([string]$Kind, $Data, [string]$Label)
-        $integer = $Data -is [int] -or $Data -is [long]
-        switch ($Kind) {
-            'DWord' {
-                if (-not $integer -or $Data -lt -2147483648 -or $Data -gt 4294967295) { throw "$Label does not fit DWord." }
-                if ($Data -gt 2147483647) { return [int]($Data - 4294967296) }
-                return [int]$Data
-            }
-            'QWord' { if (-not $integer) { throw "$Label does not fit QWord." }; return [long]$Data }
-            'Binary' {
-                if ($Data -isnot [array] -or @($Data | Where-Object { ($_ -isnot [int] -and $_ -isnot [long]) -or $_ -lt 0 -or $_ -gt 255 }).Count -gt 0) { throw "$Label does not fit Binary." }
-                return , [byte[]]$Data
-            }
-            'MultiString' {
-                if ($Data -isnot [array] -or @($Data | Where-Object { $_ -isnot [string] }).Count -gt 0) { throw "$Label does not fit MultiString." }
-                return , [string[]]$Data
-            }
-            default {
-                if (@('String', 'ExpandString') -notcontains $Kind) { throw "$Label has the unknown registry kind '$Kind'." }
-                if ($Data -isnot [string]) { throw "$Label does not fit $Kind." }
-                return $Data
-            }
-        }
-    }
-    function Get-StigBackupState {
-        # Reads one recorded state (whether it existed, kind, data) from a backup row. The data
-        # property is read directly: Get-StigObjectValue would unroll an empty array to null.
-        param($Entry, [string]$ExistedName, [string]$TypeName, [string]$DataName, [string]$Label)
-        $existed = Get-StigObjectValue -InputObject $Entry -Name $ExistedName
-        if ($existed -isnot [bool]) { throw "$Label has no true or false $ExistedName." }
-        $state = [pscustomobject]@{ Existed = $existed; ValueType = ''; ValueData = $null }
-        $property = $Entry.PSObject.Properties[$DataName]
-        if (-not $existed) {
-            if ($null -ne $property -and $null -ne $property.Value) { throw "$Label did not exist, but the backup has data for it." }
-            return $state
-        }
-        if ($null -eq $property -or $null -eq $property.Value) { throw "$Label existed, but the backup has no data for it." }
-        $state.ValueType = [string](Get-StigObjectValue -InputObject $Entry -Name $TypeName)
-        $state.ValueData = ConvertTo-StigBackupData -Kind $state.ValueType -Data $property.Value -Label $Label
-        return $state
-    }
     function Read-StigSettingsBackup {
         # Reads and checks a whole schema 2 backup before the caller changes anything, and returns
         # its rows with the data in the types the registry needs.
@@ -1209,11 +1110,11 @@ begin {
                 'DWord' { if ($row.StigValueData -notmatch '\A(-?[0-9]{1,10}|0x[0-9A-Fa-f]{1,8})\z' -or [long]$row.StigValueData -lt -2147483648 -or [long]$row.StigValueData -gt 4294967295) { throw "The STIG value of sub-rule $id does not fit DWord." } }
                 default { throw "Sub-rule $id has the STIG value type '$($row.ValueType)'; the script applies only String and DWord." }
             }
-            $state = Get-StigBackupState -Entry $entry -ExistedName 'Existed' -TypeName 'CurrentValueType' -DataName 'ValueData' -Label "The recorded value of sub-rule $id"
+            $state = Get-SettingBackupState -Entry $entry -ExistedName 'Existed' -TypeName 'CurrentValueType' -DataName 'ValueData' -Label "The recorded value of sub-rule $id"
             $row.Existed = $state.Existed; $row.CurrentValueType = $state.ValueType; $row.ValueData = $state.ValueData
             $row.PolicyEntryExisted = $null; $row.PolicyEntryType = ''; $row.PolicyEntryData = $null
             if ($row.ResourceName -eq 'RegistryPolicyFile') {
-                $state = Get-StigBackupState -Entry $entry -ExistedName 'PolicyEntryExisted' -TypeName 'PolicyEntryType' -DataName 'PolicyEntryData' -Label "The recorded policy file entry of sub-rule $id"
+                $state = Get-SettingBackupState -Entry $entry -ExistedName 'PolicyEntryExisted' -TypeName 'PolicyEntryType' -DataName 'PolicyEntryData' -Label "The recorded policy file entry of sub-rule $id"
                 $row.PolicyEntryExisted = $state.Existed; $row.PolicyEntryType = $state.ValueType; $row.PolicyEntryData = $state.ValueData
             }
             $rows += [pscustomobject]$row
@@ -1261,22 +1162,22 @@ begin {
         foreach ($row in $backup.Values) {
             # A value that cannot be read now is still restored: the read-back afterwards decides.
             $unread = @(); $absent = [pscustomobject]@{ Exists = $false; ValueType = ''; ValueData = $null }
-            try { $current = Get-StigRegistryValue -Key $row.Key -ValueName $row.ValueName } catch { $current = $absent; $unread += "The current registry value could not be read: $($_.Exception.Message)" }
+            try { $current = Get-SettingRegistryValue -Key $row.Key -ValueName $row.ValueName } catch { $current = $absent; $unread += "The current registry value could not be read: $($_.Exception.Message)" }
             $item = [pscustomobject][ordered]@{
                 RuleId = $row.RuleId; SubRuleId = $row.SubRuleId; ResourceName = $row.ResourceName; Key = $row.Key; ValueName = $row.ValueName
                 Action = $(if ($row.Existed) { 'Set' } else { 'Delete' }); CurrentValueType = $current.ValueType; CurrentValue = $current.ValueData; RecordedValueType = $row.CurrentValueType; RecordedValue = $row.ValueData
                 PolicyAction = ''; CurrentPolicyType = ''; CurrentPolicyValue = $null; RecordedPolicyType = $row.PolicyEntryType; RecordedPolicyValue = $row.PolicyEntryData
                 Outcome = 'NotRun'; Reason = ''
             }
-            $stigText = Get-StigValueText -Exists $true -Kind $row.ValueType -Data $row.StigValueData
+            $stigText = Get-SettingValueText -Exists $true -Kind $row.ValueType -Data $row.StigValueData
             $drift = @()
-            if ($unread.Count -eq 0 -and @($stigText, (Get-StigValueText -Exists $row.Existed -Kind $row.CurrentValueType -Data $row.ValueData)) -cnotcontains (Get-StigValueText -Exists $current.Exists -Kind $current.ValueType -Data $current.ValueData)) { $drift += 'registry value' }
+            if ($unread.Count -eq 0 -and @($stigText, (Get-SettingValueText -Exists $row.Existed -Kind $row.CurrentValueType -Data $row.ValueData)) -cnotcontains (Get-SettingValueText -Exists $current.Exists -Kind $current.ValueType -Data $current.ValueData)) { $drift += 'registry value' }
             if ($row.ResourceName -eq 'RegistryPolicyFile') {
                 $entry = $null
                 try { $entry = Get-StigPolicyEntry -Policy $policy -Key $row.Key -ValueName $row.ValueName } catch { $unread += "The current policy file entry could not be read: $($_.Exception.Message)" }
                 $item.PolicyAction = if ($row.PolicyEntryExisted) { 'Set' } else { 'Delete' }
                 if ($null -ne $entry) { $item.CurrentPolicyType = $entry.ValueType; $item.CurrentPolicyValue = $entry.ValueData }
-                if ($null -ne $entry -and @($stigText, (Get-StigValueText -Exists $row.PolicyEntryExisted -Kind $row.PolicyEntryType -Data $row.PolicyEntryData)) -cnotcontains (Get-StigValueText -Exists $entry.Exists -Kind $entry.ValueType -Data $entry.ValueData)) { $drift += 'policy file entry' }
+                if ($null -ne $entry -and @($stigText, (Get-SettingValueText -Exists $row.PolicyEntryExisted -Kind $row.PolicyEntryType -Data $row.PolicyEntryData)) -cnotcontains (Get-SettingValueText -Exists $entry.Exists -Kind $entry.ValueType -Data $entry.ValueData)) { $drift += 'policy file entry' }
             }
             if ($drift.Count -gt 0) { Write-Warning -Message "$($row.SubRuleId): the $($drift -join ' and ') for $($row.Key)\$($row.ValueName) changed after the apply; it is neither the STIG value nor the recorded one. A restore replaces it with the recorded state." }
             if ($unread.Count -gt 0) {
@@ -1321,7 +1222,7 @@ begin {
         }
         $writeFailure = @{}
         foreach ($row in $backup.Values) {
-            try { Restore-StigRegistryValue -Row $row } catch { $writeFailure[$row.SubRuleId] = "Writing the registry value failed: $($_.Exception.Message)" }
+            try { Restore-SettingRegistryValue -Row $row } catch { $writeFailure[$row.SubRuleId] = "Writing the registry value failed: $($_.Exception.Message)" }
         }
         $policy = $null; $policyReadFailure = ''
         if ($policyRows.Count -gt 0) { try { $policy = Read-StigPolicyFile -Path (Get-StigPolicyFilePath) } catch { $policyReadFailure = $_.Exception.Message } }
@@ -1329,8 +1230,8 @@ begin {
             $row = $backup.Values[$i]; $isPolicy = $row.ResourceName -eq 'RegistryPolicyFile'; $reasons = @()
             if ($writeFailure.ContainsKey($row.SubRuleId)) { $reasons += $writeFailure[$row.SubRuleId] }
             try {
-                $current = Get-StigRegistryValue -Key $row.Key -ValueName $row.ValueName
-                if ((Get-StigValueText -Exists $current.Exists -Kind $current.ValueType -Data $current.ValueData) -cne (Get-StigValueText -Exists $row.Existed -Kind $row.CurrentValueType -Data $row.ValueData)) {
+                $current = Get-SettingRegistryValue -Key $row.Key -ValueName $row.ValueName
+                if ((Get-SettingValueText -Exists $current.Exists -Kind $current.ValueType -Data $current.ValueData) -cne (Get-SettingValueText -Exists $row.Existed -Kind $row.CurrentValueType -Data $row.ValueData)) {
                     $reasons += 'The registry value does not match the recorded state after the restore.'
                     if ($isPolicy) { $reasons += 'A domain Group Policy Object that sets it is a likely cause.' }
                 }
@@ -1342,7 +1243,7 @@ begin {
                 try {
                     if ($policyReadFailure) { throw $policyReadFailure }
                     $entry = Get-StigPolicyEntry -Policy $policy -Key $row.Key -ValueName $row.ValueName
-                    if ((Get-StigValueText -Exists $entry.Exists -Kind $entry.ValueType -Data $entry.ValueData) -cne (Get-StigValueText -Exists $row.PolicyEntryExisted -Kind $row.PolicyEntryType -Data $row.PolicyEntryData)) { $reasons += 'The policy file entry does not match the recorded state after the restore.' }
+                    if ((Get-SettingValueText -Exists $entry.Exists -Kind $entry.ValueType -Data $entry.ValueData) -cne (Get-SettingValueText -Exists $row.PolicyEntryExisted -Kind $row.PolicyEntryType -Data $row.PolicyEntryData)) { $reasons += 'The policy file entry does not match the recorded state after the restore.' }
                 } catch { $reasons += "The policy file entry could not be read back: $($_.Exception.Message)" }
             }
             if ($isPolicy -and ($policyFailure -or $result.PolicyRefresh -like 'Failed*')) { $reasons += 'Fix the cause, then run the same -Restore again.' }
@@ -1383,6 +1284,7 @@ end {
         if (-not $Restore) { $PSCmdlet.ThrowTerminatingError((& $applyError '-Restore is false; nothing was restored.' 'RestoreIsFalse')) }
         if ([string]::IsNullOrWhiteSpace($BackupPath)) { $PSCmdlet.ThrowTerminatingError((& $applyError '-Restore needs -BackupPath: the schema 2 backup that -Apply wrote.' 'RestoreNeedsBackupPath')) }
         Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/DisaStig/DisaStig.psd1') -ErrorAction Stop
+        Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/SettingsBackup/SettingsBackup.psd1') -ErrorAction Stop
         $restoreResult = $null
         try { $restoreResult = Restore-StigSetting -BackupPath $BackupPath -ReplaceExistingDscConfiguration:$ReplaceExistingDscConfiguration } catch { $PSCmdlet.ThrowTerminatingError((& $applyError $_.Exception.Message 'RestoreStopped')) }
         $restoreResult
@@ -1411,6 +1313,8 @@ end {
         }
         # The remote path sends DisaStig with -Module instead, so a target does not need it installed.
         Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/DisaStig/DisaStig.psd1') -ErrorAction Stop
+        # Only an apply writes a backup; a compile-only run, here or on a target, does not need it.
+        if ($Apply) { Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/SettingsBackup/SettingsBackup.psd1') -ErrorAction Stop }
         # The try matters, as in the remote probe: under -ErrorAction SilentlyContinue a throw from a
         # failed check would otherwise carry on to the next step.
         try { Set-StigSetting -AuditPath $AuditPath -RuleId $collectedRuleIds.ToArray() -Apply:$Apply -Enforce:$Enforce -ReplaceExistingDscConfiguration:$ReplaceExistingDscConfiguration -BackupPath $BackupPath } catch {

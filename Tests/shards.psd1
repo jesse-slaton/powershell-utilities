@@ -78,6 +78,7 @@
                 './Tests/Unit/Search-WindowsIndex.Tests.ps1'
                 './Tests/Unit/SearchableLog.Tests.ps1'
                 './Tests/Unit/SecurityPosture.Tests.ps1'
+                './Tests/Unit/SettingsBackup.Tests.ps1'
                 './Tests/Unit/ConvertTo-TextCase.Tests.ps1'
                 './Tests/Unit/StorageHealth.Tests.ps1'
                 './Tests/Unit/SupportPath.Tests.ps1'

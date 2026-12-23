@@ -14,7 +14,7 @@ The tasks live in `.build.ps1` at the repository root, and CI calls the same tas
 | Task | What it runs |
 | --- | --- |
 | `Invoke-Build Deps` | The installer above, then `npm ci --prefix Tools/Lint` for the locked Markdown linter (skipped without npm) |
-| `Invoke-Build Test` | Pester in a fresh `pwsh` with the pinned modules under the default Continue error preference, as CI runs it. `-Shard <name>` runs one CI shard plus `Shards.Tests.ps1`, `-TestPath` runs chosen files, `-TestResult` writes `test-results.xml`, `-Coverage` writes `coverage.xml`, and `-Edition Desktop` runs the PowerSTIG tests in Windows PowerShell 5.1 |
+| `Invoke-Build Test` | Pester in a fresh `pwsh` with the pinned modules under the default Continue error preference, as CI runs it. `-Shard <name>` runs one CI shard plus `Shards.Tests.ps1`, `-TestPath` runs chosen files, `-TestResult` writes `test-results.xml`, `-Coverage` writes `coverage.xml`, and `-Edition Desktop` runs the PowerSTIG and SettingsBackup tests in Windows PowerShell 5.1 |
 | `Invoke-Build Lint` | The static checks of the pre-push gate (below) |
 | `Invoke-Build Full` | `Lint`, then `Test` (the default task) |
 | `Invoke-Build Docs` | Regenerates the reference pages |

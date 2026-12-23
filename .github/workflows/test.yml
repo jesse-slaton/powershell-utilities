@@ -97,10 +97,10 @@ jobs:
           fi
           echo "All Pester shards succeeded."
 
-  # Runs only the Windows PowerShell 5.1 PowerSTIG script tests on a real 5.1 host; the rest
-  # of the suite stays PowerShell 7 only (#145). This job is the 5.1 syntax check for those
-  # scripts and the DisaStig module their tests import, because the pattern gate's
-  # ps51-syntax rule is off here (#256, #257).
+  # Runs only the Windows PowerShell 5.1 PowerSTIG script tests and the SettingsBackup module
+  # tests on a real 5.1 host; the rest of the suite stays PowerShell 7 only (#145). This job is
+  # the 5.1 syntax check for those scripts and the modules their tests import, because the
+  # pattern gate's ps51-syntax rule is off here (#256, #257).
   pester-ps51:
     name: Pester (Windows PowerShell 5.1)
     runs-on: windows-latest
@@ -121,8 +121,8 @@ jobs:
         run: $PSVersionTable
 
       # -Edition Desktop runs Pester in Windows PowerShell 5.1 (powershell.exe), with the modules
-      # PowerShell 7 installed, and fails when either file runs no tests.
-      - name: Run the PowerSTIG script tests on Windows PowerShell 5.1
+      # PowerShell 7 installed, and fails when any file runs no tests.
+      - name: Run the PowerSTIG script and SettingsBackup tests on Windows PowerShell 5.1
         shell: pwsh
         run: Invoke-Build Test -Edition Desktop
 

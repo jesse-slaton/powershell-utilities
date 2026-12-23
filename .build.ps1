@@ -39,8 +39,8 @@
 
 .PARAMETER Edition
     Core (the default) runs Pester in the PowerShell 7 that runs this build. Desktop runs the
-    PowerSTIG script tests in Windows PowerShell 5.1 (powershell.exe), as the CI 5.1 job does;
-    Windows only.
+    PowerSTIG script and SettingsBackup tests in Windows PowerShell 5.1
+    (powershell.exe), as the CI 5.1 job does; Windows only.
 
 .PARAMETER TestResult
     Test writes JUnit results to test-results.xml.
@@ -95,7 +95,7 @@ $pwshPath = Join-Path -Path $PSHOME -ChildPath $(if ($IsWindows) { 'pwsh.exe' } 
 
 # The Windows PowerShell 5.1 job runs only these files (#145); the rest of the suite is
 # PowerShell 7 only.
-$desktopTestPath = @('./Tests/Unit/Invoke-PowerStigAudit.Tests.ps1', './Tests/Unit/Set-DisaStigSettings.Tests.ps1')
+$desktopTestPath = @('./Tests/Unit/Invoke-PowerStigAudit.Tests.ps1', './Tests/Unit/Set-DisaStigSettings.Tests.ps1', './Tests/Unit/SettingsBackup.Tests.ps1')
 
 function Get-PinnedModuleVersion {
     <#
