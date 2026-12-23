@@ -11,7 +11,7 @@ checks for its tool and says how to install it.
 
 | Tool | Audit and report | Apply settings |
 | --- | --- | --- |
-| HardeningKitty | `Scripts/System/Invoke-HardeningKittyAudit.ps1` ([#254](https://github.com/jesse-slaton/powershell-utilities/issues/254)) | Planned in [#255](https://github.com/jesse-slaton/powershell-utilities/issues/255) |
+| HardeningKitty | `Scripts/System/Invoke-HardeningKittyAudit.ps1` ([#254](https://github.com/jesse-slaton/powershell-utilities/issues/254)) | `Scripts/System/Set-BaselineSettings.ps1` ([#255](https://github.com/jesse-slaton/powershell-utilities/issues/255)); it checks and lists the chosen registry and audit policy settings, and with `-Apply` backs up, applies and reads them again on the local computer; restoring from that backup is planned in the same issue |
 | PowerSTIG | `Scripts/System/Invoke-PowerStigAudit.ps1` ([#256](https://github.com/jesse-slaton/powershell-utilities/issues/256)) | `Scripts/System/Set-DisaStigSettings.ps1` ([#257](https://github.com/jesse-slaton/powershell-utilities/issues/257)); it compiles and lists the chosen settings, and with `-Apply` backs up, applies and audits them again on the local computer; `-Restore` puts the values from that backup back |
 
 Both audits write the same result file, which the `BaselineAudit` module reads, summarizes and
@@ -124,6 +124,12 @@ HardeningKitty:
   Windows version with Windows PowerShell 5.1: PowerShell 7 does not have the cmdlet, and Windows Server
   does not support restore points. In both of those cases it needs `-SkipRestorePoint` and another
   backup, such as a virtual machine snapshot or a system backup.
+- `HailMary` mode writes the listed value whatever the operator of the row says, guesses the registry
+  type from the value, and ends with `Break` or `Continue` when it refuses to run. A script that uses
+  it refuses the rows it would write wrongly, calls it inside a loop of its own, and reads the values
+  back instead of trusting its report.
+- Its own backup (`-Mode Config -Backup`) does not record the registry type. Use the `SettingsBackup`
+  module.
 
 PowerSTIG:
 

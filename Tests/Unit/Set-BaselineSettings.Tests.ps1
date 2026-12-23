@@ -1,0 +1,565 @@
+#Requires -Version 7.0
+# Behavior tests for Scripts/System/Set-BaselineSettings.ps1. The functions are loaded from the AST.
+# The registry, the audit policy and HardeningKitty are replaced by a hashtable and a stand-in, so no
+# test can change the computer, also on Windows. The lists are signed with a certificate made here.
+Set-StrictMode -Version 3.0
+
+BeforeAll {
+    Import-Module -Name "$PSScriptRoot/../TestHelpers.psm1" -Force
+    $script:Modules = (Resolve-Path -LiteralPath "$PSScriptRoot/../../Modules").ProviderPath
+    foreach ($name in 'BaselineAudit', 'SettingsBackup') { Import-Module -Name "$script:Modules/$name/$name.psd1" -Force }
+    $script:ScriptPath = Resolve-ScriptUnderTest -Name $PSCommandPath
+    $script:AuditScript = Join-Path -Path (Split-Path -Parent $script:ScriptPath) -ChildPath 'Invoke-HardeningKittyAudit.ps1'
+    . (Get-ScriptFunctionDefinition -Path $script:ScriptPath)
+    . (Get-BaselineAuditFunction -Path $script:AuditScript)
+
+    $script:ListFile = 'finding_list_cis_microsoft_windows_server_2025_24h2_1.0.0_machine.csv'
+    $script:Guid = '{0CCE9242-69AE-11D9-BED3-505054503030}'
+    function New-TestCertificate {
+        $key = [System.Security.Cryptography.RSA]::Create(2048)
+        $request = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=test', $key, [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
+        $request.CreateSelfSigned([DateTimeOffset]::UtcNow.AddDays(-1), [DateTimeOffset]::UtcNow.AddDays(1))
+    }
+    $script:Certificate = New-TestCertificate
+    function New-TestRow {
+        param([string]$Id, [string]$Value = '1', [string]$Path = 'HKLM:\SOFTWARE\Test', [string]$Item = "V$Id", [string]$Operator = '=', [string]$Method = 'Registry', [string]$Argument = '')
+        [pscustomobject][ordered]@{ ID = $Id; Category = 'C'; Name = "Setting $Id"; Method = $Method; MethodArgument = $Argument; RegistryPath = $Path; RegistryItem = $Item; DefaultValue = ''; RecommendedValue = $Value; Operator = $Operator; Severity = 'Medium' }
+    }
+    function Save-TestManifest {
+        # Signs the manifest text as the HardeningKitty maintainer does: detached, over the bytes.
+        param([string]$Text, $Certificate = $script:Certificate)
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($Text)
+        $signed = [System.Security.Cryptography.Pkcs.SignedCms]::new([System.Security.Cryptography.Pkcs.ContentInfo]::new($bytes), $true)
+        $signed.ComputeSignature([System.Security.Cryptography.Pkcs.CmsSigner]::new($Certificate))
+        [System.IO.File]::WriteAllBytes("$script:Lists/hardeningkitty_lists_manifest.psd1", $bytes)
+        [System.IO.File]::WriteAllBytes("$script:Lists/hardeningkitty_lists_manifest.psd1.p7s", $signed.Encode())
+    }
+    function Save-TestList {
+        param([object[]]$Rows)
+        [System.IO.File]::WriteAllText("$script:Lists/$script:ListFile", (($Rows | ConvertTo-Csv) -join "`r`n"), [System.Text.UTF8Encoding]::new($true))
+        $script:Hash = (Get-FileHash -LiteralPath "$script:Lists/$script:ListFile" -Algorithm SHA256).Hash
+        Save-TestManifest -Text "@{ Lists = @{ '$script:ListFile' = '$script:Hash' } }"
+        $script:Document = [ordered]@{
+            SchemaVersion = 1; Tool = 'HardeningKitty'; ToolVersion = '0.9.4'; Benchmark = 'CIS Microsoft Windows Server 2025'; BenchmarkVersion = '1.0.0'
+            ComputerName = 'HOST01'; OSCaption = 'Windows'; OSVersion = '10.0.26100'; OSBuild = 26100; StartedUtc = '2026-12-14T21:00:00Z'; FinishedUtc = '2026-12-14T21:01:00Z'
+            Results = @($Rows | ForEach-Object { [ordered]@{ Id = $_.ID; Name = $_.Name; CurrentValue = 'from the audit'; RecommendedValue = 'from the audit'; Result = 'Failed'; Severity = 'Medium'; Tool = 'HardeningKitty'; Benchmark = 'x'; BenchmarkVersion = 'x' } })
+        }
+        Save-TestResult
+    }
+    function Save-TestResult { [System.IO.File]::WriteAllText($script:AuditPath, ($script:Document | ConvertTo-Json -Depth 5)) }
+    function Set-TestValue { param([string]$Key, [string]$Name, [string]$Kind, $Data) $script:Machine["$Key|$Name"] = [pscustomobject]@{ Exists = $true; ValueType = $Kind; ValueData = $Data } }
+    function Get-TestValue {
+        param([string]$Key, [string]$Name)
+        if ($script:Machine.ContainsKey("$Key|$Name")) { return $script:Machine["$Key|$Name"] }
+        [pscustomobject]@{ Exists = $false; ValueType = ''; ValueData = $null }
+    }
+    function Invoke-HardeningKitty {
+        # Stands in for the module and is never mocked: a Break in a Pester mock would end the test.
+        [CmdletBinding()]
+        param([string]$Mode, [string]$FileFindingList, [switch]$AllowCustomList, [switch]$SkipRestorePoint, [switch]$SkipMachineInformation, [switch]$SkipUserInformation, [switch]$Report, [string]$ReportFile)
+        $script:Calls += [pscustomobject]@{ Bound = $PSBoundParameters; Text = [System.IO.File]::ReadAllText($FileFindingList); Rows = @(Import-Csv -LiteralPath $FileFindingList); WhatIf = $global:WhatIfPreference; Confirm = $global:ConfirmPreference; BackupExists = Test-Path -LiteralPath $script:BackupPath; Folder = Split-Path -Parent $FileFindingList }
+        $lines = @(); $count = 0
+        foreach ($row in $script:Calls[-1].Rows) {
+            if ($count -eq $script:StopAfter) {
+                switch ($script:StopWith) { 'break' { $script:Stopped = 1 } 'continue' { $script:Stopped = 2 } default { throw 'HardeningKitty threw' } }
+                break
+            }
+            $count++
+            $key = ($row.RegistryPath -replace '^HKLM:', 'HKEY_LOCAL_MACHINE').TrimEnd('\')
+            if ($script:Skip -contains $row.ID) { Write-Error 'Access is denied.'; $lines += [pscustomobject]@{ ID = $row.ID; Result = 'Failed to create registry value' }; continue }
+            $value = if ($script:Wrong.ContainsKey($row.ID)) { $script:Wrong[$row.ID] } else { $row.RecommendedValue }
+            if ($row.Method -eq 'auditpol') { $script:Audit[$row.MethodArgument] = [int]($value -like '*success*') + 2 * [int]($value -like '*failure*') }
+            elseif ($value -eq '-NODATA-') { $script:Machine.Remove("$key|$($row.RegistryItem)") }
+            elseif ($row.RegistryItem -in 'Machine', 'NullSessionPipes') { Set-TestValue -Key $key -Name $row.RegistryItem -Kind MultiString -Data ($value -split ';') }
+            elseif ($value -match '^\d+$' -and $row.RegistryItem -ne 'Retention') { Set-TestValue -Key $key -Name $row.RegistryItem -Kind DWord -Data ([int]$value) }
+            else { Set-TestValue -Key $key -Name $row.RegistryItem -Kind String -Data $value }
+            $lines += [pscustomobject]@{ ID = $row.ID; Result = 'Registry value created/modified' }
+        }
+        if ($script:Stopped -eq 1) { break }
+        if ($script:Stopped -eq 2) { continue }
+        if ($lines.Count -gt 0) { $lines | Export-Csv -LiteralPath $ReportFile }
+    }
+    function Invoke-TestApply { param([string[]]$Id, [hashtable]$Extra = @{}) Set-BaselineSetting -AuditPath $script:AuditPath -SettingId $Id -Apply -BackupPath $script:BackupPath -HardeningKittyModulePath $script:ModuleFolder -Confirm:$false @Extra }
+    function Invoke-TestPlan { param([string[]]$Id) Set-BaselineSetting -AuditPath $script:AuditPath -SettingId $Id -HardeningKittyModulePath $script:ModuleFolder }
+    function Assert-NothingChanged {
+        $script:Calls.Count | Should -Be 0
+        Test-Path -LiteralPath $script:BackupPath | Should -BeFalse
+        @(Get-ChildItem -LiteralPath $script:TempRoot -Force).Count | Should -Be 0
+    }
+    function Invoke-TestChild {
+        param([string]$Text, [object[]]$Argument, [string[]]$Answer)
+        $child = Join-Path -Path $script:Folder -ChildPath 'child.ps1'
+        [System.IO.File]::WriteAllText($child, $Text)
+        $ErrorActionPreference = 'Continue'
+        $shell = (Get-Process -Id $PID).Path
+        [string[]]$mode = if ($Answer) { @() } else { @('-NonInteractive') }
+        @($Answer | & $shell -NoProfile @mode -File $child @Argument 2>&1) -join "`n"
+    }
+    function Initialize-TestCase {
+        $script:Folder = (New-Item -ItemType Directory -Path (Join-Path -Path $TestDrive -ChildPath ([guid]::NewGuid()))).FullName
+        $script:ModuleFolder = "$script:Folder/HardeningKitty"; $script:Lists = "$script:ModuleFolder/lists"; $script:TempRoot = "$script:Folder/temp"; $script:PolicyFolder = "$script:Folder/policy"
+        foreach ($item in $script:Lists, $script:TempRoot, $script:PolicyFolder) { $null = New-Item -ItemType Directory -Path $item }
+        [System.IO.File]::WriteAllText("$script:ModuleFolder/HardeningKitty.psd1", "@{ ModuleVersion = '0.9.4' }")
+        $script:AuditPath = "$script:Folder/audit.json"; $script:BackupPath = "$script:Folder/backup.json"
+        $script:Machine = @{}; $script:Audit = @{}; $script:Calls = @(); $script:StopAfter = -1; $script:StopWith = ''; $script:Stopped = 0; $script:Skip = @(); $script:Wrong = @{}; $script:Warnings = [System.Collections.Generic.List[string]]::new()
+        Mock Test-BaselineAuditWindowsHost { $true }
+        Mock Test-BaselineAuditElevated { $true }
+        Mock Test-BaselineProcess64Bit { $true }
+        Mock Get-BaselineAuditTarget { [pscustomobject]@{ Product = 'Server2025'; EditionID = 'ServerStandard'; DisplayVersion = '24H2'; Role = 'Member'; Caption = 'Windows'; Version = '10.0.26100'; BuildNumber = 26100; ComputerName = 'HOST01' } }
+        Mock Get-BaselineSignerThumbprint { $script:Certificate.Thumbprint }
+        Mock Get-SettingRegistryValue { Get-TestValue -Key $Key -Name $ValueName }
+        Mock Get-BaselineAuditPolicyFlag { if ($script:Audit.ContainsKey("{$Subcategory}")) { $script:Audit["{$Subcategory}"] } else { 0 } }
+        Mock Import-HardeningKittyModule { }
+        Mock Initialize-BaselineTemporaryFolder { (New-Item -ItemType Directory -Path "$script:TempRoot/$([guid]::NewGuid())").FullName }
+        Mock Get-BaselinePolicyFolder { $script:PolicyFolder }
+        Mock Write-Warning { $script:Warnings.Add($Message) }
+        $script:Rows = @(
+            New-TestRow -Id '1' -Path 'HKLM:\SOFTWARE\Policies\Test\' -Item 'Enabled'
+            New-TestRow -Id '2' -Value '%SystemRoot%\a, "b".log' -Item 'LogFilePath'
+            New-TestRow -Id '3' -Value 'a;b' -Item 'NullSessionPipes'
+            New-TestRow -Id '4' -Value 'Success' -Operator 'contains' -Method 'auditpol' -Path '' -Item '' -Argument $script:Guid.ToLowerInvariant()
+            New-TestRow -Id '5' -Value '-NODATA-' -Item 'Gone'
+            New-TestRow -Id '6' -Method 'accountpolicy' -Path '' -Item ''
+            New-TestRow -Id '7' -Method 'accesschk' -Path '' -Item '' -Argument 'SeDebugPrivilege'
+            New-TestRow -Id '8' -Item 'Twice'; New-TestRow -Id '8' -Item 'Twice2'
+            New-TestRow -Id '9.1' -Value '14' -Item 'Limit' -Operator '<='; New-TestRow -Id '9.2' -Value '5' -Path 'HKLM:\Software\TEST\' -Item 'limit' -Operator '>='
+            New-TestRow -Id '10.1' -Item 'Same'; New-TestRow -Id '10.2' -Path 'HKLM:\software\test' -Item 'same'
+            New-TestRow -Id '11' -Value '4' -Operator '=|0' -Path 'HKLM:\SYSTEM\CurrentControlSet\Services\WinRM' -Item 'Start'
+            New-TestRow -Id '12' -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -Item 'EnableLUA'
+        )
+        Save-TestList -Rows $script:Rows
+    }
+}
+AfterAll {
+    # The modules may already be gone; cleanup must not fail the run.
+    Remove-Module -Name BaselineAudit, SettingsBackup -Force -ErrorAction SilentlyContinue
+}
+
+Describe 'The plan and the refusals before the prompt' {
+    BeforeEach { Initialize-TestCase }
+    It 'returns the plan and changes nothing without -Apply' {
+        Set-TestValue -Key 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Test' -Name 'Enabled' -Kind DWord -Data 0
+        $plan = Invoke-TestPlan -Id '4', '1', '3', '5'
+        $plan.Settings.SettingId | Should -Be @('1', '3', '4', '5')
+        $plan.Settings.Before | Should -Be @('DWord: 0', '(no value)', 'No Auditing', '(no value)')
+        $plan.Settings.Expected | Should -Be @('DWord: 1', 'MultiString: a; b', 'Success', '(no value)')
+        $plan.Settings.Outcome | Select-Object -Unique | Should -Be 'NotRun'
+        $plan.Applied | Should -BeFalse
+        $plan.ListSha256 | Should -Be $script:Hash
+        Should -Invoke Import-HardeningKittyModule -Times 0 -Exactly
+        Assert-NothingChanged
+    }
+    It 'writes nothing with -WhatIf, not even a temporary file' {
+        $plan = Invoke-TestApply -Id '1', '4' -Extra @{ WhatIf = $true }
+        $plan.Settings.Outcome | Select-Object -Unique | Should -Be 'NotRun'
+        $plan.Applied | Should -BeFalse
+        Should -Invoke Import-HardeningKittyModule -Times 0 -Exactly
+        Assert-NothingChanged
+    }
+    It 'refuses <Name>' -ForEach @(
+        @{ Name = 'another operating system'; Command = 'Test-BaselineAuditWindowsHost'; Expected = '*on Windows only*' }
+        @{ Name = 'a 32-bit process'; Command = 'Test-BaselineProcess64Bit'; Expected = '*64-bit*' }
+        @{ Name = 'a session without elevation'; Command = 'Test-BaselineAuditElevated'; Expected = '*elevation*' }
+    ) {
+        Mock $Command { $false }
+        { Invoke-TestApply -Id '1' } | Should -Throw $Expected
+        Assert-NothingChanged
+    }
+    It 'refuses a result with <Name> <Value>' -ForEach @(
+        @{ Name = 'SchemaVersion'; Value = 2 }, @{ Name = 'Tool'; Value = 'PowerSTIG' }, @{ Name = 'ToolVersion'; Value = '0.9.3' }, @{ Name = 'ComputerName'; Value = 'OTHER' }
+        @{ Name = 'OSVersion'; Value = '10.0.20348' }, @{ Name = 'OSBuild'; Value = 20348 }, @{ Name = 'Benchmark'; Value = 'CIS Microsoft Windows Server 2022' }
+        @{ Name = 'Benchmark'; Value = 'Windows 11 STIG' }, @{ Name = 'BenchmarkVersion'; Value = '2.0.0' }
+    ) {
+        $script:Document[$Name] = $Value; Save-TestResult
+        { Invoke-TestApply -Id '1' } | Should -Throw "*$(if ($Name -eq 'ComputerName') { 'from the computer' } elseif ($Name -eq 'Benchmark') { 'benchmark' } else { $Name })*"
+        Assert-NothingChanged
+    }
+    It 'refuses a result whose rows are not those of the list: <Case>' -ForEach @(
+        @{ Case = 'another name'; Edit = { $script:Document.Results[1].Name = 'Other' } }
+        @{ Case = 'a missing row'; Edit = { $script:Document.Results = @($script:Document.Results | Select-Object -Skip 1) } }
+    ) {
+        . $Edit; Save-TestResult
+        { Invoke-TestApply -Id '2' } | Should -Throw '*are not those of the finding list*'
+        Assert-NothingChanged
+    }
+    It 'takes targets and values from the list, never from the result' {
+        $script:Document.Results[0].RecommendedValue = '999'; $script:Document.Results[0]['RegistryPath'] = 'HKLM:\Evil'; Save-TestResult
+        $row = (Invoke-TestPlan -Id '1').Settings[0]
+        $row.Expected | Should -Be 'DWord: 1'
+        $row.Target | Should -Be 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Test\Enabled'
+    }
+    It 'refuses <Case>' -ForEach @(
+        @{ Case = 'a changed list'; Expected = '*does not match its SHA-256*'; Edit = { [System.IO.File]::AppendAllText("$script:Lists/$script:ListFile", "`r`n") } }
+        @{ Case = 'a changed manifest'; Expected = '*signature*not valid*'; Edit = { [System.IO.File]::AppendAllText("$script:Lists/hardeningkitty_lists_manifest.psd1", ' ') } }
+        @{ Case = 'a broken signature file'; Expected = '*signature*not valid*'; Edit = { [System.IO.File]::WriteAllText("$script:Lists/hardeningkitty_lists_manifest.psd1.p7s", 'x') } }
+        @{ Case = 'another signer'; Expected = '*not signed by the expected certificate*'; Edit = { Save-TestManifest -Text "@{ Lists = @{ '$script:ListFile' = '$script:Hash' } }" -Certificate (New-TestCertificate) } }
+        @{ Case = 'a list that the manifest does not name'; Expected = '*is not in the signed*'; Edit = { Save-TestManifest -Text "@{ Lists = @{ 'other.csv' = '$script:Hash' } }" } }
+        @{ Case = 'a manifest with code'; Expected = '*'; Edit = { Save-TestManifest -Text "@{ Lists = @{ '$script:ListFile' = (Get-Date) } }" } }
+        @{ Case = 'a missing signature file'; Expected = '*could not be verified*'; Edit = { Remove-Item -LiteralPath "$script:Lists/hardeningkitty_lists_manifest.psd1.p7s" } }
+    ) {
+        . $Edit
+        { Invoke-TestApply -Id '1' } | Should -Throw $Expected
+        Assert-NothingChanged
+    }
+    It 'refuses the whole run and names every ID that cannot be set' {
+        $message = ''
+        try { $null = Invoke-TestApply -Id '1', '6', '7', '8', '9.1', '99' } catch { $message = $_.Exception.Message }
+        foreach ($text in "6: it uses the method 'accountpolicy'", "7: it uses the method 'accesschk'", '8 is 2 times in the finding list', "9.1: the list also sets the same value with 9.2 ('5')", '99 is not in the audit result') { $message | Should -BeLike "*$text*" }
+        Assert-NothingChanged
+    }
+    It 'refuses a row with <Case>' -ForEach @(
+        @{ Case = 'a user key'; Row = @{ Path = 'HKCU:\Software\Test' }; Expected = '*not under HKLM*' }
+        @{ Case = 'a wildcard in its key'; Row = @{ Path = 'HKLM:\SOFTWARE\Te[s]t' }; Expected = '*safely*' }
+        @{ Case = 'an empty key step'; Row = @{ Path = 'HKLM:\\SOFTWARE\Test' }; Expected = '*safely*' }
+        @{ Case = 'a parent key step'; Row = @{ Path = 'HKLM:\SOFTWARE\..\SYSTEM' }; Expected = '*safely*' }
+        @{ Case = 'no value name'; Row = @{ Path = 'HKLM:\SOFTWARE\Test'; Item = '' }; Expected = '*no value name*' }
+        @{ Case = 'the default value'; Row = @{ Item = '(Default)' }; Expected = '*no value name*' }
+        @{ Case = 'a name that HardeningKitty skips'; Row = @{ Item = 'ExcludedPaths' }; Expected = '*skips*' }
+        @{ Case = 'a service method'; Row = @{ Method = 'service' }; Expected = "*'service'*" }
+        @{ Case = 'the RegistryList method'; Row = @{ Method = 'RegistryList' }; Expected = "*'RegistryList'*" }
+        @{ Case = 'the operator !='; Row = @{ Value = 'x'; Operator = '!=' }; Expected = "*'!='*" }
+        @{ Case = 'the operator notcontains'; Row = @{ Value = 'TLS_RSA_'; Operator = 'notcontains' }; Expected = "*'notcontains'*" }
+        @{ Case = 'an unknown operator'; Row = @{ Operator = '~' }; Expected = "*unknown operator*" }
+        @{ Case = 'an empty text value'; Row = @{ Value = '' }; Expected = '*empty value*' }
+        @{ Case = 'a number above Int32'; Row = @{ Value = '2147483648' }; Expected = '*as a DWord*' }
+        @{ Case = 'digits outside ASCII'; Row = @{ Value = [string][char]0x0661 }; Expected = '*as a DWord*' }
+        @{ Case = 'a number that Windows keeps as text'; Row = @{ Value = '4'; Item = 'CachedLogonsCount' }; Expected = '*as text*' }
+        @{ Case = 'a removal by a wildcard name'; Row = @{ Value = '-NODATA-'; Item = 'a*' }; Expected = '*other values*' }
+        @{ Case = 'a list with an empty part'; Row = @{ Value = 'a;;b'; Item = 'Machine' }; Expected = '*empty part*' }
+        @{ Case = 'an audit subcategory that is not one GUID'; Row = @{ Method = 'auditpol'; Value = 'Success'; Argument = '*' }; Expected = '*not one GUID*' }
+        @{ Case = 'an unknown audit value'; Row = @{ Method = 'auditpol'; Value = 'Successful'; Argument = '{0CCE9242-69AE-11D9-BED3-505054503030}' }; Expected = '*not known*' }
+    ) {
+        Save-TestList -Rows @((New-TestRow -Id '50' @Row), (New-TestRow -Id '51'))
+        { Invoke-TestApply -Id '50', '51' } | Should -Throw $Expected
+        Assert-NothingChanged
+    }
+    It 'works out <Kind> for <Item> = <Value>' -ForEach @(
+        @{ Item = 'Any'; Value = '007'; Kind = 'DWord'; Data = 7 }, @{ Item = 'Any'; Value = '2147483647'; Kind = 'DWord'; Data = 2147483647 }, @{ Item = 'Retention'; Value = '0'; Kind = 'String'; Data = '0' }
+        @{ Item = 'autoadminlogon'; Value = '0'; Kind = 'String'; Data = '0' }, @{ Item = 'NullSessionShares'; Value = ''; Kind = 'MultiString'; Data = @('') }, @{ Item = 'EccCurves'; Value = '1;2'; Kind = 'MultiString'; Data = @('1', '2') }
+    ) {
+        $state = Get-BaselineRegistryValue -Row (New-TestRow -Id '1' -Item $Item -Value $Value)
+        $state.ValueType | Should -BeExactly $Kind
+        Get-BaselineStateText -State $state | Should -BeExactly (Get-SettingValueText -Exists $true -Kind $Kind -Data $Data)
+    }
+    It 'refuses a -BackupPath that exists, has no folder or is not a file' {
+        $run = { param($Path) Set-BaselineSetting -AuditPath $script:AuditPath -SettingId '1' -Apply -BackupPath $Path -HardeningKittyModulePath $script:ModuleFolder -Confirm:$false }
+        { & $run "$script:Folder/none/b.json" } | Should -Throw '*does not exist*'
+        { & $run 'Env:\BASELINE_TEST' } | Should -Throw '*not a file path*'
+        Assert-NothingChanged
+        [System.IO.File]::WriteAllText($script:BackupPath, 'original')
+        { & $run $script:BackupPath } | Should -Throw '*already exists*never replaced*'
+        # Before the prompt: the write itself also refuses, but only after it.
+        Should -Invoke Import-HardeningKittyModule -Times 0 -Exactly
+        [System.IO.File]::ReadAllText($script:BackupPath) | Should -BeExactly 'original'
+        $script:Calls.Count | Should -Be 0
+    }
+    It 'stops when a current value cannot be read' {
+        Mock Get-SettingRegistryValue { throw 'denied' }
+        { Invoke-TestApply -Id '1' } | Should -Throw '*1 could not be read; nothing was changed*denied*'
+        Assert-NothingChanged
+    }
+}
+
+Describe 'The warnings' {
+    BeforeEach { Initialize-TestCase }
+    It 'warns about <Path>\<Item>' -ForEach @(
+        @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WinRM\Service'; Item = 'AllowBasic' }, @{ Path = 'HKLM:\SYSTEM\CurrentControlSet\Services\WinRM'; Item = 'Start' }
+        @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services'; Item = 'fDenyTSConnections' }, @{ Path = 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa'; Item = 'LmCompatibilityLevel' }
+        @{ Path = 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0'; Item = 'NTLMMinServerSec' }, @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\WindowsFirewall\DomainProfile'; Item = 'EnableFirewall' }
+        @{ Path = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'; Item = 'LocalAccountTokenFilterPolicy' }, @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Rpc'; Item = 'RestrictRemoteClients' }
+        @{ Path = 'HKLM:\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters'; Item = 'RequireSecuritySignature' }, @{ Path = 'HKLM:\SYSTEM\CurrentControlSet\Services\Netlogon\Parameters'; Item = 'RequireSignOrSeal' }
+    ) {
+        @(Get-BaselineAccessWarning -Settings (Get-BaselineRowSetting -Row (New-TestRow -Id '1' -Path $Path -Item $Item))).Count | Should -Be 1
+    }
+    It 'does not warn about access for another setting' { Get-BaselineAccessWarning -Settings (Get-BaselineRowSetting -Row (New-TestRow -Id '1')) | Should -BeNullOrEmpty }
+    It 'warns when an apply can weaken a value, changes its type or creates it' {
+        $script:Audit[$script:Guid] = 3
+        Set-TestValue -Key 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Test' -Name 'Enabled' -Kind String -Data '1'
+        $null = Invoke-TestPlan -Id '1', '4', '11'
+        $text = $script:Warnings -join "`n"
+        $text | Should -Match "4: the current value already meets the baseline\. An apply changes it from 'Success and Failure' to 'Success'"
+        $text | Should -Match "1: an apply changes the type of the value, from 'String: 1' to 'DWord: 1'"
+        $text | Should -Match '11: the value does not exist, which already meets the baseline'
+    }
+    It 'warns that <Item> = <Value> can be locked in the firmware: <Expected>' -ForEach @(@{ Item = 'RunAsPPL'; Value = '1'; Expected = 1 }, @{ Item = 'RunAsPPL'; Value = '2'; Expected = 0 }, @{ Item = 'NoLMHash'; Value = '1'; Expected = 0 }) {
+        $setting = Get-BaselineRowSetting -Row (New-TestRow -Id '1' -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' -Item $Item -Value $Value)
+        @(Get-BaselineValueWarning -Setting $setting -State (Get-TestValue -Key 'none' -Name 'none') | Where-Object { $_ -like '*UEFI lock*' }).Count | Should -Be $Expected
+    }
+    It 'warns about an entry in the local policy file at <Case>' -ForEach @(@{ Case = 'an even byte'; Pad = 8; Name = 'enabled' }, @{ Case = 'an odd byte'; Pad = 9; Name = 'Enabled' }, @{ Case = 'a removal'; Pad = 8; Name = '**del.Enabled' }) {
+        [System.IO.File]::WriteAllBytes("$script:PolicyFolder/Registry.pol", ([byte[]]::new($Pad) + [System.Text.Encoding]::Unicode.GetBytes("[Software\Policies\Test$([char]0);$Name$([char]0);")))
+        $null = Invoke-TestPlan -Id '1', '2'
+        @($script:Warnings | Where-Object { $_ -match 'Registry\.pol' }).Count | Should -Be 1
+        $script:Warnings -join "`n" | Should -Match 'under a policy key: 1\.'
+    }
+    It 'warns when the local policy file cannot be read, and not when there is none' {
+        $null = Invoke-TestPlan -Id '2'
+        $script:Warnings.Count | Should -Be 0
+        $null = New-Item -ItemType Directory -Path "$script:PolicyFolder/Registry.pol"
+        $null = Invoke-TestPlan -Id '2'
+        $script:Warnings -join "`n" | Should -Match 'could not be read'
+    }
+}
+
+Describe 'The backup' {
+    BeforeEach { Initialize-TestCase }
+    It 'records the exact earlier state and the value that is applied' {
+        Set-TestValue -Key 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Test' -Name 'Enabled' -Kind Binary -Data ([byte[]](1, 255))
+        Set-TestValue -Key 'HKEY_LOCAL_MACHINE\SOFTWARE\Test' -Name 'LogFilePath' -Kind ExpandString -Data '2026-12-22T10:00:00Z'
+        Set-TestValue -Key 'HKEY_LOCAL_MACHINE\SOFTWARE\Test' -Name 'NullSessionPipes' -Kind MultiString -Data ([string[]]@())
+        Set-TestValue -Key 'HKEY_LOCAL_MACHINE\SOFTWARE\Test' -Name 'Gone' -Kind DWord -Data ([int]-1)
+        $script:Audit[$script:Guid] = 2
+        $null = Invoke-TestApply -Id '1', '2', '3', '4', '5', '10.1', '10.2'
+        $backup = Read-BaselineBackup -Path $script:BackupPath
+        $backup.Values.Count | Should -Be 6
+        @($backup.Values | ForEach-Object { Get-BaselineStateText -State $_.Previous }) | Should -Be @('binary|01-FF', 'expandstring|2026-12-22T10:00:00Z', 'multistring|0:', 'auditpolicy|2', 'dword|4294967295', 'absent')
+        @($backup.Values | ForEach-Object { Get-BaselineStateText -State $_.Applied }) | Should -Be @('dword|1', 'string|%SystemRoot%\a, "b".log', "multistring|2:a$([char]0)b", 'auditpolicy|1', 'absent', 'dword|1')
+        $backup.Values[5].SettingIds | Should -Be @('10.1', '10.2')
+        $raw = [System.IO.File]::ReadAllText($script:BackupPath) | ConvertFrom-Json
+        $raw.Tool, $raw.SchemaVersion, $raw.ComputerName, $raw.OSVersion, $raw.OSBuild, $raw.BenchmarkVersion, $raw.ListName, $raw.ListSha256 | Should -Be @('Set-BaselineSettings', 1, 'HOST01', '10.0.26100', 26100, '1.0.0', $script:ListFile, $script:Hash)
+        $raw.Values[3].PreviousSuccess, $raw.Values[3].PreviousFailure, $raw.Values[3].AppliedSuccess, $raw.Values[3].AppliedFailure | Should -Be @(0, 1, 1, 0)
+    }
+    It 'stops and removes its own file when the read-back <Case>' -ForEach @(
+        @{ Case = 'fails'; Body = { throw 'unreadable' } }
+        @{ Case = 'has another earlier value'; Body = { $script:Good.Values[0].Previous.ValueData = 7; $script:Good } }
+        @{ Case = 'has another applied value'; Body = { $script:Good.Values[0].Applied.ValueData = 7; $script:Good } }
+        @{ Case = 'has other IDs'; Body = { $script:Good.Values[0].SettingIds = @('2'); $script:Good } }
+        @{ Case = 'has no rows'; Body = { $script:Good.Values = @(); $script:Good } }
+        @{ Case = 'has another computer'; Body = { $script:Good.ComputerName = 'OTHER'; $script:Good } }
+    ) {
+        Set-TestValue -Key 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Test' -Name 'Enabled' -Kind DWord -Data 0
+        $null = Invoke-TestApply -Id '1'
+        $script:Good = Read-BaselineBackup -Path $script:BackupPath
+        Remove-Item -LiteralPath $script:BackupPath
+        $script:Calls = @(); Set-TestValue -Key 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Test' -Name 'Enabled' -Kind DWord -Data 0
+        Mock Read-BaselineBackup $Body
+        { Invoke-TestApply -Id '1' } | Should -Throw '*could not be written and read back; nothing was changed*'
+        Assert-NothingChanged
+    }
+    It 'stops before a change when the earlier value has a kind that a restore cannot write' {
+        Set-TestValue -Key 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Test' -Name 'Enabled' -Kind 'None' -Data ([byte[]](1))
+        { Invoke-TestApply -Id '1' } | Should -Throw '*nothing was changed*unknown registry kind*'
+        Assert-NothingChanged
+    }
+    It 'never replaces a file that appears while the prompt is open' {
+        Mock Import-HardeningKittyModule { [System.IO.File]::WriteAllText($script:BackupPath, 'original') }
+        { Invoke-TestApply -Id '1' } | Should -Throw '*could not be created; nothing was changed*'
+        [System.IO.File]::ReadAllText($script:BackupPath) | Should -BeExactly 'original'
+        $script:Calls.Count | Should -Be 0
+    }
+    It 'refuses to read a backup with <Case>' -ForEach @(
+        @{ Case = 'another tool'; Edit = { param($b) $b.Tool = 'Other' } }, @{ Case = 'another schema'; Edit = { param($b) $b.SchemaVersion = 2 } }, @{ Case = 'no list hash'; Edit = { param($b) $b.ListSha256 = 'x' } }
+        @{ Case = 'no computer'; Edit = { param($b) $b.PSObject.Properties.Remove('ComputerName') } }, @{ Case = 'no values'; Edit = { param($b) $b.Values = @() } }
+        @{ Case = 'another hive'; Edit = { param($b) $b.Values[0].Key = 'HKEY_USERS\x' } }, @{ Case = 'no value name'; Edit = { param($b) $b.Values[0].ValueName = '' } }, @{ Case = 'another method'; Edit = { param($b) $b.Values[0].Method = 'secedit' } }
+        @{ Case = 'data that does not fit'; Edit = { param($b) $b.Values[0].PreviousExists = $true; $b.Values[0].PreviousType = 'DWord'; $b.Values[0].PreviousData = 'x' } }
+        @{ Case = 'a wrong audit flag'; Edit = { param($b) $b.Values[1].PreviousSuccess = 2 } }, @{ Case = 'a wrong subcategory'; Edit = { param($b) $b.Values[1].Subcategory = 'x' } }
+        @{ Case = 'one target twice'; Edit = { param($b) $b.Values += $b.Values[0] } }, @{ Case = 'a row without IDs'; Edit = { param($b) $b.Values[0].SettingIds = @() } }
+    ) {
+        $null = Invoke-TestApply -Id '1', '4'
+        $backup = [System.IO.File]::ReadAllText($script:BackupPath) | ConvertFrom-Json
+        { Read-BaselineBackup -Path $script:BackupPath } | Should -Not -Throw
+        & $Edit $backup
+        [System.IO.File]::WriteAllText($script:BackupPath, ($backup | ConvertTo-Json -Depth 6))
+        { Read-BaselineBackup -Path $script:BackupPath } | Should -Throw '*backup*'
+    }
+}
+
+Describe 'The apply' {
+    BeforeEach { Initialize-TestCase }
+    It 'gives HardeningKitty exactly the chosen rows, once, after the backup' {
+        $result = Invoke-TestApply -Id '4', '2', '1'
+        $script:Calls.Count | Should -Be 1
+        $call = $script:Calls[0]
+        $call.Text | Should -BeExactly ((@($script:Rows[0, 1, 3] | ConvertTo-Csv) -join "`r`n") + "`r`n")
+        $call.BackupExists | Should -BeTrue
+        $call.Bound.Mode | Should -BeExactly 'HailMary'
+        foreach ($name in 'AllowCustomList', 'SkipRestorePoint', 'Report') { [bool]$call.Bound[$name] | Should -BeTrue }
+        $call.Bound.Keys | Should -Not -Contain 'Filter'
+        $result.Changed | Should -Be @('1', '2', '4')
+        $result.Applied | Should -BeTrue
+        $result.BackupPath | Should -Be $script:BackupPath
+        @(Get-ChildItem -LiteralPath $script:TempRoot).Count | Should -Be 0
+    }
+    It 'turns the global WhatIf and Confirm preferences off for the call, and puts them back' {
+        $whatIf = $global:WhatIfPreference; $confirm = $global:ConfirmPreference
+        try {
+            $global:WhatIfPreference = $true; $global:ConfirmPreference = 'Low'
+            $null = Invoke-TestApply -Id '1' -Extra @{ WhatIf = $false }
+            $global:WhatIfPreference | Should -BeTrue
+            $global:ConfirmPreference | Should -Be 'Low'
+        } finally { $global:WhatIfPreference = $whatIf; $global:ConfirmPreference = $confirm }
+        $script:Calls[0].WhatIf | Should -BeFalse
+        $script:Calls[0].Confirm | Should -Be 'None'
+    }
+    It 'reports AlreadySet, Changed and a known restart' {
+        Set-TestValue -Key 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Test' -Name 'Enabled' -Kind DWord -Data 1
+        $result = Invoke-TestApply -Id '1', '2', '12'
+        $result.AlreadySet | Should -Be '1'
+        $result.Changed | Should -Be @('2', '12')
+        $result.Settings.NeedsRestart | Should -Be @('Unknown', 'Unknown', 'Yes')
+        $result.NeedsRestart | Should -Be 'Yes'
+        $result.Settings[1].Before, $result.Settings[1].After | Should -Be @('(no value)', 'String: %SystemRoot%\a, "b".log')
+    }
+    It 'uses the value at the backup, not at the plan, as Before' {
+        Mock Import-HardeningKittyModule { Set-TestValue -Key 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Test' -Name 'Enabled' -Kind DWord -Data 5 }
+        (Invoke-TestApply -Id '1').Settings[0].Before | Should -Be 'DWord: 5'
+    }
+    It 'reads every value and removes the folder when HardeningKitty ends with <Stop>' -ForEach @(@{ Stop = 'break'; Reason = '*stopped before it was done*' }, @{ Stop = 'continue'; Reason = '*stopped before it was done*' }, @{ Stop = 'throw'; Reason = '*HardeningKitty threw*' }) {
+        $script:StopAfter = 1; $script:StopWith = $Stop
+        $result = 'not returned'; $rounds = 0
+        foreach ($round in 1, 2) { $rounds++; if ($round -eq 1) { $result = Invoke-TestApply -Id '1', '2' } }
+        $rounds | Should -Be 2
+        $result.Changed | Should -Be '1'
+        $result.Failed | Should -Be '2'
+        $result.Settings[1].Reason | Should -BeLike $Reason
+        @(Get-ChildItem -LiteralPath $script:TempRoot).Count | Should -Be 0
+    }
+    It 'reports Failed when a value was not written, or is wrong, whatever the report says' {
+        $script:Skip = @('1'); $script:Wrong = @{ '2' = 'other'; '4' = 'Failure' }
+        $result = Invoke-TestApply -Id '1', '2', '3', '4'
+        $result.Failed | Should -Be @('1', '2', '4')
+        $result.Changed | Should -Be '3'
+        $result.Settings[0].Reason | Should -BeLike "*'(no value)' after the apply, not 'DWord: 1'*Access is denied*reported: Failed to create registry value*"
+        $result.Settings[1].Reason | Should -BeLike "*'String: other'*"
+        $result.Settings[3].After | Should -Be 'Failure'
+    }
+    It 'reports Failed for a value of another kind' {
+        $script:Skip = @('1')
+        Set-TestValue -Key 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Test' -Name 'Enabled' -Kind String -Data '1'
+        (Invoke-TestApply -Id '1').Failed | Should -Be '1'
+    }
+    It 'reports Failed, and still reads the others, when a value cannot be read back' {
+        Mock Get-SettingRegistryValue { if ($script:Calls.Count -gt 0 -and $ValueName -eq 'Enabled') { throw 'denied' }; Get-TestValue -Key $Key -Name $ValueName }
+        $result = Invoke-TestApply -Id '1', '2'
+        $result.Failed | Should -Be '1'
+        $result.Changed | Should -Be '2'
+        $result.Settings[0].Reason | Should -BeLike '*could not be read after the apply*denied*'
+    }
+    It 'returns the result when the temporary folder cannot be made or removed' {
+        Mock Initialize-BaselineTemporaryFolder { throw 'no space' }
+        $result = Invoke-TestApply -Id '1'
+        $result.Failed | Should -Be '1'
+        $result.Settings[0].Reason | Should -BeLike '*no space*'
+        $script:Calls.Count | Should -Be 0
+    }
+    It 'stops before the backup when the module cannot be imported' {
+        Mock Import-HardeningKittyModule { throw 'no module' }
+        { Invoke-TestApply -Id '1' } | Should -Throw '*no module*'
+        Assert-NothingChanged
+    }
+    It 'asks once for all settings, and <Answer> gives: <Expected>' -ForEach @(@{ Answer = 'N'; Expected = '' }, @{ Answer = 'Y'; Expected = 'import,backup,apply' }) {
+        $output = Invoke-TestChild -Argument "$PSScriptRoot/../TestHelpers.psm1", $script:ScriptPath, $script:AuditScript, $script:Modules, $script:Folder, $script:Certificate.Thumbprint -Answer $Answer, 'N', 'N' -Text @'
+param($Helpers, $Script, $AuditScript, $Modules, $Folder, $Thumbprint)
+Import-Module $Helpers, "$Modules/BaselineAudit/BaselineAudit.psd1", "$Modules/SettingsBackup/SettingsBackup.psd1"
+. (Get-ScriptFunctionDefinition -Path $Script)
+. (Get-BaselineAuditFunction -Path $AuditScript)
+function Test-BaselineAuditWindowsHost { $true }
+function Test-BaselineAuditElevated { $true }
+function Test-BaselineProcess64Bit { $true }
+function Get-BaselineSignerThumbprint { $Thumbprint }
+function Get-BaselinePolicyFolder { "$Folder/policy" }
+function Get-BaselineAuditTarget { [pscustomobject]@{ Product = 'Server2025'; EditionID = 'x'; DisplayVersion = '24H2'; Role = 'Member'; Caption = 'W'; Version = '10.0.26100'; BuildNumber = 26100; ComputerName = 'HOST01' } }
+function Get-SettingRegistryValue { [pscustomobject]@{ Exists = $false; ValueType = ''; ValueData = $null } }
+function Write-Warning { }
+function Import-HardeningKittyModule { [Console]::Out.WriteLine('CALL:import') }
+function Invoke-BaselineHardeningKitty { [Console]::Out.WriteLine('CALL:apply'); [pscustomobject]@{ Failure = ''; Report = @{} } }
+function Write-BaselineBackup { param($Settings) [Console]::Out.WriteLine('CALL:backup'); [pscustomobject]@{ Values = @($Settings | ForEach-Object { [pscustomobject]@{ Target = $_.Target; Previous = Get-SettingRegistryValue } }) } }
+$null = Set-BaselineSetting -AuditPath "$Folder/audit.json" -SettingId 1, 2, 3 -Apply -BackupPath "$Folder/backup.json" -HardeningKittyModulePath "$Folder/HardeningKitty"
+$unread = 0
+while ($unread -lt 5 -and $Host.UI.ReadLine()) { $unread++ }
+"UNREAD:$unread"
+'@
+        ([regex]::Matches($output, 'CALL:(\w+)') | ForEach-Object { $_.Groups[1].Value }) -join ',' | Should -Be $Expected -Because $output
+        $output | Should -Match 'UNREAD:2\b'
+    }
+}
+
+Describe 'The script' {
+    BeforeAll {
+        # A copy whose work is done by a stand-in, because a script's own functions cannot be mocked.
+        $script:Harness = Join-Path -Path $TestDrive -ChildPath 'harness.ps1'
+        $text = [System.IO.File]::ReadAllText($script:ScriptPath)
+        $text.Contains('$outcome = Set-BaselineSetting -') | Should -BeTrue
+        [System.IO.File]::WriteAllText($script:Harness, $text.Replace('$outcome = Set-BaselineSetting -', '$outcome = Invoke-TestWork -').Replace('$PSScriptRoot', "'$((Split-Path -Parent $script:ScriptPath) -replace "'", "''")'"))
+        function Invoke-TestWork { [CmdletBinding()] param($AuditPath, $SettingId, [switch]$Apply, $BackupPath, $HardeningKittyModulePath) $work.Received = $SettingId; $work.Result }
+    }
+    # Read by name from the calling scopes: inside the harness, the script scope is that of the harness.
+    BeforeEach { Initialize-TestCase; $work = @{ Received = $null; Result = $null }; $work.Result = [pscustomobject]@{ Settings = @([pscustomobject]@{ SettingId = '1'; Outcome = 'Changed'; Reason = '' }); BackupPath = 'C:\b.json' } }
+    It 'collects <Case> into one call' -ForEach @(
+        @{ Case = 'piped IDs, a duplicate once'; InputValue = @('2.1', '1', '2.1'); Expected = @('2.1', '1') }
+        @{ Case = 'piped objects with Id'; InputValue = @([pscustomobject]@{ Id = '1'; Name = 'a' }, [pscustomobject]@{ Id = '17.10'; Name = 'b' }); Expected = @('1', '17.10') }
+    ) {
+        $null = $InputValue | & $script:Harness -AuditPath 'a.json'
+        $work.Received | Should -Be $Expected
+    }
+    It 'refuses <Case>' -ForEach @(
+        @{ Case = 'an ID given twice'; Run = { & $script:Harness -AuditPath 'a' -SettingId '1', '1' }; Expected = '*more than once*' }, @{ Case = 'a blank ID'; Run = { & $script:Harness -AuditPath 'a' -SettingId '1', ' ' }; Expected = '*blank*' }
+        @{ Case = 'no ID'; Run = { & $script:Harness -AuditPath 'a' -SettingId @() }; Expected = '*No setting IDs*' }, @{ Case = 'an empty pipeline'; Run = { @() | & $script:Harness -AuditPath 'a' }; Expected = '*No setting IDs*' }
+        @{ Case = 'a piped null'; Run = { '1', $null | & $script:Harness -AuditPath 'a' }; Expected = '*blank*' }
+        @{ Case = '-Apply without -BackupPath'; Run = { & $script:Harness -AuditPath 'a' -SettingId '1' -Apply }; Expected = '*needs -BackupPath*' }, @{ Case = '-BackupPath without -Apply'; Run = { & $script:Harness -AuditPath 'a' -SettingId '1' -BackupPath 'b' }; Expected = '*needs -Apply*' }
+    ) {
+        $Run | Should -Throw $Expected
+        $work.Received | Should -BeNullOrEmpty
+    }
+    It 'writes one error after the result, with the backup, when a setting failed' {
+        $work.Result.Settings += [pscustomobject]@{ SettingId = '2'; Outcome = 'Failed'; Reason = 'why' }
+        $ErrorActionPreference = 'Continue'
+        $output = @(& $script:Harness -AuditPath 'a' -SettingId '1', '2' -ErrorAction Continue 2>&1)
+        $output.Count | Should -Be 2
+        $output[0].Settings.Count | Should -Be 2
+        "$($output[1])" | Should -BeLike "1 of 2 settings failed. 2: why *'C:\b.json'*"
+        $output[1].FullyQualifiedErrorId | Should -BeLike 'BaselineSettingFailed*'
+    }
+    It 'stops <Case> at the top level under -ErrorAction SilentlyContinue' -ForEach @(
+        @{ Case = 'a refusal in the work'; Mode = 'Work'; Expected = 'refused work' }, @{ Case = 'a blank piped ID'; Mode = 'Blank'; Expected = 'blank' }
+        @{ Case = '-Apply without -BackupPath'; Mode = 'NoBackup'; Expected = 'needs -BackupPath' }, @{ Case = 'the real script'; Mode = 'Real'; Expected = 'on Windows only|elevation|none\.json' }
+    ) {
+        # Pester runs tests inside a try, where any throw stops, so this needs a child process.
+        $output = Invoke-TestChild -Argument $script:Harness, $script:ScriptPath, $Mode -Text @'
+param($Harness, $Script, $Mode)
+function global:Invoke-TestWork { [CmdletBinding()] param($AuditPath, $SettingId, [switch]$Apply, $BackupPath, $HardeningKittyModulePath) if ($Mode -ne 'Work') { [Console]::Out.WriteLine('PAST') }; throw 'refused work'; [Console]::Out.WriteLine('PAST') }
+$splat = @{ AuditPath = '/none.json'; ErrorAction = 'SilentlyContinue' }
+switch ($Mode) {
+    'Blank' { '1', '', '2' | & $Harness @splat }
+    'NoBackup' { & $Harness @splat -SettingId 1 -Apply -Confirm:$false }
+    'Real' { & $Script @splat -SettingId 1 }
+    default { & $Harness @splat -SettingId 1 }
+}
+"ERRORS:$(@($Error | ForEach-Object { $_.Exception.Message }) -join '|')"
+'@
+        $output | Should -Match "ERRORS:.*($Expected)"
+        $output | Should -Not -Match 'PAST'
+    }
+    It 'takes the shared functions from the audit script, and stops when one is missing' {
+        $copy = "$script:Folder/audit.ps1"
+        [System.IO.File]::WriteAllText($copy, 'function Test-BaselineAuditElevated { }')
+        { Get-BaselineAuditFunction -Path $copy } | Should -Throw '*does not define*Resolve-BaselineAuditFindingList*'
+    }
+    It 'keeps what no mock can run: <Expected>' -ForEach @(
+        @{ Name = 'Get-BaselineSignerThumbprint'; Expected = "return 'E962C15FED3A489616A6A048B492983679D6F643'" }
+        @{ Name = 'Get-BaselinePolicyFolder'; Expected = "`$env:SystemRoot -ChildPath 'System32\GroupPolicy\Machine'" }
+        @{ Name = 'Initialize-BaselineTemporaryFolder'; Expected = "SetSecurityDescriptorSddlForm('O:BAD:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)')" }
+        @{ Name = 'Get-BaselineAuditPolicyFlag'; Expected = 'return $flags -band 3' }
+        @{ Name = 'Get-BaselineAuditPolicyFlag'; Expected = 'Marshal.ReadInt32(policy, 16)' }
+        @{ Name = 'Test-BaselineProcess64Bit'; Expected = '[Environment]::Is64BitProcess -or -not [Environment]::Is64BitOperatingSystem' }
+    ) {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
+        $function = $ast.Find({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -eq $Name }, $true)
+        "$($function.Body)".Contains($Expected) | Should -BeTrue
+    }
+    It 'makes a new temporary folder that only administrators and SYSTEM can open' -Skip:($IsWindows -and -not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        $block = Get-ScriptFunctionDefinition -Path $script:ScriptPath -Name Initialize-BaselineTemporaryFolder
+        $path = & { . $block; Initialize-BaselineTemporaryFolder }
+        try {
+            Test-Path -LiteralPath $path -PathType Container | Should -BeTrue
+            if ($IsWindows) {
+                $rules = @((Get-Acl -LiteralPath $path).GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))
+                @($rules.IdentityReference.Value | Sort-Object -Unique) | Should -Be @('S-1-5-18', 'S-1-5-32-544')
+            }
+        } finally { [System.IO.Directory]::Delete($path) }
+    }
+    It 'reads the audit policy of this computer' -Skip:(-not ($IsWindows -and ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))) {
+        # Reads only. The function is taken from the script again, because this file mocks it.
+        $block = Get-ScriptFunctionDefinition -Path $script:ScriptPath -Name Get-BaselineAuditPolicyFlag
+        & { . $block; Get-BaselineAuditPolicyFlag -Subcategory $script:Guid } | Should -BeIn @(0, 1, 2, 3)
+    }
+}
