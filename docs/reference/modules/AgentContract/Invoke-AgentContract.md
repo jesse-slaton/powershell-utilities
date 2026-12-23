@@ -14,7 +14,7 @@ The script declares -Apply, -PlanToken and -Describe next to its own parameters,
 
 Success prints one JSON document on stdout. Failure prints nothing on stdout and one JSON line with kind, message and hint on stderr. Warnings from the script blocks go into the warnings array of the result. Other text they print is dropped, except what a program started with Start-Process -NoNewWindow prints. The module never asks a question.
 
-Every path must be under the folder in the machine-level AGENT\_ALLOWED\_ROOT environment variable, with no link or junction in it. Without that variable the script does not run. The agent-callable scripts guide describes the contract and its limits.
+Every path must be under the folder in the machine-level AGENT\_ALLOWED\_ROOT environment variable, with no link or junction in it. Without that variable only -Describe works. The agent-callable scripts guide describes the contract and its limits.
 
 ## Syntax
 
@@ -96,7 +96,7 @@ Returns \$true when the item it receives is already as wanted, and \$false when 
 
 ### -SetItem
 
-Changes the one item it receives. It runs only in an approved apply run.
+Changes the one item it receives. It runs only with -Apply and the plan token of the current plan. The token does not show that a person approved the plan.
 
 - Type: `scriptblock`
 - Mandatory: Yes
@@ -128,4 +128,4 @@ Also checks the Destination of every item, for a script that moves files.
 
 ## Notes
 
-Part of the AgentContract module. PowerShell 7.4 or later. Windows only in use, because the allowed root is a machine-level environment variable. Start agent-callable scripts with pwsh -NoProfile -NonInteractive -File.
+Part of the AgentContract module. PowerShell 7.4 or later. Windows only in use, because the allowed root is a machine-level environment variable. Start agent-callable scripts with pwsh -NoProfile -NonInteractive -File. Mark them with the comment line "\# agent-callable".

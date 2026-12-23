@@ -4,7 +4,7 @@ This file is the coding standard for every PowerShell file in this repository (`
 `.psd1`). It applies to new and changed code. Untouched legacy files are tracked in a baseline
 (rule 14) and are brought into line when a PR edits them.
 
-Contents: [Scope](#scope) | [Related standards](#related-standards) | [1 File names](#1-file-names) | [2 Indentation](#2-indentation) | [3 Output streams](#3-output-streams) | [4 Legacy APIs](#4-legacy-apis) | [5 Module management](#5-module-management) | [6 Aliases](#6-aliases-and-positional-parameters) | [7 Errors](#7-errors) | [8 Header](#8-header) | [9 Strict mode](#9-strict-mode) | [10 Braces and whitespace](#10-braces-and-whitespace) | [11 Casing](#11-casing) | [12 Encoding](#12-encoding-and-line-endings) | [13 switch vs if](#13-branching-switch-vs-if) | [Output folders](#output-folders) | [Remote targets](#remote-targets) | [14 Enforcement](#14-enforcement)
+Contents: [Scope](#scope) | [Related standards](#related-standards) | [1 File names](#1-file-names) | [2 Indentation](#2-indentation) | [3 Output streams](#3-output-streams) | [4 Legacy APIs](#4-legacy-apis) | [5 Module management](#5-module-management) | [6 Aliases](#6-aliases-and-positional-parameters) | [7 Errors](#7-errors) | [8 Header](#8-header) | [9 Strict mode](#9-strict-mode) | [10 Braces and whitespace](#10-braces-and-whitespace) | [11 Casing](#11-casing) | [12 Encoding](#12-encoding-and-line-endings) | [13 switch vs if](#13-branching-switch-vs-if) | [Output folders](#output-folders) | [Remote targets](#remote-targets) | [Agent-callable scripts](#agent-callable-scripts) | [14 Enforcement](#14-enforcement)
 
 ## Scope
 
@@ -286,7 +286,8 @@ Rule: every script starts with:
 
 - Comment-based help graded Complete (see the
   [Comment-based help standard](./README.md#comment-based-help-standard), #54).
-- `#Requires -Version 7.0` (add `-Modules` or `-RunAsAdministrator` as needed).
+- `#Requires -Version 7.0` (add `-Modules` or `-RunAsAdministrator` as needed), or 7.4 for an
+  [agent-callable script](#agent-callable-scripts).
 - A blank line between the help block and any comment or `#Requires` line above it. Without the
   blank line, `Get-Help` and `Analyze-HelpCoverage.ps1` do not find the help block.
 - `[CmdletBinding()]` and a `param()` block, even when there are no parameters.
@@ -658,6 +659,57 @@ mocked: the local path opens nothing, the sessions the helper opens are removed 
 script block throws, caller sessions are not removed, `-ThrottleLimit` is forwarded, and SSH is
 refused on Windows PowerShell 5.1.
 
+## Agent-callable scripts
+
+Rule: a script that an AI agent may run by itself is marked with this comment on a line of its own.
+Put it below the `#Requires` line, where a reader looks for it; the gate accepts it anywhere:
+
+```powershell
+#Requires -Version 7.4
+# agent-callable
+```
+
+The marker is opt-in, and the rules below apply only to marked scripts. Other scripts keep returning
+objects. The gate also skips them in the test folders of `.pattern-gate.toml` (`Tests/` here). A marked script does its work through the `AgentContract` module, as the
+[agent-callable scripts guide](./docs/guides/agent-scripts.md) shows (#374, #375).
+
+Launch rule: start a marked script with `pwsh -NoProfile -NonInteractive -File <script>`, never with
+`-Command`. With `-Command`, PowerShell reads the arguments as code, and an exit code other than 0
+becomes 1.
+
+Checked by machine:
+
+| Pattern gate rule | Requires |
+| --- | --- |
+| `agent-marker` | the marker, in every script that calls `Invoke-AgentContract` |
+| `agent-requires` | `#Requires -Version 7.4` |
+| `agent-contract` | an `Import-Module` of `AgentContract.psd1` through `$PSScriptRoot`, with the path written in that command and outside any branch; `Invoke-AgentContract` as the last statement; no `exit`, and no `return` that ends the script |
+| `agent-parameter` | `SupportsShouldProcess`, `[switch]$Describe`, `[switch]$Apply` and `[string]$PlanToken` |
+| `agent-output` | no `Write-Host`, `Out-Host`, `Out-Default`, `[Console]`, `$Host.UI` or `$PSCmdlet` output anywhere, and no `Write-Output`, `Write-Warning` or bare value outside a function or script block |
+| `agent-json-depth` | `-Depth` on every `ConvertTo-Json` |
+
+`Write-Warning` and output are allowed inside the `GetItem`, `TestItem` and `SetItem` blocks, because
+the module collects them. The blocks of `ForEach-Object`, `&` and `.` count as the code around them. The
+module checks the rest of the parameter table on every run, and stops with exit code 70 when it is wrong.
+
+Needs review, because the gate reads the code and does not run it:
+
+- How the script is started: documentation, scheduled tasks and agent instructions follow the launch rule.
+- Nothing else prints before the contract call: a command whose output is not captured, a function that
+  prints, or an import without `3>$null`.
+- Nothing else ends the script before the contract call, such as an error or `[Environment]::Exit()`.
+- A splatted `ConvertTo-Json` has a `Depth`, and every `-Depth` is deep enough for the data.
+- `GetItem` changes nothing and lists the wanted result, `TestItem` checks what `SetItem` changes, and
+  `SetItem` changes only its item.
+- `PathProperty` names every item property that holds a path, and `MaxItem` is a sensible limit.
+- No secret is in an item, a warning or a message.
+
+Why: an agent acts on exit codes and on what it reads from stdout, and it repeats and guesses. One
+stray line breaks the JSON, and a script without a dry run and a token changes things on the first guess.
+
+How it is checked: `Tools/Test-ScriptPatterns.ps1` ([Pattern gate](#pattern-gate)), with a passing and
+a failing example of each rule in `Tests/PatternPolicy.Tests.ps1`, and the header check of rule 8.
+
 ## 14. Enforcement
 
 Every rule above is an error for new and changed code. Violations that already exist are recorded in
@@ -679,7 +731,7 @@ check on PowerShell 7, and again in the CI analyzer job where it fails the step.
 
 `Tools/Test-ScriptPatterns.ps1` parses every tracked `.ps1` and `.psm1` outside the configured
 skip paths (`Tests/Fixtures/` here) and fails on code patterns that keep reaching review. It is adopted from `jesse-slaton/tanium-powershell` at commit `45470bd`
-(#176) and keeps its rules, plus `shouldprocess-rethrow` (#337).
+(#176) and keeps its rules, plus `shouldprocess-rethrow` (#337) and the `agent-*` rules (#375).
 
 | Rule | Severity | Detects |
 | --- | --- | --- |
@@ -691,6 +743,7 @@ skip paths (`Tests/Fixtures/` here) and fails on code patterns that keep reachin
 | `silentlycontinue-comment` | error | `-ErrorAction SilentlyContinue`/`Ignore`, or a preference set to them, with no comment on the line or the line above |
 | `parse-error` | error | the script does not parse at all; always reported, whatever the syntax rules |
 | `ps51-syntax` | off here | ternary, `??`/`??=`, `&&`/`\|\|`, `?.`/`?[]`; the rule stays in the shared script for tanium-powershell, and this repository turns it off in `.pattern-gate.toml` since #145 dropped 5.1 |
+| `agent-*` | error | six rules for [agent-callable scripts](#agent-callable-scripts) |
 | `fixed-temp-name` | warning | a string constant ending in `.tmp` |
 | `nested-confirm` | warning | a file write in a `SupportsShouldProcess` function outside the gate, without `-WhatIf:$false -Confirm:$false` |
 | `test-child-stderr` | warning | in `Tests/`, `2>&1` in a block without `$ErrorActionPreference = 'Continue'` |

@@ -15,12 +15,13 @@ An administrator sets the folder once, from an elevated session:
 [Environment]::SetEnvironmentVariable('AGENT_ALLOWED_ROOT', 'D:\AgentWork', 'Machine')
 ```
 
-It must be an existing local folder with no link or junction in its path. Without it every run
-except `-Describe` stops with exit code 78. No parameter and no process variable can replace it.
+It must be an existing local folder with no link or junction in its path. Without it only `-Describe`
+works. Any other run stops with exit code 78, or with 64 if a parameter value is wrong, because those
+are checked first. No parameter and no process variable can replace the folder.
 
 ## Run a script
 
-Start the script with `-File`, so that exit codes and arguments arrive unchanged:
+Start the script with `-File`, never with `-Command`, so that exit codes and arguments arrive unchanged:
 
 ```powershell
 pwsh -NoProfile -NonInteractive -File ./Scripts/Demo/New-ProjectFolder.ps1 -Describe
@@ -74,6 +75,7 @@ repository root. The script makes one call, to
 
 ```powershell
 #Requires -Version 7.4
+# agent-callable
 
 [CmdletBinding(SupportsShouldProcess)]
 param(
@@ -104,6 +106,9 @@ $contract = @{
 Invoke-AgentContract @contract
 ```
 
+- Keep the `# agent-callable` line. It marks the script, and the pattern gate checks marked scripts.
+  The rules, and which of them a person must review, are in
+  [STANDARDS.md](https://github.com/jesse-slaton/powershell-utilities/blob/main/STANDARDS.md#agent-callable-scripts).
 - Keep the `$ErrorActionPreference = 'Stop'` line. Without it, a mistake in the call itself, such as
   a missing `SetItem`, can print an error and still exit 0.
 - Print nothing before the call. The module cannot stop output from before it runs, and warnings go
