@@ -2,7 +2,7 @@
 
 <!-- Generated from the comment-based help in Modules/AgentContract/Public/Invoke-AgentContract.ps1. Edit the help there, not this page. -->
 
-Runs an agent-callable script: checks its input, plans, and applies only an approved plan.
+Runs an agent-callable script: checks its input, plans, and applies a plan only with its token.
 
 Module: [AgentContract](index.md). Source: [`Modules/AgentContract/Public/Invoke-AgentContract.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Modules/AgentContract/Public/Invoke-AgentContract.ps1)
 

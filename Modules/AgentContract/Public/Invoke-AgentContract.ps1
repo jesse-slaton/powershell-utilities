@@ -1,7 +1,7 @@
 function Invoke-AgentContract {
     <#
     .SYNOPSIS
-        Runs an agent-callable script: checks its input, plans, and applies only an approved plan.
+        Runs an agent-callable script: checks its input, plans, and applies a plan only with its token.
 
     .DESCRIPTION
         The one call an agent-callable script makes, as its last statement. It prints the result

@@ -61,7 +61,7 @@ One page per script and per exported module function, generated from the comment
 | Command | Module {: data-filter-column="Module" } | Synopsis |
 | --- | --- | --- |
 | [Exit-AgentContract](modules/AgentContract/Exit-AgentContract.md) | [AgentContract](modules/AgentContract/index.md) | Stops an agent-callable script with one of the contract's failure kinds. |
-| [Invoke-AgentContract](modules/AgentContract/Invoke-AgentContract.md) | [AgentContract](modules/AgentContract/index.md) | Runs an agent-callable script: checks its input, plans, and applies only an approved plan. |
+| [Invoke-AgentContract](modules/AgentContract/Invoke-AgentContract.md) | [AgentContract](modules/AgentContract/index.md) | Runs an agent-callable script: checks its input, plans, and applies a plan only with its token. |
 | [Export-BaselineAuditHtml](modules/BaselineAudit/Export-BaselineAuditHtml.md) | [BaselineAudit](modules/BaselineAudit/index.md) | Writes a self-contained HTML report for one shared baseline audit result file. |
 | [Get-BaselineAuditSummary](modules/BaselineAudit/Get-BaselineAuditSummary.md) | [BaselineAudit](modules/BaselineAudit/index.md) | Summarises one shared baseline audit result file: counts by result and severity, the failed settings and the settings that were not read. |
 | [Read-BaselineAuditResult](modules/BaselineAudit/Read-BaselineAuditResult.md) | [BaselineAudit](modules/BaselineAudit/index.md) | Reads one shared baseline audit result JSON file and validates it against schema version 1. |

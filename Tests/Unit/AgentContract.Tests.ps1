@@ -29,6 +29,7 @@ BeforeAll {
         $start.WorkingDirectory = $script:Root  # so a relative path would land inside the root
         $start.Environment['AGENT_CONTRACT_TEST_ROOT'] = $Root
         foreach ($name in $Environment.Keys) { $start.Environment[$name] = $Environment[$name] }
+        $script:TreeBefore = Get-Tree
         $process = [System.Diagnostics.Process]::Start($start)
         if (-not $OpenInput) { $process.StandardInput.Close() }
         $stdout = $process.StandardOutput.ReadToEndAsync()
@@ -71,8 +72,9 @@ BeforeAll {
     }
 
     function Assert-Failure {
-        # Checks the envelope and that nothing was written; returns the error object.
-        param($Run, [int]$Code, [string]$Kind, [string]$Before)
+        # Checks the envelope and returns the error object. -NoWrite also checks that the last run
+        # wrote nothing; Invoke-Fixture keeps the tree from just before it.
+        param($Run, [int]$Code, [string]$Kind, [switch]$NoWrite)
         $Run.Code | Should -Be $Code -Because $Run.Err
         $Run.Out | Should -BeNullOrEmpty
         $Run.Err | Should -Match '^\{[^\r\n]+\}\r?\n$' -Because 'stderr holds one JSON line'
@@ -81,7 +83,7 @@ BeforeAll {
         $envelope.kind | Should -Be $Kind
         $envelope.message | Should -Not -BeNullOrEmpty
         $envelope.hint | Should -Not -BeNullOrEmpty
-        if ($Before) { Get-Tree | Should -Be $Before -Because 'a refused run writes nothing' }
+        if ($NoWrite) { Get-Tree | Should -Be $script:TreeBefore -Because 'a refused run writes nothing' }
         $envelope
     }
 
@@ -211,15 +213,14 @@ Describe 'AgentContract' {
             @{ Name = 'a number above the range'; Argument = @('-Path', 'FOLDER', '-Count', '10'); Message = '-Count is more than 9.' }
             @{ Name = 'text for a number'; Argument = @('-Path', 'FOLDER', '-Count', 'two'); Message = '-Count is not a whole number.' }
         ) {
-            $before = Get-Tree
             $run = Invoke-Fixture -Argument @($Argument -replace '^FOLDER$', $Folder.Replace('$', '$$'))
-            (Assert-Failure -Run $run -Code 64 -Kind 'usage' -Before $before).message | Should -Be $Message
+            (Assert-Failure -Run $run -Code 64 -Kind 'usage' -NoWrite).message | Should -Be $Message
         }
 
         It 'exits 64 for -PlanToken without -Apply' {
             foreach ($extra in @(), @('-Apply:$false'), @('-WhatIf')) {
                 $run = Invoke-Fixture -Argument (@('-Path', $Folder, '-PlanToken', 'junk') + $extra)
-                (Assert-Failure -Run $run -Code 64 -Kind 'usage' -Before (Get-Tree)).message | Should -Match 'without -Apply'
+                (Assert-Failure -Run $run -Code 64 -Kind 'usage' -NoWrite).message | Should -Match 'without -Apply'
             }
         }
 
@@ -266,8 +267,7 @@ Describe 'AgentContract' {
                 'LINK' { $link }
                 default { $Value }
             }
-            $before = Get-Tree
-            $failure = Assert-Failure -Run (Invoke-Fixture -Argument '-Path', $Folder -Root $value) -Code 78 -Kind 'config' -Before $before
+            $failure = Assert-Failure -Run (Invoke-Fixture -Argument '-Path', $Folder -Root $value) -Code 78 -Kind 'config' -NoWrite
             $failure.message | Should -Match $Message
             $failure.message | Should -Not -Match 'registry-secret'
         }
@@ -303,8 +303,7 @@ Describe 'AgentContract' {
         ) {
             $path = "$Root/$Suffix"
             if (-not $Raw) { $path = [System.IO.Path]::GetFullPath($path) }
-            $before = Get-Tree
-            $null = Assert-Failure -Run (Invoke-Fixture -Argument '-Path', $path) -Code 77 -Kind 'refused' -Before $before
+            $null = Assert-Failure -Run (Invoke-Fixture -Argument '-Path', $path) -Code 77 -Kind 'refused' -NoWrite
         }
 
         It 'exits 77 for a relative path' {
@@ -315,22 +314,19 @@ Describe 'AgentContract' {
             $link = Join-Path -Path $Root -ChildPath 'link'
             $null = New-Item -Path (Join-Path -Path $Outside -ChildPath 'sub') -ItemType Directory
             New-Link -Path $link -Target $Outside
-            $before = Get-Tree
             foreach ($path in $link, (Join-Path -Path $link -ChildPath 'sub')) {
-                (Assert-Failure -Run (Invoke-Fixture -Argument '-Path', $path) -Code 77 -Kind 'refused' -Before $before).message | Should -Match 'link or junction'
+                (Assert-Failure -Run (Invoke-Fixture -Argument '-Path', $path) -Code 77 -Kind 'refused' -NoWrite).message | Should -Match 'link or junction'
             }
         }
 
         It 'exits 77 for a planned item outside the root' {
-            $before = Get-Tree
-            (Assert-Failure -Run (Invoke-Fixture -Argument '-Path', $Folder, '-Mode', 'outside') -Code 77 -Kind 'refused' -Before $before).message | Should -Match '^Item 1 '
+            (Assert-Failure -Run (Invoke-Fixture -Argument '-Path', $Folder, '-Mode', 'outside') -Code 77 -Kind 'refused' -NoWrite).message | Should -Match '^Item 1 '
         }
 
         It 'exits 77 when an item is the root itself, which is allowed as a parameter value' {
-            $before = Get-Tree
             $null = Get-Success (Invoke-Fixture -Argument '-Path', $Root)
             $run = Invoke-Fixture -Script (New-Variant -GetItem 'return @{ Path = $Value.Path }') -Argument '-Path', $Root
-            (Assert-Failure -Run $run -Code 77 -Kind 'refused' -Before $before).message | Should -Match 'the allowed root itself'
+            (Assert-Failure -Run $run -Code 77 -Kind 'refused' -NoWrite).message | Should -Match 'the allowed root itself'
         }
 
         It 'refuses a part that ends in a space or a dot: <Suffix>' -ForEach @(
@@ -357,7 +353,7 @@ Describe 'AgentContract' {
         }
 
         It 'exits 66 for a missing path inside the root' {
-            $null = Assert-Failure -Run (Invoke-Fixture -Argument '-Path', (Join-Path -Path $Root -ChildPath 'nope')) -Code 66 -Kind 'not_found' -Before (Get-Tree)
+            $null = Assert-Failure -Run (Invoke-Fixture -Argument '-Path', (Join-Path -Path $Root -ChildPath 'nope')) -Code 66 -Kind 'not_found' -NoWrite
         }
 
         It 'does not check the attributes of a path outside the root' {
@@ -388,15 +384,12 @@ Describe 'AgentContract' {
             & (Get-Module -Name AgentContract) { param($path) ConvertTo-AgentFullPath -Path $path } $Form | Should -BeNullOrEmpty
         }
 
-        It 'compares names the way the system does' {
-            $upper = $Folder.ToUpperInvariant()
-            InModuleScope AgentContract -Parameters @{ Root = $Root; Upper = $upper } {
-                param($Root, $Upper)
-                if ($IsWindows) {
-                    Resolve-AgentPath -Path $Upper -Root $Root -Label 'x' | Should -Be $Upper
-                } else {
-                    { Resolve-AgentPath -Path $Upper -Root $Root -Label 'x' } | Should -Throw '*outside the allowed root*'
-                }
+        It 'refuses a path that differs from the root only in upper and lower case' {
+            # A Windows folder can be set to hold both 'safe' and 'SAFE'.
+            InModuleScope AgentContract -Parameters @{ Root = $Root; Folder = $Folder } {
+                param($Root, $Folder)
+                { Resolve-AgentPath -Path (Join-Path -Path $Root.ToUpperInvariant() -ChildPath 'data') -Root $Root -Label 'x' } | Should -Throw '*outside the allowed root*'
+                Resolve-AgentPath -Path (Join-Path -Path $Root -ChildPath 'DATA') -Root $Root -Label 'x' | Should -Be (Join-Path -Path $Root -ChildPath 'DATA')
             }
         }
     }
@@ -404,9 +397,8 @@ Describe 'AgentContract' {
     Context 'plan token and cap' {
         It 'exits 10 without a token and with a stale one, with different messages' {
             $token = Get-Token
-            $before = Get-Tree
-            $missing = Assert-Failure -Run (Invoke-Fixture -Argument '-Path', $Folder, '-Apply') -Code 10 -Kind 'confirmation_required' -Before $before
-            $stale = Assert-Failure -Run (Invoke-Fixture -Argument '-Path', $Folder, '-Apply', '-PlanToken', $token, '-Text', 'other') -Code 10 -Kind 'confirmation_required' -Before $before
+            $missing = Assert-Failure -Run (Invoke-Fixture -Argument '-Path', $Folder, '-Apply') -Code 10 -Kind 'confirmation_required' -NoWrite
+            $stale = Assert-Failure -Run (Invoke-Fixture -Argument '-Path', $Folder, '-Apply', '-PlanToken', $token, '-Text', 'other') -Code 10 -Kind 'confirmation_required' -NoWrite
             $missing.message | Should -Match 'needs a plan token'
             $stale.message | Should -Match 'does not match'
             "$($stale.message)$($stale.hint)" | Should -Not -Match '[0-9a-f]{64}' -Because 'the new token comes only from a dry run'
@@ -465,7 +457,7 @@ Describe 'AgentContract' {
         It 'exits 77 for an apply over the cap, even with the right token for the full list' {
             $items = foreach ($number in 1..4) { [pscustomobject][ordered]@{ Path = Join-Path -Path $Folder -ChildPath "$number$([System.IO.Path]::DirectorySeparatorChar)file.txt"; Text = 'hello' } }
             $token = & (Get-Module -Name AgentContract) { param($Root, $items) Get-AgentPlanToken -Operation 'write sample files' -Root $Root -Item $items } $Root $items
-            $failure = Assert-Failure -Run (Invoke-Fixture -Argument '-Path', $Folder, '-Count', '4', '-Apply', '-PlanToken', $token) -Code 77 -Kind 'refused' -Before (Get-Tree)
+            $failure = Assert-Failure -Run (Invoke-Fixture -Argument '-Path', $Folder, '-Count', '4', '-Apply', '-PlanToken', $token) -Code 77 -Kind 'refused' -NoWrite
             $failure.message | Should -Match '4 items and the limit is 3'
         }
     }
@@ -489,16 +481,15 @@ Describe 'AgentContract' {
 
         It 'exits 10 without asking when -Confirm is given, also with silenced errors and an open stdin' {
             $arguments = '-Path', $Folder, '-Apply', '-PlanToken', (Get-Token), '-Confirm', '-ErrorAction', 'SilentlyContinue'
-            $before = Get-Tree
             foreach ($open in $false, $true) {
-                (Assert-Failure -Run (Invoke-Fixture -Argument $arguments -OpenInput:$open) -Code 10 -Kind 'confirmation_required' -Before $before).hint | Should -Match 'Leave out -Confirm'
+                (Assert-Failure -Run (Invoke-Fixture -Argument $arguments -OpenInput:$open) -Code 10 -Kind 'confirmation_required' -NoWrite).hint | Should -Match 'Leave out -Confirm'
             }
         }
 
         It 'exits 10 without asking when the script lowers ConfirmPreference to its own impact, and says so' {
             $arguments = '-Path', $Folder, '-Apply', '-PlanToken', (Get-Token)
             $edit = @{ "`$ErrorActionPreference = 'Stop'" = "`$ErrorActionPreference = 'Stop'; `$ConfirmPreference = 'Medium'" }
-            $failure = Assert-Failure -Run (Invoke-Fixture -Script (New-Variant -Edit $edit) -Argument $arguments -OpenInput) -Code 10 -Kind 'confirmation_required' -Before (Get-Tree)
+            $failure = Assert-Failure -Run (Invoke-Fixture -Script (New-Variant -Edit $edit) -Argument $arguments -OpenInput) -Code 10 -Kind 'confirmation_required' -NoWrite
             $failure.hint | Should -Match 'ConfirmPreference is Medium'
             $edit['CmdletBinding(SupportsShouldProcess)'] = "CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Low')"
             (Get-Success (Invoke-Fixture -Script (New-Variant -Edit $edit) -Argument $arguments -OpenInput)).changed | Should -BeTrue
@@ -533,10 +524,18 @@ Describe 'AgentContract' {
             $failure.message | Should -Match 'at the end of the run'
         }
 
+        It 'exits 70 when an item changes during a run that had nothing to do' {
+            $arguments = '-Path', $Folder, '-Apply', '-PlanToken', (Get-Token)
+            $null = Get-Success (Invoke-Fixture -Argument $arguments)
+            # The first test of each item passes, and the test at the end does not.
+            $script = New-Variant -TestItem '$script:Tests = 1 + (Get-Variable -Name Tests -Scope Script -ValueOnly -ErrorAction Ignore); if ($script:Tests -gt 2) { return $false }'
+            (Assert-Failure -Run (Invoke-Fixture -Script $script -Argument $arguments) -Code 70 -Kind 'internal' -NoWrite).message | Should -Match 'at the end of the run'
+        }
+
         It 'exits 70 when ShouldProcess declines the plan' {
             $script = New-Variant -GetItem '$script:WhatIfPreference = $true'
             $run = Invoke-Fixture -Script $script -Argument '-Path', $Folder, '-Apply', '-PlanToken', (Get-Token)
-            (Assert-Failure -Run $run -Code 70 -Kind 'internal' -Before (Get-Tree)).message | Should -Match 'declined'
+            (Assert-Failure -Run $run -Code 70 -Kind 'internal' -NoWrite).message | Should -Match 'declined'
         }
 
         It 'exits 70 when an item did not change: <Name>' -ForEach @(
@@ -582,7 +581,7 @@ Describe 'AgentContract' {
             @{ Mode = 'nativefail' }
         ) {
             $run = Invoke-Fixture -Argument '-Path', $Folder, '-Mode', $Mode -Environment @{ AGENT_CONTRACT_TEST_MISTAKE = 'silent' }
-            $null = Assert-Failure -Run $run -Code 70 -Kind 'internal' -Before (Get-Tree)
+            $null = Assert-Failure -Run $run -Code 70 -Kind 'internal' -NoWrite
             $run.Err | Should -Not -Match 'hunter2|nope|   at |ScriptBlock'
         }
 
@@ -593,7 +592,7 @@ Describe 'AgentContract' {
         ) {
             $change = @{ $Block = $Statement }
             $run = Invoke-Fixture -Script (New-Variant @change) -Argument '-Path', $Folder, '-Apply', '-PlanToken', (Get-Token)
-            (Assert-Failure -Run $run -Code 70 -Kind 'internal' -Before (Get-Tree)).message | Should -Match 'left with break, continue or exit'
+            (Assert-Failure -Run $run -Code 70 -Kind 'internal' -NoWrite).message | Should -Match 'left with break, continue or exit'
         }
 
         It 'exits 70 for the script mistake <Mode>' -ForEach @(
@@ -603,7 +602,7 @@ Describe 'AgentContract' {
             @{ Mode = 'badtype'; Message = 'not a hashtable or custom object' }
             @{ Mode = 'badtest'; Message = 'did not return one boolean' }
         ) {
-            (Assert-Failure -Run (Invoke-Fixture -Argument '-Path', $Folder, '-Mode', $Mode) -Code 70 -Kind 'internal' -Before (Get-Tree)).message | Should -Match $Message
+            (Assert-Failure -Run (Invoke-Fixture -Argument '-Path', $Folder, '-Mode', $Mode) -Code 70 -Kind 'internal' -NoWrite).message | Should -Match $Message
         }
 
         It 'exits 70 on every run, -Describe included, when the parameter table is wrong: <Mistake>' -ForEach @(
@@ -634,7 +633,7 @@ Describe 'AgentContract' {
         }
 
         It 'passes on a kind, message and hint from Exit-AgentContract' {
-            $failure = Assert-Failure -Run (Invoke-Fixture -Argument '-Path', $Folder, '-Mode', 'notfound') -Code 66 -Kind 'not_found' -Before (Get-Tree)
+            $failure = Assert-Failure -Run (Invoke-Fixture -Argument '-Path', $Folder, '-Mode', 'notfound') -Code 66 -Kind 'not_found' -NoWrite
             $failure.message, $failure.hint | Should -Be @('No such record.', 'Check the name.')
         }
     }

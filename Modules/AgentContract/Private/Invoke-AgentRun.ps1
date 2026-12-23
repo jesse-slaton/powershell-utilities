@@ -298,6 +298,8 @@ function Invoke-AgentRun {
                 $step.state = 'changed'
                 $changedCount++
             }
+        }
+        if ($isApply) {
             # A later item can undo an earlier one, for example when two items have one path.
             foreach ($step in $steps) {
                 if (-not (Test-AgentItem -Contract $Contract -Item $step.item -Warning $warnings)) {

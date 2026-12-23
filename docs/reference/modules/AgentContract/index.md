@@ -11,4 +11,4 @@ Manifest: [`Modules/AgentContract/AgentContract.psd1`](https://github.com/jesse-
 | Command | Synopsis |
 | --- | --- |
 | [Exit-AgentContract](Exit-AgentContract.md) | Stops an agent-callable script with one of the contract's failure kinds. |
-| [Invoke-AgentContract](Invoke-AgentContract.md) | Runs an agent-callable script: checks its input, plans, and applies only an approved plan. |
+| [Invoke-AgentContract](Invoke-AgentContract.md) | Runs an agent-callable script: checks its input, plans, and applies a plan only with its token. |

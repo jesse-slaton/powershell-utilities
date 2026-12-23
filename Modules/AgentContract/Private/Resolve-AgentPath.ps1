@@ -202,8 +202,9 @@ function Resolve-AgentPath {
 
     .DESCRIPTION
         First compares the path with the root, both ending in a separator, and only then checks
-        attributes, so a path outside the root gives the same answer whether or not it exists. On
-        Windows, expanding a short name (one with a ~) can touch the disk before the comparison.
+        attributes, so a path outside the root gives the same answer whether or not it exists. Upper
+        and lower case must match the root on every system, because a Windows folder can be set to
+        hold both 'safe' and 'SAFE'. On Windows, expanding a short name (one with a ~) can touch the disk before the comparison.
         A link or junction anywhere in the path is refused, not resolved. Stops with the refused
         kind, or with not_found when -MustExist is given and the path is missing.
 
@@ -254,9 +255,8 @@ function Resolve-AgentPath {
         Exit-AgentContract -Kind refused -Message "$Label is not an acceptable path." -Hint "Use a local absolute path under $Root, with no part that ends in a space or a dot, such as '..'."
     }
     $separator = [string][System.IO.Path]::DirectorySeparatorChar
-    $comparison = if ($IsWindows) { [System.StringComparison]::OrdinalIgnoreCase } else { [System.StringComparison]::Ordinal }
-    if (-not ($full.TrimEnd($separator) + $separator).StartsWith($Root.TrimEnd($separator) + $separator, $comparison)) {
-        Exit-AgentContract -Kind refused -Message "$Label is outside the allowed root." -Hint "Use a path under $Root."
+    if (-not ($full.TrimEnd($separator) + $separator).StartsWith($Root.TrimEnd($separator) + $separator, [System.StringComparison]::Ordinal)) {
+        Exit-AgentContract -Kind refused -Message "$Label is outside the allowed root." -Hint "Use a path under $Root, with the same upper and lower case."
     }
 
     $state = 'Unreadable'

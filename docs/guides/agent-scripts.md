@@ -15,17 +15,17 @@ An administrator sets the folder once, from an elevated session:
 [Environment]::SetEnvironmentVariable('AGENT_ALLOWED_ROOT', 'D:\AgentWork', 'Machine')
 ```
 
-It must be an existing local folder with no link or junction in its path. Without it every run stops
-with exit code 78. No parameter and no process variable can replace it.
+It must be an existing local folder with no link or junction in its path. Without it every run
+except `-Describe` stops with exit code 78. No parameter and no process variable can replace it.
 
 ## Run a script
 
 Start the script with `-File`, so that exit codes and arguments arrive unchanged:
 
 ```powershell
-pwsh -NoProfile -NonInteractive -File ./New-ProjectFolder.ps1 -Describe
-pwsh -NoProfile -NonInteractive -File ./New-ProjectFolder.ps1 -Path D:\AgentWork\demo
-pwsh -NoProfile -NonInteractive -File ./New-ProjectFolder.ps1 -Path D:\AgentWork\demo -Apply -PlanToken <planToken>
+pwsh -NoProfile -NonInteractive -File ./Scripts/Demo/New-ProjectFolder.ps1 -Describe
+pwsh -NoProfile -NonInteractive -File ./Scripts/Demo/New-ProjectFolder.ps1 -Path D:\AgentWork\demo
+pwsh -NoProfile -NonInteractive -File ./Scripts/Demo/New-ProjectFolder.ps1 -Path D:\AgentWork\demo -Apply -PlanToken <planToken>
 ```
 
 1. `-Describe` prints the parameters and exit codes.
@@ -68,7 +68,8 @@ not JSON.
 
 ## Write a script
 
-The script makes one call, to
+This example is `Scripts/Demo/New-ProjectFolder.ps1`. The import needs the script two folders below the
+repository root. The script makes one call, to
 [Invoke-AgentContract](../reference/modules/AgentContract/Invoke-AgentContract.md):
 
 ```powershell
@@ -142,8 +143,10 @@ a part that ends in a space or a dot, such as `..`. A path outside the root gets
 whether or not it exists, but on Windows a short name such as `PROGRA~1` can be looked up on disk
 before that check.
 
-On Windows, the same path in another letter case gives another plan token. That fails safe: the apply
-run stops with exit code 10. Pass the path exactly as in the dry run.
+The part of a path that is the allowed root must have the same upper and lower case as the root, also
+on Windows, where a folder can be set to hold both `safe` and `SAFE`. Below the root, another case
+gives another plan token, and the apply run stops with exit code 10. Pass the path exactly as in the
+dry run.
 
 ## What this does not protect against
 
