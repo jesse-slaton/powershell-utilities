@@ -82,6 +82,7 @@
                 './Tests/Unit/SecurityPosture.Tests.ps1'
                 './Tests/Unit/SettingsBackup.Tests.ps1'
                 './Tests/Unit/ConvertTo-TextCase.Tests.ps1'
+                './Tests/Unit/Shortcut.Tests.ps1'
                 './Tests/Unit/StorageHealth.Tests.ps1'
                 './Tests/Unit/SupportPath.Tests.ps1'
                 './Tests/Unit/Test-Command.Tests.ps1'
