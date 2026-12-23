@@ -119,8 +119,11 @@ Invoke-AgentContract @contract
   that a bad value gets the JSON error and `-Describe` shows the rule. A `Mandatory` parameter that
   is missing stops the script before the module can check it.
 - Leave `ConfirmImpact` out. `High` would ask a question on every apply run, so it is refused.
-- `TestItem` runs again after each `SetItem`. The run stops with exit code 70 unless it then returns
-  `$true`, so it must check the same thing that `SetItem` changes.
+- `TestItem` runs again after each `SetItem`, and once more for every item at the end. The run stops
+  with exit code 70 unless it then returns `$true`, so it must check the same thing that `SetItem`
+  changes. Its warnings can be listed more than once.
+- `SetItem` must wait until the change is finished, and must accept an item that an earlier one
+  already set. Creating the folder `a/b` also creates `a`, for example.
 - `GetItem` must list what the result should be, not what is left to do. A list that gets shorter as
   the work is done gives a new token, so the second run stops with exit code 10. A script that
   deletes should therefore list the names it was asked to delete, also when they are already gone.

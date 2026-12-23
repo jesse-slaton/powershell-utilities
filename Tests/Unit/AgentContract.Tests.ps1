@@ -147,7 +147,7 @@ Describe 'AgentContract' {
             $script = New-Variant -Edit @{ '$contract = @{' = "Write-Progress -Activity 'early'`n`$contract = @{" } -GetItem "Write-Progress -Activity 'late'"
             $run = Invoke-Fixture -Script $script -Argument '-Path', $Folder -HostArgument '-OutputFormat', 'XML'
             $run.Code | Should -Be 0
-            $run.Err | Should -Match 'early'
+            # PowerShell 7.4 writes no progress here at all, so 'early' is not checked.
             $run.Err | Should -Not -Match 'late'
         }
 
@@ -507,6 +507,30 @@ Describe 'AgentContract' {
         It 'asks nothing when a block lowers ConfirmPreference' {
             $script = New-Variant -TestItem '$script:ConfirmPreference = "Low"'
             (Get-Success (Invoke-Fixture -Script $script -Argument '-Path', $Folder, '-Apply', '-PlanToken', (Get-Token) -OpenInput)).changed | Should -BeTrue
+        }
+
+        It 'asks nothing when a preference that the caller or the script set is Inquire' {
+            $arguments = '-Path', $Folder, '-Apply', '-PlanToken', (Get-Token)
+            $script = New-Variant -TestItem 'Write-Host "text"; Write-Debug "text"; Write-Verbose "text"' -Edit @{ "`$ErrorActionPreference = 'Stop'" = "`$ErrorActionPreference = 'Stop'; `$DebugPreference = `$VerbosePreference = 'Inquire'" }
+            (Get-Success (Invoke-Fixture -Script $script -Argument ($arguments + '-InformationAction', 'Inquire') -OpenInput)).changed | Should -BeTrue
+        }
+
+        It 'applies with -Confirm:$false, and accepts -Confirm when nothing is left to change' {
+            $arguments = '-Path', $Folder, '-Apply', '-PlanToken', (Get-Token)
+            (Get-Success (Invoke-Fixture -Argument ($arguments + '-Confirm:$false'))).changed | Should -BeTrue
+            (Get-Success (Invoke-Fixture -Argument ($arguments + '-Confirm'))).changed | Should -BeFalse
+        }
+
+        It 'exits 70 when a later item undoes an earlier one, which was <State>' -ForEach @(
+            @{ State = 'unchanged'; Start = 'a' }
+            @{ State = 'changed'; Start = 'other' }
+        ) {
+            $file = Join-Path -Path $Folder -ChildPath 'file.txt'
+            Set-Content -LiteralPath $file -Value $Start -NoNewline
+            $script = New-Variant -GetItem 'foreach ($text in "a", "b") { @{ Path = Join-Path -Path $Value.Path -ChildPath "file.txt"; Text = $text } }; return'
+            $token = (Get-Success (Invoke-Fixture -Script $script -Argument '-Path', $Folder)).planToken
+            $failure = Assert-Failure -Run (Invoke-Fixture -Script $script -Argument '-Path', $Folder, '-Apply', '-PlanToken', $token) -Code 70 -Kind 'internal'
+            $failure.message | Should -Match 'at the end of the run'
         }
 
         It 'exits 70 when ShouldProcess declines the plan' {

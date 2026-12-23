@@ -222,6 +222,8 @@ function Invoke-AgentCallback {
     $Scope.Set('WarningPreference', 'Continue')
     $Scope.Set('ConfirmPreference', 'None')
     $Scope.Set('ProgressPreference', 'SilentlyContinue')  # with -OutputFormat XML, progress goes to stderr
+    # This text is dropped anyway, and the value Inquire would ask a question.
+    foreach ($name in 'InformationPreference', 'VerbosePreference', 'DebugPreference') { $Scope.Set($name, 'SilentlyContinue') }
 
     # A stray break, continue or exit skips the catch, and would end the run as a success.
     $hasEnded = $false
