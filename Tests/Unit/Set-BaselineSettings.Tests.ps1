@@ -113,7 +113,7 @@ BeforeAll {
         [System.IO.File]::WriteAllText("$script:ModuleFolder/HardeningKitty.psd1", "@{ ModuleVersion = '0.9.4' }")
         [System.IO.File]::WriteAllText("$script:ModuleFolder/HardeningKitty.psm1", '# test')
         $script:AuditPath = "$script:Folder/audit.json"; $script:BackupPath = Join-Path -Path $script:Folder -ChildPath 'backup.json'
-        $script:ModuleHash = @{}; foreach ($name in 'HardeningKitty.psd1', 'HardeningKitty.psm1') { $script:ModuleHash[$name] = (Get-FileHash -LiteralPath "$script:ModuleFolder/$name" -Algorithm SHA256).Hash }
+        $script:ModuleHash = (Get-FileHash -LiteralPath "$script:ModuleFolder/HardeningKitty.psm1" -Algorithm SHA256).Hash
         $script:Role = 'Member'; $script:MissingKeys = @()
         $script:Machine = @{}; $script:Audit = @{}; $script:Calls = @(); $script:StopAfter = -1; $script:StopWith = ''; $script:Stopped = 0; $script:Skip = @(); $script:Wrong = @{}; $script:Warnings = [System.Collections.Generic.List[string]]::new()
         Mock Test-BaselineAuditWindowsHost { $true }
@@ -125,7 +125,7 @@ BeforeAll {
         Mock Get-SettingRegistryValue { Get-TestValue -Key $Key -Name $ValueName }
         Mock Test-BaselineRegistryKey { $script:MissingKeys -notcontains $Key }
         Mock Get-BaselineAuditPolicyFlag { if ($script:Audit.ContainsKey("{$Subcategory}")) { $script:Audit["{$Subcategory}"] } else { 0 } }
-        Mock Import-HardeningKittyModule { }
+        Mock Import-BaselineModule { }
         Mock Initialize-BaselineTemporaryFolder { (New-Item -ItemType Directory -Path "$script:TempRoot/$([guid]::NewGuid())").FullName }
         Mock Get-BaselinePolicyFolder { $script:PolicyFolder }
         Mock Write-Warning { $script:Warnings.Add($Message) }
@@ -162,14 +162,14 @@ Describe 'The plan and the refusals before the prompt' {
         $plan.Settings.Outcome | Select-Object -Unique | Should -Be 'NotRun'
         $plan.Applied | Should -BeFalse
         $plan.ListSha256 | Should -Be $script:Hash
-        Should -Invoke Import-HardeningKittyModule -Times 0 -Exactly
+        Should -Invoke Import-BaselineModule -Times 0 -Exactly
         Assert-NothingChanged
     }
     It 'writes nothing with -WhatIf, not even a temporary file' {
         $plan = Invoke-TestApply -Id '1', '4' -Extra @{ WhatIf = $true }
         $plan.Settings.Outcome | Select-Object -Unique | Should -Be 'NotRun'
         $plan.Applied | Should -BeFalse
-        Should -Invoke Import-HardeningKittyModule -Times 0 -Exactly
+        Should -Invoke Import-BaselineModule -Times 0 -Exactly
         Assert-NothingChanged
     }
     It 'refuses <Name>' -ForEach @(
@@ -271,9 +271,9 @@ Describe 'The plan and the refusals before the prompt' {
             Assert-NothingChanged
         }
     }
-    It 'refuses a changed <File> before the prompt, and says how to install it again' -ForEach @(@{ File = 'HardeningKitty.psm1' }, @{ File = 'HardeningKitty.psd1' }) {
-        [System.IO.File]::AppendAllText("$script:ModuleFolder/$File", "`n# changed")
-        { Invoke-TestPlan -Id '1' } | Should -Throw "*$File' is not the file of the HardeningKitty 0.9.4 release. Nothing was changed. Delete the folder*-InstallPrerequisites*"
+    It 'refuses changed module code before the prompt, and says how to install it again' {
+        [System.IO.File]::AppendAllText("$script:ModuleFolder/HardeningKitty.psm1", "`n# changed")
+        { Invoke-TestPlan -Id '1' } | Should -Throw "*HardeningKitty.psm1' is not the file of the HardeningKitty 0.9.4 release. Nothing was changed. Delete the folder*-InstallPrerequisites*"
         { Invoke-TestApply -Id '1' -Extra @{ WhatIf = $true } } | Should -Throw '*is not the file*'
         Assert-NothingChanged
     }
@@ -281,23 +281,26 @@ Describe 'The plan and the refusals before the prompt' {
         Remove-Item -LiteralPath "$script:ModuleFolder/HardeningKitty.psm1"
         { Invoke-TestPlan -Id '1' } | Should -Throw '*could not be checked*'
     }
-    It 'checks the module files again just before the import' {
+    It 'checks the module code again just before the import' {
         # The backup path is resolved after the first check and before the prompt.
         Mock Resolve-BaselineBackupPath { [System.IO.File]::AppendAllText("$script:ModuleFolder/HardeningKitty.psm1", '# changed'); $script:BackupPath }
         { Invoke-TestApply -Id '1' } | Should -Throw '*is not the file*'
         Should -Invoke Resolve-BaselineBackupPath -Times 1 -Exactly
-        Should -Invoke Import-HardeningKittyModule -Times 0 -Exactly
+        Should -Invoke Import-BaselineModule -Times 0 -Exactly
         Assert-NothingChanged
     }
-    It 'holds the checked module files open during the import, and closes them when it <Case>' -ForEach @(@{ Case = 'works'; Fails = $false }, @{ Case = 'fails'; Fails = $true }) {
-        $held = [System.Collections.Generic.List[string]]::new()
-        $names = 'HardeningKitty.psd1', 'HardeningKitty.psm1'
-        # Linux has no share modes, so there only an exclusive open shows that a file is held.
-        $tryOpen = { param($Name) try { [System.IO.File]::Open("$script:ModuleFolder/$Name", 'Open', 'ReadWrite', $(if ($IsWindows) { 'ReadWrite, Delete' } else { 'None' })).Dispose(); $false } catch { $true } }
-        Mock Import-HardeningKittyModule { foreach ($name in $names) { if (& $tryOpen $name) { $held.Add($name) } }; if ($Fails) { throw 'no module' } }
-        if ($Fails) { { Invoke-TestApply -Id '1' } | Should -Throw '*no module*' } else { $null = Invoke-TestApply -Id '1' }
-        $held | Should -Be $names
-        foreach ($name in $names) { & $tryOpen $name | Should -BeFalse }
+    It 'runs the code that was checked, also when the file changes before the import' {
+        $path = "$script:ModuleFolder/HardeningKitty.psm1"
+        [System.IO.File]::WriteAllText($path, 'function Invoke-HardeningKitty { "checked $PSScriptRoot" }; function Get-Other { }')
+        $script:ModuleHash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+        $code = & (Get-TestFunctionBody -Name 'Read-BaselineModuleCode') -ManifestPath "$script:ModuleFolder/HardeningKitty.psd1"
+        [System.IO.File]::WriteAllText($path, 'function Invoke-HardeningKitty { "changed" }')
+        try {
+            & (Get-TestFunctionBody -Name 'Import-BaselineModule') -Code $code
+            $module = Get-Module -Name HardeningKitty
+            @($module.ExportedCommands.Keys) | Should -Be 'Invoke-HardeningKitty'
+            & $module { Invoke-HardeningKitty } | Should -Be "checked $(Split-Path -Path $code.Path)"
+        } finally { Remove-Module -Name HardeningKitty -Force -ErrorAction SilentlyContinue } # not loaded when the import failed
     }
     It 'works out <Kind> for <Item> = <Value>' -ForEach @(
         @{ Item = 'Any'; Value = '007'; Kind = 'DWord'; Data = 7 }, @{ Item = 'Any'; Value = '2147483647'; Kind = 'DWord'; Data = 2147483647 }, @{ Item = 'Retention'; Value = '0'; Kind = 'String'; Data = '0' }
@@ -315,7 +318,7 @@ Describe 'The plan and the refusals before the prompt' {
         [System.IO.File]::WriteAllText($script:BackupPath, 'original')
         { & $run $script:BackupPath } | Should -Throw '*already exists*never replaced*'
         # Before the prompt: the write itself also refuses, but only after it.
-        Should -Invoke Import-HardeningKittyModule -Times 0 -Exactly
+        Should -Invoke Import-BaselineModule -Times 0 -Exactly
         [System.IO.File]::ReadAllText($script:BackupPath) | Should -BeExactly 'original'
         $script:Calls.Count | Should -Be 0
     }
@@ -452,7 +455,7 @@ Describe 'The backup' {
         Assert-NothingChanged
     }
     It 'never replaces a file that appears while the prompt is open' {
-        Mock Import-HardeningKittyModule { [System.IO.File]::WriteAllText($script:BackupPath, 'original') }
+        Mock Import-BaselineModule { [System.IO.File]::WriteAllText($script:BackupPath, 'original') }
         { Invoke-TestApply -Id '1' } | Should -Throw '*could not be created; nothing was changed*'
         [System.IO.File]::ReadAllText($script:BackupPath) | Should -BeExactly 'original'
         $script:Calls.Count | Should -Be 0
@@ -546,7 +549,7 @@ Describe 'The apply' {
         $result.Settings[0].NeedsRestart, $result.NeedsRestart | Should -Be @($Expected, $Expected)
     }
     It 'uses the value at the backup, not at the plan, as Before' {
-        Mock Import-HardeningKittyModule { Set-TestValue -Key 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Test' -Name 'Enabled' -Kind DWord -Data 5 }
+        Mock Import-BaselineModule { Set-TestValue -Key 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Test' -Name 'Enabled' -Kind DWord -Data 5 }
         (Invoke-TestApply -Id '1').Settings[0].Before | Should -Be 'DWord: 5'
     }
     It 'reads every value and removes the folder when HardeningKitty ends with <Stop>' -ForEach @(@{ Stop = 'break'; Reason = '*stopped before it was done*' }, @{ Stop = 'continue'; Reason = '*stopped before it was done*' }, @{ Stop = 'throw'; Reason = '*HardeningKitty threw*' }) {
@@ -590,7 +593,7 @@ Describe 'The apply' {
         $script:Calls.Count | Should -Be 0
     }
     It 'stops before the backup when the module cannot be imported' {
-        Mock Import-HardeningKittyModule { throw 'no module' }
+        Mock Import-BaselineModule { throw 'no module' }
         { Invoke-TestApply -Id '1' } | Should -Throw '*no module*'
         Assert-NothingChanged
     }
@@ -604,12 +607,12 @@ function Test-BaselineAuditWindowsHost { $true }
 function Test-BaselineAuditElevated { $true }
 function Test-BaselineProcess64Bit { $true }
 function Get-BaselineSignerThumbprint { $Thumbprint }
-function Assert-BaselineModuleFile { }
+function Read-BaselineModuleCode { }
 function Get-BaselinePolicyFolder { "$Folder/policy" }
 function Get-BaselineAuditTarget { [pscustomobject]@{ Product = 'Server2025'; EditionID = 'x'; DisplayVersion = '24H2'; Role = 'Member'; Caption = 'W'; Version = '10.0.26100'; BuildNumber = 26100; ComputerName = 'HOST01' } }
 function Get-SettingRegistryValue { [pscustomobject]@{ Exists = $false; ValueType = ''; ValueData = $null } }
 function Write-Warning { }
-function Import-HardeningKittyModule { [Console]::Out.WriteLine('CALL:import') }
+function Import-BaselineModule { [Console]::Out.WriteLine('CALL:import') }
 function Invoke-BaselineHardeningKitty { [Console]::Out.WriteLine('CALL:apply'); [pscustomobject]@{ Called = $true; Failure = ''; Report = @{} } }
 function Write-BaselineBackup { param($Settings) [Console]::Out.WriteLine('CALL:backup'); [pscustomobject]@{ Values = @($Settings | ForEach-Object { [pscustomobject]@{ Target = $_.Target; Previous = Get-SettingRegistryValue } }) } }
 $null = Set-BaselineSetting -AuditPath "$Folder/audit.json" -SettingId 1, 2, 3 -Apply -BackupPath "$Folder/backup.json" -HardeningKittyModulePath "$Folder/HardeningKitty"
@@ -683,12 +686,9 @@ switch ($Mode) {
         [System.IO.File]::WriteAllText($copy, 'function Test-BaselineAuditElevated { }')
         { Get-BaselineAuditFunction -Path $copy } | Should -Throw '*does not define*Resolve-BaselineAuditFindingList*'
     }
-    It 'pins the certificate and the two module files of HardeningKitty 0.9.4' {
+    It 'pins the certificate and the module code of HardeningKitty 0.9.4' {
         & (Get-TestFunctionBody -Name 'Get-BaselineSignerThumbprint') | Should -BeExactly 'E962C15FED3A489616A6A048B492983679D6F643'
-        $hashes = & (Get-TestFunctionBody -Name 'Get-BaselineModuleHash')
-        $hashes.Count | Should -Be 2
-        $hashes['HardeningKitty.psd1'] | Should -BeExactly '9789FF549F0E9D4FFF0D1DD31620459B9AF3BB47968D202A83C24B0EA5641BDE'
-        $hashes['HardeningKitty.psm1'] | Should -BeExactly '01EBA5F0F4F11FA21616946BD9EA7ECCD56079ABB9CAFDC7B8E7C60C75F63AEE'
+        & (Get-TestFunctionBody -Name 'Get-BaselineModuleHash') | Should -BeExactly '01EBA5F0F4F11FA21616946BD9EA7ECCD56079ABB9CAFDC7B8E7C60C75F63AEE'
     }
     It 'makes a new temporary folder that only administrators and SYSTEM can open' -Skip:($IsWindows -and -not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
         $path = & (Get-TestFunctionBody -Name 'Initialize-BaselineTemporaryFolder')
@@ -696,6 +696,7 @@ switch ($Mode) {
         try {
             Test-Path -LiteralPath $path -PathType Container | Should -BeTrue
             if ($IsWindows) {
+                Split-Path -Path $path | Should -Be (Join-Path -Path $env:SystemRoot -ChildPath 'Temp')
                 $rules = @((Get-Acl -LiteralPath $path).GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))
                 @($rules.IdentityReference.Value | Sort-Object -Unique) | Should -Be @('S-1-5-18', 'S-1-5-32-544')
             }

@@ -163,7 +163,7 @@ begin {
         # sends them to remote targets as text. Taking the same definitions from that file keeps one
         # copy, so an apply cannot choose another list than the audit did.
         param([string]$Path)
-        $names = 'Test-BaselineAuditWindowsHost', 'Test-BaselineAuditElevated', 'Get-BaselineAuditTarget', 'Resolve-BaselineAuditFindingList', 'Resolve-HardeningKittyModule', 'Import-HardeningKittyModule'
+        $names = 'Test-BaselineAuditWindowsHost', 'Test-BaselineAuditElevated', 'Get-BaselineAuditTarget', 'Resolve-BaselineAuditFindingList', 'Resolve-HardeningKittyModule'
         $parseErrors = $null
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$null, [ref]$parseErrors)
         if ($parseErrors.Count -gt 0) { throw "The audit script '$Path' could not be read: $($parseErrors[0].Message)" }
@@ -201,34 +201,36 @@ begin {
     function Get-BaselineSignerThumbprint {
         # The certificate that signs the list manifest: $HardeningKittyListSigningThumbprint in
         # HardeningKitty.psm1 0.9.4. It is repeated here because it is needed before the module is
-        # imported. It protects the lists only; Assert-BaselineModuleFile protects the module code.
+        # imported. It protects the lists only; Read-BaselineModuleCode checks the module code.
         return 'E962C15FED3A489616A6A048B492983679D6F643'
     }
     function Get-BaselineModuleHash {
-        # SHA-256 of the module files in the 0.9.4 archive that the audit script pins and installs.
-        return @{
-            'HardeningKitty.psd1' = '9789FF549F0E9D4FFF0D1DD31620459B9AF3BB47968D202A83C24B0EA5641BDE'
-            'HardeningKitty.psm1' = '01EBA5F0F4F11FA21616946BD9EA7ECCD56079ABB9CAFDC7B8E7C60C75F63AEE'
-        }
+        # SHA-256 of HardeningKitty.psm1 in the 0.9.4 archive that the audit script pins and installs.
+        return '01EBA5F0F4F11FA21616946BD9EA7ECCD56079ABB9CAFDC7B8E7C60C75F63AEE'
     }
-    function Assert-BaselineModuleFile {
-        # The module runs elevated and can come from a folder that the user can write to. The values
-        # that this script expects also depend on exactly this code. With -KeepOpen it returns the open
-        # files: until the caller closes them, Windows lets no other process replace them.
-        param([string]$ManifestPath, [switch]$KeepOpen)
+    function Read-BaselineModuleCode {
+        # Reads the module code once and checks exactly those bytes. The module runs elevated and can
+        # come from a folder that the user can change. The values that this script expects also depend
+        # on exactly this code.
+        param([string]$ManifestPath)
         $folder = Split-Path -Path $ManifestPath -Parent
-        $hashes = Get-BaselineModuleHash
-        $paths = @{ 'HardeningKitty.psd1' = $ManifestPath; 'HardeningKitty.psm1' = Join-Path -Path $folder -ChildPath 'HardeningKitty.psm1' }
-        $files = @()
-        foreach ($name in $hashes.Keys) {
-            try {
-                $files += [System.IO.FileStream]::new($paths[$name], [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
-                $problem = if ((Get-FileHash -InputStream $files[-1] -Algorithm SHA256 -ErrorAction Stop).Hash -ne $hashes[$name]) { 'is not the file of the HardeningKitty 0.9.4 release' }
-            } catch { $problem = "could not be checked: $($_.Exception.Message)" }
-            if ($problem) { $files | ForEach-Object { $_.Dispose() }; throw "'$($paths[$name])' $problem. Nothing was changed. Delete the folder '$folder', and then install the release again with Invoke-HardeningKittyAudit.ps1 -InstallPrerequisites, which installs only when no copy is found." }
-        }
-        if ($KeepOpen) { return $files }
-        $files | ForEach-Object { $_.Dispose() }
+        $path = Join-Path -Path $folder -ChildPath 'HardeningKitty.psm1'
+        try {
+            $bytes = [System.IO.File]::ReadAllBytes($path)
+            $problem = if ([Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($bytes)) -ne (Get-BaselineModuleHash)) { 'is not the file of the HardeningKitty 0.9.4 release' }
+        } catch { $problem = "could not be checked: $($_.Exception.Message)" }
+        if ($problem) { throw "'$path' $problem. Nothing was changed. Delete the folder '$folder', and then install the release again with Invoke-HardeningKittyAudit.ps1 -InstallPrerequisites, which installs only when no copy is found." }
+        return [pscustomobject]@{ Path = $path; Text = [System.IO.StreamReader]::new([System.IO.MemoryStream]::new($bytes)).ReadToEnd() }
+    }
+    function Import-BaselineModule {
+        # Loads the checked code itself. Import by path would open the file again, and the path could
+        # lead to another file by then. The path is given only for $PSScriptRoot in the module, which
+        # finds the lists folder.
+        param($Code)
+        $parseErrors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseInput($Code.Text, $Code.Path, [ref]$null, [ref]$parseErrors)
+        if ($parseErrors.Count -gt 0) { throw "'$($Code.Path)' could not be loaded: $($parseErrors[0].Message)" }
+        New-Module -Name HardeningKitty -ScriptBlock $ast.GetScriptBlock() -Function Invoke-HardeningKitty | Import-Module -Force -ErrorAction Stop
     }
     function Read-BaselineVerifiedList {
         # The checks of Confirm-FindingListIntegrity in HardeningKitty, which callers cannot reach.
@@ -655,9 +657,11 @@ namespace BaselineSettings
         return $backup
     }
     function Initialize-BaselineTemporaryFolder {
-        # Only administrators and SYSTEM can open the folder from the moment it exists. The user owns
-        # the folder above it and can still rename this one: Open-BaselineListFile prevents that.
-        $path = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath "BaselineSettings-$([guid]::NewGuid().ToString('N'))"
+        # Only administrators and SYSTEM can open the folder from the moment it exists. It is in the
+        # temporary folder of Windows, where other users cannot rename it or redirect the path. They
+        # can do both in their own temporary folder.
+        $parent = if ($IsWindows) { Join-Path -Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::Windows)) -ChildPath 'Temp' } else { [System.IO.Path]::GetTempPath() }
+        $path = Join-Path -Path $parent -ChildPath "BaselineSettings-$([guid]::NewGuid().ToString('N'))"
         if (-not $IsWindows) { return [System.IO.Directory]::CreateDirectory($path).FullName }
         $security = [System.Security.AccessControl.DirectorySecurity]::new()
         $security.SetSecurityDescriptorSddlForm('O:BAD:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)')
@@ -667,8 +671,7 @@ namespace BaselineSettings
     }
     function Open-BaselineListFile {
         # Opens the list and checks its content through the open handle. While the caller keeps the
-        # handle, Windows refuses to write, delete or rename the file and to rename its folder, so the
-        # same user without elevation cannot swap the list before HardeningKitty reads it.
+        # handle, Windows refuses to write, delete or rename the file and to rename its folder.
         param([string]$Path, [byte[]]$Expected)
         $stream = [System.IO.FileStream]::new($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
         try {
@@ -728,7 +731,7 @@ namespace BaselineSettings
         Assert-BaselineResultHost -Document $document -Target $target
         $listInfo = Resolve-BaselineResultList -Document $document -Target $target
         $module = Resolve-HardeningKittyModule -ModulePath $HardeningKittyModulePath
-        Assert-BaselineModuleFile -ManifestPath $module.ManifestPath
+        $null = Read-BaselineModuleCode -ManifestPath $module.ManifestPath
         $list = Read-BaselineVerifiedList -ListsFolder (Join-Path -Path (Split-Path -Path $module.ManifestPath -Parent) -ChildPath 'lists') -ListFile $listInfo.ListFile
         Assert-BaselineResultRow -Document $document -List $list
         $settings = @(Resolve-BaselineSelection -SettingId $SettingId -Document $document -List $list -Role $target.Role)
@@ -757,9 +760,8 @@ namespace BaselineSettings
             $proceed = $PSCmdlet.ShouldProcess($result.ComputerName, "Apply $($settings.Count) baseline $(if ($settings.Count -eq 1) { 'setting' } else { 'settings' }) ($($settings.SettingId -join ', ')) after a backup to '$backupFile'")
         } catch { throw "Nothing was changed, because the confirmation prompt failed: $($_.Exception.Message)" }
         if (-not $proceed) { return $result }
-        # Again, because the files could change while the prompt was open.
-        $moduleFiles = @(Assert-BaselineModuleFile -ManifestPath $module.ManifestPath -KeepOpen)
-        try { $null = Import-HardeningKittyModule -ManifestPath $module.ManifestPath } finally { $moduleFiles | ForEach-Object { $_.Dispose() } }
+        # Again, because the file could change while the prompt was open.
+        Import-BaselineModule -Code (Read-BaselineModuleCode -ManifestPath $module.ManifestPath)
         $backup = Write-BaselineBackup -Settings $settings -Path $backupFile -Source ([ordered]@{
                 ComputerName = $result.ComputerName; OSVersion = [string]$target.Version; OSBuild = [int]$target.BuildNumber; Benchmark = $listInfo.Benchmark; BenchmarkVersion = $listInfo.BenchmarkVersion
                 ToolVersion = $module.Version; ListName = $list.Name; ListSha256 = $list.Sha256

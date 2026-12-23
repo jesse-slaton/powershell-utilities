@@ -208,11 +208,11 @@ Then list the settings and apply them:
 ```
 
 The script stops before it asks when the result is from another computer or another Windows version,
-or when its rows are not those of the finding list for this computer. It checks the SHA-256 of the two
-HardeningKitty module files, the signature of the list manifest, the certificate that signed it and
+or when its rows are not those of the finding list for this computer. It checks the SHA-256 of the
+HardeningKitty module code, the signature of the list manifest, the certificate that signed it and
 the SHA-256 of the list. Paths and values come only from that list, not from the result.
 
-If a module file is not the one of the 0.9.4 release, delete the folder that the error names. Then
+If the module code is not that of the 0.9.4 release, delete the folder that the error names. Then
 install the release again with `Invoke-HardeningKittyAudit.ps1 -InstallPrerequisites`, which installs
 only when no copy is found.
 

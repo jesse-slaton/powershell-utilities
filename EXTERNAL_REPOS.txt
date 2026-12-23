@@ -23,8 +23,8 @@ Updated: 2025-10-27, 2026-12-14
 - Notes: the finding lists are attested by `lists/hardeningkitty_lists_manifest.psd1` with the
   detached signature `lists/hardeningkitty_lists_manifest.psd1.p7s`, and audit mode reports the
   verification result. The apply script checks that signature, the pinned signing certificate, the
-  SHA-256 of the list and the pinned SHA-256 of `HardeningKitty.psd1` and `HardeningKitty.psm1`
-  itself, and stops when one is wrong. Update those two hashes with the pinned release. A different
+  SHA-256 of the list and the pinned SHA-256 of `HardeningKitty.psm1`, and stops when one is wrong.
+  Update the certificate and that hash with the pinned release. A different
   release is refused: the list names, the report columns and the benchmark versions used by the
   audit were checked against 0.9.4.
 

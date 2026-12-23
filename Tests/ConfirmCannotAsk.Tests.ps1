@@ -89,9 +89,9 @@ function Get-Acl {
             Changes = @('Stop-Service', 'Remove-ItemProperty', 'Remove-Item', 'Set-Service', 'Start-Service'); Setup = ''
         }
         @{ Script = 'Scripts/System/Set-BaselineSettings.ps1'; Site = 'Set-BaselineSetting'; Call = "Set-BaselineSetting -AuditPath 'a.json' -SettingId '1' -Apply -BackupPath 'b.json'"
-            Changes = @('Import-HardeningKittyModule', 'Write-BaselineBackup', 'Invoke-BaselineHardeningKitty')
+            Changes = @('Import-BaselineModule', 'Write-BaselineBackup', 'Invoke-BaselineHardeningKitty')
             Setup = @'
-foreach ($name in 'Read-BaselineAuditResult', 'Assert-BaselineResultHost', 'Assert-BaselineResultRow', 'Assert-BaselineModuleFile', 'Resolve-BaselineBackupPath', 'Get-BaselineValueWarning', 'Get-BaselineAccessWarning', 'Get-BaselinePolicyWarning', 'Write-Warning') { Set-Item -Path "function:$name" -Value { } }
+foreach ($name in 'Read-BaselineAuditResult', 'Assert-BaselineResultHost', 'Assert-BaselineResultRow', 'Read-BaselineModuleCode', 'Resolve-BaselineBackupPath', 'Get-BaselineValueWarning', 'Get-BaselineAccessWarning', 'Get-BaselinePolicyWarning', 'Write-Warning') { Set-Item -Path "function:$name" -Value { } }
 foreach ($name in 'Test-BaselineAuditWindowsHost', 'Test-BaselineProcess64Bit', 'Test-BaselineAuditElevated') { Set-Item -Path "function:$name" -Value { $true } }
 $state = [pscustomobject]@{ Exists = $false; ValueType = ''; ValueData = $null }
 function Get-BaselineAuditTarget { [pscustomobject]@{ ComputerName = 'HOST01'; Version = '10.0'; BuildNumber = 1; Role = 'Member' } }
