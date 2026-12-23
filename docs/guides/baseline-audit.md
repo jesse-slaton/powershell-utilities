@@ -36,10 +36,11 @@ flowchart TB
   json -->|"HardeningKitty results only"| base["Set-BaselineSettings.ps1"]
   base --> basePlan["List of settings"]
   base -.->|"-Apply"| baseApply["Backup, apply once, read again"]
+  baseApply -.->|"-Restore"| restore["Put back the values in the backup"]
   json -->|"PowerSTIG results only"| set["Set-DisaStigSettings.ps1"]
   set --> plan["Reduced MOF and list of settings"]
   set -.->|"-Apply"| apply["Backup, apply once, audit again"]
-  apply -.->|"-Restore"| restore["Put back the values in the backup"]
+  apply -.->|"-Restore"| restore
 ```
 
 ## Run an audit
@@ -228,8 +229,6 @@ that names the backup.
 Do not change the same settings with another tool during an apply. A change that lands between the
 backup and the write is replaced, and it is not in the backup.
 
-Restoring from the backup comes in a later release.
-
 ### Settings it does not change
 
 The script sets registry values under `HKEY_LOCAL_MACHINE` and audit policy subcategories. It does
@@ -264,6 +263,39 @@ If one chosen ID cannot be set, nothing is changed, and the error names every su
   file has an entry for it. It cannot see what a domain policy will do.
 - `NeedsRestart` is `Yes` for settings that are known to need a restart. `Unknown` does not mean that
   no restart is needed.
+
+### Restore the earlier values
+
+`Set-BaselineSettings.ps1 -Restore` puts back every value in a backup that `-Apply` wrote. It runs on
+the local computer only, elevated, in 64-bit PowerShell 7. It takes no audit result or setting IDs,
+and it does not need HardeningKitty. List the changes with `-WhatIf` first, and check every row:
+
+```powershell
+./Scripts/System/Set-BaselineSettings.ps1 -Restore -BackupPath C:\BaselineBackup\1.json -WhatIf | Select-Object -ExpandProperty Settings
+./Scripts/System/Set-BaselineSettings.ps1 -Restore -BackupPath C:\BaselineBackup\1.json
+```
+
+The script checks the whole backup before it changes anything. The backup must come from this
+computer with the same Windows version and build. The script asks once. A value that existed gets its
+earlier type and data, and a value that did not exist is deleted. An audit policy subcategory gets
+both of its earlier flags. Registry keys that the apply had to create are deleted too, but only while
+they have no values and no subkeys.
+
+The script warns about a value that changed after the apply, and restores it too. A setting is in
+`Restored` only when its value reads back as recorded. One that does not is in `Failed` with the
+reason, and the others are still restored. Fix the cause, then run the same `-Restore` again.
+
+A restore is not a full undo. It cannot undo:
+
+- a firmware (UEFI) lock: with the value 1, LSA protection, Credential Guard and memory integrity can
+  stay on after the registry value is back
+- values that Group Policy or another tool sets again
+- what a setting did while it was active
+- registry keys that the apply created and something else now uses
+- changes made between the backup and the apply, which are not in the backup
+
+`NeedsRestart` is `Yes` when a restored setting is known to need a restart. `Unknown` does not mean
+that no restart is needed.
 
 ## Prepare STIG settings
 

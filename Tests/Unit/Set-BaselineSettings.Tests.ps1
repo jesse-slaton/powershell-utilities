@@ -125,6 +125,21 @@ BeforeAll {
         Mock Get-SettingRegistryValue { Get-TestValue -Key $Key -Name $ValueName }
         Mock Test-BaselineRegistryKey { $script:MissingKeys -notcontains $Key }
         Mock Get-BaselineAuditPolicyFlag { if ($script:Audit.ContainsKey("{$Subcategory}")) { $script:Audit["{$Subcategory}"] } else { 0 } }
+        # Every write of a restore ends here. Keys has the keys that a restore may find and delete.
+        $script:Keys = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase); $script:Deleted = [System.Collections.Generic.List[string]]::new(); $script:Written = @{}; $script:Denied = @()
+        Mock Open-SettingRegistryKey -ModuleName SettingsBackup {
+            $fake = [pscustomobject]@{ Key = $Key; Machine = $script:Machine; Written = $script:Written; Denied = $script:Denied }
+            $fake | Add-Member -MemberType ScriptMethod -Name SetValue -Value { param($Name, $Data, $Kind) $this.Written[$Name] = $Data; if ($this.Denied -contains $Name) { throw 'access denied' }; $this.Machine["$($this.Key)|$Name"] = [pscustomobject]@{ Exists = $true; ValueType = "$Kind"; ValueData = $Data } }
+            $fake | Add-Member -MemberType ScriptMethod -Name DeleteValue -Value { param($Name, $Throw) $this.Written[$Name] = $null; if ($this.Denied -contains $Name) { throw 'access denied' }; $this.Machine.Remove("$($this.Key)|$Name") }
+            $fake | Add-Member -MemberType ScriptMethod -Name Dispose -Value { }
+            $fake
+        }
+        Mock Write-BaselineAuditPolicyFlag { $script:Audit[$Subcategory] = $Flags }
+        Mock Get-BaselineKeyItemCount {
+            if (-not $script:Keys.Contains($Key)) { return -1 }
+            @(@($script:Machine.Keys) + @($script:Keys) | Where-Object { $_ -like "$Key|*" -or $_ -like "$Key\*" }).Count
+        }
+        Mock Invoke-BaselineKeyDelete { $script:Deleted.Add($Key); $null = $script:Keys.Remove($Key) }
         Mock Import-BaselineModule { }
         Mock Initialize-BaselineTemporaryFolder { (New-Item -ItemType Directory -Path "$script:TempRoot/$([guid]::NewGuid())").FullName }
         Mock Get-BaselinePolicyFolder { $script:PolicyFolder }
@@ -627,17 +642,317 @@ while ($unread -lt 5 -and $Host.UI.ReadLine()) { $unread++ }
     }
 }
 
+Describe 'The restore' {
+    BeforeAll {
+        $script:TestKey = 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Test'
+        function Invoke-TestRestore { param([hashtable]$Extra = @{}) Restore-BaselineSetting -BackupPath $script:BackupPath -Confirm:$false @Extra }
+        function Get-TestMachineText {
+            # Everything that a restore could change, as one text.
+            $lines = @($script:Machine.Keys | ForEach-Object { "$_=$(Get-BaselineStateText -State $script:Machine[$_])" }) + @($script:Audit.Keys | ForEach-Object { "$_=$($script:Audit[$_])" }) + @($script:Keys)
+            ($lines | Sort-Object) -join "`n"
+        }
+        function Edit-TestBackup {
+            param([scriptblock]$Edit)
+            $backup = [System.IO.File]::ReadAllText($script:BackupPath) | ConvertFrom-Json -DateKind String
+            & $Edit $backup
+            [System.IO.File]::WriteAllText($script:BackupPath, ($backup | ConvertTo-Json -Depth 6))
+        }
+    }
+    BeforeEach { Initialize-TestCase }
+    It 'puts back every kind of value and deletes one that did not exist' {
+        Set-TestValue -Key $script:TestKey -Name 'Enabled' -Kind Binary -Data ([byte[]](0, 255))
+        Set-TestValue -Key 'HKEY_LOCAL_MACHINE\SOFTWARE\Test' -Name 'LogFilePath' -Kind ExpandString -Data '%TEMP%\2026-12-22T10:00:00Z'
+        Set-TestValue -Key 'HKEY_LOCAL_MACHINE\SOFTWARE\Test' -Name 'NullSessionPipes' -Kind MultiString -Data ([string[]]@())
+        Set-TestValue -Key 'HKEY_LOCAL_MACHINE\SOFTWARE\Test' -Name 'Gone' -Kind DWord -Data ([int]-1)
+        Set-TestValue -Key 'HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\WinRM' -Name 'Start' -Kind QWord -Data ([long]::MaxValue)
+        Set-TestValue -Key 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -Name 'EnableLUA' -Kind String -Data ''
+        $script:Audit[$script:Guid] = 2
+        $before = Get-TestMachineText
+        $null = Invoke-TestApply -Id '1', '2', '3', '4', '5', '10.1', '10.2', '11', '12'
+        Get-TestMachineText | Should -Not -BeExactly $before
+        $result = Invoke-TestRestore
+        Get-TestMachineText | Should -BeExactly $before
+        $result.Restored | Should -Be @('1', '2', '3', '4', '5', '10.1', '10.2', '11', '12')
+        $result.Failed.Count | Should -Be 0
+        $result.Settings.Action | Should -Be @('Set', 'Set', 'Set', 'Set', 'Set', 'Delete', 'Set', 'Set')
+        $result.Settings[0].Before, $result.Settings[0].Recorded, $result.Settings[0].After | Should -Be @('DWord: 1', 'Binary: 00-FF', 'Binary: 00-FF')
+        $result.Settings[5].SettingId | Should -Be '10.1, 10.2'
+        # The type that reaches the registry matters too, not only its text.
+        $script:Written['Enabled'] -is [byte[]] | Should -BeTrue
+        $script:Written['NullSessionPipes'] -is [string[]] | Should -BeTrue
+        $script:Written['Start'] | Should -BeOfType [long]
+        $script:Calls.Count | Should -Be 1
+    }
+    It 'gives the same result when it runs again' {
+        $script:MissingKeys = @($script:TestKey); $script:Audit[$script:Guid] = 1
+        $null = Invoke-TestApply -Id '1', '2', '4'
+        $script:Keys.Add($script:TestKey)
+        $first = Invoke-TestRestore
+        $state = Get-TestMachineText
+        $second = Invoke-TestRestore
+        Get-TestMachineText | Should -BeExactly $state
+        $second.Restored | Should -Be $first.Restored
+        $second.Restored | Should -Be @('1', '2', '4')
+        $second.Settings.Reason | Select-Object -Unique | Should -Be ''
+    }
+    It 'sets the audit policy back from <Applied> to <Earlier>' -ForEach @(foreach ($flags in 0..3) { @{ Earlier = $flags; Applied = 1 }; @{ Earlier = $flags; Applied = 3 } }) {
+        $script:Audit[$script:Guid] = $Earlier
+        $null = Invoke-TestApply -Id '4'
+        $script:Audit[$script:Guid] = $Applied
+        $result = Invoke-TestRestore
+        $script:Audit[$script:Guid] | Should -Be $Earlier
+        $result.Restored | Should -Be '4'
+    }
+    It 'gives auditpol.exe the GUID and both flags for <Flags>' -ForEach @(
+        @{ Flags = 0; Expected = '/success:disable|/failure:disable' }, @{ Flags = 1; Expected = '/success:enable|/failure:disable' }
+        @{ Flags = 2; Expected = '/success:disable|/failure:enable' }, @{ Flags = 3; Expected = '/success:enable|/failure:enable' }
+    ) {
+        $tool = "$script:Folder/auditpol.ps1"
+        [System.IO.File]::WriteAllText($tool, "[System.IO.File]::WriteAllText('$script:Folder/arguments.txt', (`$args -join '|')); exit 0")
+        Mock Get-BaselineAuditPolPath { $tool }
+        & (Get-TestFunctionBody -Name 'Write-BaselineAuditPolicyFlag') -Subcategory $script:Guid -Flags $Flags
+        [System.IO.File]::ReadAllText("$script:Folder/arguments.txt") | Should -BeExactly "/set|/subcategory:$script:Guid|$Expected"
+    }
+    It 'reports the exit code and the text when auditpol.exe fails' {
+        $tool = "$script:Folder/auditpol.ps1"
+        [System.IO.File]::WriteAllText($tool, "'no privilege'; exit 87")
+        Mock Get-BaselineAuditPolPath { $tool }
+        { & (Get-TestFunctionBody -Name 'Write-BaselineAuditPolicyFlag') -Subcategory $script:Guid -Flags 0 } | Should -Throw '*exit code 87. no privilege*'
+    }
+    It 'handles the keys that the apply created: <Case>' -ForEach @(
+        @{ Case = 'two levels'; Extra = @(); Deleted = @('A\B', 'A'); Kept = '' }
+        @{ Case = 'another value in the lower key'; Extra = @('A\B|Other'); Deleted = @(); Kept = 'A\B' }
+        @{ Case = 'another value in the upper key'; Extra = @('A|Other'); Deleted = @('A\B'); Kept = 'A' }
+        @{ Case = 'another key in the upper key'; Extra = @('A\C'); Deleted = @('A\B'); Kept = 'A' }
+        @{ Case = 'an empty key below'; Extra = @('A\B\C'); Deleted = @(); Kept = 'A\B' }
+        @{ Case = 'already gone'; Extra = $null; Deleted = @(); Kept = '' }
+    ) {
+        $root = 'HKEY_LOCAL_MACHINE\SOFTWARE'
+        Save-TestList -Rows (New-TestRow -Id '50' -Path 'HKLM:\SOFTWARE\A\B')
+        $script:MissingKeys = @("$root\A", "$root\A\B")
+        $null = Invoke-TestApply -Id '50'
+        if ($null -eq $Extra) { $script:Machine.Clear() } else {
+            foreach ($key in $root, "$root\A", "$root\A\B") { $script:Keys.Add($key) }
+            foreach ($item in $Extra) { if ($item.Contains('|')) { Set-TestValue -Key "$root\$(($item -split '\|')[0])" -Name 'Other' -Kind DWord -Data 1 } else { $script:Keys.Add("$root\$item") } }
+        }
+        $result = Invoke-TestRestore
+        $script:Deleted | Should -Be @($Deleted | ForEach-Object { "$root\$_" })
+        $result.Restored | Should -Be '50'
+        $result.Settings[0].CreatedKey | Should -Be "$root\A"
+        if ($Kept) { $result.Settings[0].Reason | Should -BeLike "The registry key '$root\$Kept' did not exist before the apply, but stays: it has other values or subkeys." } else { $result.Settings[0].Reason | Should -BeExactly '' }
+    }
+    It 'removes a created key that rows share, after every value is back' {
+        $root = 'HKEY_LOCAL_MACHINE\SOFTWARE'
+        # The deep key comes first, so the shared one still has another subkey at that moment.
+        Save-TestList -Rows @((New-TestRow -Id '50' -Path 'HKLM:\SOFTWARE\A\B\C'), (New-TestRow -Id '51' -Path 'HKLM:\Software\a\D'), (New-TestRow -Id '52' -Path 'HKLM:\SOFTWARE\A'))
+        $script:MissingKeys = @("$root\A", "$root\A\B", "$root\A\B\C", "$root\A\D")
+        $null = Invoke-TestApply -Id '50', '51', '52'
+        foreach ($key in $script:MissingKeys) { $script:Keys.Add($key) }
+        $result = Invoke-TestRestore
+        $script:Keys.Count | Should -Be 0
+        $script:Deleted.Count | Should -Be 4
+        $script:Deleted[-1] | Should -Be "$root\A"
+        $result.Restored | Should -Be @('50', '51', '52')
+        $result.Settings.Reason | Select-Object -Unique | Should -Be ''
+    }
+    It 'still restores the value when a created key cannot be deleted, and says so' {
+        $script:MissingKeys = @($script:TestKey)
+        $null = Invoke-TestApply -Id '1', '2'
+        $script:Keys.Add($script:TestKey)
+        Mock Invoke-BaselineKeyDelete { throw 'denied' }
+        $result = Invoke-TestRestore
+        $result.Restored | Should -Be @('1', '2')
+        $result.Settings[0].Reason | Should -BeLike '*stays: it could not be deleted: denied.'
+        $result.Settings[1].Reason | Should -BeExactly ''
+    }
+    It 'refuses <Case>, and changes nothing' -ForEach @(
+        @{ Case = 'another computer'; Edit = { param($b) $b.ComputerName = 'OTHER' }; Expected = "*from the computer 'OTHER', not this one (HOST01)*" }
+        @{ Case = 'another Windows version'; Edit = { param($b) $b.OSVersion = '10.0.20348' }; Expected = "*OSVersion '10.0.20348'*" }
+        @{ Case = 'another Windows build'; Edit = { param($b) $b.OSBuild = 20348 }; Expected = "*OSBuild '20348'*" }
+        @{ Case = 'another tool'; Edit = { param($b) $b.Tool = 'Other' }; Expected = "*is from 'Other'*" }
+        @{ Case = 'another schema'; Edit = { param($b) $b.SchemaVersion = 2 }; Expected = '*SchemaVersion*' }
+        @{ Case = 'a bad last row'; Edit = { param($b) $b.Values[-1].PreviousSuccess = 2 }; Expected = '*not 0 or 1*' }
+        @{ Case = 'data that does not fit its kind'; Edit = { param($b) $b.Values[0].PreviousData = 'x' }; Expected = '*does not fit DWord*' }
+        @{ Case = 'a missing key elsewhere'; Edit = { param($b) $b.Values[0].FirstMissingKey = 'HKEY_LOCAL_MACHINE\SYSTEM' }; Expected = '*or a parent of it*' }
+    ) {
+        Set-TestValue -Key $script:TestKey -Name 'Enabled' -Kind DWord -Data 0
+        $null = Invoke-TestApply -Id '1', '4'
+        Edit-TestBackup -Edit $Edit
+        $before = Get-TestMachineText
+        { Invoke-TestRestore } | Should -Throw $Expected
+        { Invoke-TestRestore } | Should -Throw '*Nothing was restored.'
+        Get-TestMachineText | Should -BeExactly $before
+        $script:Written.Count | Should -Be 0
+        Should -Invoke Write-BaselineAuditPolicyFlag -Times 0 -Exactly
+    }
+    It 'refuses a file that is <Case>' -ForEach @(@{ Case = 'not there'; Text = $null }, @{ Case = 'not JSON'; Text = '{ "Tool": ' }) {
+        if ($null -ne $Text) { [System.IO.File]::WriteAllText($script:BackupPath, $Text) }
+        { Invoke-TestRestore } | Should -Throw '*could not be read*Nothing was restored.'
+    }
+    It 'refuses <Name>' -ForEach @(
+        @{ Name = 'another operating system'; Command = 'Test-BaselineAuditWindowsHost'; Expected = '*on Windows only*' }
+        @{ Name = 'a 32-bit process'; Command = 'Test-BaselineProcess64Bit'; Expected = '*64-bit*' }
+        @{ Name = 'a session without elevation'; Command = 'Test-BaselineAuditElevated'; Expected = '*elevation*' }
+    ) {
+        $null = Invoke-TestApply -Id '1'
+        Mock $Command { $false }
+        { Invoke-TestRestore } | Should -Throw $Expected
+        $script:Written.Count | Should -Be 0
+    }
+    It 'returns the plan with -WhatIf, also for a value that cannot be read, and changes nothing' {
+        $script:MissingKeys = @($script:TestKey); $script:Audit[$script:Guid] = 2
+        $null = Invoke-TestApply -Id '1', '2', '4'
+        $script:Keys.Add($script:TestKey)
+        Mock Get-SettingRegistryValue { if ($ValueName -eq 'LogFilePath') { throw 'denied' }; Get-TestValue -Key $Key -Name $ValueName }
+        $before = Get-TestMachineText; $file = [System.IO.File]::ReadAllText($script:BackupPath)
+        $plan = Invoke-TestRestore -Extra @{ WhatIf = $true }
+        Get-TestMachineText | Should -BeExactly $before
+        [System.IO.File]::ReadAllText($script:BackupPath) | Should -BeExactly $file
+        $script:Deleted.Count | Should -Be 0
+        $plan.Settings.Action | Should -Be @('Delete', 'Delete', 'Set')
+        $plan.Settings.Before | Should -Be @('DWord: 1', '(not read)', 'Success')
+        $plan.Settings.Recorded | Should -Be @('(no value)', '(no value)', 'Failure')
+        $plan.Settings.Outcome | Select-Object -Unique | Should -Be 'NotRun'
+        $plan.Settings[1].Reason | Should -BeLike '*could not be read: denied'
+        $plan.Restored.Count + $plan.Failed.Count | Should -Be 0
+        $plan.NeedsRestart | Should -Be 'Unknown'
+    }
+    It 'reads the backup once and needs no HardeningKitty' {
+        $null = Invoke-TestApply -Id '1'
+        Remove-Item -LiteralPath $script:ModuleFolder -Recurse
+        Mock Read-BaselineBackup { & (Get-TestFunctionBody -Name 'Read-BaselineBackup') -Path $Path }
+        (Invoke-TestRestore).Restored | Should -Be '1'
+        Should -Invoke Read-BaselineBackup -Times 1 -Exactly
+        $script:Calls.Count | Should -Be 1
+    }
+    It 'warns only about a value that is neither the applied nor the earlier one' {
+        $null = Invoke-TestApply -Id '1', '2', '4'
+        $script:Warnings.Clear()
+        Set-TestValue -Key $script:TestKey -Name 'Enabled' -Kind String -Data '1'
+        $script:Machine.Remove('HKEY_LOCAL_MACHINE\SOFTWARE\Test|LogFilePath')
+        (Invoke-TestRestore).Restored | Should -Be @('1', '2', '4')
+        $script:Warnings.Count | Should -Be 1
+        $script:Warnings[0] | Should -BeLike "1: the value changed after the apply. It is 'String: 1'*replaces it with '(no value)'."
+    }
+    It 'warns about access, local Group Policy and console access in the words of a restore' {
+        $null = Invoke-TestApply -Id '1', '11'
+        $script:Warnings.Clear()
+        [System.IO.File]::WriteAllBytes("$script:PolicyFolder/Registry.pol", [System.Text.Encoding]::Unicode.GetBytes("[Software\Policies\Test$([char]0);Enabled$([char]0);"))
+        $null = Invoke-TestRestore -Extra @{ WhatIf = $true }
+        $script:Warnings.Count | Should -Be 3
+        $script:Warnings[0] | Should -BeLike '11 restores *\WinRM\Start to (no value), which affects WinRM*'
+        $script:Warnings[1] | Should -BeLike '1: the local policy file (Registry.pol) has an entry*'
+        $script:Warnings[2] | Should -BeLike 'Keep console access*restore*'
+    }
+    It 'warns about a firmware lock for <Item>, <Earlier> to <Applied>, now <Now>: <Expected>' -ForEach @(
+        @{ Item = 'RunAsPPL'; Earlier = 0; Applied = 1; Now = 1; Expected = 1 }, @{ Item = 'LsaCfgFlags'; Earlier = 0; Applied = 1; Now = 0; Expected = 1 }, @{ Item = 'RunAsPPL'; Earlier = 0; Applied = 2; Now = 1; Expected = 1 }
+        @{ Item = 'RunAsPPL'; Earlier = 0; Applied = 2; Now = 2; Expected = 0 }, @{ Item = 'RunAsPPL'; Earlier = 1; Applied = 2; Now = 1; Expected = 0 }, @{ Item = 'NoLMHash'; Earlier = 0; Applied = 1; Now = 1; Expected = 0 }
+    ) {
+        $key = 'HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Lsa'
+        Save-TestList -Rows (New-TestRow -Id '50' -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' -Item $Item -Value "$Applied")
+        Set-TestValue -Key $key -Name $Item -Kind DWord -Data $Earlier
+        $null = Invoke-TestApply -Id '50'
+        Set-TestValue -Key $key -Name $Item -Kind DWord -Data $Now
+        $script:Warnings.Clear()
+        $null = Invoke-TestRestore -Extra @{ WhatIf = $true }
+        @($script:Warnings | Where-Object { $_ -like '*UEFI lock*stays on after a restore*' }).Count | Should -Be $Expected
+    }
+    It 'goes on after a failed write, and lists only the failed setting in Failed' {
+        $script:Audit[$script:Guid] = 2
+        $null = Invoke-TestApply -Id '1', '2', '4', '10.1', '10.2'
+        $script:Denied = @('LogFilePath')
+        Mock Write-BaselineAuditPolicyFlag { throw 'no privilege' }
+        $result = Invoke-TestRestore
+        $result.Failed | Should -Be @('2', '4')
+        $result.Restored | Should -Be @('1', '10.1', '10.2')
+        $result.Settings[1].Reason | Should -BeLike "*could not be written*access denied*The value is 'String: *' after the restore, not '(no value)'.*"
+        $result.Settings[2].Reason | Should -BeLike '*could not be written: no privilege*'
+        # The cause is gone, so the same restore now finishes.
+        $script:Denied = @()
+        Mock Write-BaselineAuditPolicyFlag { $script:Audit[$Subcategory] = $Flags }
+        (Invoke-TestRestore).Failed.Count | Should -Be 0
+    }
+    It 'reports Failed when the value read afterwards <Case>' -ForEach @(
+        @{ Case = 'has other data'; Kind = 'DWord'; Data = 5; Expected = "*'DWord: 5' after the restore, not 'DWord: 0'*" }
+        @{ Case = 'has another kind'; Kind = 'String'; Data = '0'; Expected = "*'String: 0' after the restore, not 'DWord: 0'*" }
+        @{ Case = 'cannot be read'; Kind = ''; Data = $null; Expected = '*could not be read after the restore*denied*' }
+    ) {
+        Set-TestValue -Key $script:TestKey -Name 'Enabled' -Kind DWord -Data 0
+        $null = Invoke-TestApply -Id '1', '2'
+        # Stands in for a policy that sets the value again at once.
+        $script:After = if ($Kind) { [pscustomobject]@{ Exists = $true; ValueType = $Kind; ValueData = $Data } }
+        Mock Get-SettingRegistryValue { if ($ValueName -eq 'Enabled' -and $script:Written.Count -gt 0) { if ($null -eq $script:After) { throw 'denied' }; return $script:After }; Get-TestValue -Key $Key -Name $ValueName }
+        $result = Invoke-TestRestore
+        $result.Failed | Should -Be '1'
+        $result.Restored | Should -Be '2'
+        $result.Settings[0].Reason | Should -BeLike $Expected
+    }
+    It 'gives NeedsRestart <Expected> for a known setting when <Case>' -ForEach @(
+        @{ Case = 'it changed'; Expected = 'Yes'; Prepare = { } }
+        @{ Case = 'it already had the earlier value'; Expected = 'Unknown'; Prepare = { $script:Machine.Clear() } }
+        @{ Case = 'the write failed'; Expected = 'Unknown'; Prepare = { $script:Denied = @('EnableLUA') } }
+        @{ Case = 'the value before could not be read'; Expected = 'Unknown'; Prepare = { $script:Reads = 0; Mock Get-SettingRegistryValue { $script:Reads++; if ($script:Reads -eq 1) { throw 'denied' }; Get-TestValue -Key $Key -Name $ValueName } } }
+    ) {
+        $null = Invoke-TestApply -Id '12'
+        . $Prepare
+        $result = Invoke-TestRestore
+        $result.Settings[0].NeedsRestart, $result.NeedsRestart | Should -Be @($Expected, $Expected)
+    }
+    It 'does not end after a change when warnings and errors stop the caller' {
+        $script:MissingKeys = @($script:TestKey)
+        $null = Invoke-TestApply -Id '1', '2'
+        $script:Keys.Add($script:TestKey); $script:Denied = @('Enabled')
+        $result = Invoke-TestRestore -Extra @{ ErrorAction = 'Stop'; WarningAction = 'Stop' }
+        $result.Failed | Should -Be '1'
+        $result.Restored | Should -Be '2'
+        $script:Deleted.Count | Should -Be 0
+    }
+    It 'asks once for the whole backup, and <Answer> gives: <Expected>' -ForEach @(@{ Answer = 'N'; Expected = '' }, @{ Answer = 'Y'; Expected = 'write,write,audit,keys' }) {
+        $null = Invoke-TestApply -Id '1', '2', '4'
+        $output = Invoke-TestChild -Argument "$PSScriptRoot/../TestHelpers.psm1", $script:ScriptPath, $script:Modules, $script:Folder -Answer $Answer, 'N', 'N' -Text @'
+param($Helpers, $Script, $Modules, $Folder)
+Import-Module $Helpers, "$Modules/BaselineAudit/BaselineAudit.psd1", "$Modules/SettingsBackup/SettingsBackup.psd1"
+. (Get-ScriptFunctionDefinition -Path $Script)
+function Assert-BaselineProcess { }
+function Get-BaselinePolicyFolder { "$Folder/policy" }
+function Get-BaselineAuditTarget { [pscustomobject]@{ Version = '10.0.26100'; BuildNumber = 26100; ComputerName = 'HOST01' } }
+function Get-BaselineState { [pscustomobject]@{ Exists = $false; ValueType = ''; ValueData = $null } }
+function Write-Warning { }
+function Restore-SettingRegistryValue { [Console]::Out.WriteLine('CALL:write') }
+function Write-BaselineAuditPolicyFlag { [Console]::Out.WriteLine('CALL:audit') }
+function Clear-BaselineCreatedKey { [Console]::Out.WriteLine('CALL:keys'); @{} }
+$null = Restore-BaselineSetting -BackupPath "$Folder/backup.json"
+$unread = 0
+while ($unread -lt 5 -and $Host.UI.ReadLine()) { $unread++ }
+"UNREAD:$unread"
+'@
+        ([regex]::Matches($output, 'CALL:(\w+)') | ForEach-Object { $_.Groups[1].Value }) -join ',' | Should -Be $Expected -Because $output
+        $output | Should -Match 'UNREAD:2\b'
+    }
+    It 'keeps the registry calls that no test may run' {
+        "$(Get-TestFunctionBody -Name 'Invoke-BaselineKeyDelete')" | Should -Match ([regex]::Escape("LocalMachine.DeleteSubKey(`$Key.Substring('HKEY_LOCAL_MACHINE\'.Length), `$false)"))
+        "$(Get-TestFunctionBody -Name 'Invoke-BaselineKeyDelete')" | Should -Not -Match 'DeleteSubKeyTree'
+    }
+    It 'counts the values and subkeys of a key on this computer' -Skip:(-not $IsWindows) {
+        # Reads only.
+        $body = Get-TestFunctionBody -Name 'Get-BaselineKeyItemCount'
+        & $body -Key 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft' | Should -BeGreaterThan 1
+        & $body -Key "HKEY_LOCAL_MACHINE\SOFTWARE\$([guid]::NewGuid())\Below" | Should -Be -1
+    }
+}
+
 Describe 'The script' {
     BeforeAll {
         # A copy whose work is done by a stand-in, because a script's own functions cannot be mocked.
         $script:Harness = Join-Path -Path $TestDrive -ChildPath 'harness.ps1'
         $text = [System.IO.File]::ReadAllText($script:ScriptPath)
-        $text.Contains('$outcome = Set-BaselineSetting -') | Should -BeTrue
-        [System.IO.File]::WriteAllText($script:Harness, $text.Replace('$outcome = Set-BaselineSetting -', '$outcome = Invoke-TestWork -').Replace('$PSScriptRoot', "'$((Split-Path -Parent $script:ScriptPath) -replace "'", "''")'"))
-        function Invoke-TestWork { [CmdletBinding()] param($AuditPath, $SettingId, [switch]$Apply, $BackupPath, $HardeningKittyModulePath) $work.Received = $SettingId; $work.Result }
+        foreach ($name in 'Set', 'Restore') { $text.Contains("`$outcome = $name-BaselineSetting -") | Should -BeTrue }
+        [System.IO.File]::WriteAllText($script:Harness, $text.Replace('$outcome = Set-BaselineSetting -', '$outcome = Invoke-TestWork -').Replace('$outcome = Restore-BaselineSetting -', '$outcome = Invoke-TestRestoreWork -').Replace('$PSScriptRoot', "'$((Split-Path -Parent $script:ScriptPath) -replace "'", "''")'"))
+        function Invoke-TestWork { [CmdletBinding()] param($AuditPath, $SettingId, [switch]$Apply, $BackupPath, $HardeningKittyModulePath) $work.Received = $SettingId; $work.Bound = $PSBoundParameters; $work.Result }
+        function Invoke-TestRestoreWork { [CmdletBinding()] param($BackupPath) $work.Restored = $BackupPath; $work.Result }
     }
     # Read by name from the calling scopes: inside the harness, the script scope is that of the harness.
-    BeforeEach { Initialize-TestCase; $work = @{ Received = $null; Result = $null }; $work.Result = [pscustomobject]@{ Settings = @([pscustomobject]@{ SettingId = '1'; Outcome = 'Changed'; Reason = '' }); BackupPath = 'C:\b.json' } }
+    BeforeEach { Initialize-TestCase; $work = @{ Received = $null; Bound = $null; Restored = $null; Result = $null }; $work.Result = [pscustomobject]@{ Settings = @([pscustomobject]@{ SettingId = '1'; Outcome = 'Changed'; Reason = '' }); BackupPath = 'C:\b.json' } }
     It 'collects <Case> into one call' -ForEach @(
         @{ Case = 'piped IDs, a duplicate once'; InputValue = @('2.1', '1', '2.1'); Expected = @('2.1', '1') }
         @{ Case = 'piped objects with Id'; InputValue = @([pscustomobject]@{ Id = '1'; Name = 'a' }, [pscustomobject]@{ Id = '17.10'; Name = 'b' }); Expected = @('1', '17.10') }
@@ -649,9 +964,44 @@ Describe 'The script' {
         @{ Case = 'an ID given twice'; Run = { & $script:Harness -AuditPath 'a' -SettingId '1', '1' }; Expected = '*more than once*' }, @{ Case = 'a blank ID'; Run = { & $script:Harness -AuditPath 'a' -SettingId '1', ' ' }; Expected = '*blank*' }
         @{ Case = 'no ID'; Run = { & $script:Harness -AuditPath 'a' -SettingId @() }; Expected = '*No setting IDs*' }, @{ Case = 'an empty pipeline'; Run = { @() | & $script:Harness -AuditPath 'a' }; Expected = '*No setting IDs*' }
         @{ Case = 'a piped null'; Run = { '1', $null | & $script:Harness -AuditPath 'a' }; Expected = '*blank*' }
+        @{ Case = 'piped input with -Restore'; Run = { '1' | & $script:Harness -Restore -BackupPath 'b' }; Expected = '*pipeline input*' }, @{ Case = 'an empty pipeline with -Restore'; Run = { @() | & $script:Harness -Restore -BackupPath 'b' }; Expected = '*no pipeline input*' }
+        @{ Case = '-Restore:$false'; Run = { & $script:Harness -Restore:$false -BackupPath 'b' }; Expected = '*-Restore is false*' }
+        @{ Case = '-Restore with a blank -BackupPath'; Run = { & $script:Harness -Restore -BackupPath ' ' }; Expected = '*needs -BackupPath*' }, @{ Case = '-Restore with an empty -BackupPath'; Run = { & $script:Harness -Restore -BackupPath '' }; Expected = '*BackupPath*' }
+        @{ Case = '-Restore with -AuditPath'; Run = { & $script:Harness -Restore -BackupPath 'b' -AuditPath 'a' }; Expected = '*parameter set*' }, @{ Case = '-Restore with -SettingId'; Run = { & $script:Harness -Restore -BackupPath 'b' -SettingId '1' }; Expected = '*parameter set*' }
+        @{ Case = '-Restore with -Apply'; Run = { & $script:Harness -Restore -BackupPath 'b' -Apply }; Expected = '*parameter set*' }, @{ Case = '-Restore with -HardeningKittyModulePath'; Run = { & $script:Harness -Restore -BackupPath 'b' -HardeningKittyModulePath 'c' }; Expected = '*parameter set*' }
         @{ Case = '-Apply without -BackupPath'; Run = { & $script:Harness -AuditPath 'a' -SettingId '1' -Apply }; Expected = '*needs -BackupPath*' }, @{ Case = '-BackupPath without -Apply'; Run = { & $script:Harness -AuditPath 'a' -SettingId '1' -BackupPath 'b' }; Expected = '*needs -Apply*' }
     ) {
         $Run | Should -Throw $Expected
+        $work.Received | Should -BeNullOrEmpty
+        $work.Restored | Should -BeNullOrEmpty
+    }
+    It 'has these parameters in the set <Name>' -ForEach @(
+        @{ Name = 'Baseline'; Expected = 'Apply', 'AuditPath', 'BackupPath', 'HardeningKittyModulePath', 'SettingId'; Mandatory = 'AuditPath', 'SettingId' }
+        @{ Name = 'Restore'; Expected = 'BackupPath', 'Restore'; Mandatory = 'BackupPath', 'Restore' }
+    ) {
+        $command = Get-Command -Name $script:ScriptPath
+        ($command.ParameterSets | Where-Object { $_.IsDefault }).Name | Should -Be 'Baseline'
+        $command.ParameterSets.Count | Should -Be 2
+        $common = [System.Management.Automation.PSCmdlet]::CommonParameters + [System.Management.Automation.PSCmdlet]::OptionalCommonParameters
+        $parameters = @(($command.ParameterSets | Where-Object { $_.Name -eq $Name }).Parameters | Where-Object { $common -notcontains $_.Name })
+        @($parameters.Name | Sort-Object) | Should -Be $Expected
+        @($parameters | Where-Object { $_.IsMandatory } | ForEach-Object { $_.Name } | Sort-Object) | Should -Be $Mandatory
+    }
+    It 'still takes an old call: <Case>' -ForEach @(
+        @{ Case = 'by position'; Run = { & $script:Harness 'a.json' '1', '2' }; Apply = $false }
+        @{ Case = 'a piped ID with the path by position'; Run = { '1', '2' | & $script:Harness 'a.json' }; Apply = $false }
+        @{ Case = 'an apply with every parameter'; Run = { & $script:Harness 'a.json' '1', '2' -Apply -BackupPath 'b.json' -HardeningKittyModulePath 'c' }; Apply = $true }
+    ) {
+        $null = & $Run
+        $work.Bound.AuditPath | Should -Be 'a.json'
+        $work.Received | Should -Be @('1', '2')
+        [bool]$work.Bound.Apply | Should -Be $Apply
+        $work.Bound.BackupPath | Should -Be $(if ($Apply) { 'b.json' } else { '' })
+        $work.Restored | Should -BeNullOrEmpty
+    }
+    It 'gives -Restore only the backup' {
+        $null = & $script:Harness -Restore -BackupPath 'b.json'
+        $work.Restored | Should -Be 'b.json'
         $work.Received | Should -BeNullOrEmpty
     }
     It 'writes one error after the result, with the backup, when a setting failed' {
@@ -663,25 +1013,44 @@ Describe 'The script' {
         "$($output[1])" | Should -BeLike "1 of 2 settings failed. 2: why *'C:\b.json'*"
         $output[1].FullyQualifiedErrorId | Should -BeLike 'BaselineSettingFailed*'
     }
+    It 'writes one error after the result when a value was not restored' {
+        $work.Result.Settings += [pscustomobject]@{ SettingId = '2, 3'; Outcome = 'Failed'; Reason = 'why.' }
+        $ErrorActionPreference = 'Continue'
+        $output = @(& $script:Harness -Restore -BackupPath 'b' -ErrorAction Continue 2>&1)
+        $output.Count | Should -Be 2
+        $output[0].Settings.Count | Should -Be 2
+        "$($output[1])" | Should -BeLike '1 of 2 settings failed. 2, 3: why. *run the same -Restore again.'
+        $output[1].FullyQualifiedErrorId | Should -BeLike 'BaselineRestoreFailed*'
+    }
     It 'stops <Case> at the top level under -ErrorAction SilentlyContinue' -ForEach @(
         @{ Case = 'a refusal in the work'; Mode = 'Work'; Expected = 'refused work' }, @{ Case = 'a blank piped ID'; Mode = 'Blank'; Expected = 'blank' }
+        @{ Case = 'piped input with -Restore'; Mode = 'RestorePiped'; Expected = 'no pipeline input' }, @{ Case = '-Restore:$false'; Mode = 'RestoreFalse'; Expected = 'is false' }, @{ Case = 'a blank -BackupPath with -Restore'; Mode = 'RestoreBlank'; Expected = 'needs -BackupPath' }
+        @{ Case = 'a refusal in the restore'; Mode = 'RestoreWork'; Expected = 'refused restore' }, @{ Case = 'the real restore'; Mode = 'RestoreReal'; Expected = 'on Windows only|elevation|could not be read' }
         @{ Case = '-Apply without -BackupPath'; Mode = 'NoBackup'; Expected = 'needs -BackupPath' }, @{ Case = 'the real script'; Mode = 'Real'; Expected = 'on Windows only|elevation|none\.json' }
     ) {
         # Pester runs tests inside a try, where any throw stops, so this needs a child process.
         $output = Invoke-TestChild -Argument $script:Harness, $script:ScriptPath, $Mode -Text @'
 param($Harness, $Script, $Mode)
 function global:Invoke-TestWork { [CmdletBinding()] param($AuditPath, $SettingId, [switch]$Apply, $BackupPath, $HardeningKittyModulePath) if ($Mode -ne 'Work') { [Console]::Out.WriteLine('PAST') }; throw 'refused work'; [Console]::Out.WriteLine('PAST') }
+function global:Invoke-TestRestoreWork { [CmdletBinding()] param($BackupPath) if ($Mode -ne 'RestoreWork') { [Console]::Out.WriteLine('PAST') }; throw 'refused restore'; [Console]::Out.WriteLine('PAST') }
 $splat = @{ AuditPath = '/none.json'; ErrorAction = 'SilentlyContinue' }
+$restore = @{ Restore = $true; BackupPath = '/none.json'; ErrorAction = 'SilentlyContinue'; Confirm = $false }
 switch ($Mode) {
     'Blank' { '1', '', '2' | & $Harness @splat }
     'NoBackup' { & $Harness @splat -SettingId 1 -Apply -Confirm:$false }
+    'RestorePiped' { '1', '2' | & $Harness @restore }
+    'RestoreFalse' { $restore.Restore = $false; & $Harness @restore }
+    'RestoreBlank' { $restore.BackupPath = ' '; & $Harness @restore }
+    'RestoreWork' { & $Harness @restore }
+    'RestoreReal' { & $Script @restore }
     'Real' { & $Script @splat -SettingId 1 }
     default { & $Harness @splat -SettingId 1 }
 }
 "ERRORS:$(@($Error | ForEach-Object { $_.Exception.Message }) -join '|')"
 '@
         $output | Should -Match "ERRORS:.*($Expected)"
-        $output | Should -Not -Match 'PAST'
+        # The second text is the error of the lines after the work, which must not run either.
+        $output | Should -Not -Match "PAST|property 'Settings'"
     }
     It 'takes the shared functions from the audit script, and stops when one is missing' {
         $copy = "$script:Folder/audit.ps1"

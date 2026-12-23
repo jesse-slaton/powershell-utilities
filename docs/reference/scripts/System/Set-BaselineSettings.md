@@ -2,7 +2,7 @@
 
 <!-- Generated from the comment-based help in Scripts/System/Set-BaselineSettings.ps1. Edit the help there, not this page. -->
 
-Checks chosen CIS or Microsoft baseline settings against a saved audit result, and with -Apply backs up, applies and re-reads them on this computer with HardeningKitty 0.9.4.
+Checks chosen CIS or Microsoft baseline settings against a saved audit result, and with -Apply backs up, applies and re-reads them on this computer with HardeningKitty 0.9.4. -Restore puts the values from that backup back.
 
 Script: [`Scripts/System/Set-BaselineSettings.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/System/Set-BaselineSettings.ps1)
 
@@ -36,12 +36,15 @@ something else than the baseline asks for:
 
 With -Apply the script asks once, writes a backup of the exact earlier values and reads it back, and stops before any change when that fails. Then it gives HardeningKitty a list with only the chosen rows, one time. Afterwards it reads every value directly and compares it with the expected one. What HardeningKitty reports is only added to the reason of a failure.
 
-No restore point is made: PowerShell 7 cannot make one, and Windows Server has none. Take a snapshot or a system backup first. Restoring from the backup comes in a later release.
+No restore point is made: PowerShell 7 cannot make one, and Windows Server has none. Take a snapshot or a system backup first.
+
+With -Restore the script puts back every value in a backup that -Apply wrote. It needs neither the audit result nor HardeningKitty. It checks the whole backup, and that it is from this computer with the same Windows version and build, before it asks once. A value that existed gets its earlier type and data, and one that did not exist is deleted. Registry keys that the apply had to create are deleted too, but only while they are empty. Then every value is read again. One failed setting does not stop the others, and the same restore can be run again.
 
 ## Syntax
 
 ```powershell
 Set-BaselineSettings.ps1 [-AuditPath] <string> [-SettingId] <string[]> [-Apply] [-BackupPath <string>] [-HardeningKittyModulePath <string>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Set-BaselineSettings.ps1 -BackupPath <string> -Restore [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ## Parameters
@@ -55,6 +58,7 @@ Path of the JSON result that Invoke-HardeningKittyAudit.ps1 wrote on this comput
 - Position: 0
 - Default value: None
 - Pipeline input: No
+- Parameter sets: Baseline
 
 ### -SettingId
 
@@ -66,6 +70,7 @@ IDs of the settings, such as 18.10.8.2 or 10217. Accepts pipeline input by value
 - Default value: None
 - Pipeline input: ByValue, ByPropertyName
 - Aliases: `Id`
+- Parameter sets: Baseline
 
 ### -Apply
 
@@ -76,16 +81,18 @@ Backs up and applies the settings. Needs -BackupPath. Without it nothing is chan
 - Position: Named
 - Default value: None
 - Pipeline input: No
+- Parameter sets: Baseline
 
 ### -BackupPath
 
-Path of the JSON backup that -Apply writes. The folder must exist, and the file must not: an existing file is never replaced, because it may hold the only copy of the original values. Keep it where only administrators can write. Refused without -Apply.
+Path of the JSON backup that -Apply writes. The folder must exist, and the file must not: an existing file is never replaced, because it may hold the only copy of the original values. Keep it where only administrators can write. With -Restore, the path of the backup to read; the script does not change it. Refused without -Apply or -Restore.
 
 - Type: `string`
-- Mandatory: No
+- Mandatory: No in Baseline, Yes in Restore
 - Position: Named
 - Default value: None
 - Pipeline input: No
+- Parameter sets: Baseline, Restore
 
 ### -HardeningKittyModulePath
 
@@ -96,6 +103,18 @@ Path to the HardeningKitty 0.9.4 manifest (HardeningKitty.psd1) or its folder, f
 - Position: Named
 - Default value: None
 - Pipeline input: No
+- Parameter sets: Baseline
+
+### -Restore
+
+Restores every value in the backup at -BackupPath. It does not accept -AuditPath, -SettingId, -Apply, -HardeningKittyModulePath or pipeline input. Use -WhatIf first to see the plan.
+
+- Type: `switch`
+- Mandatory: Yes
+- Position: Named
+- Default value: None
+- Pipeline input: No
+- Parameter sets: Restore
 
 ## Inputs
 
@@ -104,6 +123,8 @@ System.String Setting IDs, or objects with an Id property such as the rows of an
 ## Outputs
 
 System.Management.Automation.PSCustomObject One object for the run. Settings has one row per ID with Before, Expected, After, Outcome (NotRun, Changed, AlreadySet or Failed), Reason and NeedsRestart. Changed, AlreadySet and Failed list the IDs, and NeedsRestart is Yes when one of the settings is known to need a restart. Applied is True only when HardeningKitty was called.
+
+With -Restore, Settings has one row per value in the backup, with Action (Set or Delete), Before, Recorded, After, Outcome (NotRun, Restored or Failed), Reason, NeedsRestart and CreatedKey, the highest registry key that the apply had to create. Two IDs that set the same value share a row. Restored and Failed list the IDs.
 
 ## Examples
 
@@ -135,9 +156,18 @@ Import-Module .\Modules\BaselineAudit\BaselineAudit.psd1
 
 Run from the repository folder. Pipes failed settings in and shows what an apply would do. -WhatIf writes nothing, not even the backup.
 
+### Example 4
+
+```powershell
+.\Set-BaselineSettings.ps1 -Restore -BackupPath C:\BaselineBackup\1.json -WhatIf | Select-Object -ExpandProperty Settings
+.\Set-BaselineSettings.ps1 -Restore -BackupPath C:\BaselineBackup\1.json
+```
+
+Lists what a restore would change, then asks once, puts the recorded values back and reports what was restored and what failed.
+
 ## Notes
 
-Windows, 64-bit PowerShell 7.0 or later, elevated. HardeningKitty 0.9.4 with its lists folder must be installed; Invoke-HardeningKittyAudit.ps1 -InstallPrerequisites installs it. Runs on the local computer only.
+Windows, 64-bit PowerShell 7.0 or later, elevated. HardeningKitty 0.9.4 with its lists folder must be installed; Invoke-HardeningKittyAudit.ps1 -InstallPrerequisites installs it. -Restore does not need it. Runs on the local computer only.
 
 A setting can cut off remote access or sign-in. The script warns about the ones it knows; that list is not complete. Keep console access that does not need the network.
 
@@ -149,6 +179,17 @@ Do not change the same settings with another tool during an apply. A change that
 
 NeedsRestart is Yes for changed settings that are known to need a restart, and Unknown for all others. The list of known settings is not complete, so Unknown does not mean that no restart is needed.
 
-Keep the backup where only administrators can write, because a later restore writes what it says. It holds only the chosen values and, for each, the first registry key of its path that did not exist, because the apply creates that key. The value 1 of LSA protection, Credential Guard and memory integrity can also be locked in the firmware, which no registry value undoes. The script warns about these.
+Keep the backup where only administrators can write, because a restore writes what it says. It holds only the chosen values and, for each, the first registry key of its path that did not exist, because the apply creates that key.
+
+```text
+A restore is not a full undo. It cannot undo:
+- a firmware (UEFI) lock: with the value 1, LSA protection, Credential Guard and memory integrity
+  can stay on after the registry value is back. The script warns about these.
+- values that Group Policy or another tool sets again
+- what a setting did while it was active, such as a refused logon
+- registry keys that the apply created and something else now uses: they stay, and the row says so
+- changes made between the backup and the apply, which are not in the backup
+A value that changed after the apply is replaced too, with a warning.
+```
 
 Not standalone: the script needs Invoke-HardeningKittyAudit.ps1 in the same folder, and the repository's BaselineAudit and SettingsBackup modules in ../../Modules.

@@ -3,7 +3,8 @@
 <#
 .SYNOPSIS
     Checks chosen CIS or Microsoft baseline settings against a saved audit result, and with -Apply
-    backs up, applies and re-reads them on this computer with HardeningKitty 0.9.4.
+    backs up, applies and re-reads them on this computer with HardeningKitty 0.9.4. -Restore puts
+    the values from that backup back.
 
 .DESCRIPTION
     Reads the JSON result of Invoke-HardeningKittyAudit.ps1 and the IDs of the settings to change.
@@ -43,7 +44,14 @@
     one. What HardeningKitty reports is only added to the reason of a failure.
 
     No restore point is made: PowerShell 7 cannot make one, and Windows Server has none. Take a
-    snapshot or a system backup first. Restoring from the backup comes in a later release.
+    snapshot or a system backup first.
+
+    With -Restore the script puts back every value in a backup that -Apply wrote. It needs neither the
+    audit result nor HardeningKitty. It checks the whole backup, and that it is from this computer with
+    the same Windows version and build, before it asks once. A value that existed gets its earlier type
+    and data, and one that did not exist is deleted. Registry keys that the apply had to create are
+    deleted too, but only while they are empty. Then every value is read again. One failed setting
+    does not stop the others, and the same restore can be run again.
 
 .PARAMETER AuditPath
     Path of the JSON result that Invoke-HardeningKittyAudit.ps1 wrote on this computer with
@@ -61,11 +69,16 @@
 .PARAMETER BackupPath
     Path of the JSON backup that -Apply writes. The folder must exist, and the file must not: an
     existing file is never replaced, because it may hold the only copy of the original values. Keep
-    it where only administrators can write. Refused without -Apply.
+    it where only administrators can write. With -Restore, the path of the backup to read; the script
+    does not change it. Refused without -Apply or -Restore.
 
 .PARAMETER HardeningKittyModulePath
     Path to the HardeningKitty 0.9.4 manifest (HardeningKitty.psd1) or its folder, for a copy that is
     not in a PSModulePath folder.
+
+.PARAMETER Restore
+    Restores every value in the backup at -BackupPath. It does not accept -AuditPath, -SettingId,
+    -Apply, -HardeningKittyModulePath or pipeline input. Use -WhatIf first to see the plan.
 
 .INPUTS
     System.String
@@ -78,6 +91,11 @@
     (NotRun, Changed, AlreadySet or Failed), Reason and NeedsRestart. Changed, AlreadySet and Failed
     list the IDs, and NeedsRestart is Yes when one of the settings is known to need a restart.
     Applied is True only when HardeningKitty was called.
+
+    With -Restore, Settings has one row per value in the backup, with Action (Set or Delete), Before,
+    Recorded, After, Outcome (NotRun, Restored or Failed), Reason, NeedsRestart and CreatedKey, the
+    highest registry key that the apply had to create. Two IDs that set the same value share a row.
+    Restored and Failed list the IDs.
 
 .EXAMPLE
     .\Set-BaselineSettings.ps1 -AuditPath C:\Audit\cis.json -SettingId 18.10.8.2, 17.1.1
@@ -100,10 +118,17 @@
     Run from the repository folder. Pipes failed settings in and shows what an apply would do. -WhatIf writes nothing, not even the
     backup.
 
+.EXAMPLE
+    .\Set-BaselineSettings.ps1 -Restore -BackupPath C:\BaselineBackup\1.json -WhatIf | Select-Object -ExpandProperty Settings
+    .\Set-BaselineSettings.ps1 -Restore -BackupPath C:\BaselineBackup\1.json
+
+    Lists what a restore would change, then asks once, puts the recorded values back and reports what
+    was restored and what failed.
+
 .NOTES
     Windows, 64-bit PowerShell 7.0 or later, elevated. HardeningKitty 0.9.4 with its lists folder must
-    be installed; Invoke-HardeningKittyAudit.ps1 -InstallPrerequisites installs it. Runs on the local
-    computer only.
+    be installed; Invoke-HardeningKittyAudit.ps1 -InstallPrerequisites installs it. -Restore does not
+    need it. Runs on the local computer only.
 
     A setting can cut off remote access or sign-in. The script warns about the ones it knows; that
     list is not complete. Keep console access that does not need the network.
@@ -122,11 +147,18 @@
     others. The list of known settings is not complete, so Unknown does not mean that no restart is
     needed.
 
-    Keep the backup where only administrators can write, because a later restore writes what it says.
-    It holds only the chosen values and, for each, the first registry key of its path that did not
-    exist, because the apply creates that key. The value 1 of LSA protection, Credential Guard and
-    memory integrity can also be locked in the firmware, which no registry value undoes. The script
-    warns about these.
+    Keep the backup where only administrators can write, because a restore writes what it says. It
+    holds only the chosen values and, for each, the first registry key of its path that did not
+    exist, because the apply creates that key.
+
+    A restore is not a full undo. It cannot undo:
+    - a firmware (UEFI) lock: with the value 1, LSA protection, Credential Guard and memory integrity
+      can stay on after the registry value is back. The script warns about these.
+    - values that Group Policy or another tool sets again
+    - what a setting did while it was active, such as a refused logon
+    - registry keys that the apply created and something else now uses: they stay, and the row says so
+    - changes made between the backup and the apply, which are not in the backup
+    A value that changed after the apply is replaced too, with a warning.
 
     Not standalone: the script needs Invoke-HardeningKittyAudit.ps1 in the same folder, and the
     repository's BaselineAudit and SettingsBackup modules in ../../Modules.
@@ -134,26 +166,33 @@
 .LINK
     https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/Set-BaselineSettings/
 #>
-[CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
+[CmdletBinding(DefaultParameterSetName = 'Baseline', SupportsShouldProcess, ConfirmImpact = 'High')]
 param(
-    [Parameter(Mandatory, Position = 0)]
+    [Parameter(Mandatory, Position = 0, ParameterSetName = 'Baseline')]
     [ValidateNotNullOrEmpty()]
     [string]$AuditPath,
 
     # The Allow attributes let a blank or null piped ID reach the process block, which stops the run.
     # Otherwise the binder drops that record with a non-terminating error and the others go on.
-    [Parameter(Mandatory, Position = 1, ValueFromPipeline, ValueFromPipelineByPropertyName)]
+    [Parameter(Mandatory, Position = 1, ValueFromPipeline, ValueFromPipelineByPropertyName, ParameterSetName = 'Baseline')]
     [Alias('Id')]
     [AllowNull()]
     [AllowEmptyString()]
     [AllowEmptyCollection()]
     [string[]]$SettingId,
 
+    [Parameter(ParameterSetName = 'Baseline')]
     [switch]$Apply,
 
+    [Parameter(ParameterSetName = 'Baseline')]
+    [Parameter(Mandatory, ParameterSetName = 'Restore')]
     [string]$BackupPath,
 
-    [string]$HardeningKittyModulePath
+    [Parameter(ParameterSetName = 'Baseline')]
+    [string]$HardeningKittyModulePath,
+
+    [Parameter(Mandatory, ParameterSetName = 'Restore')]
+    [switch]$Restore
 )
 begin {
     Set-StrictMode -Version 3.0
@@ -175,6 +214,11 @@ begin {
     function Test-BaselineProcess64Bit {
         # A 32-bit process on 64-bit Windows would read and write HKLM:\SOFTWARE\WOW6432Node instead.
         return [Environment]::Is64BitProcess -or -not [Environment]::Is64BitOperatingSystem
+    }
+    function Assert-BaselineProcess {
+        if (-not (Test-BaselineAuditWindowsHost)) { throw 'This script runs on Windows only.' }
+        if (-not (Test-BaselineProcess64Bit)) { throw 'This script needs the 64-bit PowerShell 7: a 32-bit one reads and writes other registry keys.' }
+        if (-not (Test-BaselineAuditElevated)) { throw 'This script needs administrator elevation. Start PowerShell 7 as administrator and run the command again.' }
     }
     function Assert-BaselineResultHost {
         param($Document, $Target)
@@ -428,6 +472,18 @@ namespace BaselineSettings
         if (($flags -band -bnot 7) -ne 0) { throw "Windows returned the unknown audit policy flags $flags." }
         return $flags -band 3
     }
+    function Get-BaselineAuditPolPath { return Join-Path -Path ([Environment]::SystemDirectory) -ChildPath 'auditpol.exe' }
+    function Write-BaselineAuditPolicyFlag {
+        # Sets both flags of a subcategory, 0 to 3 as Get-BaselineAuditPolicyFlag returns them. The
+        # command names each flag, so disable clears it, and a GUID and these words are the same in
+        # every display language. HardeningKitty writes audit policy with the same command.
+        param([string]$Subcategory, [int]$Flags)
+        $success = if ($Flags -band 1) { 'enable' } else { 'disable' }
+        $failure = if ($Flags -band 2) { 'enable' } else { 'disable' }
+        # relative-import-ok: a full path in the Windows system folder
+        $output = @(& (Get-BaselineAuditPolPath) /set "/subcategory:$Subcategory" "/success:$success" "/failure:$failure" 2>&1)
+        if ($LASTEXITCODE -ne 0) { throw "auditpol.exe ended with exit code $LASTEXITCODE. $(@($output | Where-Object { "$_".Trim() }) -join ' ')".Trim() }
+    }
     function Get-BaselineState {
         param($Setting)
         if ($Setting.Method -eq 'auditpol') { return [pscustomobject]@{ Exists = $true; ValueType = 'AuditPolicy'; ValueData = Get-BaselineAuditPolicyFlag -Subcategory $Setting.Subcategory } }
@@ -450,6 +506,42 @@ namespace BaselineSettings
             $current = $current.Substring(0, $current.LastIndexOf('\'))
         }
         return $missing
+    }
+    function Get-BaselineCreatedKey {
+        # The keys that the apply had to create for a backup row, from the bottom up to FirstMissingKey.
+        param($Row)
+        if (-not $Row.FirstMissingKey) { return }
+        $current = $Row.Key.TrimEnd('\')
+        while ($current.Length -ge $Row.FirstMissingKey.Length) {
+            $current
+            $current = $current.Substring(0, $current.LastIndexOf('\'))
+        }
+    }
+    function Get-BaselineKeyItemCount {
+        # The number of values and subkeys of a key, or -1 when there is no such key.
+        param([string]$Key)
+        $registryKey = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($Key.Substring('HKEY_LOCAL_MACHINE\'.Length))
+        if ($null -eq $registryKey) { return -1 }
+        try { return $registryKey.ValueCount + $registryKey.SubKeyCount } finally { $registryKey.Dispose() }
+    }
+    function Invoke-BaselineKeyDelete {
+        # DeleteSubKey refuses a key with subkeys, also one that got a subkey after it was checked.
+        param([string]$Key)
+        [Microsoft.Win32.Registry]::LocalMachine.DeleteSubKey($Key.Substring('HKEY_LOCAL_MACHINE\'.Length), $false)
+    }
+    function Clear-BaselineCreatedKey {
+        # Deletes the keys that the apply created, while they are empty. All rows are done together,
+        # the longest path first, so a key that rows share is checked after everything below it.
+        # Returns the keys that stay, each with the reason. Never throws.
+        param([object[]]$Rows)
+        $kept = @{}
+        foreach ($key in @($Rows | ForEach-Object { Get-BaselineCreatedKey -Row $_ } | Select-Object -Unique | Sort-Object -Property Length -Descending)) {
+            try {
+                $count = Get-BaselineKeyItemCount -Key $key
+                if ($count -gt 0) { $kept[$key] = 'it has other values or subkeys' } elseif ($count -eq 0) { Invoke-BaselineKeyDelete -Key $key }
+            } catch { $kept[$key] = "it could not be deleted: $($_.Exception.Message)" }
+        }
+        return $kept
     }
     function Get-BaselineStateText {
         # The text to compare two states with -ceq.
@@ -475,7 +567,8 @@ namespace BaselineSettings
         return 'Unknown'
     }
     function Get-BaselineAccessWarning {
-        param([object[]]$Settings)
+        param([object[]]$Settings, [switch]$Restore)
+        $verb = if ($Restore) { 'restores' } else { 'sets' }
         $areas = [ordered]@{
             '\\(WinRM|WinRS)(\\|$)' = 'WinRM remote management'
             '\\Terminal Serv(ices|er)(\\|$)|\\Services\\(TermService|SessionEnv|UmRdpService)\\' = 'Remote Desktop'
@@ -493,15 +586,20 @@ namespace BaselineSettings
         }
         foreach ($setting in $Settings) {
             foreach ($pattern in $areas.Keys) {
-                if ("$($setting.Key)\$($setting.ValueName)" -match $pattern) { "$($setting.SettingId) sets $($setting.Key)\$($setting.ValueName) to $(Format-BaselineState -State $setting.Expected), which affects $($areas[$pattern]) and can cut off remote access or sign-in." }
+                if ("$($setting.Key)\$($setting.ValueName)" -match $pattern) { "$($setting.SettingId) $verb $($setting.Key)\$($setting.ValueName) to $(Format-BaselineState -State $setting.Expected), which affects $($areas[$pattern]) and can cut off remote access or sign-in." }
             }
         }
+    }
+    function Test-BaselineFirmwareLock {
+        # True for a state that Windows can lock in the firmware: 1 is "enabled with UEFI lock".
+        param($Setting, $State)
+        return "$($Setting.Key)\$($Setting.ValueName)" -match '\\Control\\Lsa\\(RunAsPPL|LsaCfgFlags)$|\\DeviceGuard\\(LsaCfgFlags|HypervisorEnforcedCodeIntegrity)$' -and (Get-BaselineStateText -State $State) -ceq 'dword|1'
     }
     function Get-BaselineValueWarning {
         # A listed value can be weaker than the current one, or of another kind.
         param($Setting, $State)
         if ((Get-BaselineStateText -State $State) -ceq (Get-BaselineStateText -State $Setting.Expected)) { return }
-        if ("$($Setting.Key)\$($Setting.ValueName)" -match '\\Control\\Lsa\\(RunAsPPL|LsaCfgFlags)$|\\DeviceGuard\\(LsaCfgFlags|HypervisorEnforcedCodeIntegrity)$' -and $Setting.Expected.ValueData -eq 1) { "$($Setting.SettingId): Windows can lock this setting in the firmware (UEFI lock). Putting the registry value back does not undo that." }
+        if (Test-BaselineFirmwareLock -Setting $Setting -State $Setting.Expected) { "$($Setting.SettingId): Windows can lock this setting in the firmware (UEFI lock). Putting the registry value back does not undo that." }
         # Such as the start type of a service that is not installed: an apply makes its key.
         if (-not $State.Exists) { if ($Setting.Row.Operator -eq '=|0') { "$($Setting.SettingId): the value does not exist, which already meets the baseline. An apply creates it." }; return }
         $change = "from '$(Format-BaselineState -State $State)' to '$(Format-BaselineState -State $Setting.Expected)'"
@@ -530,17 +628,19 @@ namespace BaselineSettings
         if ($registrySettings.Count -lt $Settings.Count -and (Test-Path -LiteralPath (Join-Path -Path $folder -ChildPath 'Microsoft\Windows NT\Audit\audit.csv') -PathType Leaf)) { 'The local Group Policy has an advanced audit policy file (audit.csv), so a policy refresh can set audit policy again.' }
     }
     function Resolve-BaselineBackupPath {
-        param([string]$Path)
+        # The full path of a new backup or, with -Restore, of the one to read.
+        param([string]$Path, [switch]$Restore)
         $provider = $null; $drive = $null
         $fullPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path, [ref]$provider, [ref]$drive)
         if ($provider.Name -ne 'FileSystem') { throw "The -BackupPath '$Path' is not a file path." }
+        if ($Restore) { return $fullPath }
         if (Test-Path -LiteralPath $fullPath) { throw "The -BackupPath '$fullPath' already exists. It may hold the only copy of the original values, so it is never replaced. Give another path; nothing was changed." }
         if (-not (Test-Path -LiteralPath (Split-Path -Path $fullPath -Parent) -PathType Container)) { throw "The folder of the -BackupPath '$fullPath' does not exist. Create it, with write access for administrators only; nothing was changed." }
         return $fullPath
     }
     function Read-BaselineBackup {
-        # Reads and checks a whole backup. The apply uses it to prove the file, and a restore must use
-        # it before it changes anything. Each row has Previous and Applied as Exists, ValueType and
+        # Reads and checks a whole backup. The apply uses it to prove the file, and a restore uses it
+        # before it changes anything. Each row has Previous and Applied as Exists, ValueType and
         # ValueData, in the types that the registry needs. FirstMissingKey is the highest key that the
         # apply had to create, or empty text.
         param([string]$Path)
@@ -727,9 +827,7 @@ namespace BaselineSettings
     function Set-BaselineSetting {
         [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
         param([string]$AuditPath, [string[]]$SettingId, [switch]$Apply, [string]$BackupPath, [string]$HardeningKittyModulePath)
-        if (-not (Test-BaselineAuditWindowsHost)) { throw 'This script runs on Windows only.' }
-        if (-not (Test-BaselineProcess64Bit)) { throw 'This script needs the 64-bit PowerShell 7: a 32-bit one reads and writes other registry keys.' }
-        if (-not (Test-BaselineAuditElevated)) { throw 'This script needs administrator elevation. Start PowerShell 7 as administrator and run the command again.' }
+        Assert-BaselineProcess
         $document = Read-BaselineAuditResult -Path $AuditPath
         $target = Get-BaselineAuditTarget
         Assert-BaselineResultHost -Document $document -Target $target
@@ -800,6 +898,83 @@ namespace BaselineSettings
         if (@($plan | Where-Object { $_.NeedsRestart -eq 'Yes' }).Count -gt 0) { $result.NeedsRestart = 'Yes' }
         return $result
     }
+    function Restore-BaselineSetting {
+        [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
+        param([string]$BackupPath)
+        Assert-BaselineProcess
+        $backupFile = Resolve-BaselineBackupPath -Path $BackupPath -Restore
+        try { $backup = Read-BaselineBackup -Path $backupFile } catch { throw "$($_.Exception.Message) Nothing was restored." }
+        $target = Get-BaselineAuditTarget
+        if ([string]$backup.ComputerName -ne [string]$target.ComputerName) { throw "The backup is from the computer '$($backup.ComputerName)', not this one ($($target.ComputerName)). Nothing was restored." }
+        $current = @{ OSVersion = [string]$target.Version; OSBuild = [string]$target.BuildNumber }
+        foreach ($name in 'OSVersion', 'OSBuild') {
+            if ([string]$backup.$name -cne $current[$name]) { throw "The backup has $name '$($backup.$name)', but this computer has '$($current[$name])'. Windows changed after the backup, so its values may no longer fit. Nothing was restored." }
+        }
+        $plan = @(); $warnings = @(); $states = @{}
+        # The shape that the warning functions of the apply take. Expected is the recorded state.
+        $settings = @($backup.Values | ForEach-Object { [pscustomobject]@{ SettingId = $_.SettingIds -join ', '; Method = $_.Method; Key = $_.Key.TrimEnd('\'); ValueName = $_.ValueName; Expected = $_.Previous } })
+        for ($i = 0; $i -lt $settings.Count; $i++) {
+            $row = $backup.Values[$i]; $setting = $settings[$i]
+            $item = [pscustomobject][ordered]@{
+                SettingId = $setting.SettingId; Method = $row.Method; Target = $(if ($row.Method -eq 'auditpol') { $row.Subcategory } else { "$($setting.Key)\$($row.ValueName)" })
+                Action = $(if ($row.Previous.Exists) { 'Set' } else { 'Delete' }); Before = '(not read)'; Recorded = Format-BaselineState -State $row.Previous; After = ''
+                Outcome = 'NotRun'; Reason = ''; NeedsRestart = Get-BaselineRestartNeed -Setting $setting; CreatedKey = $row.FirstMissingKey
+            }
+            $plan += $item
+            $state = $null
+            # A value that cannot be read now is still restored: the reading afterwards decides.
+            try {
+                $state = Get-BaselineState -Setting $row
+                $item.Before = Format-BaselineState -State $state
+                $states[$row.Target] = $state
+                if (@($row.Applied, $row.Previous | ForEach-Object { Get-BaselineStateText -State $_ }) -cnotcontains (Get-BaselineStateText -State $state)) { $warnings += "$($item.SettingId): the value changed after the apply. It is '$($item.Before)', neither the applied nor the earlier one. A restore replaces it with '$($item.Recorded)'." }
+            } catch {
+                $item.Reason = "The current value could not be read: $($_.Exception.Message)"
+                $warnings += "$($item.SettingId): $($item.Reason) A restore still tries to put the earlier value back."
+            }
+            $on = @($row.Applied, $state | Where-Object { $null -ne $_ -and (Test-BaselineFirmwareLock -Setting $setting -State $_) })
+            if ($on.Count -gt 0 -and -not (Test-BaselineFirmwareLock -Setting $setting -State $row.Previous)) { $warnings += "$($item.SettingId): when Windows locked this setting in the firmware (UEFI lock), it stays on after a restore of the registry value, also after a restart." }
+        }
+        $access = @(Get-BaselineAccessWarning -Settings $settings -Restore)
+        $warnings += $access + @(Get-BaselinePolicyWarning -Settings $settings)
+        if ($access.Count -gt 0) { $warnings += 'Keep console access that does not need the network before you restore these settings.' }
+        foreach ($warning in $warnings) { Write-Warning -Message $warning }
+        $result = [pscustomobject][ordered]@{ ComputerName = [string]$target.ComputerName; BackupPath = $backupFile; BackupCreatedUtc = $backup.CreatedUtc; Settings = $plan; Restored = @(); Failed = @(); NeedsRestart = 'Unknown' }
+        $proceed = $false
+        try {
+            $proceed = $PSCmdlet.ShouldProcess($result.ComputerName, "Restore $($plan.Count) baseline $(if ($plan.Count -eq 1) { 'value' } else { 'values' }) ($($plan.SettingId -join ', ')) from '$backupFile'")
+        } catch { throw "Nothing was restored, because the confirmation prompt failed: $($_.Exception.Message)" }
+        if (-not $proceed) { return $result }
+        # From here on nothing may end the run early, or the result would be lost.
+        $writeFailure = @{}
+        foreach ($row in $backup.Values) {
+            try {
+                if ($row.Method -eq 'auditpol') { Write-BaselineAuditPolicyFlag -Subcategory $row.Subcategory -Flags $row.Previous.ValueData } else {
+                    Restore-SettingRegistryValue -Row ([pscustomobject]@{ Key = $row.Key; ValueName = $row.ValueName; Existed = $row.Previous.Exists; CurrentValueType = $row.Previous.ValueType; ValueData = $row.Previous.ValueData })
+                }
+            } catch { $writeFailure[$row.Target] = "The value could not be written: $($_.Exception.Message)" }
+        }
+        $keptKeys = Clear-BaselineCreatedKey -Rows $backup.Values
+        for ($i = 0; $i -lt $plan.Count; $i++) {
+            $row = $backup.Values[$i]; $item = $plan[$i]; $reasons = @(); $after = $null
+            if ($writeFailure.ContainsKey($row.Target)) { $reasons += $writeFailure[$row.Target] }
+            try {
+                $after = Get-BaselineState -Setting $row
+                $item.After = Format-BaselineState -State $after
+                if ((Get-BaselineStateText -State $after) -cne (Get-BaselineStateText -State $row.Previous)) { $reasons += "The value is '$($item.After)' after the restore, not '$($item.Recorded)'." }
+            } catch { $item.After = '(not read)'; $reasons += "The value could not be read after the restore: $($_.Exception.Message)" }
+            $item.Outcome = if ($reasons.Count -gt 0) { 'Failed' } else { 'Restored' }
+            # Only a change that was seen can need a restart, also when it is not the wanted value.
+            if ($null -eq $after -or -not $states.ContainsKey($row.Target) -or (Get-BaselineStateText -State $after) -ceq (Get-BaselineStateText -State $states[$row.Target])) { $item.NeedsRestart = 'Unknown' }
+            # Not a failure: the value is back. The lowest key explains the ones above it.
+            $keptKey = Get-BaselineCreatedKey -Row $row | Where-Object { $keptKeys.ContainsKey($_) } | Select-Object -First 1
+            if ($keptKey) { $reasons += "The registry key '$keptKey' did not exist before the apply, but stays: $($keptKeys[$keptKey])." }
+            $item.Reason = $reasons -join ' '
+        }
+        foreach ($outcome in 'Restored', 'Failed') { $result.$outcome = @(for ($i = 0; $i -lt $plan.Count; $i++) { if ($plan[$i].Outcome -eq $outcome) { $backup.Values[$i].SettingIds } }) }
+        if (@($plan | Where-Object { $_.NeedsRestart -eq 'Yes' }).Count -gt 0) { $result.NeedsRestart = 'Yes' }
+        return $result
+    }
     # Refusals use ThrowTerminatingError: under -ErrorAction SilentlyContinue a plain throw goes on
     # with the next statement, or with the next piped ID.
     $refuse = { param([string]$Message, [string]$ErrorId) [System.Management.Automation.ErrorRecord]::new([System.ArgumentException]::new($Message), $ErrorId, [System.Management.Automation.ErrorCategory]::InvalidArgument, $null) }
@@ -807,6 +982,7 @@ namespace BaselineSettings
     $seenIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 }
 process {
+    if ($PSCmdlet.ParameterSetName -eq 'Restore') { return }
     if ($null -eq $SettingId) { $PSCmdlet.ThrowTerminatingError((& $refuse 'SettingId has a blank or null value. Nothing was selected.' 'SettingIdBlank')) }
     foreach ($id in $SettingId) {
         if ([string]::IsNullOrWhiteSpace($id)) { $PSCmdlet.ThrowTerminatingError((& $refuse 'SettingId has a blank or null value. Nothing was selected.' 'SettingIdBlank')) }
@@ -816,21 +992,33 @@ process {
 end {
     # Repeated from begin: Tests/Test-PowerShellStandards.ps1 looks for it in the end block.
     Set-StrictMode -Version 3.0
-    if ($collectedIds.Count -eq 0) { $PSCmdlet.ThrowTerminatingError((& $refuse 'No setting IDs were given, so nothing was selected. Give IDs, or pipe IDs or objects with an Id property.' 'SettingIdNone')) }
-    if ($Apply -and [string]::IsNullOrWhiteSpace($BackupPath)) { $PSCmdlet.ThrowTerminatingError((& $refuse '-Apply needs -BackupPath, for the backup of the current values. Nothing was changed.' 'ApplyNeedsBackupPath')) }
-    if (-not $Apply -and $PSBoundParameters.ContainsKey('BackupPath')) { $PSCmdlet.ThrowTerminatingError((& $refuse '-BackupPath needs -Apply: without it nothing is changed or backed up.' 'BackupPathNeedsApply')) }
+    $restoring = $PSCmdlet.ParameterSetName -eq 'Restore'
+    if ($restoring) {
+        # Piped input does not bind here, and that error does not stop the end block, so a caller who
+        # piped one ID would restore the whole backup.
+        if ($PSCmdlet.MyInvocation.ExpectingInput) { $PSCmdlet.ThrowTerminatingError((& $refuse '-Restore takes no pipeline input: it restores every value in the backup. Nothing was restored.' 'RestoreTakesNoInput')) }
+        if (-not $Restore) { $PSCmdlet.ThrowTerminatingError((& $refuse '-Restore is false. Nothing was restored.' 'RestoreIsFalse')) }
+        if ([string]::IsNullOrWhiteSpace($BackupPath)) { $PSCmdlet.ThrowTerminatingError((& $refuse '-Restore needs -BackupPath: the backup that -Apply wrote. Nothing was restored.' 'RestoreNeedsBackupPath')) }
+    } else {
+        if ($collectedIds.Count -eq 0) { $PSCmdlet.ThrowTerminatingError((& $refuse 'No setting IDs were given, so nothing was selected. Give IDs, or pipe IDs or objects with an Id property.' 'SettingIdNone')) }
+        if ($Apply -and [string]::IsNullOrWhiteSpace($BackupPath)) { $PSCmdlet.ThrowTerminatingError((& $refuse '-Apply needs -BackupPath, for the backup of the current values. Nothing was changed.' 'ApplyNeedsBackupPath')) }
+        if (-not $Apply -and $PSBoundParameters.ContainsKey('BackupPath')) { $PSCmdlet.ThrowTerminatingError((& $refuse '-BackupPath needs -Apply: without it nothing is changed or backed up.' 'BackupPathNeedsApply')) }
+    }
     $outcome = $null
     try {
         foreach ($name in 'BaselineAudit', 'SettingsBackup') { Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath "../../Modules/$name/$name.psd1") -ErrorAction Stop }
         # relative-import-ok: the function returns a script block, read from a path under $PSScriptRoot
         . (Get-BaselineAuditFunction -Path (Join-Path -Path $PSScriptRoot -ChildPath 'Invoke-HardeningKittyAudit.ps1'))
-        $outcome = Set-BaselineSetting -AuditPath $AuditPath -SettingId $collectedIds.ToArray() -Apply:$Apply -BackupPath $BackupPath -HardeningKittyModulePath $HardeningKittyModulePath
+        if ($restoring) { $outcome = Restore-BaselineSetting -BackupPath $BackupPath } else {
+            $outcome = Set-BaselineSetting -AuditPath $AuditPath -SettingId $collectedIds.ToArray() -Apply:$Apply -BackupPath $BackupPath -HardeningKittyModulePath $HardeningKittyModulePath
+        }
     } catch { $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new($_.Exception, 'BaselineSettingsStopped', [System.Management.Automation.ErrorCategory]::InvalidOperation, $null)) }
     $outcome
     $failedRows = @($outcome.Settings | Where-Object { $_.Outcome -eq 'Failed' })
     if ($failedRows.Count -gt 0) {
         # Written last, so -ErrorAction Stop cannot lose the result.
         $details = @($failedRows | ForEach-Object { "$($_.SettingId): $($_.Reason)" }) -join ' '
-        $PSCmdlet.WriteError([System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new("$($failedRows.Count) of $(@($outcome.Settings).Count) settings failed. $details The earlier values are in the backup '$($outcome.BackupPath)'."), 'BaselineSettingFailed', [System.Management.Automation.ErrorCategory]::WriteError, @($failedRows.SettingId)))
+        $advice = if ($restoring) { 'Fix the cause, then run the same -Restore again.' } else { "The earlier values are in the backup '$($outcome.BackupPath)'." }
+        $PSCmdlet.WriteError([System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new("$($failedRows.Count) of $(@($outcome.Settings).Count) settings failed. $details $advice"), $(if ($restoring) { 'BaselineRestoreFailed' } else { 'BaselineSettingFailed' }), [System.Management.Automation.ErrorCategory]::WriteError, @($failedRows.SettingId)))
     }
 }

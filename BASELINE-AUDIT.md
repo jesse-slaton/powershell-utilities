@@ -11,7 +11,7 @@ checks for its tool and says how to install it.
 
 | Tool | Audit and report | Apply settings |
 | --- | --- | --- |
-| HardeningKitty | `Scripts/System/Invoke-HardeningKittyAudit.ps1` ([#254](https://github.com/jesse-slaton/powershell-utilities/issues/254)) | `Scripts/System/Set-BaselineSettings.ps1` ([#255](https://github.com/jesse-slaton/powershell-utilities/issues/255)); it checks and lists the chosen registry and audit policy settings, and with `-Apply` backs up, applies and reads them again on the local computer; restoring from that backup is planned in the same issue |
+| HardeningKitty | `Scripts/System/Invoke-HardeningKittyAudit.ps1` ([#254](https://github.com/jesse-slaton/powershell-utilities/issues/254)) | `Scripts/System/Set-BaselineSettings.ps1` ([#255](https://github.com/jesse-slaton/powershell-utilities/issues/255)); it checks and lists the chosen registry and audit policy settings, and with `-Apply` backs up, applies and reads them again on the local computer; `-Restore` puts the values from that backup back |
 | PowerSTIG | `Scripts/System/Invoke-PowerStigAudit.ps1` ([#256](https://github.com/jesse-slaton/powershell-utilities/issues/256)) | `Scripts/System/Set-DisaStigSettings.ps1` ([#257](https://github.com/jesse-slaton/powershell-utilities/issues/257)); it compiles and lists the chosen settings, and with `-Apply` backs up, applies and audits them again on the local computer; `-Restore` puts the values from that backup back |
 
 Both audits write the same result file, which the `BaselineAudit` module reads, summarizes and
