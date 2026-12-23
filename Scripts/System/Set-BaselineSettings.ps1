@@ -158,7 +158,8 @@
     - what a setting did while it was active, such as a refused logon
     - registry keys that the apply created and something else now uses: they stay, and the row says so
     - changes made between the backup and the apply, which are not in the backup
-    A value that changed after the apply is replaced too, with a warning.
+    A value that changed after the apply is replaced too, with a warning. Do not use another tool on
+    the same settings or keys during a restore.
 
     Not standalone: the script needs Invoke-HardeningKittyAudit.ps1 in the same folder, and the
     repository's BaselineAudit and SettingsBackup modules in ../../Modules.
@@ -538,7 +539,7 @@ namespace BaselineSettings
         foreach ($key in @($Rows | ForEach-Object { Get-BaselineCreatedKey -Row $_ } | Select-Object -Unique | Sort-Object -Property Length -Descending)) {
             try {
                 $count = Get-BaselineKeyItemCount -Key $key
-                if ($count -gt 0) { $kept[$key] = 'it has other values or subkeys' } elseif ($count -eq 0) { Invoke-BaselineKeyDelete -Key $key }
+                if ($count -gt 0) { $kept[$key] = 'it still has values or subkeys' } elseif ($count -eq 0) { Invoke-BaselineKeyDelete -Key $key }
             } catch { $kept[$key] = "it could not be deleted: $($_.Exception.Message)" }
         }
         return $kept
@@ -669,7 +670,7 @@ namespace BaselineSettings
             switch -CaseSensitive ($row.Method) {
                 'Registry' {
                     $row.Key = [string](& $read $entry 'Key'); $row.ValueName = [string](& $read $entry 'ValueName')
-                    if ($row.Key -notmatch '\AHKEY_LOCAL_MACHINE\\[^\\\x00][^\x00]*\z' -or $row.ValueName -eq '' -or $row.ValueName.Contains([string][char]0)) { throw "$label has no usable value under HKEY_LOCAL_MACHINE." }
+                    if ($row.Key -notmatch '\AHKEY_LOCAL_MACHINE\\[^\\\x00-\x1f][^\x00-\x1f]*\z' -or $row.ValueName -eq '' -or $row.ValueName.Contains([string][char]0)) { throw "$label has no usable value under HKEY_LOCAL_MACHINE." }
                     $row.Target = "$($row.Key.TrimEnd('\'))|$($row.ValueName)".ToLowerInvariant()
                     foreach ($part in 'Previous', 'Applied') {
                         $state = Get-SettingBackupState -Entry $entry -ExistedName "${part}Exists" -TypeName "${part}Type" -DataName "${part}Data" -Label "$label ($part)"
@@ -926,9 +927,10 @@ namespace BaselineSettings
             try {
                 $state = Get-BaselineState -Setting $row
                 $item.Before = Format-BaselineState -State $state
-                $states[$row.Target] = $state
                 if (@($row.Applied, $row.Previous | ForEach-Object { Get-BaselineStateText -State $_ }) -cnotcontains (Get-BaselineStateText -State $state)) { $warnings += "$($item.SettingId): the value changed after the apply. It is '$($item.Before)', neither the applied nor the earlier one. A restore replaces it with '$($item.Recorded)'." }
+                $states[$row.Target] = $state
             } catch {
+                $state = $null
                 $item.Reason = "The current value could not be read: $($_.Exception.Message)"
                 $warnings += "$($item.SettingId): $($item.Reason) A restore still tries to put the earlier value back."
             }
@@ -962,7 +964,7 @@ namespace BaselineSettings
                 $after = Get-BaselineState -Setting $row
                 $item.After = Format-BaselineState -State $after
                 if ((Get-BaselineStateText -State $after) -cne (Get-BaselineStateText -State $row.Previous)) { $reasons += "The value is '$($item.After)' after the restore, not '$($item.Recorded)'." }
-            } catch { $item.After = '(not read)'; $reasons += "The value could not be read after the restore: $($_.Exception.Message)" }
+            } catch { $after = $null; $item.After = '(not read)'; $reasons += "The value could not be read after the restore: $($_.Exception.Message)" }
             $item.Outcome = if ($reasons.Count -gt 0) { 'Failed' } else { 'Restored' }
             # Only a change that was seen can need a restart, also when it is not the wanted value.
             if ($null -eq $after -or -not $states.ContainsKey($row.Target) -or (Get-BaselineStateText -State $after) -ceq (Get-BaselineStateText -State $states[$row.Target])) { $item.NeedsRestart = 'Unknown' }

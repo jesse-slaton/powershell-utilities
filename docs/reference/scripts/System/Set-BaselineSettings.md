@@ -189,7 +189,8 @@ A restore is not a full undo. It cannot undo:
 - what a setting did while it was active, such as a refused logon
 - registry keys that the apply created and something else now uses: they stay, and the row says so
 - changes made between the backup and the apply, which are not in the backup
-A value that changed after the apply is replaced too, with a warning.
+A value that changed after the apply is replaced too, with a warning. Do not use another tool on
+the same settings or keys during a restore.
 ```
 
 Not standalone: the script needs Invoke-HardeningKittyAudit.ps1 in the same folder, and the repository's BaselineAudit and SettingsBackup modules in ../../Modules.

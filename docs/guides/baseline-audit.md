@@ -294,6 +294,8 @@ A restore is not a full undo. It cannot undo:
 - registry keys that the apply created and something else now uses
 - changes made between the backup and the apply, which are not in the backup
 
+Do not use another tool on the same settings or keys during a restore.
+
 `NeedsRestart` is `Yes` when a restored setting is known to need a restart. `Unknown` does not mean
 that no restart is needed.
 

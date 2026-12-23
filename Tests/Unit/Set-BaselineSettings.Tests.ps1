@@ -481,6 +481,7 @@ Describe 'The backup' {
         @{ Case = 'another hive'; Edit = { param($b) $b.Values[0].Key = 'HKEY_USERS\x' } }, @{ Case = 'no value name'; Edit = { param($b) $b.Values[0].ValueName = '' } }, @{ Case = 'another method'; Edit = { param($b) $b.Values[0].Method = 'secedit' } }
         @{ Case = 'data that does not fit'; Edit = { param($b) $b.Values[0].PreviousExists = $true; $b.Values[0].PreviousType = 'DWord'; $b.Values[0].PreviousData = 'x' } }
         @{ Case = 'no missing key entry'; Edit = { param($b) $b.Values[0].PSObject.Properties.Remove('FirstMissingKey') } }, @{ Case = 'a missing key that is null'; Edit = { param($b) $b.Values[0].FirstMissingKey = $null }; Expected = '*not text*' }
+        @{ Case = 'a line break in a key'; Edit = { param($b) $b.Values[0].Key += "`n" }; Expected = '*no usable value*' }
         @{ Case = 'a missing key elsewhere'; Edit = { param($b) $b.Values[0].FirstMissingKey = 'HKEY_LOCAL_MACHINE\SYSTEM' }; Expected = '*or a parent of it*' }, @{ Case = 'part of a key name as the missing key'; Edit = { param($b) $b.Values[0].FirstMissingKey = 'HKEY_LOCAL_MACHINE\SOFTWARE\Pol' }; Expected = '*or a parent of it*' }
         @{ Case = 'the hive as the missing key'; Edit = { param($b) $b.Values[0].FirstMissingKey = 'HKEY_LOCAL_MACHINE' }; Expected = '*or a parent of it*' }, @{ Case = 'a key below as the missing key'; Edit = { param($b) $b.Values[0].FirstMissingKey = "$($b.Values[0].Key)\Below" }; Expected = '*or a parent of it*' }
         @{ Case = 'an earlier value in a missing key'; Edit = { param($b) $b.Values[0].FirstMissingKey = 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies'; $b.Values[0].PreviousExists = $true; $b.Values[0].PreviousType = 'DWord'; $b.Values[0].PreviousData = 1 }; Expected = '*in a key that did not exist*' }
@@ -739,7 +740,7 @@ Describe 'The restore' {
         $script:Deleted | Should -Be @($Deleted | ForEach-Object { "$root\$_" })
         $result.Restored | Should -Be '50'
         $result.Settings[0].CreatedKey | Should -Be "$root\A"
-        if ($Kept) { $result.Settings[0].Reason | Should -BeLike "The registry key '$root\$Kept' did not exist before the apply, but stays: it has other values or subkeys." } else { $result.Settings[0].Reason | Should -BeExactly '' }
+        if ($Kept) { $result.Settings[0].Reason | Should -BeLike "The registry key '$root\$Kept' did not exist before the apply, but stays: it still has values or subkeys." } else { $result.Settings[0].Reason | Should -BeExactly '' }
     }
     It 'removes a created key that rows share, after every value is back' {
         $root = 'HKEY_LOCAL_MACHINE\SOFTWARE'
@@ -876,6 +877,8 @@ Describe 'The restore' {
         @{ Case = 'has other data'; Kind = 'DWord'; Data = 5; Expected = "*'DWord: 5' after the restore, not 'DWord: 0'*" }
         @{ Case = 'has another kind'; Kind = 'String'; Data = '0'; Expected = "*'String: 0' after the restore, not 'DWord: 0'*" }
         @{ Case = 'cannot be read'; Kind = ''; Data = $null; Expected = '*could not be read after the restore*denied*' }
+        # .NET returns a DWord value with more than 8 bytes as a byte array.
+        @{ Case = 'has unusable data'; Kind = 'DWord'; Data = [byte[]](1..9); Expected = '*could not be read after the restore*' }
     ) {
         Set-TestValue -Key $script:TestKey -Name 'Enabled' -Kind DWord -Data 0
         $null = Invoke-TestApply -Id '1', '2'
@@ -891,6 +894,7 @@ Describe 'The restore' {
         @{ Case = 'it changed'; Expected = 'Yes'; Prepare = { } }
         @{ Case = 'it already had the earlier value'; Expected = 'Unknown'; Prepare = { $script:Machine.Clear() } }
         @{ Case = 'the write failed'; Expected = 'Unknown'; Prepare = { $script:Denied = @('EnableLUA') } }
+        @{ Case = 'the value before had unusable data'; Expected = 'Unknown'; Prepare = { $script:Machine[@($script:Machine.Keys)[0]].ValueData = [byte[]](1..9) } }
         @{ Case = 'the value before could not be read'; Expected = 'Unknown'; Prepare = { $script:Reads = 0; Mock Get-SettingRegistryValue { $script:Reads++; if ($script:Reads -eq 1) { throw 'denied' }; Get-TestValue -Key $Key -Name $ValueName } } }
     ) {
         $null = Invoke-TestApply -Id '12'
@@ -932,11 +936,15 @@ while ($unread -lt 5 -and $Host.UI.ReadLine()) { $unread++ }
     It 'keeps the registry calls that no test may run' {
         "$(Get-TestFunctionBody -Name 'Invoke-BaselineKeyDelete')" | Should -Match ([regex]::Escape("LocalMachine.DeleteSubKey(`$Key.Substring('HKEY_LOCAL_MACHINE\'.Length), `$false)"))
         "$(Get-TestFunctionBody -Name 'Invoke-BaselineKeyDelete')" | Should -Not -Match 'DeleteSubKeyTree'
+        # DeleteSubKey refuses a key with subkeys, but not one with values.
+        "$(Get-TestFunctionBody -Name 'Get-BaselineKeyItemCount')" | Should -Match '\.ValueCount \+ \$\w+\.SubKeyCount'
     }
     It 'counts the values and subkeys of a key on this computer' -Skip:(-not $IsWindows) {
         # Reads only.
         $body = Get-TestFunctionBody -Name 'Get-BaselineKeyItemCount'
         & $body -Key 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft' | Should -BeGreaterThan 1
+        # This key has values and no subkeys.
+        & $body -Key 'HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\ComputerName\ComputerName' | Should -BeGreaterThan 0
         & $body -Key "HKEY_LOCAL_MACHINE\SOFTWARE\$([guid]::NewGuid())\Below" | Should -Be -1
     }
 }
