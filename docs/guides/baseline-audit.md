@@ -220,8 +220,10 @@ With `-Apply` it asks once. It then writes the earlier values, with their exact 
 `-BackupPath` and reads the file back. The backup also names the registry keys that the apply has to
 create. It never replaces an existing backup file. HardeningKitty gets
 a list with only the chosen rows. Afterwards the script reads each value itself, so `Changed`,
-`AlreadySet` and `Failed` do not depend on what HardeningKitty reports. A failed setting does not stop
-the others: the result has the reason, and the script writes an error that names the backup.
+`AlreadySet` and `Failed` do not depend on what HardeningKitty reports. A setting that cannot
+be written does not stop the others. If HardeningKitty itself stops early, the settings it did not reach
+are not tried again. Each `Failed` setting has its reason in the result, and the script writes an error
+that names the backup.
 
 Do not change the same settings with another tool during an apply. A change that lands between the
 backup and the write is replaced, and it is not in the backup.

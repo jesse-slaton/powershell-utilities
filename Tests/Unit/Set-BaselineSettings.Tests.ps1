@@ -541,6 +541,8 @@ Describe 'The apply' {
     It 'gives NeedsRestart <Expected> for a failed setting that <Case>' -ForEach @(
         @{ Case = 'did not change'; Expected = 'Unknown'; Prepare = { $script:Skip = @('12') } }
         @{ Case = 'changed to another value'; Expected = 'Yes'; Prepare = { $script:Wrong = @{ '12' = '7' } } }
+        # .NET returns a DWord value with more than 8 bytes as a byte array.
+        @{ Case = 'has unusable data'; Expected = 'Unknown'; Prepare = { Mock Get-SettingRegistryValue { if ($script:Calls.Count -gt 0) { return [pscustomobject]@{ Exists = $true; ValueType = 'DWord'; ValueData = [byte[]](1..9) } }; Get-TestValue -Key $Key -Name $ValueName } } }
         @{ Case = 'could not be read'; Expected = 'Unknown'; Prepare = { Mock Get-SettingRegistryValue { if ($script:Calls.Count -gt 0) { throw 'no access' }; Get-TestValue -Key $Key -Name $ValueName } } }
     ) {
         . $Prepare

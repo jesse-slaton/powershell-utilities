@@ -217,7 +217,10 @@ begin {
         $path = Join-Path -Path $folder -ChildPath 'HardeningKitty.psm1'
         try {
             $bytes = [System.IO.File]::ReadAllBytes($path)
-            $problem = if ([Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($bytes)) -ne (Get-BaselineModuleHash)) { 'is not the file of the HardeningKitty 0.9.4 release' }
+            # SHA256.HashData and Convert.ToHexString are not in PowerShell 7.0.
+            $sha256 = [System.Security.Cryptography.SHA256]::Create()
+            try { $hash = [System.BitConverter]::ToString($sha256.ComputeHash($bytes)).Replace('-', '') } finally { $sha256.Dispose() }
+            $problem = if ($hash -ne (Get-BaselineModuleHash)) { 'is not the file of the HardeningKitty 0.9.4 release' }
         } catch { $problem = "could not be checked: $($_.Exception.Message)" }
         if ($problem) { throw "'$path' $problem. Nothing was changed. Delete the folder '$folder', and then install the release again with Invoke-HardeningKittyAudit.ps1 -InstallPrerequisites, which installs only when no copy is found." }
         return [pscustomobject]@{ Path = $path; Text = [System.IO.StreamReader]::new([System.IO.MemoryStream]::new($bytes)).ReadToEnd() }
@@ -781,7 +784,7 @@ namespace BaselineSettings
                 $after = Get-BaselineState -Setting $setting
                 $row.After = Format-BaselineState -State $after
                 if ((Get-BaselineStateText -State $after) -cne $expectedText) { $reasons += "The value is '$($row.After)' after the apply, not '$($row.Expected)'." }
-            } catch { $row.After = '(not read)'; $reasons += "The value could not be read after the apply: $($_.Exception.Message)" }
+            } catch { $after = $null; $row.After = '(not read)'; $reasons += "The value could not be read after the apply: $($_.Exception.Message)" }
             if ($reasons.Count -gt 0) {
                 if ($run.Failure) { $reasons += $run.Failure }
                 if ($run.Report.ContainsKey($setting.SettingId)) { $reasons += "HardeningKitty reported: $($run.Report[$setting.SettingId] -join ', ')." }
