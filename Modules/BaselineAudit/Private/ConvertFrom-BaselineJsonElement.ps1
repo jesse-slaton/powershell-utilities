@@ -19,7 +19,8 @@
     Defines the function in the current scope, as the module loader does.
 
 .NOTES
-    Private to BaselineAudit; Read-BaselineAuditResult is the only caller.
+    Private to BaselineAudit. Read-BaselineAuditResult calls it, and so does
+    Scripts/System/Set-BaselineSettings.ps1, through the scope of the module, to read its backup.
 #>
 #Requires -Version 7.0
 [CmdletBinding()]
@@ -38,7 +39,7 @@ function ConvertFrom-BaselineJsonElement {
         string, a whole number becomes [int] when it fits and [long] otherwise, any other number
         becomes [double], true and false become booleans, and null becomes $null. Unlike
         ConvertFrom-Json, a date-like string is never turned into a DateTime. Reads only.
-        Private to BaselineAudit; Read-BaselineAuditResult uses it.
+        Private to BaselineAudit; Read-BaselineAuditResult and Set-BaselineSettings.ps1 use it.
 
     .PARAMETER Element
         The JSON element to convert, such as the RootElement of a parsed JsonDocument.

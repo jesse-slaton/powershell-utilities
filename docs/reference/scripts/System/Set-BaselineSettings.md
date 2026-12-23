@@ -10,7 +10,7 @@ Script: [`Scripts/System/Set-BaselineSettings.ps1`](https://github.com/jesse-sla
 
 Reads the JSON result of Invoke-HardeningKittyAudit.ps1 and the IDs of the settings to change. Without -Apply it checks everything, returns the plan and changes nothing. It never applies a whole baseline: only the IDs you give.
 
-Before it asks, the script checks that the result has schema 1, came from HardeningKitty 0.9.4, from this computer, with the same Windows version and build, and from the finding list that fits this computer now. It then verifies that list itself: the signature of the HardeningKitty list manifest, the certificate that signed it, and the SHA-256 of the list. Registry paths and values come only from the verified list, never from the audit result.
+Before it asks, the script checks that the result has schema 1, came from HardeningKitty 0.9.4, from this computer, with the same Windows version and build, and from the finding list that fits this computer now. It then verifies HardeningKitty itself: the SHA-256 of its two module files, the signature of its list manifest, the certificate that signed it, and the SHA-256 of the list. Registry paths and values come only from the verified list, never from the audit result.
 
 ```text
 Every ID must be in the result and once in the list. If one ID cannot be set, the whole run stops
@@ -19,15 +19,17 @@ and names every such ID. The script sets only:
 - audit policy subcategories
 ```
 
+It does not set user rights, password and account policy, Defender attack surface reduction (ASR) rules and exclusions, services that the list gives as a service row, local accounts, or user settings. So it cannot make a computer meet a full CIS or Microsoft baseline. Other Defender policy values in the registry are set like any other registry value.
+
 ```text
-It does not set user rights, password and account policy, Defender rules, services that the list
-gives as a service row, local accounts, or user settings. So it cannot make a computer meet a
-full CIS or Microsoft baseline. These registry settings are refused too, because HardeningKitty
-0.9.4 skips them or would write something else than the baseline asks for:
+A setting for another server role is refused: on a domain controller those marked (Member) or
+(MS only), and on all other computers those marked (DC) or (DC only) or named Domain controller.
+These registry settings are refused too, because HardeningKitty 0.9.4 skips them or would write
+something else than the baseline asks for:
 - a setting that must not have, or not contain, the listed value, such as a logon message text
 - an empty value, which HardeningKitty writes as empty text and does not remove
 - a number that Windows stores as text, such as the number of cached logons
-- Defender rules and exclusions
+- Defender ASR rules, the switch that turns them on, and Defender exclusions
 - a value that another row of the list sets to something else, such as one setting for domain
   controllers and another for member servers
 ```
@@ -101,7 +103,7 @@ System.String Setting IDs, or objects with an Id property such as the rows of an
 
 ## Outputs
 
-System.Management.Automation.PSCustomObject One object for the run. Settings has one row per ID with Before, Expected, After, Outcome (NotRun, Changed, AlreadySet or Failed), Reason and NeedsRestart. Changed, AlreadySet and Failed list the IDs, and NeedsRestart is Yes when one of the settings is known to need a restart.
+System.Management.Automation.PSCustomObject One object for the run. Settings has one row per ID with Before, Expected, After, Outcome (NotRun, Changed, AlreadySet or Failed), Reason and NeedsRestart. Changed, AlreadySet and Failed list the IDs, and NeedsRestart is Yes when one of the settings is known to need a restart. Applied is True only when HardeningKitty was called.
 
 ## Examples
 
@@ -145,6 +147,6 @@ Group Policy, or another management tool, can set a value again later. The scrip
 
 NeedsRestart is Yes for changed settings that are known to need a restart, and Unknown for all others. The list of known settings is not complete, so Unknown does not mean that no restart is needed.
 
-Keep the backup where only administrators can write, because a later restore writes what it says. It holds only the chosen values. Registry keys that an apply creates are not recorded. The value 1 of LSA protection, Credential Guard and memory integrity can also be locked in the firmware, which no registry value undoes. The script warns about these.
+Keep the backup where only administrators can write, because a later restore writes what it says. It holds only the chosen values and, for each, the first registry key of its path that did not exist, because the apply creates that key. The value 1 of LSA protection, Credential Guard and memory integrity can also be locked in the firmware, which no registry value undoes. The script warns about these.
 
 Not standalone: the script needs Invoke-HardeningKittyAudit.ps1 in the same folder, and the repository's BaselineAudit and SettingsBackup modules in ../../Modules.

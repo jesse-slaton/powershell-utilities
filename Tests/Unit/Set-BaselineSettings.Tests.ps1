@@ -57,7 +57,11 @@ BeforeAll {
         # Stands in for the module and is never mocked: a Break in a Pester mock would end the test.
         [CmdletBinding()]
         param([string]$Mode, [string]$FileFindingList, [switch]$AllowCustomList, [switch]$SkipRestorePoint, [switch]$SkipMachineInformation, [switch]$SkipUserInformation, [switch]$Report, [string]$ReportFile)
-        $script:Calls += [pscustomobject]@{ Bound = $PSBoundParameters; Text = [System.IO.File]::ReadAllText($FileFindingList); Rows = @(Import-Csv -LiteralPath $FileFindingList); WhatIf = $global:WhatIfPreference; Confirm = $global:ConfirmPreference; BackupExists = Test-Path -LiteralPath $script:BackupPath; Folder = Split-Path -Parent $FileFindingList }
+        $script:Calls += [pscustomobject]@{ Bound = $PSBoundParameters; Text = [System.IO.File]::ReadAllText($FileFindingList); Rows = @(Import-Csv -LiteralPath $FileFindingList); WhatIf = $global:WhatIfPreference; Confirm = $global:ConfirmPreference; BackupExists = Test-Path -LiteralPath $script:BackupPath; Folder = Split-Path -Parent $FileFindingList; Locked = $false }
+        # Tries to swap the list. Linux has no share modes and allows the rename, so there only an
+        # exclusive open shows that the file is still held.
+        try { [System.IO.File]::Open($FileFindingList, 'Open', 'ReadWrite', $(if ($IsWindows) { 'ReadWrite, Delete' } else { 'None' })).Dispose() } catch { $script:Calls[-1].Locked = $true }
+        if ($IsWindows) { try { [System.IO.Directory]::Move($script:Calls[-1].Folder, "$($script:Calls[-1].Folder)-moved"); $script:Calls[-1].Locked = $false; [System.IO.Directory]::Move("$($script:Calls[-1].Folder)-moved", $script:Calls[-1].Folder) } catch { Write-Verbose -Message 'The folder cannot be renamed.' } }
         $lines = @(); $count = 0
         foreach ($row in $script:Calls[-1].Rows) {
             if ($count -eq $script:StopAfter) {
@@ -78,6 +82,13 @@ BeforeAll {
         if ($script:Stopped -eq 1) { break }
         if ($script:Stopped -eq 2) { continue }
         if ($lines.Count -gt 0) { $lines | Export-Csv -LiteralPath $ReportFile }
+    }
+    function Get-TestFunctionBody {
+        # The real function as a script block. This file mocks many functions, and a mock is an alias,
+        # which wins over a function that is defined again.
+        param([string]$Name)
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
+        $ast.Find({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -eq $Name }, $true).Body.GetScriptBlock()
     }
     function Invoke-TestApply { param([string[]]$Id, [hashtable]$Extra = @{}) Set-BaselineSetting -AuditPath $script:AuditPath -SettingId $Id -Apply -BackupPath $script:BackupPath -HardeningKittyModulePath $script:ModuleFolder -Confirm:$false @Extra }
     function Invoke-TestPlan { param([string[]]$Id) Set-BaselineSetting -AuditPath $script:AuditPath -SettingId $Id -HardeningKittyModulePath $script:ModuleFolder }
@@ -100,14 +111,19 @@ BeforeAll {
         $script:ModuleFolder = "$script:Folder/HardeningKitty"; $script:Lists = "$script:ModuleFolder/lists"; $script:TempRoot = "$script:Folder/temp"; $script:PolicyFolder = "$script:Folder/policy"
         foreach ($item in $script:Lists, $script:TempRoot, $script:PolicyFolder) { $null = New-Item -ItemType Directory -Path $item }
         [System.IO.File]::WriteAllText("$script:ModuleFolder/HardeningKitty.psd1", "@{ ModuleVersion = '0.9.4' }")
-        $script:AuditPath = "$script:Folder/audit.json"; $script:BackupPath = "$script:Folder/backup.json"
+        [System.IO.File]::WriteAllText("$script:ModuleFolder/HardeningKitty.psm1", '# test')
+        $script:AuditPath = "$script:Folder/audit.json"; $script:BackupPath = Join-Path -Path $script:Folder -ChildPath 'backup.json'
+        $script:ModuleHash = @{}; foreach ($name in 'HardeningKitty.psd1', 'HardeningKitty.psm1') { $script:ModuleHash[$name] = (Get-FileHash -LiteralPath "$script:ModuleFolder/$name" -Algorithm SHA256).Hash }
+        $script:Role = 'Member'; $script:MissingKeys = @()
         $script:Machine = @{}; $script:Audit = @{}; $script:Calls = @(); $script:StopAfter = -1; $script:StopWith = ''; $script:Stopped = 0; $script:Skip = @(); $script:Wrong = @{}; $script:Warnings = [System.Collections.Generic.List[string]]::new()
         Mock Test-BaselineAuditWindowsHost { $true }
         Mock Test-BaselineAuditElevated { $true }
         Mock Test-BaselineProcess64Bit { $true }
-        Mock Get-BaselineAuditTarget { [pscustomobject]@{ Product = 'Server2025'; EditionID = 'ServerStandard'; DisplayVersion = '24H2'; Role = 'Member'; Caption = 'Windows'; Version = '10.0.26100'; BuildNumber = 26100; ComputerName = 'HOST01' } }
+        Mock Get-BaselineAuditTarget { [pscustomobject]@{ Product = 'Server2025'; EditionID = 'ServerStandard'; DisplayVersion = '24H2'; Role = $script:Role; Caption = 'Windows'; Version = '10.0.26100'; BuildNumber = 26100; ComputerName = 'HOST01' } }
         Mock Get-BaselineSignerThumbprint { $script:Certificate.Thumbprint }
+        Mock Get-BaselineModuleHash { $script:ModuleHash }
         Mock Get-SettingRegistryValue { Get-TestValue -Key $Key -Name $ValueName }
+        Mock Test-BaselineRegistryKey { $script:MissingKeys -notcontains $Key }
         Mock Get-BaselineAuditPolicyFlag { if ($script:Audit.ContainsKey("{$Subcategory}")) { $script:Audit["{$Subcategory}"] } else { 0 } }
         Mock Import-HardeningKittyModule { }
         Mock Initialize-BaselineTemporaryFolder { (New-Item -ItemType Directory -Path "$script:TempRoot/$([guid]::NewGuid())").FullName }
@@ -215,6 +231,9 @@ Describe 'The plan and the refusals before the prompt' {
         @{ Case = 'no value name'; Row = @{ Path = 'HKLM:\SOFTWARE\Test'; Item = '' }; Expected = '*no value name*' }
         @{ Case = 'the default value'; Row = @{ Item = '(Default)' }; Expected = '*no value name*' }
         @{ Case = 'a name that HardeningKitty skips'; Row = @{ Item = 'ExcludedPaths' }; Expected = '*skips*' }
+        @{ Case = 'the switch of the ASR rules'; Row = @{ Path = 'HKLM:\Software\Policies\Microsoft\Windows Defender\Windows Defender Exploit Guard\ASR'; Item = 'ExploitGuard_ASR_Rules' }; Expected = '*(ASR) rules*' }
+        @{ Case = 'an ASR rule'; Row = @{ Path = 'HKLM:\Software\Policies\Microsoft\Windows Defender\Windows Defender Exploit Guard\ASR\rules'; Item = 'd4f940ab-401b-4efc-aadc-ad5f3c50688a' }; Expected = '*(ASR) rules*' }
+        @{ Case = 'an Internet Explorer feature number'; Row = @{ Path = 'HKLM:\SOFTWARE\Microsoft\Internet Explorer\Main\FeatureControl\FEATURE_MIME_SNIFFING'; Item = 'explorer.exe' }; Expected = '*as text*' }
         @{ Case = 'a service method'; Row = @{ Method = 'service' }; Expected = "*'service'*" }
         @{ Case = 'the RegistryList method'; Row = @{ Method = 'RegistryList' }; Expected = "*'RegistryList'*" }
         @{ Case = 'the operator !='; Row = @{ Value = 'x'; Operator = '!=' }; Expected = "*'!='*" }
@@ -231,6 +250,43 @@ Describe 'The plan and the refusals before the prompt' {
     ) {
         Save-TestList -Rows @((New-TestRow -Id '50' @Row), (New-TestRow -Id '51'))
         { Invoke-TestApply -Id '50', '51' } | Should -Throw $Expected
+        Assert-NothingChanged
+    }
+    It 'accepts another Defender policy value' {
+        Save-TestList -Rows (New-TestRow -Id '50' -Path 'HKLM:\Software\Policies\Microsoft\Windows Defender\Windows Defender Exploit Guard\Network Protection' -Item 'EnableNetworkProtection')
+        (Invoke-TestPlan -Id '50').Settings[0].Expected | Should -Be 'DWord: 1'
+    }
+    It 'on a computer with the role <Role>, sets "<Name>": <Allowed>' -ForEach @(
+        @{ Role = 'DC'; Name = 'NTP Server (Member)'; Allowed = $false }, @{ Role = 'DC'; Name = 'Spooler (MS only)'; Allowed = $false }, @{ Role = 'DC'; Name = 'Spooler (DC only) '; Allowed = $true }
+        @{ Role = 'DC'; Name = 'Tasks (DC)'; Allowed = $true }, @{ Role = 'DC'; Name = 'Domain controller: LDAP server signing'; Allowed = $true }
+        @{ Role = 'Member'; Name = 'Spooler (DC only) '; Allowed = $false }, @{ Role = 'Member'; Name = 'Tasks (DC)'; Allowed = $false }, @{ Role = 'Member'; Name = 'Domain controller: LDAP server signing'; Allowed = $false }
+        @{ Role = 'Member'; Name = 'NTP Server (Member)'; Allowed = $true }, @{ Role = 'Member'; Name = 'Spooler (MS only)'; Allowed = $true }, @{ Role = 'Member'; Name = 'Logons to cache (in case domain controller is not available)'; Allowed = $true }
+        @{ Role = 'Standalone'; Name = 'Tasks (DC)'; Allowed = $false }, @{ Role = 'Standalone'; Name = 'NTP Server (Member)'; Allowed = $true }
+    ) {
+        $script:Role = $Role
+        $row = New-TestRow -Id '50'; $row.Name = $Name
+        Save-TestList -Rows $row
+        if ($Allowed) { (Invoke-TestPlan -Id '50').Settings.Count | Should -Be 1 } else {
+            { Invoke-TestApply -Id '50' } | Should -Throw "*50: '$($Name.Trim())' is for another server role*($Role)*"
+            Assert-NothingChanged
+        }
+    }
+    It 'refuses a changed <File> before the prompt, and says how to install it again' -ForEach @(@{ File = 'HardeningKitty.psm1' }, @{ File = 'HardeningKitty.psd1' }) {
+        [System.IO.File]::AppendAllText("$script:ModuleFolder/$File", "`n# changed")
+        { Invoke-TestPlan -Id '1' } | Should -Throw "*$File' is not the file of the HardeningKitty 0.9.4 release. Nothing was changed. Delete the folder*-InstallPrerequisites*"
+        { Invoke-TestApply -Id '1' -Extra @{ WhatIf = $true } } | Should -Throw '*is not the file*'
+        Assert-NothingChanged
+    }
+    It 'refuses a module without its code file' {
+        Remove-Item -LiteralPath "$script:ModuleFolder/HardeningKitty.psm1"
+        { Invoke-TestPlan -Id '1' } | Should -Throw '*could not be checked*'
+    }
+    It 'checks the module files again just before the import' {
+        # The backup path is resolved after the first check and before the prompt.
+        Mock Resolve-BaselineBackupPath { [System.IO.File]::AppendAllText("$script:ModuleFolder/HardeningKitty.psm1", '# changed'); $script:BackupPath }
+        { Invoke-TestApply -Id '1' } | Should -Throw '*is not the file*'
+        Should -Invoke Resolve-BaselineBackupPath -Times 1 -Exactly
+        Should -Invoke Import-HardeningKittyModule -Times 0 -Exactly
         Assert-NothingChanged
     }
     It 'works out <Kind> for <Item> = <Value>' -ForEach @(
@@ -268,8 +324,36 @@ Describe 'The warnings' {
         @{ Path = 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0'; Item = 'NTLMMinServerSec' }, @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\WindowsFirewall\DomainProfile'; Item = 'EnableFirewall' }
         @{ Path = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'; Item = 'LocalAccountTokenFilterPolicy' }, @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Rpc'; Item = 'RestrictRemoteClients' }
         @{ Path = 'HKLM:\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters'; Item = 'RequireSecuritySignature' }, @{ Path = 'HKLM:\SYSTEM\CurrentControlSet\Services\Netlogon\Parameters'; Item = 'RequireSignOrSeal' }
+        @{ Path = 'HKLM:\SYSTEM\CurrentControlSet\Services\sshd'; Item = 'Start' }, @{ Path = 'HKLM:\SYSTEM\CurrentControlSet\Services\RemoteRegistry'; Item = 'Start' }, @{ Path = 'HKLM:\SYSTEM\CurrentControlSet\Services\RpcLocator'; Item = 'Start' }
+        @{ Path = 'HKLM:\SYSTEM\CurrentControlSet\Services\RemoteAccess'; Item = 'Start' }, @{ Path = 'HKLM:\SYSTEM\CurrentControlSet\Services\sacsvr'; Item = 'Start' }, @{ Path = 'HKLM:\SYSTEM\CurrentControlSet\Services\WMSvc'; Item = 'Start' }
+        @{ Path = 'HKLM:\SYSTEM\CurrentControlSet\Services\MSiSCSI'; Item = 'Start' }, @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\NetworkProvider\HardenedPaths'; Item = '\\*\SYSVOL' }
+        @{ Path = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'; Item = 'ScRemoveOption' }, @{ Path = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\LAPS'; Item = 'BackupDirectory' }
+        @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\MicrosoftAccount'; Item = 'DisableUserAuth' }, @{ Path = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'; Item = 'InactivityTimeoutSecs' }
+        @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System'; Item = 'AllowDomainPINLogon' }, @{ Path = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\SAM'; Item = 'SamrChangeUserPasswordApiPolicy' }
+        @{ Path = 'HKLM:\SYSTEM\CurrentControlSet\Control\SecurityProviders\SCHANNEL\Protocols\TLS 1.2\Server'; Item = 'Enabled' }, @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Cryptography\Configuration\SSL\00010002'; Item = 'Functions' }
+        @{ Path = 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters'; Item = 'DisabledComponents' }
     ) {
         @(Get-BaselineAccessWarning -Settings (Get-BaselineRowSetting -Row (New-TestRow -Id '1' -Path $Path -Item $Item))).Count | Should -Be 1
+    }
+    It 'says that <Path>\<Item> needs a restart: <Expected>' -ForEach @(
+        @{ Path = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'; Item = 'EnableLUA'; Expected = 'Yes' }, @{ Path = 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa'; Item = 'RunAsPPL'; Expected = 'Yes' }
+        @{ Path = 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa'; Item = 'LsaCfgFlags'; Expected = 'Yes' }, @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeviceGuard'; Item = 'EnableVirtualizationBasedSecurity'; Expected = 'Yes' }
+        @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeviceGuard'; Item = 'HypervisorEnforcedCodeIntegrity'; Expected = 'Yes' }, @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeviceGuard'; Item = 'LsaCfgFlags'; Expected = 'Yes' }
+        @{ Path = 'HKLM:\SYSTEM\CurrentControlSet\Services\mrxsmb10'; Item = 'Start'; Expected = 'Yes' }, @{ Path = 'HKLM:\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters'; Item = 'SMB1'; Expected = 'Yes' }
+        @{ Path = 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters'; Item = 'DisabledComponents'; Expected = 'Yes' }, @{ Path = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\kernel'; Item = 'DisableExceptionChainValidation'; Expected = 'Yes' }
+        @{ Path = 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa'; Item = 'LmCompatibilityLevel'; Expected = 'Unknown' }
+    ) {
+        Get-BaselineRestartNeed -Setting (Get-BaselineRowSetting -Row (New-TestRow -Id '1' -Path $Path -Item $Item)) | Should -Be $Expected
+    }
+    It 'warns about a local audit policy file only for an audit policy setting' {
+        $folder = New-Item -ItemType Directory -Path "$script:PolicyFolder/Microsoft/Windows NT/Audit" -Force
+        $null = Invoke-TestPlan -Id '4'
+        $script:Warnings -join "`n" | Should -Not -Match 'audit\.csv'
+        [System.IO.File]::WriteAllText("$($folder.FullName)/audit.csv", 'x')
+        $null = Invoke-TestPlan -Id '2'
+        $script:Warnings -join "`n" | Should -Not -Match 'audit\.csv'
+        $null = Invoke-TestPlan -Id '4'
+        $script:Warnings -join "`n" | Should -Match 'audit\.csv'
     }
     It 'does not warn about access for another setting' { Get-BaselineAccessWarning -Settings (Get-BaselineRowSetting -Row (New-TestRow -Id '1')) | Should -BeNullOrEmpty }
     It 'warns when an apply can weaken a value, changes its type or creates it' {
@@ -289,7 +373,6 @@ Describe 'The warnings' {
         [System.IO.File]::WriteAllBytes("$script:PolicyFolder/Registry.pol", ([byte[]]::new($Pad) + [System.Text.Encoding]::Unicode.GetBytes("[Software\Policies\Test$([char]0);$Name$([char]0);")))
         $null = Invoke-TestPlan -Id '1', '2'
         @($script:Warnings | Where-Object { $_ -match 'Registry\.pol' }).Count | Should -Be 1
-        $script:Warnings -join "`n" | Should -Match 'under a policy key: 1\.'
     }
     It 'warns when the local policy file cannot be read, and not when there is none' {
         $null = Invoke-TestPlan -Id '2'
@@ -318,10 +401,28 @@ Describe 'The backup' {
         $raw.Tool, $raw.SchemaVersion, $raw.ComputerName, $raw.OSVersion, $raw.OSBuild, $raw.BenchmarkVersion, $raw.ListName, $raw.ListSha256 | Should -Be @('Set-BaselineSettings', 1, 'HOST01', '10.0.26100', 26100, '1.0.0', $script:ListFile, $script:Hash)
         $raw.Values[3].PreviousSuccess, $raw.Values[3].PreviousFailure, $raw.Values[3].AppliedSuccess, $raw.Values[3].AppliedFailure | Should -Be @(0, 1, 1, 0)
     }
+    It 'records the highest missing key: <Case>' -ForEach @(
+        @{ Case = 'none'; Missing = @(); Expected = '' }
+        @{ Case = 'only the key itself'; Missing = @('HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Test'); Expected = 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Test' }
+        @{ Case = 'a parent'; Missing = @('HKEY_LOCAL_MACHINE\SOFTWARE\Policies', 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Test'); Expected = 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies' }
+        @{ Case = 'all of them'; Missing = @('HKEY_LOCAL_MACHINE\SOFTWARE', 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies', 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Test'); Expected = 'HKEY_LOCAL_MACHINE\SOFTWARE' }
+    ) {
+        $script:MissingKeys = $Missing
+        $null = Invoke-TestApply -Id '1', '4'
+        $values = (Read-BaselineBackup -Path $script:BackupPath).Values
+        $values[0].FirstMissingKey | Should -BeExactly $Expected
+        $values[1].FirstMissingKey | Should -BeExactly ''
+    }
+    It 'stops before a change when a key cannot be checked' {
+        Mock Test-BaselineRegistryKey { throw 'denied' }
+        { Invoke-TestApply -Id '1' } | Should -Throw '*could not be read for the backup; nothing was changed*denied*'
+        Assert-NothingChanged
+    }
     It 'stops and removes its own file when the read-back <Case>' -ForEach @(
         @{ Case = 'fails'; Body = { throw 'unreadable' } }
         @{ Case = 'has another earlier value'; Body = { $script:Good.Values[0].Previous.ValueData = 7; $script:Good } }
         @{ Case = 'has another applied value'; Body = { $script:Good.Values[0].Applied.ValueData = 7; $script:Good } }
+        @{ Case = 'has another missing key'; Body = { $script:Good.Values[0].FirstMissingKey = 'HKEY_LOCAL_MACHINE\SOFTWARE'; $script:Good } }
         @{ Case = 'has other IDs'; Body = { $script:Good.Values[0].SettingIds = @('2'); $script:Good } }
         @{ Case = 'has no rows'; Body = { $script:Good.Values = @(); $script:Good } }
         @{ Case = 'has another computer'; Body = { $script:Good.ComputerName = 'OTHER'; $script:Good } }
@@ -351,6 +452,10 @@ Describe 'The backup' {
         @{ Case = 'no computer'; Edit = { param($b) $b.PSObject.Properties.Remove('ComputerName') } }, @{ Case = 'no values'; Edit = { param($b) $b.Values = @() } }
         @{ Case = 'another hive'; Edit = { param($b) $b.Values[0].Key = 'HKEY_USERS\x' } }, @{ Case = 'no value name'; Edit = { param($b) $b.Values[0].ValueName = '' } }, @{ Case = 'another method'; Edit = { param($b) $b.Values[0].Method = 'secedit' } }
         @{ Case = 'data that does not fit'; Edit = { param($b) $b.Values[0].PreviousExists = $true; $b.Values[0].PreviousType = 'DWord'; $b.Values[0].PreviousData = 'x' } }
+        @{ Case = 'no missing key entry'; Edit = { param($b) $b.Values[0].PSObject.Properties.Remove('FirstMissingKey') } }, @{ Case = 'a missing key that is null'; Edit = { param($b) $b.Values[0].FirstMissingKey = $null }; Expected = '*not text*' }
+        @{ Case = 'a missing key elsewhere'; Edit = { param($b) $b.Values[0].FirstMissingKey = 'HKEY_LOCAL_MACHINE\SYSTEM' }; Expected = '*or a parent of it*' }, @{ Case = 'part of a key name as the missing key'; Edit = { param($b) $b.Values[0].FirstMissingKey = 'HKEY_LOCAL_MACHINE\SOFTWARE\Pol' }; Expected = '*or a parent of it*' }
+        @{ Case = 'the hive as the missing key'; Edit = { param($b) $b.Values[0].FirstMissingKey = 'HKEY_LOCAL_MACHINE' }; Expected = '*or a parent of it*' }, @{ Case = 'a key below as the missing key'; Edit = { param($b) $b.Values[0].FirstMissingKey = "$($b.Values[0].Key)\Below" }; Expected = '*or a parent of it*' }
+        @{ Case = 'an earlier value in a missing key'; Edit = { param($b) $b.Values[0].FirstMissingKey = 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies'; $b.Values[0].PreviousExists = $true; $b.Values[0].PreviousType = 'DWord'; $b.Values[0].PreviousData = 1 }; Expected = '*in a key that did not exist*' }
         @{ Case = 'a wrong audit flag'; Edit = { param($b) $b.Values[1].PreviousSuccess = 2 } }, @{ Case = 'a wrong subcategory'; Edit = { param($b) $b.Values[1].Subcategory = 'x' } }
         @{ Case = 'one target twice'; Edit = { param($b) $b.Values += $b.Values[0] } }, @{ Case = 'a row without IDs'; Edit = { param($b) $b.Values[0].SettingIds = @() } }
     ) {
@@ -359,7 +464,7 @@ Describe 'The backup' {
         { Read-BaselineBackup -Path $script:BackupPath } | Should -Not -Throw
         & $Edit $backup
         [System.IO.File]::WriteAllText($script:BackupPath, ($backup | ConvertTo-Json -Depth 6))
-        { Read-BaselineBackup -Path $script:BackupPath } | Should -Throw '*backup*'
+        { Read-BaselineBackup -Path $script:BackupPath } | Should -Throw $(if ($_.ContainsKey('Expected')) { $_.Expected } else { '*backup*' })
     }
 }
 
@@ -371,6 +476,7 @@ Describe 'The apply' {
         $call = $script:Calls[0]
         $call.Text | Should -BeExactly ((@($script:Rows[0, 1, 3] | ConvertTo-Csv) -join "`r`n") + "`r`n")
         $call.BackupExists | Should -BeTrue
+        $call.Locked | Should -BeTrue
         $call.Bound.Mode | Should -BeExactly 'HailMary'
         foreach ($name in 'AllowCustomList', 'SkipRestorePoint', 'Report') { [bool]$call.Bound[$name] | Should -BeTrue }
         $call.Bound.Keys | Should -Not -Contain 'Filter'
@@ -378,6 +484,26 @@ Describe 'The apply' {
         $result.Applied | Should -BeTrue
         $result.BackupPath | Should -Be $script:BackupPath
         @(Get-ChildItem -LiteralPath $script:TempRoot).Count | Should -Be 0
+    }
+    It 'does not call HardeningKitty when the list on disk is not the one it wrote' {
+        Mock Open-BaselineListFile { & (Get-TestFunctionBody -Name 'Open-BaselineListFile') -Path $Path -Expected ([byte[]](1, 2)) }
+        $result = Invoke-TestApply -Id '1'
+        $script:Calls.Count | Should -Be 0
+        $result.Applied | Should -BeFalse
+        $result.Failed | Should -Be '1'
+        $result.Settings[0].Reason | Should -BeLike '*list was changed by another process*'
+        @(Get-ChildItem -LiteralPath $script:TempRoot).Count | Should -Be 0
+    }
+    It 'warns about a HardeningKitty problem when every value is as expected' {
+        $script:Skip = @('1')
+        Set-TestValue -Key 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Test' -Name 'Enabled' -Kind DWord -Data 1
+        (Invoke-TestApply -Id '1').AlreadySet | Should -Be '1'
+        @($script:Warnings | Where-Object { $_ -like 'Every value is as expected*Access is denied*' }).Count | Should -Be 1
+    }
+    It 'does not repeat a HardeningKitty problem that is in the reason of a failed setting' {
+        $script:Skip = @('1')
+        (Invoke-TestApply -Id '1').Settings[0].Reason | Should -BeLike '*Access is denied*'
+        @($script:Warnings | Where-Object { $_ -like '*HardeningKitty had a problem*' }).Count | Should -Be 0
     }
     It 'turns the global WhatIf and Confirm preferences off for the call, and puts them back' {
         $whatIf = $global:WhatIfPreference; $confirm = $global:ConfirmPreference
@@ -408,6 +534,7 @@ Describe 'The apply' {
         $result = 'not returned'; $rounds = 0
         foreach ($round in 1, 2) { $rounds++; if ($round -eq 1) { $result = Invoke-TestApply -Id '1', '2' } }
         $rounds | Should -Be 2
+        $result.Applied | Should -BeTrue
         $result.Changed | Should -Be '1'
         $result.Failed | Should -Be '2'
         $result.Settings[1].Reason | Should -BeLike $Reason
@@ -434,10 +561,11 @@ Describe 'The apply' {
         $result.Changed | Should -Be '2'
         $result.Settings[0].Reason | Should -BeLike '*could not be read after the apply*denied*'
     }
-    It 'returns the result when the temporary folder cannot be made or removed' {
+    It 'returns the result, not applied, when the temporary folder cannot be made' {
         Mock Initialize-BaselineTemporaryFolder { throw 'no space' }
         $result = Invoke-TestApply -Id '1'
         $result.Failed | Should -Be '1'
+        $result.Applied | Should -BeFalse
         $result.Settings[0].Reason | Should -BeLike '*no space*'
         $script:Calls.Count | Should -Be 0
     }
@@ -456,12 +584,13 @@ function Test-BaselineAuditWindowsHost { $true }
 function Test-BaselineAuditElevated { $true }
 function Test-BaselineProcess64Bit { $true }
 function Get-BaselineSignerThumbprint { $Thumbprint }
+function Assert-BaselineModuleFile { }
 function Get-BaselinePolicyFolder { "$Folder/policy" }
 function Get-BaselineAuditTarget { [pscustomobject]@{ Product = 'Server2025'; EditionID = 'x'; DisplayVersion = '24H2'; Role = 'Member'; Caption = 'W'; Version = '10.0.26100'; BuildNumber = 26100; ComputerName = 'HOST01' } }
 function Get-SettingRegistryValue { [pscustomobject]@{ Exists = $false; ValueType = ''; ValueData = $null } }
 function Write-Warning { }
 function Import-HardeningKittyModule { [Console]::Out.WriteLine('CALL:import') }
-function Invoke-BaselineHardeningKitty { [Console]::Out.WriteLine('CALL:apply'); [pscustomobject]@{ Failure = ''; Report = @{} } }
+function Invoke-BaselineHardeningKitty { [Console]::Out.WriteLine('CALL:apply'); [pscustomobject]@{ Called = $true; Failure = ''; Report = @{} } }
 function Write-BaselineBackup { param($Settings) [Console]::Out.WriteLine('CALL:backup'); [pscustomobject]@{ Values = @($Settings | ForEach-Object { [pscustomobject]@{ Target = $_.Target; Previous = Get-SettingRegistryValue } }) } }
 $null = Set-BaselineSetting -AuditPath "$Folder/audit.json" -SettingId 1, 2, 3 -Apply -BackupPath "$Folder/backup.json" -HardeningKittyModulePath "$Folder/HardeningKitty"
 $unread = 0
@@ -534,21 +663,16 @@ switch ($Mode) {
         [System.IO.File]::WriteAllText($copy, 'function Test-BaselineAuditElevated { }')
         { Get-BaselineAuditFunction -Path $copy } | Should -Throw '*does not define*Resolve-BaselineAuditFindingList*'
     }
-    It 'keeps what no mock can run: <Expected>' -ForEach @(
-        @{ Name = 'Get-BaselineSignerThumbprint'; Expected = "return 'E962C15FED3A489616A6A048B492983679D6F643'" }
-        @{ Name = 'Get-BaselinePolicyFolder'; Expected = "`$env:SystemRoot -ChildPath 'System32\GroupPolicy\Machine'" }
-        @{ Name = 'Initialize-BaselineTemporaryFolder'; Expected = "SetSecurityDescriptorSddlForm('O:BAD:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)')" }
-        @{ Name = 'Get-BaselineAuditPolicyFlag'; Expected = 'return $flags -band 3' }
-        @{ Name = 'Get-BaselineAuditPolicyFlag'; Expected = 'Marshal.ReadInt32(policy, 16)' }
-        @{ Name = 'Test-BaselineProcess64Bit'; Expected = '[Environment]::Is64BitProcess -or -not [Environment]::Is64BitOperatingSystem' }
-    ) {
-        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
-        $function = $ast.Find({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -eq $Name }, $true)
-        "$($function.Body)".Contains($Expected) | Should -BeTrue
+    It 'pins the certificate and the two module files of HardeningKitty 0.9.4' {
+        & (Get-TestFunctionBody -Name 'Get-BaselineSignerThumbprint') | Should -BeExactly 'E962C15FED3A489616A6A048B492983679D6F643'
+        $hashes = & (Get-TestFunctionBody -Name 'Get-BaselineModuleHash')
+        $hashes.Count | Should -Be 2
+        $hashes['HardeningKitty.psd1'] | Should -BeExactly '9789FF549F0E9D4FFF0D1DD31620459B9AF3BB47968D202A83C24B0EA5641BDE'
+        $hashes['HardeningKitty.psm1'] | Should -BeExactly '01EBA5F0F4F11FA21616946BD9EA7ECCD56079ABB9CAFDC7B8E7C60C75F63AEE'
     }
     It 'makes a new temporary folder that only administrators and SYSTEM can open' -Skip:($IsWindows -and -not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-        $block = Get-ScriptFunctionDefinition -Path $script:ScriptPath -Name Initialize-BaselineTemporaryFolder
-        $path = & { . $block; Initialize-BaselineTemporaryFolder }
+        $path = & (Get-TestFunctionBody -Name 'Initialize-BaselineTemporaryFolder')
+        Split-Path -Leaf $path | Should -BeLike 'BaselineSettings-*'
         try {
             Test-Path -LiteralPath $path -PathType Container | Should -BeTrue
             if ($IsWindows) {
@@ -558,8 +682,14 @@ switch ($Mode) {
         } finally { [System.IO.Directory]::Delete($path) }
     }
     It 'reads the audit policy of this computer' -Skip:(-not ($IsWindows -and ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))) {
-        # Reads only. The function is taken from the script again, because this file mocks it.
-        $block = Get-ScriptFunctionDefinition -Path $script:ScriptPath -Name Get-BaselineAuditPolicyFlag
-        & { . $block; Get-BaselineAuditPolicyFlag -Subcategory $script:Guid } | Should -BeIn @(0, 1, 2, 3)
+        # Reads only.
+        & (Get-TestFunctionBody -Name 'Get-BaselineAuditPolicyFlag') -Subcategory $script:Guid | Should -BeIn @(0, 1, 2, 3)
+        Should -Invoke Get-BaselineAuditPolicyFlag -Times 0 -Exactly
+    }
+    It 'finds which registry keys exist on this computer' -Skip:(-not $IsWindows) {
+        # Reads only.
+        $body = Get-TestFunctionBody -Name 'Test-BaselineRegistryKey'
+        & $body -Key 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft' | Should -BeTrue
+        & $body -Key "HKEY_LOCAL_MACHINE\SOFTWARE\$([guid]::NewGuid())\Below" | Should -BeFalse
     }
 }

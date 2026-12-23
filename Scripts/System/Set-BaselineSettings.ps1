@@ -12,23 +12,28 @@
 
     Before it asks, the script checks that the result has schema 1, came from HardeningKitty 0.9.4,
     from this computer, with the same Windows version and build, and from the finding list that fits
-    this computer now. It then verifies that list itself: the signature of the HardeningKitty list
-    manifest, the certificate that signed it, and the SHA-256 of the list. Registry paths and values
-    come only from the verified list, never from the audit result.
+    this computer now. It then verifies HardeningKitty itself: the SHA-256 of its two module files,
+    the signature of its list manifest, the certificate that signed it, and the SHA-256 of the list.
+    Registry paths and values come only from the verified list, never from the audit result.
 
     Every ID must be in the result and once in the list. If one ID cannot be set, the whole run stops
     and names every such ID. The script sets only:
     - registry values under HKEY_LOCAL_MACHINE
     - audit policy subcategories
 
-    It does not set user rights, password and account policy, Defender rules, services that the list
-    gives as a service row, local accounts, or user settings. So it cannot make a computer meet a
-    full CIS or Microsoft baseline. These registry settings are refused too, because HardeningKitty
-    0.9.4 skips them or would write something else than the baseline asks for:
+    It does not set user rights, password and account policy, Defender attack surface reduction (ASR)
+    rules and exclusions, services that the list gives as a service row, local accounts, or user
+    settings. So it cannot make a computer meet a full CIS or Microsoft baseline. Other Defender
+    policy values in the registry are set like any other registry value.
+
+    A setting for another server role is refused: on a domain controller those marked (Member) or
+    (MS only), and on all other computers those marked (DC) or (DC only) or named Domain controller.
+    These registry settings are refused too, because HardeningKitty 0.9.4 skips them or would write
+    something else than the baseline asks for:
     - a setting that must not have, or not contain, the listed value, such as a logon message text
     - an empty value, which HardeningKitty writes as empty text and does not remove
     - a number that Windows stores as text, such as the number of cached logons
-    - Defender rules and exclusions
+    - Defender ASR rules, the switch that turns them on, and Defender exclusions
     - a value that another row of the list sets to something else, such as one setting for domain
       controllers and another for member servers
 
@@ -72,6 +77,7 @@
     One object for the run. Settings has one row per ID with Before, Expected, After, Outcome
     (NotRun, Changed, AlreadySet or Failed), Reason and NeedsRestart. Changed, AlreadySet and Failed
     list the IDs, and NeedsRestart is Yes when one of the settings is known to need a restart.
+    Applied is True only when HardeningKitty was called.
 
 .EXAMPLE
     .\Set-BaselineSettings.ps1 -AuditPath C:\Audit\cis.json -SettingId 18.10.8.2, 17.1.1
@@ -114,9 +120,10 @@
     needed.
 
     Keep the backup where only administrators can write, because a later restore writes what it says.
-    It holds only the chosen values. Registry keys that an apply creates are not recorded. The value 1
-    of LSA protection, Credential Guard and memory integrity can also be locked in the firmware, which
-    no registry value undoes. The script warns about these.
+    It holds only the chosen values and, for each, the first registry key of its path that did not
+    exist, because the apply creates that key. The value 1 of LSA protection, Credential Guard and
+    memory integrity can also be locked in the firmware, which no registry value undoes. The script
+    warns about these.
 
     Not standalone: the script needs Invoke-HardeningKittyAudit.ps1 in the same folder, and the
     repository's BaselineAudit and SettingsBackup modules in ../../Modules.
@@ -190,8 +197,28 @@ begin {
     }
     function Get-BaselineSignerThumbprint {
         # The certificate that signs the list manifest: $HardeningKittyListSigningThumbprint in
-        # HardeningKitty.psm1 0.9.4. It is repeated here, so a changed module cannot change it.
+        # HardeningKitty.psm1 0.9.4. It is repeated here because it is needed before the module is
+        # imported. It protects the lists only; Assert-BaselineModuleFile protects the module code.
         return 'E962C15FED3A489616A6A048B492983679D6F643'
+    }
+    function Get-BaselineModuleHash {
+        # SHA-256 of the module files in the 0.9.4 archive that the audit script pins and installs.
+        return @{
+            'HardeningKitty.psd1' = '9789FF549F0E9D4FFF0D1DD31620459B9AF3BB47968D202A83C24B0EA5641BDE'
+            'HardeningKitty.psm1' = '01EBA5F0F4F11FA21616946BD9EA7ECCD56079ABB9CAFDC7B8E7C60C75F63AEE'
+        }
+    }
+    function Assert-BaselineModuleFile {
+        # The module runs elevated and can come from a folder that the user can write to. The values
+        # that this script expects also depend on exactly this code.
+        param([string]$ManifestPath)
+        $folder = Split-Path -Path $ManifestPath -Parent
+        $hashes = Get-BaselineModuleHash
+        $paths = @{ 'HardeningKitty.psd1' = $ManifestPath; 'HardeningKitty.psm1' = Join-Path -Path $folder -ChildPath 'HardeningKitty.psm1' }
+        foreach ($name in $hashes.Keys) {
+            try { $problem = if ((Get-FileHash -LiteralPath $paths[$name] -Algorithm SHA256 -ErrorAction Stop).Hash -ne $hashes[$name]) { 'is not the file of the HardeningKitty 0.9.4 release' } } catch { $problem = "could not be checked: $($_.Exception.Message)" }
+            if ($problem) { throw "'$($paths[$name])' $problem. Nothing was changed. Delete the folder '$folder', and then install the release again with Invoke-HardeningKittyAudit.ps1 -InstallPrerequisites, which installs only when no copy is found." }
+        }
     }
     function Read-BaselineVerifiedList {
         # The checks of Confirm-FindingListIntegrity in HardeningKitty, which callers cannot reach.
@@ -288,6 +315,7 @@ begin {
                 # with New-Item -Force, which empties a key that exists.
                 if ($path -match '[*?\[\]`/\x00-\x1f]|\\\\|\\\.{1,2}(\\|\z)') { throw "HardeningKitty cannot use its registry path '$path' safely" }
                 if (@('', '(default)') -contains [string]$Row.RegistryItem) { throw 'it has no value name' }
+                if ("$path\" -match '\\Windows Defender Exploit Guard\\ASR\\') { throw 'it belongs to the Defender attack surface reduction (ASR) rules, which this script does not set' }
                 if (@('ASRRules', 'ASROnlyExclusions', 'ExcludedExtensions', 'ExcludedPaths', 'ExcludedProcesses') -contains [string]$Row.RegistryItem) { throw 'HardeningKitty skips this Defender setting' }
                 $setting.Key = 'HKEY_LOCAL_MACHINE\' + $path.Substring(6).TrimEnd('\'); $setting.ValueName = [string]$Row.RegistryItem
                 $setting.Target = "$($setting.Key)|$($setting.ValueName)".ToLowerInvariant()
@@ -310,9 +338,16 @@ begin {
         }
         return [pscustomobject]$setting
     }
+    function Test-BaselineRowRole {
+        # The CIS server lists have one file for all roles and give the role in the name of a row.
+        # Some names end with a space.
+        param([string]$Name, [string]$Role)
+        $other = if ($Role -eq 'DC') { '\((Member|MS only)\)\z' } else { '\((DC|DC only)\)\z|\ADomain controller:' }
+        return $Name.Trim() -notmatch $other
+    }
     function Resolve-BaselineSelection {
         # Returns the chosen settings in list order. Every ID that cannot be set is named in one error.
-        param([string[]]$SettingId, $Document, $List)
+        param([string[]]$SettingId, $Document, $List, [string]$Role)
         $problems = [System.Collections.Generic.List[string]]::new()
         $targets = @{}
         foreach ($row in $List.Rows) {
@@ -331,6 +366,7 @@ begin {
             $rows = @($List.Rows | Where-Object { [string]$_.ID -eq $id })
             if ($resultIds -notcontains $id -or $rows.Count -eq 0) { $problems.Add("$id is not in the audit result"); continue }
             if ($rows.Count -gt 1) { $problems.Add("$id is $($rows.Count) times in the finding list (method $(@($rows.Method | Select-Object -Unique) -join ', ')), so it does not name one setting"); continue }
+            if (-not (Test-BaselineRowRole -Name $rows[0].Name -Role $Role)) { $problems.Add("${id}: '$(([string]$rows[0].Name).Trim())' is for another server role than this computer has ($Role)"); continue }
             try { $setting = Get-BaselineRowSetting -Row $rows[0] } catch { $problems.Add("${id}: $($_.Exception.Message)"); continue }
             $others = @($targets[$setting.Target] | Where-Object { [string]$_.RecommendedValue -cne [string]$rows[0].RecommendedValue })
             if ($others.Count -gt 0) { $problems.Add("${id}: the list also sets the same value with $(@($others | ForEach-Object { "$($_.ID) ('$($_.RecommendedValue)')" }) -join ', ')"); continue }
@@ -381,6 +417,24 @@ namespace BaselineSettings
         if ($Setting.Method -eq 'auditpol') { return [pscustomobject]@{ Exists = $true; ValueType = 'AuditPolicy'; ValueData = Get-BaselineAuditPolicyFlag -Subcategory $Setting.Subcategory } }
         return Get-SettingRegistryValue -Key $Setting.Key -ValueName $Setting.ValueName
     }
+    function Test-BaselineRegistryKey {
+        param([string]$Key)
+        $registryKey = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($Key.Substring('HKEY_LOCAL_MACHINE\'.Length))
+        if ($null -eq $registryKey) { return $false }
+        $registryKey.Dispose()
+        return $true
+    }
+    function Get-BaselineFirstMissingKey {
+        # HardeningKitty creates every missing key of a path. This returns the highest one, or empty
+        # text when the key exists, so a restore can remove what the apply created.
+        param([string]$Key)
+        $missing = ''; $current = $Key
+        while ($current -ne 'HKEY_LOCAL_MACHINE' -and -not (Test-BaselineRegistryKey -Key $current)) {
+            $missing = $current
+            $current = $current.Substring(0, $current.LastIndexOf('\'))
+        }
+        return $missing
+    }
     function Get-BaselineStateText {
         # The text to compare two states with -ceq.
         param($State)
@@ -409,11 +463,12 @@ namespace BaselineSettings
         $areas = [ordered]@{
             '\\(WinRM|WinRS)(\\|$)' = 'WinRM remote management'
             '\\Terminal Serv(ices|er)(\\|$)|\\Services\\(TermService|SessionEnv|UmRdpService)\\' = 'Remote Desktop'
-            '\\Services\\(sshd|RemoteRegistry|RpcLocator)\\' = 'remote management services'
+            '\\Services\\(sshd|RemoteRegistry|RpcLocator|WMSvc|sacsvr|RemoteAccess)\\' = 'remote management, emergency console, VPN or routing services'
+            '\\Services\\MSiSCSI\\' = 'iSCSI disks'
             '\\Lanman(Server|Workstation)(\\|$)|\\Services\\MrxSmb10\\' = 'file sharing (SMB signing, encryption or versions)'
             '\\Control\\Lsa(\\|$)' = 'network logon (NTLM level and LSA)'
             '\\Services\\(Netlogon|NTDS|LDAP|Kdc)\\|\\Kerberos\\|\\CredentialsDelegation\\|\\CredSSP\\' = 'domain logon (Netlogon, LDAP, Kerberos or CredSSP)'
-            '\\Windows NT\\Winlogon\\|\\MicrosoftAccount\\|\\Policies\\System\\(ScForceOption|NoConnectedUser|InactivityTimeoutSecs|MaxDevicePasswordFailedAttempts)$|\\Policies\\Microsoft\\Windows\\System\\(AllowDomainPINLogon|BlockDomainPicturePassword)$|\\LAPS\\|\\Policies\\System\\SAM\\' = 'sign-in or the local administrator password'
+            '\\Windows NT\\CurrentVersion\\Winlogon\\|\\MicrosoftAccount\\|\\Policies\\System\\(ScForceOption|NoConnectedUser|InactivityTimeoutSecs|MaxDevicePasswordFailedAttempts)$|\\Policies\\Microsoft\\Windows\\System\\(AllowDomainPINLogon|BlockDomainPicturePassword)$|\\LAPS\\|\\Policies\\System\\SAM\\' = 'sign-in or the local administrator password'
             '\\WindowsFirewall(\\|$)|\\Services\\(MpsSvc|SharedAccess)\\' = 'Windows Firewall'
             '\\Policies\\System\\(LocalAccountTokenFilterPolicy|FilterAdministratorToken|EnableLUA|ConsentPrompt\w*)$' = 'UAC and remote token filtering'
             '\\Windows NT\\Rpc(\\|$)' = 'remote RPC management'
@@ -456,8 +511,6 @@ namespace BaselineSettings
                 if (@($texts | Where-Object { $_.IndexOf($entry, [System.StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count -gt 0) { "$($setting.SettingId): the local policy file (Registry.pol) has an entry for $($setting.Key)\$($setting.ValueName), so a policy refresh can set it again." }
             }
         }
-        $policyIds = @($registrySettings | Where-Object { $_.Key -match '\\Policies(\\|$)' } | ForEach-Object { $_.SettingId })
-        if ($policyIds.Count -gt 0) { "These settings are under a policy key: $($policyIds -join ', '). If Group Policy or another tool manages one, it can set it again. The script cannot tell whether one does." }
         if ($registrySettings.Count -lt $Settings.Count -and (Test-Path -LiteralPath (Join-Path -Path $folder -ChildPath 'Microsoft\Windows NT\Audit\audit.csv') -PathType Leaf)) { 'The local Group Policy has an advanced audit policy file (audit.csv), so a policy refresh can set audit policy again.' }
     }
     function Resolve-BaselineBackupPath {
@@ -472,7 +525,8 @@ namespace BaselineSettings
     function Read-BaselineBackup {
         # Reads and checks a whole backup. The apply uses it to prove the file, and a restore must use
         # it before it changes anything. Each row has Previous and Applied as Exists, ValueType and
-        # ValueData, in the types that the registry needs.
+        # ValueData, in the types that the registry needs. FirstMissingKey is the highest key that the
+        # apply had to create, or empty text.
         param([string]$Path)
         try {
             $json = [System.Text.Json.JsonDocument]::Parse([System.IO.File]::ReadAllText($Path))
@@ -493,7 +547,7 @@ namespace BaselineSettings
         $entries = @(& $read $backup 'Values')
         if ($entries.Count -eq 0) { throw 'The backup has no Values.' }
         foreach ($entry in $entries) {
-            $row = [ordered]@{ SettingIds = [string[]]@(& $read $entry 'SettingIds'); Method = [string](& $read $entry 'Method'); Key = ''; ValueName = ''; Subcategory = ''; Target = ''; Previous = $null; Applied = $null }
+            $row = [ordered]@{ SettingIds = [string[]]@(& $read $entry 'SettingIds'); Method = [string](& $read $entry 'Method'); Key = ''; ValueName = ''; FirstMissingKey = ''; Subcategory = ''; Target = ''; Previous = $null; Applied = $null }
             $label = "The backup row of $($row.SettingIds -join ', ')"
             if ($row.SettingIds.Count -eq 0 -or $row.SettingIds -contains '') { throw 'The backup has a row without SettingIds.' }
             switch -CaseSensitive ($row.Method) {
@@ -505,6 +559,14 @@ namespace BaselineSettings
                         $state = Get-SettingBackupState -Entry $entry -ExistedName "${part}Exists" -TypeName "${part}Type" -DataName "${part}Data" -Label "$label ($part)"
                         $row[$part] = [pscustomobject]@{ Exists = $state.Existed; ValueType = $state.ValueType; ValueData = $state.ValueData }
                     }
+                    # A restore may delete this key, so it must be the key of the row or a parent of it.
+                    $missing = & $read $entry 'FirstMissingKey'
+                    if ($missing -isnot [string]) { throw "$label has a FirstMissingKey that is not text." }
+                    if ($missing -ne '') {
+                        if ($missing -notmatch '\AHKEY_LOCAL_MACHINE\\[^\\]' -or -not "$($row.Key.TrimEnd('\'))\".StartsWith("$missing\", [System.StringComparison]::OrdinalIgnoreCase)) { throw "$label has a FirstMissingKey that is not its key or a parent of it." }
+                        if ($row.Previous.Exists) { throw "$label has an earlier value in a key that did not exist." }
+                    }
+                    $row.FirstMissingKey = $missing
                 }
                 'auditpol' {
                     $row.Subcategory = [string](& $read $entry 'Subcategory')
@@ -540,15 +602,19 @@ namespace BaselineSettings
         foreach ($target in @($Settings.Target | Select-Object -Unique)) {
             $owners = @($Settings | Where-Object { $_.Target -ceq $target })
             $setting = $owners[0]
-            try { $previous = Get-BaselineState -Setting $setting } catch { throw "The current value of $($setting.SettingId) could not be read for the backup; nothing was changed. $($_.Exception.Message)" }
-            $states[$setting.Target] = @{ Previous = Get-BaselineStateText -State $previous; Applied = Get-BaselineStateText -State $setting.Expected; Ids = @($owners.SettingId) -join '|' }
+            $missing = ''
+            try {
+                $previous = Get-BaselineState -Setting $setting
+                if ($setting.Method -eq 'Registry') { $missing = Get-BaselineFirstMissingKey -Key $setting.Key }
+            } catch { throw "The current value of $($setting.SettingId) could not be read for the backup; nothing was changed. $($_.Exception.Message)" }
+            $states[$setting.Target] = @{ Previous = Get-BaselineStateText -State $previous; Applied = Get-BaselineStateText -State $setting.Expected; Ids = @($owners.SettingId) -join '|'; Missing = $missing }
             $value = [ordered]@{ SettingIds = @($owners.SettingId); Method = $setting.Method }
             if ($setting.Method -eq 'auditpol') {
                 $value.Subcategory = $setting.Subcategory
                 $value.PreviousSuccess = $previous.ValueData -band 1; $value.PreviousFailure = ($previous.ValueData -band 2) -shr 1
                 $value.AppliedSuccess = $setting.Expected.ValueData -band 1; $value.AppliedFailure = ($setting.Expected.ValueData -band 2) -shr 1
             } else {
-                $value.Key = $setting.Key; $value.ValueName = $setting.ValueName
+                $value.Key = $setting.Key; $value.ValueName = $setting.ValueName; $value.FirstMissingKey = $missing
                 $value.PreviousExists = $previous.Exists; $value.PreviousType = $previous.ValueType; $value.PreviousData = $previous.ValueData
                 $value.AppliedExists = $setting.Expected.Exists; $value.AppliedType = $setting.Expected.ValueType; $value.AppliedData = $setting.Expected.ValueData
             }
@@ -568,7 +634,7 @@ namespace BaselineSettings
             if (@($backup.Values).Count -ne $states.Count) { throw 'It does not have every value.' }
             foreach ($row in $backup.Values) {
                 $state = $states[$row.Target]
-                if ($null -eq $state -or ($row.SettingIds -join '|') -cne $state.Ids -or (Get-BaselineStateText -State $row.Previous) -cne $state.Previous -or (Get-BaselineStateText -State $row.Applied) -cne $state.Applied) { throw "The row of $($row.SettingIds -join ', ') is not what was written." }
+                if ($null -eq $state -or ($row.SettingIds -join '|') -cne $state.Ids -or $row.FirstMissingKey -cne $state.Missing -or (Get-BaselineStateText -State $row.Previous) -cne $state.Previous -or (Get-BaselineStateText -State $row.Applied) -cne $state.Applied) { throw "The row of $($row.SettingIds -join ', ') is not what was written." }
             }
         } catch {
             $failure = $_.Exception.Message
@@ -579,8 +645,8 @@ namespace BaselineSettings
         return $backup
     }
     function Initialize-BaselineTemporaryFolder {
-        # Only administrators and SYSTEM can open the folder from the moment it exists. The same user
-        # without elevation could otherwise change the list before HardeningKitty reads it.
+        # Only administrators and SYSTEM can open the folder from the moment it exists. The user owns
+        # the folder above it and can still rename this one: Open-BaselineListFile prevents that.
         $path = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath "BaselineSettings-$([guid]::NewGuid().ToString('N'))"
         if (-not $IsWindows) { return [System.IO.Directory]::CreateDirectory($path).FullName }
         $security = [System.Security.AccessControl.DirectorySecurity]::new()
@@ -589,23 +655,39 @@ namespace BaselineSettings
         [System.IO.FileSystemAclExtensions]::Create($folder, $security)
         return $folder.FullName
     }
+    function Open-BaselineListFile {
+        # Opens the list and checks its content through the open handle. While the caller keeps the
+        # handle, Windows refuses to write, delete or rename the file and to rename its folder, so the
+        # same user without elevation cannot swap the list before HardeningKitty reads it.
+        param([string]$Path, [byte[]]$Expected)
+        $stream = [System.IO.FileStream]::new($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
+        try {
+            $content = [System.IO.MemoryStream]::new()
+            $stream.CopyTo($content)
+            if ([Convert]::ToBase64String($content.ToArray()) -cne [Convert]::ToBase64String($Expected)) { throw 'The temporary list was changed by another process.' }
+        } catch { $stream.Dispose(); throw }
+        return $stream
+    }
     function Invoke-BaselineHardeningKitty {
         # Runs HardeningKitty once with only the given rows. It never throws, because the caller must
-        # read the values afterwards however this ends. Failure says why the run stopped, and Report
-        # has the texts of its report by ID.
+        # read the values afterwards however this ends. Called is true once HardeningKitty was called,
+        # Failure says why the run stopped, and Report has the texts of its report by ID.
         param([object[]]$Rows)
-        $run = [pscustomobject]@{ Failure = ''; Report = @{} }
-        $folder = ''; $completed = $false; $messages = [System.Collections.Generic.List[string]]::new()
+        $run = [pscustomobject]@{ Called = $false; Failure = ''; Report = @{} }
+        $folder = ''; $listFile = $null; $completed = $false; $messages = [System.Collections.Generic.List[string]]::new()
         $whatIf = $global:WhatIfPreference; $confirm = $global:ConfirmPreference
         try {
             $folder = Initialize-BaselineTemporaryFolder
             $listPath = Join-Path -Path $folder -ChildPath 'selected.csv'; $reportPath = Join-Path -Path $folder -ChildPath 'report.csv'
-            [System.IO.File]::WriteAllText($listPath, ((@($Rows | ConvertTo-Csv) -join "`r`n") + "`r`n"), [System.Text.UTF8Encoding]::new($false))
+            $bytes = [System.Text.UTF8Encoding]::new($false).GetBytes((@($Rows | ConvertTo-Csv) -join "`r`n") + "`r`n")
+            [System.IO.File]::WriteAllBytes($listPath, $bytes)
+            $listFile = Open-BaselineListFile -Path $listPath -Expected $bytes
             # The module reads the global preferences: they could ask for each value, or write none.
             $global:WhatIfPreference = $false; $global:ConfirmPreference = 'None'
             # HardeningKitty refuses with Break or Continue, which act on the nearest loop of the
             # caller. This loop is there to take them.
             foreach ($pass in 1) {
+                $run.Called = $true
                 Invoke-HardeningKitty -Mode HailMary -FileFindingList $listPath -AllowCustomList -SkipRestorePoint -SkipMachineInformation -SkipUserInformation -Report -ReportFile $reportPath -ErrorAction Continue *>&1 |
                     ForEach-Object { if ($_ -is [System.Management.Automation.ErrorRecord]) { $messages.Add($_.Exception.Message) } }
                 $completed = $true
@@ -620,6 +702,7 @@ namespace BaselineSettings
             }
         } catch { $run.Failure = "The HardeningKitty run failed: $($_.Exception.Message)" } finally {
             $global:WhatIfPreference = $whatIf; $global:ConfirmPreference = $confirm
+            if ($null -ne $listFile) { $listFile.Dispose() }
             if ($folder) { try { [System.IO.Directory]::Delete($folder, $true) } catch { Write-Warning -Message "The temporary folder '$folder' could not be deleted: $($_.Exception.Message)" -WarningAction Continue } }
         }
         return $run
@@ -635,9 +718,10 @@ namespace BaselineSettings
         Assert-BaselineResultHost -Document $document -Target $target
         $listInfo = Resolve-BaselineResultList -Document $document -Target $target
         $module = Resolve-HardeningKittyModule -ModulePath $HardeningKittyModulePath
+        Assert-BaselineModuleFile -ManifestPath $module.ManifestPath
         $list = Read-BaselineVerifiedList -ListsFolder (Join-Path -Path (Split-Path -Path $module.ManifestPath -Parent) -ChildPath 'lists') -ListFile $listInfo.ListFile
         Assert-BaselineResultRow -Document $document -List $list
-        $settings = @(Resolve-BaselineSelection -SettingId $SettingId -Document $document -List $list)
+        $settings = @(Resolve-BaselineSelection -SettingId $SettingId -Document $document -List $list -Role $target.Role)
         $backupFile = if ($Apply) { Resolve-BaselineBackupPath -Path $BackupPath } else { '' }
         $plan = @(); $warnings = @()
         foreach ($setting in $settings) {
@@ -663,15 +747,17 @@ namespace BaselineSettings
             $proceed = $PSCmdlet.ShouldProcess($result.ComputerName, "Apply $($settings.Count) baseline $(if ($settings.Count -eq 1) { 'setting' } else { 'settings' }) ($($settings.SettingId -join ', ')) after a backup to '$backupFile'")
         } catch { throw "Nothing was changed, because the confirmation prompt failed: $($_.Exception.Message)" }
         if (-not $proceed) { return $result }
+        # Again, because the files could change while the prompt was open.
+        Assert-BaselineModuleFile -ManifestPath $module.ManifestPath
         $null = Import-HardeningKittyModule -ManifestPath $module.ManifestPath
         $backup = Write-BaselineBackup -Settings $settings -Path $backupFile -Source ([ordered]@{
                 ComputerName = $result.ComputerName; OSVersion = [string]$target.Version; OSBuild = [int]$target.BuildNumber; Benchmark = $listInfo.Benchmark; BenchmarkVersion = $listInfo.BenchmarkVersion
                 ToolVersion = $module.Version; ListName = $list.Name; ListSha256 = $list.Sha256
             })
         $result.BackupPath = $backupFile
-        $result.Applied = $true
         # From here on nothing may end the run early, or the result would be lost.
         $run = Invoke-BaselineHardeningKitty -Rows @($settings.Row)
+        $result.Applied = $run.Called
         for ($i = 0; $i -lt $settings.Count; $i++) {
             $setting = $settings[$i]; $row = $plan[$i]; $reasons = @()
             $before = @($backup.Values | Where-Object { $_.Target -ceq $setting.Target })[0].Previous
@@ -691,6 +777,8 @@ namespace BaselineSettings
             $row.Reason = $reasons -join ' '
         }
         foreach ($outcome in 'Changed', 'AlreadySet', 'Failed') { $result.$outcome = @($plan | Where-Object { $_.Outcome -eq $outcome } | ForEach-Object { $_.SettingId }) }
+        # A failed setting has this text in its reason.
+        if ($run.Failure -and $result.Failed.Count -eq 0) { Write-Warning -Message "Every value is as expected, but HardeningKitty had a problem: $($run.Failure)" -WarningAction Continue }
         if (@($plan | Where-Object { $_.Outcome -ne 'AlreadySet' -and $_.NeedsRestart -eq 'Yes' }).Count -gt 0) { $result.NeedsRestart = 'Yes' }
         return $result
     }

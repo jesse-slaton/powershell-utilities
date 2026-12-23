@@ -208,12 +208,17 @@ Then list the settings and apply them:
 ```
 
 The script stops before it asks when the result is from another computer or another Windows version,
-or when its rows are not those of the finding list for this computer. It checks the signature of the
-HardeningKitty list manifest, the certificate that signed it and the SHA-256 of the list. Paths and
-values come only from that list, not from the result.
+or when its rows are not those of the finding list for this computer. It checks the SHA-256 of the two
+HardeningKitty module files, the signature of the list manifest, the certificate that signed it and
+the SHA-256 of the list. Paths and values come only from that list, not from the result.
+
+If a module file is not the one of the 0.9.4 release, delete the folder that the error names. Then
+install the release again with `Invoke-HardeningKittyAudit.ps1 -InstallPrerequisites`, which installs
+only when no copy is found.
 
 With `-Apply` it asks once. It then writes the earlier values, with their exact registry type, to
-`-BackupPath` and reads the file back. It never replaces an existing backup file. HardeningKitty gets
+`-BackupPath` and reads the file back. The backup also names the registry keys that the apply has to
+create. It never replaces an existing backup file. HardeningKitty gets
 a list with only the chosen rows. Afterwards the script reads each value itself, so `Changed`,
 `AlreadySet` and `Failed` do not depend on what HardeningKitty reports. A failed setting does not stop
 the others: the result has the reason, and the script writes an error that names the backup.
@@ -223,8 +228,13 @@ Restoring from the backup comes in a later release.
 ### Settings it does not change
 
 The script sets registry values under `HKEY_LOCAL_MACHINE` and audit policy subcategories. It does
-not set user rights, password and account policy, Defender rules, the service rows of a list, or user
-settings. So it cannot make a computer meet a full CIS or Microsoft baseline.
+not set user rights, password and account policy, Defender attack surface reduction (ASR) rules and
+exclusions, the service rows of a list, or user settings. So it cannot make a computer meet a full CIS
+or Microsoft baseline. Other Defender policy values in the registry are set like any other value.
+
+It refuses settings for another server role. On a domain controller these are the ones marked
+`(Member)` or `(MS only)`. On all other computers these are the ones marked `(DC)` or `(DC only)`, and
+the ones named `Domain controller: ...`.
 
 It also refuses registry settings that HardeningKitty 0.9.4 would write wrongly:
 
