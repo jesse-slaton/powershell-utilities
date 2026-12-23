@@ -661,8 +661,8 @@ refused on Windows PowerShell 5.1.
 
 ## Agent-callable scripts
 
-Rule: a script that an AI agent may run by itself is marked with this comment on a line of its own,
-below the `#Requires` line:
+Rule: a script that an AI agent may run by itself is marked with this comment on a line of its own.
+Put it below the `#Requires` line, where a reader looks for it; the gate accepts it anywhere:
 
 ```powershell
 #Requires -Version 7.4
@@ -683,12 +683,13 @@ Checked by machine:
 | --- | --- |
 | `agent-marker` | the marker, in every script that calls `Invoke-AgentContract` |
 | `agent-requires` | `#Requires -Version 7.4` |
-| `agent-contract` | an `Import-Module` of `AgentContract.psd1` through `$PSScriptRoot`, outside any branch, and `Invoke-AgentContract` as the last statement |
+| `agent-contract` | an `Import-Module` of `AgentContract.psd1` through `$PSScriptRoot`, with the path written in that command and outside any branch; `Invoke-AgentContract` as the last statement; no `exit`, and no `return` that ends the script |
 | `agent-parameter` | `SupportsShouldProcess`, `[switch]$Describe`, `[switch]$Apply` and `[string]$PlanToken` |
-| `agent-output` | no `Write-Host`, `Out-Host`, `Out-Default`, `[Console]` or `$Host.UI` output anywhere, and no `Write-Output`, `Write-Warning` or bare value outside a function or script block |
+| `agent-output` | no `Write-Host`, `Out-Host`, `Out-Default`, `[Console]`, `$Host.UI` or `$PSCmdlet` output anywhere, and no `Write-Output`, `Write-Warning` or bare value outside a function or script block |
 | `agent-json-depth` | `-Depth` on every `ConvertTo-Json` |
 
-`Write-Warning` and output are allowed inside the script blocks, because the module collects them. The
+`Write-Warning` and output are allowed inside the `GetItem`, `TestItem` and `SetItem` blocks, because
+the module collects them. The blocks of `ForEach-Object`, `&` and `.` count as the code around them. The
 module checks the rest of the parameter table on every run, and stops with exit code 70 when it is wrong.
 
 Needs review, because the gate reads the code and does not run it:
@@ -696,6 +697,7 @@ Needs review, because the gate reads the code and does not run it:
 - How the script is started: documentation, scheduled tasks and agent instructions follow the launch rule.
 - Nothing else prints before the contract call: a command whose output is not captured, a function that
   prints, or an import without `3>$null`.
+- Nothing else ends the script before the contract call, such as an error or `[Environment]::Exit()`.
 - A splatted `ConvertTo-Json` has a `Depth`, and every `-Depth` is deep enough for the data.
 - `GetItem` changes nothing and lists the wanted result, `TestItem` checks what `SetItem` changes, and
   `SetItem` changes only its item.

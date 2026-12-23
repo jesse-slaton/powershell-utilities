@@ -625,6 +625,16 @@ Describe 'Test-ScriptPatterns agent-callable rules' {
         @{ Name = 'no contract call'; Rule = 'agent-contract'; Find = 'Invoke-AgentContract @contract'; Replace = '$null = $contract' }
         @{ Name = 'a statement after the contract call'; Rule = 'agent-contract'; Find = 'Invoke-AgentContract @contract'; Replace = "Invoke-AgentContract @contract`n`$null = 1" }
         @{ Name = 'a contract call with captured output'; Rule = 'agent-contract'; Find = 'Invoke-AgentContract @contract'; Replace = 'Invoke-AgentContract @contract | Out-Null' }
+        @{ Name = 'a return with a message'; Rule = 'agent-contract'; Find = '$contract = '; Replace = "if (-not `$Path) { return 'Path is required' }`n`$contract = " }
+        @{ Name = 'an exit in a script block'; Rule = 'agent-contract'; Find = 'param($Value)'; Replace = 'param($Value) exit 3' }
+        @{ Name = 'a -PlanToken that is a list'; Rule = 'agent-parameter'; Find = '[string]$PlanToken'; Replace = '[string[]]$PlanToken' }
+        @{ Name = '[Console]::Error'; Rule = 'agent-output'; Find = 'param($Value)'; Replace = 'param($Value) [Console]::Error.WriteLine(''x'')' }
+        @{ Name = '[Console]::OpenStandardOutput'; Rule = 'agent-output'; Find = 'param($Value)'; Replace = 'param($Value) $null = [Console]::OpenStandardOutput()' }
+        @{ Name = '$PSCmdlet.Host.UI'; Rule = 'agent-output'; Find = 'param($Value)'; Replace = 'param($Value) $PSCmdlet.Host.UI.WriteLine(''x'')' }
+        @{ Name = '(Get-Host).UI'; Rule = 'agent-output'; Find = 'param($Value)'; Replace = 'param($Value) (Get-Host).UI.WriteLine(''x'')' }
+        @{ Name = '$PSCmdlet.WriteObject'; Rule = 'agent-output'; Find = '$contract = '; Replace = "`$PSCmdlet.WriteObject('x')`n`$contract = " }
+        @{ Name = 'output of ForEach-Object at script level'; Rule = 'agent-output'; Find = '$contract = '; Replace = "1..2 | ForEach-Object { `"x`$_`" }`n`$contract = " }
+        @{ Name = 'output of a called block at script level'; Rule = 'agent-output'; Find = '$contract = '; Replace = "& { Write-Output 'x' }`n`$contract = " }
         @{ Name = 'no SupportsShouldProcess'; Rule = 'agent-parameter'; Find = '(SupportsShouldProcess)'; Replace = '()' }
         @{ Name = 'SupportsShouldProcess set to false'; Rule = 'agent-parameter'; Find = 'SupportsShouldProcess'; Replace = 'SupportsShouldProcess = $false' }
         @{ Name = 'no -Describe'; Rule = 'agent-parameter'; Find = '[switch]$Describe'; Replace = '[switch]$Other' }
@@ -652,6 +662,15 @@ Describe 'Test-ScriptPatterns agent-callable rules' {
         @{ Name = 'Write-Output in a script block'; Find = 'param($Value)'; Replace = 'param($Value) Write-Output $Value' }
         @{ Name = 'Write-Output in a function'; Find = '$contract = '; Replace = "function Get-Probe { Write-Output 'x' }`n`$contract = " }
         @{ Name = 'captured values at script level'; Find = '$contract = '; Replace = "`$a = if (`$Path) { 'x' }; `$b = Write-Output 'x'; Set-Variable -Name c -Value `"`$(`$Path)`"`n`$contract = " }
+        @{ Name = 'a return in a script block and in a function'; Find = '$contract = '; Replace = "function Get-Probe { return 1 }; 1 | ForEach-Object { return }`n`$contract = " }
+        @{ Name = '[void] and a method call at script level'; Find = '$contract = '; Replace = "`$list = [System.Collections.ArrayList]::new(); [void]`$list.Add(1); `$list.Clear()`n`$contract = " }
+        @{ Name = 'values that go somewhere else'; Find = '$contract = '; Replace = "'x' > `$null; 'x' | Out-Null; Write-Output 'x' | Out-Null; Write-Output 'x' > `$null; Set-Variable -Name d -Value (Write-Output 'x'); Set-Variable -Name e -Value @('x')`n`$contract = " }
+        @{ Name = 'ForEach-Object that feeds a command'; Find = '$contract = '; Replace = "1..2 | ForEach-Object { `"x`$_`" } | Out-Null`n`$contract = " }
+        @{ Name = 'a discarded warning at script level'; Find = '$contract = '; Replace = "Write-Warning 'x' 3>`$null`n`$contract = " }
+        @{ Name = 'a splatted ConvertTo-Json'; Find = 'param($Value)'; Replace = 'param($Value) $o = @{ Depth = 5 }; $null = $Value | ConvertTo-Json @o' }
+        @{ Name = 'an import path in separate parts'; Find = '-Path $PSScriptRoot -ChildPath ''../../Modules/AgentContract/AgentContract.psd1'''; Replace = '$PSScriptRoot ''..'' ''..'' ''Modules'' ''AgentContract'' ''AgentContract.psd1''' }
+        @{ Name = 'an import path with -Resolve'; Find = 'AgentContract.psd1'')'; Replace = 'AgentContract.psd1'' -Resolve)' }
+        @{ Name = 'an import path with braces'; Find = '(Join-Path -Path $PSScriptRoot -ChildPath ''../../Modules/AgentContract/AgentContract.psd1'')'; Replace = '"${PSScriptRoot}/../../Modules/AgentContract/AgentContract.psd1"' }
         @{ Name = 'an increment at script level'; Find = '$contract = '; Replace = "`$i = 0; `$i++`n`$contract = " }
         @{ Name = 'ConvertTo-Json with -Depth'; Find = 'param($Value)'; Replace = 'param($Value) $null = $Value | ConvertTo-Json -Depth 5' }
         @{ Name = 'SupportsShouldProcess set to true'; Find = 'SupportsShouldProcess'; Replace = 'SupportsShouldProcess = $true' }
@@ -660,6 +679,15 @@ Describe 'Test-ScriptPatterns agent-callable rules' {
         @{ Name = 'a suppressed finding'; Find = 'param($Value)'; Replace = "param(`$Value)`n# pattern-ok: agent-json-depth the value is flat`n`$null = `$Value | ConvertTo-Json`n" }
     ) {
         Get-AgentRule -Find $Find -Replace $Replace | Should -BeNullOrEmpty
+    }
+
+    It 'accepts an import in the begin block' {
+        $text = $script:AgentScript.Replace('Set-StrictMode', "begin {`nSet-StrictMode").Replace('3>$null', "3>`$null`n}`nend {") + '}'
+        Get-PatternFixtureFinding -Text $text | Should -BeNullOrEmpty
+    }
+
+    It 'reads a marker on a last line with no line end' {
+        Get-PatternFixtureFinding -Text '# agent-callable' | ForEach-Object { $_.Rule } | Should -Contain 'agent-requires'
     }
 
     It 'does not apply the rules to an unmarked script' {

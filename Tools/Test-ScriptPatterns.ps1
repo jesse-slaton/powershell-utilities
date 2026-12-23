@@ -25,8 +25,9 @@
       agent-marker             a call of Invoke-AgentContract in a script without the marker comment
                                "# agent-callable". The next rules apply only to scripts that have it
       agent-requires           no #Requires -Version 7.4 line
-      agent-contract           no import of AgentContract.psd1 through $PSScriptRoot, or a last
-                               statement that is not a call of Invoke-AgentContract
+      agent-contract           no import of AgentContract.psd1 through $PSScriptRoot, a last statement
+                               that is not a call of Invoke-AgentContract, an exit, or a return
+                               that ends the script
       agent-parameter          no SupportsShouldProcess, -Describe, -Apply or -PlanToken
       agent-output             a print to the console, or output or a warning at script level
       agent-json-depth         ConvertTo-Json without -Depth
@@ -151,7 +152,7 @@ $script:Hint = @{
     'test-child-stderr'        = 'set $ErrorActionPreference = ''Continue'' before capturing a native command with 2>&1'
     'agent-marker'             = 'add the line "# agent-callable" below the #Requires line'
     'agent-requires'           = 'start the script with #Requires -Version 7.4, which the AgentContract module needs'
-    'agent-contract'           = 'import the module as the agent-callable scripts guide shows, and end the script with Invoke-AgentContract'
+    'agent-contract'           = 'import the module as the agent-callable scripts guide shows, let Invoke-AgentContract end the script, and stop early with Exit-AgentContract inside a script block'
     'agent-parameter'          = 'declare [CmdletBinding(SupportsShouldProcess)], [switch]$Apply, [string]$PlanToken and [switch]$Describe'
     'agent-output'             = 'return data from the script blocks of Invoke-AgentContract, and write warnings only inside them'
     'agent-json-depth'         = 'add -Depth, because the default of 2 cuts deeper data off'
@@ -991,7 +992,8 @@ function Get-AgentFinding {
         An unmarked script gets one finding, and only when it calls Invoke-AgentContract.
 
         Script level means code that is not in a function or a script block. Inside those, output
-        and warnings can be right, because AgentContract collects them from its script blocks.
+        and warnings can be right, because AgentContract collects them from its script blocks. The
+        blocks of ForEach-Object, & and . run in place, so they count as the code around them.
     #>
     param(
         [System.Management.Automation.Language.ScriptBlockAst]$Ast,
@@ -1005,16 +1007,24 @@ function Get-AgentFinding {
     $isScriptLevel = {
         param($Node)
         for ($parent = $Node.Parent; $parent; $parent = $parent.Parent) {
-            if ($parent -is [System.Management.Automation.Language.FunctionDefinitionAst] -or
-                $parent -is [System.Management.Automation.Language.ScriptBlockExpressionAst]) { return $false }
+            if ($parent -is [System.Management.Automation.Language.FunctionDefinitionAst]) { return $false }
+            if ($parent -is [System.Management.Automation.Language.ScriptBlockExpressionAst]) {
+                $caller = $parent.Parent
+                if ($caller -isnot [System.Management.Automation.Language.CommandAst]) { return $false }
+                if ($caller.CommandElements[0] -ne $parent -and (Get-CommandDetail -Command $caller).Name -ne 'ForEach-Object') { return $false }
+            }
         }
         return $true
     }
-    # Output inside an assignment, $() or @() is a value of that expression, not output.
+    # Output that goes into an expression, a redirection or the next command is not printed.
     $isCaptured = {
         param($Node)
-        for ($parent = $Node.Parent; $parent; $parent = $parent.Parent) {
-            if ($parent -is [System.Management.Automation.Language.AssignmentStatementAst] -or
+        for ($child = $Node; $child.Parent; $child = $child.Parent) {
+            $parent = $child.Parent
+            if ($child -is [System.Management.Automation.Language.CommandBaseAst] -and $child.Redirections.Count -gt 0) { return $true }
+            if ($parent -is [System.Management.Automation.Language.PipelineAst] -and $parent.PipelineElements[-1] -ne $child) { return $true }
+            if ($parent -is [System.Management.Automation.Language.ParenExpressionAst] -or
+                $parent -is [System.Management.Automation.Language.AssignmentStatementAst] -or
                 $parent -is [System.Management.Automation.Language.SubExpressionAst] -or
                 $parent -is [System.Management.Automation.Language.ArrayExpressionAst]) { return $true }
         }
@@ -1022,7 +1032,7 @@ function Get-AgentFinding {
     }
 
     $command = @($Ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true))
-    $codeLine = @($Token | Where-Object { $_.Kind.ToString() -notin 'Comment', 'NewLine' } | ForEach-Object { $_.Extent.StartLineNumber })
+    $codeLine = @($Token | Where-Object { $_.Kind.ToString() -notin 'Comment', 'NewLine', 'EndOfInput' } | ForEach-Object { $_.Extent.StartLineNumber })
     $marker = @($Token | Where-Object {
             $_.Kind.ToString() -eq 'Comment' -and $_.Text -match $script:AgentMarker -and $codeLine -notcontains $_.Extent.StartLineNumber
         })
@@ -1066,10 +1076,9 @@ function Get-AgentFinding {
 
     # The import must be a statement of the script itself, so that no branch can skip it, and the
     # contract call must be the last statement, because nothing after it runs.
-    $statement = @(if ($Ast.EndBlock) { $Ast.EndBlock.Statements })
     $imported = $false
     $last = $null
-    foreach ($item in $statement) {
+    foreach ($item in @(foreach ($block in $Ast.BeginBlock, $Ast.EndBlock) { if ($block) { $block.Statements } })) {
         $last = $null
         if ($item -isnot [System.Management.Automation.Language.PipelineAst] -or
             $item.PipelineElements[0] -isnot [System.Management.Automation.Language.CommandAst]) { continue }
@@ -1077,14 +1086,31 @@ function Get-AgentFinding {
         if ($item.PipelineElements.Count -eq 1) { $last = $detail.Name }
         if ($detail.Name -ne 'Import-Module') { continue }
         $target = if ($detail.Parameters.ContainsKey('Name')) { $detail.Parameters['Name'] } elseif ($detail.Positional.Count -gt 0) { $detail.Positional[0] } else { $null }
-        if ($target -and $target.Extent.Text -match '\$PSScriptRoot\b' -and
-            $target.Extent.Text -match '[\\/]AgentContract[\\/]AgentContract\.psd1[''"]?\)*$') { $imported = $true }
+        if ($target -and $target.Extent.Text -match '\$\{?PSScriptRoot\b' -and
+            $target.Extent.Text -match '\bAgentContract[''"\s\\/]+AgentContract\.psd1\b') { $imported = $true }
     }
     if (-not $imported) {
-        & $new $markerLine 'agent-contract' 'the script does not import AgentContract.psd1 from a path that starts at $PSScriptRoot'
+        & $new $markerLine 'agent-contract' 'no Import-Module, outside any branch, that names $PSScriptRoot and AgentContract/AgentContract.psd1 itself'
     }
     if ($last -ne 'Invoke-AgentContract') {
         & $new $markerLine 'agent-contract' 'the last statement of the script is not a call of Invoke-AgentContract'
+    }
+
+    # A script that ends early gives the caller no JSON, and after a return the exit code is 0.
+    foreach ($node in $Ast.FindAll({
+                param($inner)
+                $inner -is [System.Management.Automation.Language.ExitStatementAst] -or $inner -is [System.Management.Automation.Language.ReturnStatementAst]
+            }, $true)) {
+        $isExit = $node -is [System.Management.Automation.Language.ExitStatementAst]
+        if (-not $isExit) {
+            # In a function or any script block, return ends only that.
+            for ($parent = $node.Parent; $parent; $parent = $parent.Parent) {
+                if ($parent -is [System.Management.Automation.Language.FunctionDefinitionAst] -or
+                    $parent -is [System.Management.Automation.Language.ScriptBlockExpressionAst]) { break }
+            }
+            if ($parent) { continue }
+        }
+        & $new $node.Extent.StartLineNumber 'agent-contract' "$(if ($isExit) { 'exit' } else { 'return' }) ends the script without the JSON result"
     }
 
     foreach ($node in $command) {
@@ -1092,17 +1118,18 @@ function Get-AgentFinding {
         $line = $node.Extent.StartLineNumber
         if ($script:HostOutputCommand -contains $detail.Name) {
             & $new $line 'agent-output' "$($detail.Name) prints outside the JSON result"
-        } elseif ((& $isScriptLevel $node) -and
-            ($detail.Name -eq 'Write-Warning' -or ($detail.Name -eq 'Write-Output' -and -not (& $isCaptured $node)))) {
+        } elseif ((($detail.Name -eq 'Write-Warning' -and $node.Redirections.Count -eq 0) -or
+                ($detail.Name -eq 'Write-Output' -and -not (& $isCaptured $node))) -and (& $isScriptLevel $node)) {
             & $new $line 'agent-output' "$($detail.Name) at script level prints on stdout before the JSON result"
         }
         if ($detail.Name -eq 'ConvertTo-Json' -and -not $detail.Parameters.ContainsKey('Depth') -and -not $detail.Splatted) {
             & $new $line 'agent-json-depth' 'ConvertTo-Json has no -Depth'
         }
     }
-    # [Console]::WriteLine(), [Console]::Out and $Host.UI.WriteLine().
+    # [Console]::WriteLine(), [Console]::Out and $Host.UI.WriteLine(). $PSCmdlet.WriteObject() prints
+    # past AgentContract, also from its script blocks.
     foreach ($node in $Ast.FindAll({ param($inner) $inner -is [System.Management.Automation.Language.MemberExpressionAst] }, $true)) {
-        if ($node.Extent.Text -match '(?i)^(\[(System\.)?Console\]::(Write|Out\b|Error\b|OpenStandard(Output|Error))|\$Host\.UI\.Write)') {
+        if ($node.Extent.Text -match '(?i)^(\[(System\.)?Console\]::(Write|Out\b|Error\b|OpenStandard(Output|Error))|(\$Host|\$PSCmdlet\.Host|\(Get-Host\))\.UI\.Write|\$PSCmdlet\.Write(Object|Warning)\b)') {
             & $new $node.Extent.StartLineNumber 'agent-output' 'writes to the console, outside the JSON result'
         }
     }
@@ -1113,10 +1140,12 @@ function Get-AgentFinding {
                 ($inner.Parent -is [System.Management.Automation.Language.NamedBlockAst] -or
                 $inner.Parent -is [System.Management.Automation.Language.StatementBlockAst])
             }, $true)) {
-        if (-not (& $isScriptLevel $item) -or (& $isCaptured $item)) { continue }
         $value = $item.PipelineElements[-1]
-        if ($value -isnot [System.Management.Automation.Language.CommandExpressionAst] -or $value.Redirections.Count -gt 0) { continue }
-        # $i++ and a method call may print nothing, so the gate cannot tell.
+        if ($value -isnot [System.Management.Automation.Language.CommandExpressionAst] -or
+            (& $isCaptured $value) -or -not (& $isScriptLevel $item)) { continue }
+        # [void] prints nothing. $i++ and a method call may print nothing, so the gate cannot tell.
+        if ($value.Expression -is [System.Management.Automation.Language.ConvertExpressionAst] -and
+            $value.Expression.Type.TypeName.Name -eq 'void') { continue }
         if ($value.Expression -is [System.Management.Automation.Language.UnaryExpressionAst] -or
             $value.Expression -is [System.Management.Automation.Language.InvokeMemberExpressionAst]) { continue }
         & $new $item.Extent.StartLineNumber 'agent-output' 'a value at script level prints on stdout before the JSON result'

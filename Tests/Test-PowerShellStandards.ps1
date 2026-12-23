@@ -1611,8 +1611,11 @@ function Get-HeaderViolation {
             }
         }
         # An agent-callable script needs 7.4, because the AgentContract module does (#375). The
-        # marker is the one that Tools/Test-ScriptPatterns.ps1 reads.
-        $isAgentCallable = @($tokens | Where-Object { $_.Kind.ToString() -eq 'Comment' -and $_.Text -match '^#\s*agent-callable\s*$' }).Count -gt 0
+        # marker is the one that Tools/Test-ScriptPatterns.ps1 reads: a comment on its own line.
+        $codeLine = @($tokens | Where-Object { $_.Kind.ToString() -notin 'Comment', 'NewLine', 'EndOfInput' } | ForEach-Object { $_.Extent.StartLineNumber })
+        $isAgentCallable = @($tokens | Where-Object {
+                $_.Kind.ToString() -eq 'Comment' -and $_.Text -match '^#\s*agent-callable\s*$' -and $codeLine -notcontains $_.Extent.StartLineNumber
+            }).Count -gt 0
         $version = if ($isAgentCallable) { '7.4' } else { '7.0' }
         $requires = @($tokens | Where-Object {
                 $_.Kind.ToString() -eq 'Comment' -and $_.Text -match "^#Requires\s+-Version\s+$([regex]::Escape($version))(\s|$)"

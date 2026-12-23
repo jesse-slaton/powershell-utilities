@@ -1022,6 +1022,7 @@ Describe 'PowerShell standards: header allowances' {
         @{ Name = 'helper-7'; RelativePath = 'Tests/TestHelpers.psm1'; Header = '#Requires -Version 7.0'; Body = "`$script:Probe = 1`n"; Pattern = '5\.1' }
         @{ Name = 'other-51'; RelativePath = 'Scripts/System/Get-Other.ps1'; Header = "#Requires -Version 5.1`n#Requires -PSEdition Desktop"; Body = "[CmdletBinding()]`nparam()`n"; Pattern = '7\.0' }
         @{ Name = 'agent-70'; RelativePath = 'Scripts/System/Set-Agent.ps1'; Header = "#Requires -Version 7.0`n# agent-callable"; Body = "[CmdletBinding()]`nparam()`n"; Pattern = '7\.4' }
+        @{ Name = 'after-code-74'; RelativePath = 'Scripts/System/Set-Agent.ps1'; Header = '#Requires -Version 7.4'; Body = "[CmdletBinding()]`nparam() # agent-callable`n"; Pattern = '7\.0' }
         @{ Name = 'unmarked-74'; RelativePath = 'Scripts/System/Set-Agent.ps1'; Header = '#Requires -Version 7.4'; Body = "[CmdletBinding()]`nparam()`n"; Pattern = '7\.0' }
     ) {
         Get-HeaderAllowanceViolation -Name $Name -RelativePath $RelativePath -Header $Header -Body $Body | Should -Match $Pattern
