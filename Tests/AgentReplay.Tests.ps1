@@ -192,9 +192,6 @@ Describe 'Agent replay finds a careless script' {
             )
             { Invoke-Probe -Text $text } | Should -Throw '*still held its output*'
             $id = [int](Get-Content -LiteralPath (Join-Path -Path (InModuleScope -ModuleName AgentReplay { $script:ProbeRoot }) -ChildPath 'id.txt'))
-            # The end of a process is not immediate.
-            $limit = (Get-Date).AddSeconds(15)
-            while ((Get-Process -Id $id -ErrorAction SilentlyContinue) -and (Get-Date) -lt $limit) { Start-Sleep -Milliseconds 200 } # no such process is the wanted answer
             Get-Process -Id $id -ErrorAction SilentlyContinue | Should -BeNullOrEmpty # no such process is the wanted answer
         }
     }

@@ -190,14 +190,16 @@ function Start-AgentReplayProcess {
         foreach ($text in 'setpgrp(0, 0) or die; exec { $ARGV[0] } @ARGV or die', '-e') { $StartInfo.ArgumentList.Insert(0, $text) }
         $StartInfo.FileName = 'perl'
         $process = [System.Diagnostics.Process]::Start($StartInfo)
-        # The group is gone already when nothing is left in it, and then kill has nothing to do.
-        return $process, { $null = & '/bin/kill' -KILL -- "-$($process.Id)" 2>&1 }.GetNewClosure()
+        # kill fails when nothing is left in the group. Until then, the last ones are still ending.
+        $kill = { $null = & '/bin/kill' -KILL -- "-$($process.Id)" 2>&1; $LASTEXITCODE -ne 0 }.GetNewClosure()
+        return $process, { if (-not [System.Threading.SpinWait]::SpinUntil($kill, 10000)) { throw 'A program that the script started could not be ended.' } }.GetNewClosure()
     }
     if (-not ('AgentReplay.Job' -as [type])) {
         Add-Type -Namespace AgentReplay -Name Job -MemberDefinition @'
 [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern IntPtr CreateJobObject(IntPtr attributes, string name);
 [DllImport("kernel32.dll", SetLastError = true)] public static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
 [DllImport("kernel32.dll", SetLastError = true)] public static extern bool TerminateJobObject(IntPtr job, uint exitCode);
+[DllImport("kernel32.dll", SetLastError = true)] public static extern bool QueryInformationJobObject(IntPtr job, int kind, byte[] data, int size, IntPtr used);
 [DllImport("kernel32.dll", SetLastError = true)] public static extern bool CloseHandle(IntPtr handle);
 '@
     }
@@ -205,7 +207,13 @@ function Start-AgentReplayProcess {
     $process = [System.Diagnostics.Process]::Start($StartInfo)
     # pwsh needs far longer to reach the script than this call, so nothing can start before it.
     if (-not [AgentReplay.Job]::AssignProcessToJobObject($job, $process.Handle)) { $process.Kill($true); throw 'The replay could not put the script in a job object.' }
-    $process, { $null = [AgentReplay.Job]::TerminateJobObject($job, 1); $null = [AgentReplay.Job]::CloseHandle($job) }.GetNewClosure()
+    $process, {
+        $data = [byte[]]::new(48)  # basic accounting information, with the number of active processes at byte 40
+        $end = { $null = [AgentReplay.Job]::TerminateJobObject($job, 1); [AgentReplay.Job]::QueryInformationJobObject($job, 1, $data, 48, [IntPtr]::Zero) -and [BitConverter]::ToInt32($data, 40) -eq 0 }
+        $isEnded = [System.Threading.SpinWait]::SpinUntil($end, 10000)
+        $null = [AgentReplay.Job]::CloseHandle($job)
+        if (-not $isEnded) { throw 'A program that the script started could not be ended.' }
+    }.GetNewClosure()
 }
 
 function Invoke-AgentReplayRun {
