@@ -38,7 +38,7 @@ Describe 'SettingsBackup source' {
 }
 
 Describe 'Get-SettingValueText' {
-    It 'returns <Expected> for <Kind> (<Case>)' -ForEach @(
+    It 'returns the kind and data as one text for <Kind> (<Case>)' -ForEach @(
         @{ Kind = 'DWord'; Case = 'signed'; Data = -1; Expected = 'dword|4294967295' }
         @{ Kind = 'DWord'; Case = 'unsigned text'; Data = '4294967295'; Expected = 'dword|4294967295' }
         @{ Kind = 'Dword'; Case = 'other case'; Data = 1; Expected = 'dword|1' }
