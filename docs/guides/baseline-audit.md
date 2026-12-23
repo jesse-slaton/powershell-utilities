@@ -34,6 +34,7 @@ flowchart TB
   json -->|"PowerSTIG results only"| set["Set-DisaStigSettings.ps1"]
   set --> plan["Reduced MOF and list of settings"]
   set -.->|"-Apply"| apply["Backup, apply once, audit again"]
+  apply -.->|"-Restore"| restore["Put back the values in the backup"]
 ```
 
 ## Run an audit
@@ -204,13 +205,94 @@ does not set it). `-Enforce` requires `-Apply`, and when an existing configurati
 requires `-ReplaceExistingDscConfiguration` as well. The script never changes the Local
 Configuration Manager, so its `RebootNodeIfNeeded` setting keeps its current value; if that value
 is already true, DSC can reboot automatically when a setting requests a restart, and the report
-includes the request as `NeedsRestart`. The JSON backup records only the selected effective
-`HKEY_LOCAL_MACHINE` registry values: it does not preserve prior `Registry.pol` entries, other
-Group Policy or registry state, or the DSC configuration documents removed after the apply.
-Restoring from the backup is not part of this release; keep a snapshot or another recovery point
-before you apply.
+includes the request as `NeedsRestart`. The JSON backup records, for each chosen setting, the
+earlier `HKEY_LOCAL_MACHINE` value and, for a `RegistryPolicyFile` rule, the earlier entry in the
+local policy file (`Registry.pol`). Keep a snapshot or another recovery point before you apply:
+the backup does not hold everything an apply can change.
+
+Keep the backup in a folder that only administrators can write to, not in `C:\Temp`. A restore runs
+elevated and writes the values in the file, so anyone who can change the file can choose them.
+Create such a folder once, from an elevated session. The two IDs are the Administrators group and
+the SYSTEM account:
+
+```powershell
+New-Item -ItemType Directory -Path C:\StigBackup
+icacls C:\StigBackup /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F'
+```
+
+Then list the settings and apply them:
 
 ```powershell
 .\Scripts\System\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -RuleId V-253291 -WhatIf
-.\Scripts\System\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -RuleId V-253291 -Apply -BackupPath C:\Temp\stig-backup-v253291.json
+.\Scripts\System\Set-DisaStigSettings.ps1 -AuditPath C:\Temp\stig-audit.json -RuleId V-253291 -Apply -BackupPath C:\StigBackup\v253291.json
 ```
+
+### Computers that `-Apply` refuses
+
+A `RegistryPolicyFile` rule is written by `GPRegistryPolicyDsc` 1.3.1, which writes the whole local
+policy file (`Registry.pol`) again and cannot keep every entry in it. When such a rule is chosen,
+`-Apply` checks the file first. If any entry would change, or the file cannot be read, the script
+stops with an error before it asks, compiles, backs up or applies anything, also with `-WhatIf`.
+The error names the first 20 entries at risk and says why, without their data.
+
+These entries stop the apply:
+
+- binary values, and types such as `REG_NONE` that hold data
+- empty strings, and strings or lists of strings without the usual end mark
+- a `DWORD` that is not 4 bytes, or a `QWORD` that is not 8
+- text, keys or value names outside ASCII, and a semicolon in a key or value name
+- an empty key or value name, and an unknown type
+- any byte above `0x7F`, when the system code page has characters of more than one byte, as on
+  Japanese Windows or with the UTF-8 option on
+
+Expect this on some computers. Certificate and Encrypting File System policies, for example, are
+stored as binary values. There is no switch to go on anyway. Do not delete the entries to get past
+the check, because they belong to other policies. Choose only `Registry` rules for `-Apply` on that
+computer, and set the `RegistryPolicyFile` rules in the Local Group Policy Editor or a domain Group
+Policy Object. `ResourceName` in the `Changes` list of a run without `-Apply` shows which kind each
+rule is.
+
+## Restore STIG settings
+
+`Set-DisaStigSettings.ps1 -Restore` puts back every value in a backup that `-Apply` wrote. It runs
+on the local computer only, elevated, and takes no audit result or rule IDs. It does not need
+PowerSTIG. List the changes with `-WhatIf` first, and check every row:
+
+```powershell
+.\Scripts\System\Set-DisaStigSettings.ps1 -Restore -BackupPath C:\StigBackup\v253291.json -WhatIf | Select-Object -ExpandProperty Values
+.\Scripts\System\Set-DisaStigSettings.ps1 -Restore -BackupPath C:\StigBackup\v253291.json
+```
+
+The script checks the whole backup before it changes anything. The backup must be schema 2 and
+come from this computer with the same Windows version and build. An older schema 1 backup is
+refused, because it does not record the local policy file: the next policy refresh could set a
+restored value again. Its values can be put back by hand.
+
+If the DSC Local Configuration Manager has an applied configuration, for example after `-Enforce`,
+the script stops, because that configuration could set the values again. Pass
+`-ReplaceExistingDscConfiguration` to remove it first.
+
+A value that did not exist before the apply is deleted. A value that existed gets its earlier type
+and data. For a `RegistryPolicyFile` rule the script also puts back or removes the entry in
+`Registry.pol`, leaves every other entry as it is, and refreshes the machine policy once. It warns
+about a value that changed after the apply, and restores it too. A setting is listed in `Restored`
+only when everything reads back as recorded. One that does not is in `Failed` with the reason, and
+the script writes an error for it.
+
+If the policy refresh fails, for example because a domain laptop cannot reach a domain controller,
+or if `Registry.pol` cannot be edited, every `RegistryPolicyFile` setting is in `Failed`. Windows can
+still change those values. Fix the cause, then run the same `-Restore` again. After a failed edit the
+script puts the earlier file back. If it cannot, it keeps the copies and the error names their paths.
+
+A restore is not a full undo. It cannot undo:
+
+- other Group Policy or registry state
+- entries of other policies in `Registry.pol` that an apply changed before the script checked for
+  them
+- a domain Group Policy Object, which sets its values again at the next refresh
+- registry keys that the apply created
+- DSC documents that were removed or replaced
+- what a setting did while it was active
+
+Some restored settings need a restart or a new sign-in to take effect. The script cannot tell
+which.
