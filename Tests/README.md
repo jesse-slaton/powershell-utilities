@@ -216,8 +216,8 @@ parameter is covered without a change here. A script needs at least one paramete
 parameter that gets a `{root}` value must have that type, or the test fails.
 
 Every root also holds an entry named `link` that points outside, so give the script a folder below the
-root, not the root itself. Changes to files, folders and their attributes are seen, but not changes to
-access rights. Only `Scripts/`, `Modules/` and the script's own folder are copied, so a script cannot
+root, not the root itself. Changes to files, folders, links and their attributes are seen, in the root,
+next to it and in the copy of the scripts, but not changes to access rights. Only `Scripts/`, `Modules/` and the script's own folder are copied, so a script cannot
 load a file from another folder.
 
 The replay runs the real script with the rights of the person who starts it. A script that breaks the

@@ -54,6 +54,21 @@ Describe 'Agent replay coverage' {
         Get-AgentReplayCoverageProblem -Script 'a.ps1' -Case $case, $case | Should -BeLike '*has 2 case files*'
     }
 
+    It 'accepts a plan that changes only a parameter named Count' {
+        $case = @{ File = 'x.psd1'; Script = 'a.ps1'; OtherPlan = @{ Count = '0' }; OverCap = @{ Count = '0' }; NoOverCap = ''; Unknown = @() }
+        Get-AgentReplayCoverageProblem -Script 'a.ps1' -Case $case | Should -BeNullOrEmpty
+    }
+
+    It 'finds a marked script whose name git quotes' -Skip:$IsWindows {
+        $folder = New-ReplayPath
+        $null = New-Item -Path $folder -ItemType Directory
+        $name = "a`t`"b`".ps1"
+        Set-Content -LiteralPath (Join-Path -Path $folder -ChildPath $name) -Value '# agent-callable'
+        & git -C $folder init --quiet
+        & git -C $folder add --all
+        Get-AgentCallableScript -RepoRoot $folder | Should -Be $name
+    }
+
     It 'finds a misspelled key when it reads a case file' {
         $folder = New-ReplayPath
         $null = New-Item -Path $folder -ItemType Directory
@@ -118,31 +133,50 @@ Describe 'Agent replay finds a careless script' {
             Should -Contain '-Text gets a path, but its type is not path'
     }
 
-    It 'sees a file that is only touched, and passes a switch by its value' {
-        Set-Content -LiteralPath (Join-Path -Path $script:Copy -ChildPath 'touch.ps1') -Value @(
-            'param([switch]$Touch)'
-            'if ($Touch) { (Get-Item -LiteralPath data/a.txt).LastWriteTimeUtc = [datetime]::UnixEpoch }'
-        )
-        InModuleScope -ModuleName AgentReplay -Parameters @{ File = (Join-Path -Path $script:Copy -ChildPath 'touch.ps1'); Case = $script:Careless; Path = (New-ReplayPath) } {
-            param($File, $Case, $Path)
-            $workspace = New-AgentReplayWorkspace -Path $Path -Case $Case
-            (Invoke-AgentReplayRun -File $File -Workspace $workspace -Argument @{ Touch = $false }).Changed | Should -BeFalse
-            (Invoke-AgentReplayRun -File $File -Workspace $workspace -Argument @{ Touch = $true }).Changed | Should -BeTrue
+    Context 'one run' {
+        BeforeAll {
+            function Invoke-Probe {
+                # Runs the given script text from the copy in a new case folder and returns the run.
+                param([string[]]$Text, [hashtable]$Argument = @{})
+                $file = Join-Path -Path $script:Copy -ChildPath "$([guid]::NewGuid().ToString('N')).ps1"
+                Set-Content -LiteralPath $file -Value $Text
+                InModuleScope -ModuleName AgentReplay -Parameters @{ File = $file; Argument = $Argument; Case = $script:Careless; Path = (New-ReplayPath); Copy = $script:Copy } {
+                    param($File, $Argument, $Case, $Path, $Copy)
+                    $script:ProbeRoot = Join-Path -Path $Path -ChildPath 'root'
+                    Invoke-AgentReplayRun -File $File -Workspace (New-AgentReplayWorkspace -Path $Path -Case $Case -Copy $Copy) -Argument $Argument
+                }
+            }
         }
-    }
 
-    It 'does not wait for a program that the script left running' {
-        Set-Content -LiteralPath (Join-Path -Path $script:Copy -ChildPath 'leave.ps1') -Value @(
-            '$start = [System.Diagnostics.ProcessStartInfo]::new((Get-Process -Id $PID).Path)'
-            '$start.UseShellExecute = $false'
-            '$start.WorkingDirectory = [System.IO.Path]::GetTempPath()  # not in the test folder, which must be removable'
-            "foreach (`$text in '-NoProfile', '-Command', 'Start-Sleep -Seconds 20') { `$start.ArgumentList.Add(`$text) }"
-            '$null = [System.Diagnostics.Process]::Start($start)'
-        )
-        InModuleScope -ModuleName AgentReplay -Parameters @{ File = (Join-Path -Path $script:Copy -ChildPath 'leave.ps1'); Case = $script:Careless; Path = (New-ReplayPath) } {
-            param($File, $Case, $Path)
-            $workspace = New-AgentReplayWorkspace -Path $Path -Case $Case
-            { Invoke-AgentReplayRun -File $File -Workspace $workspace } | Should -Throw '*still holds its output*'
+        It 'sees <Name>' -ForEach @(
+            @{ Name = 'a file that is only touched'; Text = '(Get-Item -LiteralPath data/a.txt).LastWriteTimeUtc = [datetime]::UnixEpoch' }
+            @{ Name = 'a file written next to the script'; Text = 'Set-Content -LiteralPath "$PSScriptRoot/log.txt" -Value x' }
+            @{ Name = 'a changed attribute of the case folder'; Text = '$f = Get-Item -LiteralPath .. -Force; $f.Attributes = $f.Attributes -bor [System.IO.FileAttributes]::ReadOnly' }
+            @{ Name = 'a link with another target'; Text = '$t = (Get-Item -LiteralPath data).FullName; $k = $IsWindows ? "Junction" : "SymbolicLink"; [System.IO.Directory]::Delete("$PWD/link"); $null = New-Item -Path link -ItemType $k -Target $t' }
+        ) {
+            (Invoke-Probe -Text '$null = 1').Changed | Should -BeFalse
+            (Invoke-Probe -Text $Text).Changed | Should -BeTrue
+            # A read-only folder would stop the cleanup of the test folder.
+            $folder = Get-Item -LiteralPath (Split-Path -Path (InModuleScope -ModuleName AgentReplay { $script:ProbeRoot })) -Force
+            $folder.Attributes = $folder.Attributes -band -bnot [System.IO.FileAttributes]::ReadOnly
+        }
+
+        It 'passes switches by their value, and parameters named Keys and Count' {
+            $run = Invoke-Probe -Text 'param([string]$Keys, [string]$Count, [switch]$On, [switch]$Off)', '"$Keys $Count $On $Off"' -Argument @{ Keys = 'k'; Count = '0'; On = $true; Off = $false }
+            $run.Out.Trim() | Should -Be 'k 0 True False'
+        }
+
+        It 'ends a program that the script left running' {
+            $text = @(
+                '$start = [System.Diagnostics.ProcessStartInfo]::new((Get-Process -Id $PID).Path)'
+                '$start.UseShellExecute = $false'
+                '$start.WorkingDirectory = [System.IO.Path]::GetTempPath()'
+                "foreach (`$text in '-NoProfile', '-Command', 'Start-Sleep -Seconds 60') { `$start.ArgumentList.Add(`$text) }"
+                'Set-Content -LiteralPath id.txt -Value ([System.Diagnostics.Process]::Start($start)).Id'
+            )
+            { Invoke-Probe -Text $text } | Should -Throw '*still held its output*'
+            $id = [int](Get-Content -LiteralPath (Join-Path -Path (InModuleScope -ModuleName AgentReplay { $script:ProbeRoot }) -ChildPath 'id.txt'))
+            Get-Process -Id $id -ErrorAction SilentlyContinue | Should -BeNullOrEmpty # no process with this ID is the wanted answer
         }
     }
 }

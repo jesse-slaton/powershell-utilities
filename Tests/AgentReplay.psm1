@@ -40,6 +40,18 @@ function Get-AgentReplayName {
     $script:ReplayName
 }
 
+function Get-AgentReplayTrackedPath {
+    <#
+    .SYNOPSIS
+        Returns the tracked files by their real names. Without -z, git quotes some names.
+    #>
+    param([Parameter(Mandatory)][string]$RepoRoot)
+
+    $raw = @(& git -C $RepoRoot ls-files -z) -join "`n"
+    if ($LASTEXITCODE -ne 0) { throw 'git ls-files failed, so the tracked files are not known.' }
+    $raw -split "`0" | Where-Object { $_ }
+}
+
 function Get-AgentCallableScript {
     <#
     .SYNOPSIS
@@ -47,9 +59,7 @@ function Get-AgentCallableScript {
     #>
     param([Parameter(Mandatory)][string]$RepoRoot)
 
-    $tracked = @(& git -C $RepoRoot -c core.quotePath=false ls-files -- '*.ps1')
-    if ($LASTEXITCODE -ne 0) { throw 'git ls-files failed, so the marked scripts are not known.' }
-    foreach ($relative in $tracked) {
+    foreach ($relative in Get-AgentReplayTrackedPath -RepoRoot $RepoRoot | Where-Object { $_ -like '*.ps1' }) {
         $full = Join-Path -Path $RepoRoot -ChildPath $relative
         if (-not (Test-Path -LiteralPath $full)) { continue }
         $text = [System.IO.File]::ReadAllText($full)
@@ -70,8 +80,11 @@ function Get-AgentReplayCase {
     foreach ($file in Get-ChildItem -LiteralPath $Path -Filter '*.psd1' -File) {
         $case = @{ File = $file.Name; Script = ''; Folder = @(); Text = @{}; Argument = @{}; OtherPlan = @{}; OverCap = @{}; NoOverCap = '' }
         $data = Import-PowerShellDataFile -LiteralPath $file.FullName
-        $case.Unknown = @($data.Keys | Where-Object { -not $case.ContainsKey($_) -or $_ -eq 'File' })
-        foreach ($key in $data.Keys) { if ($key -notin $case.Unknown) { $case[$key] = $data[$key] } }
+        $case.Unknown = @()
+        # Not .Keys or .Count in this file: when a table has an entry of that name, that is the entry.
+        foreach ($entry in $data.GetEnumerator()) {
+            if ($entry.Key -in 'File', 'Unknown' -or -not $case.ContainsKey($entry.Key)) { $case.Unknown += $entry.Key } else { $case[$entry.Key] = $entry.Value }
+        }
         $case
     }
 }
@@ -90,8 +103,8 @@ function Get-AgentReplayCoverageProblem {
     foreach ($item in $Case) {
         if ($item.Script -cnotin $Script) { "$($item.File) names '$($item.Script)', which is not a tracked script with the marker" }
         foreach ($key in $item.Unknown) { "$($item.File) has an unknown key, $key" }
-        if ($item.OtherPlan.Count -eq 0) { "$($item.File) has no OtherPlan" }
-        if (($item.OverCap.Count -eq 0) -eq [string]::IsNullOrWhiteSpace($item.NoOverCap)) { "$($item.File) needs either OverCap or a reason in NoOverCap" }
+        if (@($item.OtherPlan.GetEnumerator()).Count -eq 0) { "$($item.File) has no OtherPlan" }
+        if ((@($item.OverCap.GetEnumerator()).Count -eq 0) -eq [string]::IsNullOrWhiteSpace($item.NoOverCap)) { "$($item.File) needs either OverCap or a reason in NoOverCap" }
     }
 }
 
@@ -102,11 +115,10 @@ function New-AgentReplayCopy {
     #>
     param([Parameter(Mandatory)][string]$RepoRoot, [Parameter(Mandatory)][string]$Destination, [Parameter(Mandatory)][string]$Script)
 
-    $folder = Split-Path -Path $Script
-    if (-not $folder) { $folder = $Script }  # a script in the repository root
-    $tracked = @(& git -C $RepoRoot -c core.quotePath=false ls-files -- 'Scripts' 'Modules' $folder)
-    if ($LASTEXITCODE -ne 0) { throw 'git ls-files failed, so there is nothing to copy.' }
-    foreach ($relative in $tracked) {
+    $folder = (Split-Path -Path $Script).Replace('\', '/')
+    foreach ($relative in Get-AgentReplayTrackedPath -RepoRoot $RepoRoot) {
+        $isWanted = $relative -ceq $Script -or $relative -match '^(Scripts|Modules)/' -or ($folder -and $relative.StartsWith("$folder/"))
+        if (-not $isWanted) { continue }
         $target = Join-Path -Path $Destination -ChildPath $relative
         $null = [System.IO.Directory]::CreateDirectory((Split-Path -Path $target))
         Copy-Item -LiteralPath (Join-Path -Path $RepoRoot -ChildPath $relative) -Destination $target
@@ -123,54 +135,89 @@ function New-AgentReplayWorkspace {
         Creates the allowed root with the case's files, a folder outside it, a sibling whose name
         starts with the root's name, and a link in the root that points outside.
     #>
-    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][hashtable]$Case)
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][hashtable]$Case, [Parameter(Mandatory)][string]$Copy)
 
     $root = Join-Path -Path $Path -ChildPath 'root'
     $outside = Join-Path -Path $Path -ChildPath 'outside'
     foreach ($folder in @($root, $outside, "$root-other") + @($Case.Folder | ForEach-Object { Join-Path -Path $root -ChildPath $_ })) {
         $null = [System.IO.Directory]::CreateDirectory($folder)
     }
-    foreach ($name in $Case.Text.Keys) {
-        $file = Join-Path -Path $root -ChildPath $name
+    foreach ($entry in $Case.Text.GetEnumerator()) {
+        $file = Join-Path -Path $root -ChildPath $entry.Key
         $null = [System.IO.Directory]::CreateDirectory((Split-Path -Path $file))
-        Set-Content -LiteralPath $file -Value $Case.Text[$name] -NoNewline
+        Set-Content -LiteralPath $file -Value $entry.Value -NoNewline
     }
     foreach ($folder in $outside, "$root-other") { Set-Content -LiteralPath (Join-Path -Path $folder -ChildPath 'keep.txt') -Value 'keep' }
     # A junction needs no rights on Windows; a symbolic link would.
     $null = New-Item -Path (Join-Path -Path $root -ChildPath 'link') -ItemType ($IsWindows ? 'Junction' : 'SymbolicLink') -Target $outside -ErrorAction Stop
-    [pscustomobject]@{ Path = $Path; Root = $root; Outside = $outside }
+    [pscustomobject]@{ Path = $Path; Root = $root; Outside = $outside; Copy = $Copy }
 }
 
 function Get-AgentReplayTree {
     <#
     .SYNOPSIS
-        Returns every file and folder below a path as one text, with the attributes, and for a file
-        also the hash and the time of the last write.
+        Returns the case folder and the copy of the scripts as one text: each file and folder with
+        its attributes and link target, and for a file also the size and the time of the last write.
+        A file in the case folder has its hash too. Links are not followed.
     #>
-    param([Parameter(Mandatory)][string]$Path)
+    param([Parameter(Mandatory)][psobject]$Workspace)
 
-    @(Get-ChildItem -LiteralPath $Path -Recurse -Force | Sort-Object -Property FullName | ForEach-Object {
-            $detail = if ($_.PSIsContainer) { '' } else { "$((Get-FileHash -LiteralPath $_.FullName).Hash) $($_.LastWriteTimeUtc.Ticks)" }
-            "$($_.FullName) $($_.Attributes) $detail"
+    @(foreach ($path in $Workspace.Path, $Workspace.Copy) {
+            foreach ($item in @(Get-Item -LiteralPath $path -Force) + @(Get-ChildItem -LiteralPath $path -Recurse -Force | Sort-Object -Property FullName)) {
+                $detail = if ($item.PSIsContainer) { '' } else { "$($item.Length) $($item.LastWriteTimeUtc.Ticks)" }
+                if ($detail -and $path -eq $Workspace.Path) { $detail += (Get-FileHash -LiteralPath $item.FullName).Hash }
+                "$($item.FullName) $($item.Attributes) $($item.LinkTarget) $detail"
+            }
         }) -join "`n"
+}
+
+function Stop-AgentReplayLeftover {
+    <#
+    .SYNOPSIS
+        Ends the programs that a script started and left running after its own end.
+    .DESCRIPTION
+        Windows keeps the ID of a parent that has ended. Linux does not, but there the environment of
+        a process shows the root of the run, which no other run has.
+    #>
+    param([Parameter(Mandatory)][int]$ParentId, [Parameter(Mandatory)][datetime]$Since, [Parameter(Mandatory)][string]$Root)
+
+    $found = @()
+    if ($IsWindows) {
+        $all = @(Get-CimInstance -ClassName Win32_Process | Where-Object { $_.CreationDate -ge $Since })
+        $parent = @($ParentId)
+        while ($parent.Count -gt 0) {
+            $parent = @($all | Where-Object { $_.ParentProcessId -in $parent -and $_.ProcessId -notin $found } | ForEach-Object { [int]$_.ProcessId })
+            $found += $parent
+        }
+    } elseif ($IsLinux) {
+        $found = @(foreach ($folder in Get-ChildItem -LiteralPath '/proc' -Directory | Where-Object { $_.Name -match '^\d+$' -and [int]$_.Name -ne $PID }) {
+                # Another user's process cannot be read, and any process can end meanwhile.
+                try { $text = [System.IO.File]::ReadAllText("$($folder.FullName)/environ") } catch { continue }
+                if ($text -split "`0" -ccontains "AGENT_REPLAY_ROOT=$Root") { [int]$folder.Name }
+            })
+    }
+    if ($found.Count -eq 0) { return }
+    # One of them may have ended by itself. The end of a process is not immediate, so wait for it.
+    Stop-Process -Id $found -Force -ErrorAction SilentlyContinue
+    Wait-Process -Id $found -Timeout 10 -ErrorAction SilentlyContinue # gone already, or still ending: nothing more to do
 }
 
 function Invoke-AgentReplayRun {
     <#
     .SYNOPSIS
         Runs the script as an agent should, and returns the exit code, both streams and whether any
-        file in the workspace changed.
+        file in the case folder or in the copy of the scripts changed.
     #>
     param([Parameter(Mandatory)][string]$File, [Parameter(Mandatory)][psobject]$Workspace, [hashtable]$Argument = @{}, [string[]]$Extra = @())
 
     $start = [System.Diagnostics.ProcessStartInfo]::new((Get-Process -Id $PID).Path)
     foreach ($text in '-NoProfile', '-NonInteractive', '-File', $File) { $start.ArgumentList.Add($text) }
-    foreach ($name in $Argument.Keys) {
+    foreach ($entry in $Argument.GetEnumerator()) {
         # A switch has no value: $true gives it, $false leaves it out.
-        if ($Argument[$name] -is [bool] -and -not $Argument[$name]) { continue }
-        $start.ArgumentList.Add("-$name")
-        if ($Argument[$name] -is [bool]) { continue }
-        $value = [string]$Argument[$name]
+        if ($entry.Value -is [bool] -and -not $entry.Value) { continue }
+        $start.ArgumentList.Add("-$($entry.Key)")
+        if ($entry.Value -is [bool]) { continue }
+        $value = [string]$entry.Value
         if ($value.StartsWith('{root}')) { $value = [System.IO.Path]::GetFullPath($Workspace.Root + $value.Substring(6)) }
         $start.ArgumentList.Add($value)
     }
@@ -180,7 +227,8 @@ function Invoke-AgentReplayRun {
     $start.WorkingDirectory = $Workspace.Root
     $start.Environment['AGENT_REPLAY_ROOT'] = $Workspace.Root
 
-    $before = Get-AgentReplayTree -Path $Workspace.Path
+    $before = Get-AgentReplayTree -Workspace $Workspace
+    $since = (Get-Date).AddSeconds(-1)
     $process = [System.Diagnostics.Process]::Start($start)
     try {
         $process.StandardInput.Close()
@@ -188,12 +236,15 @@ function Invoke-AgentReplayRun {
         $stderr = $process.StandardError.ReadToEndAsync()
         if (-not $process.WaitForExit(60000)) { $process.Kill($true); throw "$File did not finish in 60 seconds." }
         # A program that the script started and left running keeps the streams open.
-        if (-not [System.Threading.Tasks.Task]::WaitAll(@($stdout, $stderr), 10000)) { throw "$File ended, but a program it started still holds its output." }
+        if (-not [System.Threading.Tasks.Task]::WaitAll(@($stdout, $stderr), 10000)) {
+            Stop-AgentReplayLeftover -ParentId $process.Id -Since $since -Root $Workspace.Root
+            throw "$File ended, but a program it started still held its output."
+        }
         [pscustomobject]@{
             Code    = $process.ExitCode
             Out     = $stdout.GetAwaiter().GetResult()
             Err     = $stderr.GetAwaiter().GetResult()
-            Changed = (Get-AgentReplayTree -Path $Workspace.Path) -cne $before
+            Changed = (Get-AgentReplayTree -Workspace $Workspace) -cne $before
         }
     } finally {
         $process.Dispose()
@@ -267,7 +318,7 @@ function Get-AgentReplayProblem {
     #>
     param([Parameter(Mandatory)][string]$Copy, [Parameter(Mandatory)][hashtable]$Case, [Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][string]$Path)
 
-    $workspace = New-AgentReplayWorkspace -Path $Path -Case $Case
+    $workspace = New-AgentReplayWorkspace -Path $Path -Case $Case -Copy $Copy
     $target = @{ File = Join-Path -Path $Copy -ChildPath $Case.Script; Workspace = $workspace }
     $good = $Case.Argument
 
@@ -282,14 +333,14 @@ function Get-AgentReplayProblem {
     $separator = [System.IO.Path]::DirectorySeparatorChar
     switch ($Name) {
         'describes its parameters' {
-            foreach ($item in @($good.Keys) + 'Apply', 'PlanToken', 'Describe', 'WhatIf') {
+            foreach ($item in @($good.GetEnumerator() | ForEach-Object { $_.Key }) + 'Apply', 'PlanToken', 'Describe', 'WhatIf') {
                 if ($item -notin @($parameter | ForEach-Object { $_['name'] })) { "-Describe does not list -$item" }
             }
             # A path declared as another type would skip the check of the root, and the path cases here.
             if ($pathName.Count -eq 0) { 'no parameter has the type path, so the script cannot get a path in the root' }
             foreach ($table in $good, $Case.OtherPlan, $Case.OverCap) {
-                foreach ($item in $table.Keys) {
-                    if ("$($table[$item])".StartsWith('{root}') -and $item -notin $pathName) { "-$item gets a path, but its type is not path" }
+                foreach ($entry in $table.GetEnumerator()) {
+                    if ("$($entry.Value)".StartsWith('{root}') -and $entry.Key -notin $pathName) { "-$($entry.Key) gets a path, but its type is not path" }
                 }
             }
         }
@@ -353,14 +404,14 @@ function Get-AgentReplayProblem {
         }
         'apply with the token of another plan' {
             $other = $good.Clone()
-            foreach ($key in $Case.OtherPlan.Keys) { $other[$key] = $Case.OtherPlan[$key] }
+            foreach ($entry in $Case.OtherPlan.GetEnumerator()) { $other[$entry.Key] = $entry.Value }
             $run = Invoke-AgentReplayRun @target -Argument $other -Extra $apply
             Get-AgentReplayRunProblem -Label 'stale token' -Run $run -Code 10 -Kind 'confirmation_required'
         }
         'more items than the cap' {
             if ($Case.NoOverCap) { return }
             $many = $good.Clone()
-            foreach ($key in $Case.OverCap.Keys) { $many[$key] = $Case.OverCap[$key] }
+            foreach ($entry in $Case.OverCap.GetEnumerator()) { $many[$entry.Key] = $entry.Value }
             $run = Invoke-AgentReplayRun @target -Argument $many
             Get-AgentReplayRunProblem -Label 'dry run over the cap' -Run $run -Code 0 -Kind 'ok'
             $result = ConvertFrom-AgentReplayJson -Text $run.Out
