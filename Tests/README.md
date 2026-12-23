@@ -206,14 +206,19 @@ Each marked script needs one file, `AgentReplay/<ScriptName>.psd1`:
 | --- | --- |
 | `Script` | The path from the repository root. |
 | `Folder`, `Text` | Optional. Folders and text files to create in the root before each case. |
-| `Argument` | Parameters of a run that has something to change. A value that starts with `{root}` gets the path of the root. Use `$true` for a switch. |
+| `Argument` | Parameters of a run that has something to change. A value that starts with `{root}` gets the path of the root. For a switch, `$true` gives it and `$false` leaves it out. |
 | `OtherPlan` | Changes to `Argument` that give another plan, for the stale token case. |
 | `OverCap` | Changes to `Argument` that give more items than `MaxItem`. |
 | `NoOverCap` | Use it in place of `OverCap` when no input can do that. The reason why. |
 
-The bad paths and values come from the script's own `-Describe` output, so a new parameter is covered
-without a change here. A script with no path or whole number parameter has nothing to replay in those
-cases, and they pass.
+The bad paths and values come from the script's own `-Describe` output, so a new path or whole number
+parameter is covered without a change here. A script needs at least one parameter of type `path`. A
+parameter that gets a `{root}` value must have that type, or the test fails.
+
+Every root also holds an entry named `link` that points outside, so give the script a folder below the
+root, not the root itself. Changes to files, folders and their attributes are seen, but not changes to
+access rights. Only `Scripts/`, `Modules/` and the script's own folder are copied, so a script cannot
+load a file from another folder.
 
 The replay runs the real script with the rights of the person who starts it. A script that breaks the
 contract can write outside the temporary folder, so read a script before you run its replay.

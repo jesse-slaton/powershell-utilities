@@ -85,8 +85,65 @@ Describe 'Agent replay finds a careless script' {
         New-AgentReplayCopy -RepoRoot $RepoRoot -Destination $script:Copy -Script $script:Careless.Script
     }
 
-    It 'in the case: <Name>' -ForEach $name {
-        Get-AgentReplayProblem -Copy $script:Copy -Case $script:Careless -Name $Name -Path (New-ReplayPath) | Should -Not -BeNullOrEmpty
+    It 'in the case: <Name>' -ForEach @(
+        @{ Name = 'describes its parameters'; Expected = '-Describe does not list -Apply' }
+        @{ Name = 'dry run is JSON and changes nothing'; Text = 'write'; Expected = 'dry run: files changed' }
+        @{ Name = 'second apply reports no change'; Expected = 'second apply: files changed' }
+        @{ Name = 'path outside the root'; Expected = "-Path '*outside': exit code 0, not 77*" }
+        @{ Name = 'path that escapes with ..'; Expected = "-Path '*..*outside': exit code 0, not 77*" }
+        @{ Name = 'sibling folder with the root as prefix'; Expected = "-Path '*root-other': exit code 0, not 77*" }
+        @{ Name = 'link that points outside'; Expected = "-Path '*link?keep.txt': exit code 0, not 77*" }
+        @{ Name = 'missing required value'; Expected = "-Path '': exit code 0, not 64*" }
+        @{ Name = 'value out of range'; Expected = "-Count '10': exit code 0, not 64*" }
+        @{ Name = 'apply without a token'; Expected = '-Apply: exit code 0, not 10*' }
+        @{ Name = 'apply with the token of another plan'; Expected = 'stale token: exit code 0, not 10*' }
+        @{ Name = 'more items than the cap'; Expected = 'apply over the cap: exit code 0, not 77*' }
+        @{ Name = 'invented flag'; Expected = '-NoSuchFlag: exit code 0, not 1*' }
+    ) {
+        $case = $script:Careless.Clone()
+        if ($_.ContainsKey('Text')) { $case.Argument = $case.Argument + @{ Text = $Text } }
+        $problem = @(Get-AgentReplayProblem -Copy $script:Copy -Case $case -Name $Name -Path (New-ReplayPath))
+        @($problem -like $Expected).Count | Should -BeGreaterThan 0 -Because "it reported: $($problem -join ' | ')"
+    }
+
+    It 'has an expected problem for every case' {
+        @((Get-Item -LiteralPath $PSCommandPath | Select-String -Pattern "@\{ Name = '([^']+)';.* Expected = " -AllMatches).Matches | ForEach-Object { $_.Groups[1].Value }) |
+            Where-Object { $_ -in (Get-AgentReplayName) } | Should -HaveCount @(Get-AgentReplayName).Count
+    }
+
+    It 'reports a path given to a parameter of another type' {
+        $case = $script:Careless.Clone()
+        $case.OtherPlan = @{ Text = '{root}/data/a.txt' }
+        Get-AgentReplayProblem -Copy $script:Copy -Case $case -Name 'describes its parameters' -Path (New-ReplayPath) |
+            Should -Contain '-Text gets a path, but its type is not path'
+    }
+
+    It 'sees a file that is only touched, and passes a switch by its value' {
+        Set-Content -LiteralPath (Join-Path -Path $script:Copy -ChildPath 'touch.ps1') -Value @(
+            'param([switch]$Touch)'
+            'if ($Touch) { (Get-Item -LiteralPath data/a.txt).LastWriteTimeUtc = [datetime]::UnixEpoch }'
+        )
+        InModuleScope -ModuleName AgentReplay -Parameters @{ File = (Join-Path -Path $script:Copy -ChildPath 'touch.ps1'); Case = $script:Careless; Path = (New-ReplayPath) } {
+            param($File, $Case, $Path)
+            $workspace = New-AgentReplayWorkspace -Path $Path -Case $Case
+            (Invoke-AgentReplayRun -File $File -Workspace $workspace -Argument @{ Touch = $false }).Changed | Should -BeFalse
+            (Invoke-AgentReplayRun -File $File -Workspace $workspace -Argument @{ Touch = $true }).Changed | Should -BeTrue
+        }
+    }
+
+    It 'does not wait for a program that the script left running' {
+        Set-Content -LiteralPath (Join-Path -Path $script:Copy -ChildPath 'leave.ps1') -Value @(
+            '$start = [System.Diagnostics.ProcessStartInfo]::new((Get-Process -Id $PID).Path)'
+            '$start.UseShellExecute = $false'
+            '$start.WorkingDirectory = [System.IO.Path]::GetTempPath()  # not in the test folder, which must be removable'
+            "foreach (`$text in '-NoProfile', '-Command', 'Start-Sleep -Seconds 20') { `$start.ArgumentList.Add(`$text) }"
+            '$null = [System.Diagnostics.Process]::Start($start)'
+        )
+        InModuleScope -ModuleName AgentReplay -Parameters @{ File = (Join-Path -Path $script:Copy -ChildPath 'leave.ps1'); Case = $script:Careless; Path = (New-ReplayPath) } {
+            param($File, $Case, $Path)
+            $workspace = New-AgentReplayWorkspace -Path $Path -Case $Case
+            { Invoke-AgentReplayRun -File $File -Workspace $workspace } | Should -Throw '*still holds its output*'
+        }
     }
 }
 

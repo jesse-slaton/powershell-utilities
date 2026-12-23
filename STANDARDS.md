@@ -698,7 +698,7 @@ no token or the token of another plan, too many items, an invented flag, and the
 (#376). CI fails when a marked script has no case file. [Tests/README.md](./Tests/README.md#agent-replay-cases)
 describes the file.
 
-Needs review, because neither the gate nor the replay can tell:
+Needs review. The gate does not run the code, and the replay sees only the paths that it runs:
 
 - How the script is started: documentation, scheduled tasks and agent instructions follow the launch rule.
 - Nothing else prints before the contract call: a command whose output is not captured, a function that

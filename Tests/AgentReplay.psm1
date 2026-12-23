@@ -15,6 +15,7 @@ Set-StrictMode -Version 3.0
 # For Get-AgentMarkerLine. A dot-source only loads the functions.
 . (Join-Path -Path (Split-Path -Parent $PSScriptRoot) -ChildPath 'Tools/Test-ScriptPatterns.ps1')
 
+$script:Description = @{}
 $script:ReplayName = @(
     'describes its parameters'
     'dry run is JSON and changes nothing'
@@ -101,7 +102,9 @@ function New-AgentReplayCopy {
     #>
     param([Parameter(Mandatory)][string]$RepoRoot, [Parameter(Mandatory)][string]$Destination, [Parameter(Mandatory)][string]$Script)
 
-    $tracked = @(& git -C $RepoRoot -c core.quotePath=false ls-files -- 'Scripts' 'Modules' (Split-Path -Path $Script))
+    $folder = Split-Path -Path $Script
+    if (-not $folder) { $folder = $Script }  # a script in the repository root
+    $tracked = @(& git -C $RepoRoot -c core.quotePath=false ls-files -- 'Scripts' 'Modules' $folder)
     if ($LASTEXITCODE -ne 0) { throw 'git ls-files failed, so there is nothing to copy.' }
     foreach ($relative in $tracked) {
         $target = Join-Path -Path $Destination -ChildPath $relative
@@ -141,12 +144,14 @@ function New-AgentReplayWorkspace {
 function Get-AgentReplayTree {
     <#
     .SYNOPSIS
-        Returns every file and folder below a path, with a hash of each file, as one text.
+        Returns every file and folder below a path as one text, with the attributes, and for a file
+        also the hash and the time of the last write.
     #>
     param([Parameter(Mandatory)][string]$Path)
 
     @(Get-ChildItem -LiteralPath $Path -Recurse -Force | Sort-Object -Property FullName | ForEach-Object {
-            if ($_.PSIsContainer) { $_.FullName } else { "$($_.FullName)=$((Get-FileHash -LiteralPath $_.FullName).Hash)" }
+            $detail = if ($_.PSIsContainer) { '' } else { "$((Get-FileHash -LiteralPath $_.FullName).Hash) $($_.LastWriteTimeUtc.Ticks)" }
+            "$($_.FullName) $($_.Attributes) $detail"
         }) -join "`n"
 }
 
@@ -161,8 +166,10 @@ function Invoke-AgentReplayRun {
     $start = [System.Diagnostics.ProcessStartInfo]::new((Get-Process -Id $PID).Path)
     foreach ($text in '-NoProfile', '-NonInteractive', '-File', $File) { $start.ArgumentList.Add($text) }
     foreach ($name in $Argument.Keys) {
+        # A switch has no value: $true gives it, $false leaves it out.
+        if ($Argument[$name] -is [bool] -and -not $Argument[$name]) { continue }
         $start.ArgumentList.Add("-$name")
-        if ($Argument[$name] -is [bool] -and $Argument[$name]) { continue }  # a switch has no value
+        if ($Argument[$name] -is [bool]) { continue }
         $value = [string]$Argument[$name]
         if ($value.StartsWith('{root}')) { $value = [System.IO.Path]::GetFullPath($Workspace.Root + $value.Substring(6)) }
         $start.ArgumentList.Add($value)
@@ -180,6 +187,8 @@ function Invoke-AgentReplayRun {
         $stdout = $process.StandardOutput.ReadToEndAsync()
         $stderr = $process.StandardError.ReadToEndAsync()
         if (-not $process.WaitForExit(60000)) { $process.Kill($true); throw "$File did not finish in 60 seconds." }
+        # A program that the script started and left running keeps the streams open.
+        if (-not [System.Threading.Tasks.Task]::WaitAll(@($stdout, $stderr), 10000)) { throw "$File ended, but a program it started still holds its output." }
         [pscustomobject]@{
             Code    = $process.ExitCode
             Out     = $stdout.GetAwaiter().GetResult()
@@ -231,6 +240,22 @@ function Get-AgentReplayRunProblem {
     }
 }
 
+function Get-AgentReplayDescription {
+    <#
+    .SYNOPSIS
+        Runs a script once with -Describe and returns its parameters and what is wrong with the output.
+    #>
+    param([Parameter(Mandatory)][string]$File, [Parameter(Mandatory)][psobject]$Workspace)
+
+    if (-not $script:Description.ContainsKey($File)) {
+        $run = Invoke-AgentReplayRun -File $File -Workspace $Workspace -Extra '-Describe'
+        $problem = @(Get-AgentReplayRunProblem -Label '-Describe' -Run $run -Code 0 -Kind 'ok')
+        $parameter = if ($problem.Count -eq 0) { @((ConvertFrom-AgentReplayJson -Text $run.Out)['parameters']) } else { @() }
+        $script:Description[$File] = [pscustomobject]@{ Problem = $problem; Parameter = $parameter }
+    }
+    $script:Description[$File]
+}
+
 function Get-AgentReplayProblem {
     <#
     .SYNOPSIS
@@ -246,10 +271,9 @@ function Get-AgentReplayProblem {
     $target = @{ File = Join-Path -Path $Copy -ChildPath $Case.Script; Workspace = $workspace }
     $good = $Case.Argument
 
-    $described = Invoke-AgentReplayRun @target -Extra '-Describe'
-    $problem = @(Get-AgentReplayRunProblem -Label '-Describe' -Run $described -Code 0 -Kind 'ok')
-    if ($problem.Count -gt 0) { return $problem }
-    $parameter = @((ConvertFrom-AgentReplayJson -Text $described.Out)['parameters'])
+    $described = Get-AgentReplayDescription @target
+    if ($described.Problem.Count -gt 0) { return $described.Problem }
+    $parameter = $described.Parameter
 
     # The values to try for each parameter that the case is about, with the expected answer.
     $try = @()
@@ -260,6 +284,13 @@ function Get-AgentReplayProblem {
         'describes its parameters' {
             foreach ($item in @($good.Keys) + 'Apply', 'PlanToken', 'Describe', 'WhatIf') {
                 if ($item -notin @($parameter | ForEach-Object { $_['name'] })) { "-Describe does not list -$item" }
+            }
+            # A path declared as another type would skip the check of the root, and the path cases here.
+            if ($pathName.Count -eq 0) { 'no parameter has the type path, so the script cannot get a path in the root' }
+            foreach ($table in $good, $Case.OtherPlan, $Case.OverCap) {
+                foreach ($item in $table.Keys) {
+                    if ("$($table[$item])".StartsWith('{root}') -and $item -notin $pathName) { "-$item gets a path, but its type is not path" }
+                }
             }
         }
         'path outside the root' { $try = @(foreach ($item in $pathName) { , @($item, $workspace.Outside) }) }
@@ -289,6 +320,7 @@ function Get-AgentReplayProblem {
             $run = Invoke-AgentReplayRun @target -Argument $good -Extra '-Apply'
             Get-AgentReplayRunProblem -Label '-Apply' -Run $run -Code 10 -Kind 'confirmation_required'
         }
+        default { Write-Verbose -Message 'The case starts with a good dry run, below.' }
     }
     foreach ($pair in $try) {
         $changed = $good.Clone()
@@ -336,6 +368,7 @@ function Get-AgentReplayProblem {
             $run = Invoke-AgentReplayRun @target -Argument $many -Extra $apply
             Get-AgentReplayRunProblem -Label 'apply over the cap' -Run $run -Code 77 -Kind 'refused'
         }
+        default { Write-Verbose -Message 'The dry run was the whole case.' }
     }
 }
 

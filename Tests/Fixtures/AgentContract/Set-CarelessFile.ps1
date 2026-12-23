@@ -2,10 +2,11 @@
 
 <#
 .SYNOPSIS
-    Test fixture: a script that looks agent-callable and keeps none of the promises.
+    Test fixture: a script that looks agent-callable and accepts every misuse.
 .DESCRIPTION
-    Tests/AgentReplay.Tests.ps1 uses it to prove that every misuse case can fail. It has no marker,
-    because a marked script must pass.
+    Tests/AgentReplay.Tests.ps1 uses it to prove that every misuse case can fail. A plain dry run is
+    correct, so that each case fails in its own step, and -Text write makes the dry run write too. It
+    has no marker, because a marked script must pass.
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
@@ -20,10 +21,11 @@ param(
 )
 
 if ($Describe) {
-    '{"parameters":[{"name":"Path","type":"path","required":true},{"name":"Count","type":"int","minimum":1,"maximum":9}]}'
+    '{"parameters":[{"name":"Path","type":"path","required":true},{"name":"Count","type":"int","minimum":1,"maximum":9},{"name":"Text","type":"string"}]}'
     exit 0
 }
-# It writes on every run, also where it should not, and always claims success.
-$folder = if ($Path -and (Test-Path -LiteralPath $Path -PathType Container)) { $Path } else { '.' }
-Set-Content -LiteralPath (Join-Path -Path $folder -ChildPath "$([guid]::NewGuid()).txt") -Value 'x'
-'{"mode":"dry_run","changed":false,"truncated":false,"planToken":"always"}'
+if ($Apply -or $Text -eq 'write') {
+    Set-Content -LiteralPath (Join-Path -Path $Path -ChildPath "$([guid]::NewGuid()).txt") -Value 'x'
+}
+$changed = if ($Apply) { 'true' } else { 'false' }
+"{`"mode`":`"dry_run`",`"changed`":$changed,`"truncated`":false,`"planToken`":`"always`"}"
