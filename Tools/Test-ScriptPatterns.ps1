@@ -1016,12 +1016,20 @@ function Get-AgentFinding {
         }
         return $true
     }
-    # Output that goes into an expression, a redirection or the next command is not printed.
+    # Output that goes into an expression, a redirection or the next command is not printed. A
+    # warning is not printed when stream 3 is redirected, or merged into output that is captured.
     $isCaptured = {
-        param($Node)
+        param($Node, [string]$Stream = 'Output')
         for ($child = $Node; $child.Parent; $child = $child.Parent) {
             $parent = $child.Parent
-            if ($child -is [System.Management.Automation.Language.CommandBaseAst] -and $child.Redirections.Count -gt 0) { return $true }
+            if ($child -is [System.Management.Automation.Language.CommandBaseAst]) {
+                foreach ($redirection in $child.Redirections) {
+                    if ($redirection.FromStream.ToString() -notin $Stream, 'All') { continue }
+                    if ($redirection -is [System.Management.Automation.Language.FileRedirectionAst]) { return $true }
+                    $Stream = 'Output'
+                }
+            }
+            if ($Stream -ne 'Output') { continue }
             if ($parent -is [System.Management.Automation.Language.PipelineAst] -and $parent.PipelineElements[-1] -ne $child) { return $true }
             if ($parent -is [System.Management.Automation.Language.ParenExpressionAst] -or
                 $parent -is [System.Management.Automation.Language.AssignmentStatementAst] -or
@@ -1078,7 +1086,7 @@ function Get-AgentFinding {
     # contract call must be the last statement, because nothing after it runs.
     $imported = $false
     $last = $null
-    foreach ($item in @(foreach ($block in $Ast.BeginBlock, $Ast.EndBlock) { if ($block) { $block.Statements } })) {
+    foreach ($item in @(foreach ($block in $Ast.BeginBlock, $Ast.ProcessBlock, $Ast.EndBlock) { if ($block) { $block.Statements } })) {
         $last = $null
         if ($item -isnot [System.Management.Automation.Language.PipelineAst] -or
             $item.PipelineElements[0] -isnot [System.Management.Automation.Language.CommandAst]) { continue }
@@ -1086,7 +1094,12 @@ function Get-AgentFinding {
         if ($item.PipelineElements.Count -eq 1) { $last = $detail.Name }
         if ($detail.Name -ne 'Import-Module') { continue }
         $target = if ($detail.Parameters.ContainsKey('Name')) { $detail.Parameters['Name'] } elseif ($detail.Positional.Count -gt 0) { $detail.Positional[0] } else { $null }
-        if ($target -and $target.Extent.Text -match '\$\{?PSScriptRoot\b' -and
+        # In single quotes $PSScriptRoot is only text, so look for the variable itself.
+        $isRooted = $target -and $target.Find({
+                param($inner)
+                $inner -is [System.Management.Automation.Language.VariableExpressionAst] -and $inner.VariablePath.UserPath -eq 'PSScriptRoot'
+            }, $true)
+        if ($isRooted -and
             $target.Extent.Text -match '\bAgentContract[''"\s\\/]+AgentContract\.psd1\b') { $imported = $true }
     }
     if (-not $imported) {
@@ -1118,7 +1131,7 @@ function Get-AgentFinding {
         $line = $node.Extent.StartLineNumber
         if ($script:HostOutputCommand -contains $detail.Name) {
             & $new $line 'agent-output' "$($detail.Name) prints outside the JSON result"
-        } elseif ((($detail.Name -eq 'Write-Warning' -and $node.Redirections.Count -eq 0) -or
+        } elseif ((($detail.Name -eq 'Write-Warning' -and -not (& $isCaptured $node 'Warning')) -or
                 ($detail.Name -eq 'Write-Output' -and -not (& $isCaptured $node))) -and (& $isScriptLevel $node)) {
             & $new $line 'agent-output' "$($detail.Name) at script level prints on stdout before the JSON result"
         }
@@ -1146,7 +1159,8 @@ function Get-AgentFinding {
         # [void] prints nothing. $i++ and a method call may print nothing, so the gate cannot tell.
         if ($value.Expression -is [System.Management.Automation.Language.ConvertExpressionAst] -and
             $value.Expression.Type.TypeName.Name -eq 'void') { continue }
-        if ($value.Expression -is [System.Management.Automation.Language.UnaryExpressionAst] -or
+        if (($value.Expression -is [System.Management.Automation.Language.UnaryExpressionAst] -and
+                $value.Expression.TokenKind.ToString() -match '(PlusPlus|MinusMinus)$') -or
             $value.Expression -is [System.Management.Automation.Language.InvokeMemberExpressionAst]) { continue }
         & $new $item.Extent.StartLineNumber 'agent-output' 'a value at script level prints on stdout before the JSON result'
     }

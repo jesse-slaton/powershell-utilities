@@ -635,6 +635,14 @@ Describe 'Test-ScriptPatterns agent-callable rules' {
         @{ Name = '$PSCmdlet.WriteObject'; Rule = 'agent-output'; Find = '$contract = '; Replace = "`$PSCmdlet.WriteObject('x')`n`$contract = " }
         @{ Name = 'output of ForEach-Object at script level'; Rule = 'agent-output'; Find = '$contract = '; Replace = "1..2 | ForEach-Object { `"x`$_`" }`n`$contract = " }
         @{ Name = 'output of a called block at script level'; Rule = 'agent-output'; Find = '$contract = '; Replace = "& { Write-Output 'x' }`n`$contract = " }
+        @{ Name = 'Write-Output with only the error stream redirected'; Rule = 'agent-output'; Find = '$contract = '; Replace = "Write-Output 'x' 2>`$null`n`$contract = " }
+        @{ Name = 'a bare value with only the error stream redirected'; Rule = 'agent-output'; Find = '$contract = '; Replace = "'x' 2>`$null`n`$contract = " }
+        @{ Name = 'Write-Warning with only the error stream redirected'; Rule = 'agent-output'; Find = '$contract = '; Replace = "Write-Warning 'x' 2>`$null`n`$contract = " }
+        @{ Name = 'Write-Warning merged into printed output'; Rule = 'agent-output'; Find = '$contract = '; Replace = "Write-Warning 'x' 3>&1`n`$contract = " }
+        @{ Name = 'Write-Warning in an assignment'; Rule = 'agent-output'; Find = '$contract = '; Replace = "`$w = Write-Warning 'x'`n`$contract = " }
+        @{ Name = 'a -join value at script level'; Rule = 'agent-output'; Find = '$contract = '; Replace = "-join (1, 2)`n`$contract = " }
+        @{ Name = 'a -not value at script level'; Rule = 'agent-output'; Find = '$contract = '; Replace = "-not `$Apply`n`$contract = " }
+        @{ Name = 'an import path in single quotes'; Rule = 'agent-contract'; Find = '(Join-Path -Path $PSScriptRoot -ChildPath ''../../Modules/AgentContract/AgentContract.psd1'')'; Replace = '''$PSScriptRoot/../../Modules/AgentContract/AgentContract.psd1''' }
         @{ Name = 'no SupportsShouldProcess'; Rule = 'agent-parameter'; Find = '(SupportsShouldProcess)'; Replace = '()' }
         @{ Name = 'SupportsShouldProcess set to false'; Rule = 'agent-parameter'; Find = 'SupportsShouldProcess'; Replace = 'SupportsShouldProcess = $false' }
         @{ Name = 'no -Describe'; Rule = 'agent-parameter'; Find = '[switch]$Describe'; Replace = '[switch]$Other' }
@@ -671,6 +679,8 @@ Describe 'Test-ScriptPatterns agent-callable rules' {
         @{ Name = 'an import path in separate parts'; Find = '-Path $PSScriptRoot -ChildPath ''../../Modules/AgentContract/AgentContract.psd1'''; Replace = '$PSScriptRoot ''..'' ''..'' ''Modules'' ''AgentContract'' ''AgentContract.psd1''' }
         @{ Name = 'an import path with -Resolve'; Find = 'AgentContract.psd1'')'; Replace = 'AgentContract.psd1'' -Resolve)' }
         @{ Name = 'an import path with braces'; Find = '(Join-Path -Path $PSScriptRoot -ChildPath ''../../Modules/AgentContract/AgentContract.psd1'')'; Replace = '"${PSScriptRoot}/../../Modules/AgentContract/AgentContract.psd1"' }
+        @{ Name = 'warnings that go somewhere else'; Find = '$contract = '; Replace = "Write-Warning 'x' *>`$null; `$w = Write-Warning 'x' 3>&1; & { Write-Warning 'x' } 3>`$null`n`$contract = " }
+        @{ Name = 'a decrement at script level'; Find = '$contract = '; Replace = "`$i = 0; `$i--; ++`$i`n`$contract = " }
         @{ Name = 'an increment at script level'; Find = '$contract = '; Replace = "`$i = 0; `$i++`n`$contract = " }
         @{ Name = 'ConvertTo-Json with -Depth'; Find = 'param($Value)'; Replace = 'param($Value) $null = $Value | ConvertTo-Json -Depth 5' }
         @{ Name = 'SupportsShouldProcess set to true'; Find = 'SupportsShouldProcess'; Replace = 'SupportsShouldProcess = $true' }
@@ -683,6 +693,11 @@ Describe 'Test-ScriptPatterns agent-callable rules' {
 
     It 'accepts an import in the begin block' {
         $text = $script:AgentScript.Replace('Set-StrictMode', "begin {`nSet-StrictMode").Replace('3>$null', "3>`$null`n}`nend {") + '}'
+        Get-PatternFixtureFinding -Text $text | Should -BeNullOrEmpty
+    }
+
+    It 'accepts the contract call in the process block' {
+        $text = $script:AgentScript.Replace('Set-StrictMode', "begin {`nSet-StrictMode").Replace('Invoke-AgentContract @contract', "}`nprocess {`nInvoke-AgentContract @contract`n}")
         Get-PatternFixtureFinding -Text $text | Should -BeNullOrEmpty
     }
 

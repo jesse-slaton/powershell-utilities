@@ -670,7 +670,7 @@ Put it below the `#Requires` line, where a reader looks for it; the gate accepts
 ```
 
 The marker is opt-in, and the rules below apply only to marked scripts. Other scripts keep returning
-objects. A marked script does its work through the `AgentContract` module, as the
+objects. The gate also skips them in the test folders of `.pattern-gate.toml` (`Tests/` here). A marked script does its work through the `AgentContract` module, as the
 [agent-callable scripts guide](./docs/guides/agent-scripts.md) shows (#374, #375).
 
 Launch rule: start a marked script with `pwsh -NoProfile -NonInteractive -File <script>`, never with
