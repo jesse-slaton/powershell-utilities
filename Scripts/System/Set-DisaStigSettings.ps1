@@ -1005,7 +1005,8 @@ begin {
             'DWord' { , [System.BitConverter]::GetBytes([int]$ValueData) }
             'QWord' { , [System.BitConverter]::GetBytes([long]$ValueData) }
             'Binary' { , [byte[]]$ValueData }
-            'MultiString' { , $unicode.GetBytes((@($ValueData | ForEach-Object { "$_$terminator" }) -join '') + $terminator) }
+            # An empty list still ends in two null characters.
+            'MultiString' { , $unicode.GetBytes($(if (@($ValueData).Count -eq 0) { $terminator } else { @($ValueData | ForEach-Object { "$_$terminator" }) -join '' }) + $terminator) }
             default { , $unicode.GetBytes("$ValueData$terminator") }
         }
         $stream = New-Object -TypeName System.IO.MemoryStream
@@ -1237,8 +1238,9 @@ begin {
     }
     function Invoke-StigPolicyRefresh {
         # /force also processes a policy file whose gpt.ini version did not change. As in
-        # GPRegistryPolicyDsc, N answers the questions about a restart or a sign-out.
-        $output = @('N', 'N' | & (Join-Path -Path $env:SystemRoot -ChildPath 'System32\gpupdate.exe') /target:computer /force)
+        # GPRegistryPolicyDsc, N answers the questions about a restart or a sign-out. gpupdate returns
+        # 0 when it stops waiting before the refresh is done, so /wait:-1 makes it wait to the end.
+        $output = @('N', 'N' | & (Join-Path -Path $env:SystemRoot -ChildPath 'System32\gpupdate.exe') /target:computer /force /wait:-1)
         return [pscustomobject]@{ ExitCode = $LASTEXITCODE; Output = (@($output | Where-Object { "$_".Trim() }) -join ' ') }
     }
     function Restore-StigSetting {
@@ -1257,7 +1259,9 @@ begin {
         if ($policyRows.Count -gt 0) { try { $policy = Read-StigPolicyFile -Path (Get-StigPolicyFilePath) } catch { throw "$($_.Exception.Message) Nothing was restored." } }
         $plan = @()
         foreach ($row in $backup.Values) {
-            $current = Get-StigRegistryValue -Key $row.Key -ValueName $row.ValueName
+            # A value that cannot be read now is still restored: the read-back afterwards decides.
+            $unread = @(); $absent = [pscustomobject]@{ Exists = $false; ValueType = ''; ValueData = $null }
+            try { $current = Get-StigRegistryValue -Key $row.Key -ValueName $row.ValueName } catch { $current = $absent; $unread += "The current registry value could not be read: $($_.Exception.Message)" }
             $item = [pscustomobject][ordered]@{
                 RuleId = $row.RuleId; SubRuleId = $row.SubRuleId; ResourceName = $row.ResourceName; Key = $row.Key; ValueName = $row.ValueName
                 Action = $(if ($row.Existed) { 'Set' } else { 'Delete' }); CurrentValueType = $current.ValueType; CurrentValue = $current.ValueData; RecordedValueType = $row.CurrentValueType; RecordedValue = $row.ValueData
@@ -1266,14 +1270,19 @@ begin {
             }
             $stigText = Get-StigValueText -Exists $true -Kind $row.ValueType -Data $row.StigValueData
             $drift = @()
-            if (@($stigText, (Get-StigValueText -Exists $row.Existed -Kind $row.CurrentValueType -Data $row.ValueData)) -cnotcontains (Get-StigValueText -Exists $current.Exists -Kind $current.ValueType -Data $current.ValueData)) { $drift += 'registry value' }
+            if ($unread.Count -eq 0 -and @($stigText, (Get-StigValueText -Exists $row.Existed -Kind $row.CurrentValueType -Data $row.ValueData)) -cnotcontains (Get-StigValueText -Exists $current.Exists -Kind $current.ValueType -Data $current.ValueData)) { $drift += 'registry value' }
             if ($row.ResourceName -eq 'RegistryPolicyFile') {
-                $entry = Get-StigPolicyEntry -Policy $policy -Key $row.Key -ValueName $row.ValueName
+                $entry = $null
+                try { $entry = Get-StigPolicyEntry -Policy $policy -Key $row.Key -ValueName $row.ValueName } catch { $unread += "The current policy file entry could not be read: $($_.Exception.Message)" }
                 $item.PolicyAction = if ($row.PolicyEntryExisted) { 'Set' } else { 'Delete' }
-                $item.CurrentPolicyType = $entry.ValueType; $item.CurrentPolicyValue = $entry.ValueData
-                if (@($stigText, (Get-StigValueText -Exists $row.PolicyEntryExisted -Kind $row.PolicyEntryType -Data $row.PolicyEntryData)) -cnotcontains (Get-StigValueText -Exists $entry.Exists -Kind $entry.ValueType -Data $entry.ValueData)) { $drift += 'policy file entry' }
+                if ($null -ne $entry) { $item.CurrentPolicyType = $entry.ValueType; $item.CurrentPolicyValue = $entry.ValueData }
+                if ($null -ne $entry -and @($stigText, (Get-StigValueText -Exists $row.PolicyEntryExisted -Kind $row.PolicyEntryType -Data $row.PolicyEntryData)) -cnotcontains (Get-StigValueText -Exists $entry.Exists -Kind $entry.ValueType -Data $entry.ValueData)) { $drift += 'policy file entry' }
             }
             if ($drift.Count -gt 0) { Write-Warning -Message "$($row.SubRuleId): the $($drift -join ' and ') for $($row.Key)\$($row.ValueName) changed after the apply; it is neither the STIG value nor the recorded one. A restore replaces it with the recorded state." }
+            if ($unread.Count -gt 0) {
+                $item.Reason = $unread -join ' '
+                Write-Warning -Message "$($row.SubRuleId): $($item.Reason) A restore still tries to put back the recorded state."
+            }
             $plan += $item
         }
         $warningRows = @($backup.Values | ForEach-Object { [pscustomobject]@{ SubRuleId = $_.SubRuleId; Key = $_.Key; ValueName = $_.ValueName; ValueData = $(if ($_.Existed) { "$($_.ValueData)" } else { '(no value)' }) } })

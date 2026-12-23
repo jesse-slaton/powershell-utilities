@@ -87,7 +87,7 @@ Describe 'Set-DisaStigSettings source' {
     }
     It 'keeps the Windows calls that no mock can run: <Name>' -ForEach @(
         # The restore depends on /force, because it does not raise the version in gpt.ini.
-        @{ Name = 'Invoke-StigPolicyRefresh'; Expected = "'System32\gpupdate.exe') /target:computer /force)" }
+        @{ Name = 'Invoke-StigPolicyRefresh'; Expected = "'System32\gpupdate.exe') /target:computer /force /wait:-1)" }
         @{ Name = 'Invoke-StigPolicyRefresh'; Expected = 'ExitCode = $LASTEXITCODE;' }
         # A mock of the real command does not see -WarningAction in PowerShell 7 on Windows.
         @{ Name = 'Restore-StigSetting'; Expected = 'Remove-DscConfigurationDocument -Stage Current, Pending, Previous -Confirm:$false -WhatIf:$false -ErrorAction Stop -WarningAction Continue' }
@@ -1027,7 +1027,7 @@ Describe 'Registry.pol editing' {
         @{ Kind = 'Binary'; Case = 'empty'; Data = [byte[]]@(); Type = 3; Bytes = @() }
         @{ Kind = 'DWord'; Case = 'above 0x7FFFFFFF'; Data = -2; Type = 4; Bytes = 254, 255, 255, 255 }
         @{ Kind = 'MultiString'; Case = 'two strings'; Data = [string[]]('a', 'b'); Type = 7; Bytes = [System.Text.Encoding]::Unicode.GetBytes("a$([char]0)b$([char]0)$([char]0)") }
-        @{ Kind = 'MultiString'; Case = 'empty'; Data = [string[]]@(); Type = 7; Bytes = 0, 0 }
+        @{ Kind = 'MultiString'; Case = 'empty'; Data = [string[]]@(); Type = 7; Bytes = 0, 0, 0, 0 }
         @{ Kind = 'QWord'; Case = 'large'; Data = [long]4294967298; Type = 11; Bytes = 2, 0, 0, 0, 1, 0, 0, 0 }
     ) {
         [System.IO.File]::WriteAllBytes($script:PolicyPath, (New-TestPolicyFile -Entry (@(, $script:Target) + $script:Unrelated)))
@@ -1422,6 +1422,38 @@ Describe 'Restore-StigSetting' {
         $result = Restore-StigSetting -BackupPath $script:BackupPath -ReplaceExistingDscConfiguration -Confirm:$false -WarningAction Stop
         $result.DscDocumentsRemoved | Should -BeTrue
         $result.Failed.SubRuleId | Should -Be 'V-200.a'
+    }
+    It 'plans and restores every row when a current registry value cannot be read: <Case>' -ForEach @(
+        @{ Case = 'only before the restore'; Failures = 1; Restored = 'V-100', 'V-200.a', 'V-300'; Failed = @() }
+        @{ Case = 'before and after'; Failures = 9; Restored = 'V-100', 'V-200.a'; Failed = @('V-300') }
+    ) {
+        $script:ReadFailures = $Failures
+        Mock Get-StigRegistryValue -ParameterFilter { $ValueName -eq 'Level' } {
+            if ($script:ReadFailures-- -gt 0) { throw 'access denied' }
+            [pscustomobject]@{ Exists = $true; ValueType = $script:Hive['software\other|level'].Kind; ValueData = $script:Hive['software\other|level'].Data }
+        }
+        $result = Restore-StigSetting -BackupPath $script:BackupPath -Confirm:$false
+        $result.Restored | Should -Be $Restored
+        @($result.Failed | ForEach-Object { $_.SubRuleId }) | Should -Be $Failed
+        @($script:Log | Where-Object { $_ -like 'warning:V-300: The current registry value could not be read: access denied*' }).Count | Should -Be 1
+        @($script:Log | Where-Object { $_ -like 'warning:*changed after the apply*' }) | Should -BeNullOrEmpty
+    }
+    It 'names an unreadable current value in the -WhatIf plan, and changes nothing' {
+        Mock Get-StigRegistryValue -ParameterFilter { $ValueName -eq 'Level' } { throw 'access denied' }
+        $before = Get-TestPolicyHex
+        $result = Restore-StigSetting -BackupPath $script:BackupPath -WhatIf
+        $result.Values.Count | Should -Be 3
+        $result.Values[2].Reason | Should -BeExactly 'The current registry value could not be read: access denied'
+        $result.Values[2].Outcome | Should -BeExactly 'NotRun'
+        Get-TestPolicyHex | Should -BeExactly $before
+        @($script:Log | Where-Object { $_ -notlike 'warning:*' }) | Should -BeNullOrEmpty
+    }
+    It 'replaces a current policy file entry of a type it cannot read' {
+        [System.IO.File]::WriteAllBytes($script:PolicyPath, (New-TestPolicyFile -Entry $script:Kept, (New-TestPolicyEntry -Key 'SOFTWARE\Policies\Test' -Name 'Mode' -Type 9 -Data 1, 2)))
+        $result = Restore-StigSetting -BackupPath $script:BackupPath -Confirm:$false
+        $result.Restored | Should -Be @('V-100', 'V-200.a', 'V-300')
+        @($script:Log | Where-Object { $_ -like 'warning:V-200.a: The current policy file entry could not be read*' }).Count | Should -Be 1
+        Get-TestPolicyHex | Should -BeExactly ([BitConverter]::ToString((New-TestPolicyFile -Entry (, $script:Kept))))
     }
     It 'warns about drift in the <Case>, and restores it anyway' -ForEach @(
         @{ Case = 'registry value'; Id = 'V-300'; Setup = { $script:Hive['software\other|level'].Data = 'Medium' } }
