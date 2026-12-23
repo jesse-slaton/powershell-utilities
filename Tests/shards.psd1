@@ -37,6 +37,7 @@
                 './Tests/LintTools.Tests.ps1'
                 './Tests/TestHelpers.Tests.ps1'
                 './Tests/TextCharacters.Tests.ps1'
+                './Tests/Unit/AgentContract.Tests.ps1'
                 './Tests/Unit/BaselineAudit.Tests.ps1'
                 './Tests/Unit/ChangeOLP.Tests.ps1'
                 './Tests/Unit/CheckDomainTrust.Tests.ps1'

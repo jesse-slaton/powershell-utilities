@@ -9,7 +9,7 @@ library, or import a module. It ends with where to find help for each command.
   `#Requires -Version 7.0`. Scripts without a `#Requires` line target PowerShell 7 too. The
   [migration inventory](https://github.com/jesse-slaton/powershell-utilities/blob/main/MIGRATION.md)
   records how each script was checked for it. Every module manifest asks for 7.0, except `DisaStig`,
-  `RemoteTarget` and `SettingsBackup`, which ask for 5.1.
+  `RemoteTarget` and `SettingsBackup`, which ask for 5.1, and `AgentContract`, which asks for 7.4.
 - **Windows PowerShell 5.1** for the PowerSTIG tools only: `Invoke-PowerStigAudit.ps1`,
   `Set-DisaStigSettings.ps1` and the `DisaStig` module they import. These scripts declare both
   `#Requires -Version 5.1` and `#Requires -PSEdition Desktop`, so PowerShell 7 refuses to run
