@@ -654,7 +654,7 @@ Describe 'The restore' {
         }
         function Edit-TestBackup {
             param([scriptblock]$Edit)
-            $backup = [System.IO.File]::ReadAllText($script:BackupPath) | ConvertFrom-Json -DateKind String
+            $backup = [System.IO.File]::ReadAllText($script:BackupPath) | ConvertFrom-Json
             & $Edit $backup
             [System.IO.File]::WriteAllText($script:BackupPath, ($backup | ConvertTo-Json -Depth 6))
         }
