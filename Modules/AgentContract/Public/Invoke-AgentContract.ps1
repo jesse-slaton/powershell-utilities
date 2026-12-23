@@ -18,7 +18,7 @@ function Invoke-AgentContract {
         started with Start-Process -NoNewWindow prints. The module never asks a question.
 
         Every path must be under the folder in the machine-level AGENT_ALLOWED_ROOT environment
-        variable, with no link or junction in it. Without that variable the script does not run.
+        variable, with no link or junction in it. Without that variable only -Describe works.
         The agent-callable scripts guide describes the contract and its limits.
 
     .PARAMETER Cmdlet
@@ -52,7 +52,8 @@ function Invoke-AgentContract {
         change. It runs again after SetItem, and the run fails unless it then returns $true.
 
     .PARAMETER SetItem
-        Changes the one item it receives. It runs only in an approved apply run.
+        Changes the one item it receives. It runs only with -Apply and the plan token of the
+        current plan. The token does not show that a person approved the plan.
 
     .EXAMPLE
         Invoke-AgentContract -Cmdlet $PSCmdlet -Operation 'create folders' -MaxItem 20 -Parameter @{
@@ -71,7 +72,7 @@ function Invoke-AgentContract {
     .NOTES
         Part of the AgentContract module. PowerShell 7.4 or later. Windows only in use, because
         the allowed root is a machine-level environment variable. Start agent-callable scripts with
-        pwsh -NoProfile -NonInteractive -File.
+        pwsh -NoProfile -NonInteractive -File. Mark them with the comment line "# agent-callable".
     .LINK
         https://jesse-slaton.github.io/powershell-utilities/reference/modules/AgentContract/Invoke-AgentContract/
     #>

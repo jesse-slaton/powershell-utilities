@@ -1610,8 +1610,12 @@ function Get-HeaderViolation {
                 break
             }
         }
+        # An agent-callable script needs 7.4, because the AgentContract module does (#375). The
+        # marker is the one that Tools/Test-ScriptPatterns.ps1 reads.
+        $isAgentCallable = @($tokens | Where-Object { $_.Kind.ToString() -eq 'Comment' -and $_.Text -match '^#\s*agent-callable\s*$' }).Count -gt 0
+        $version = if ($isAgentCallable) { '7.4' } else { '7.0' }
         $requires = @($tokens | Where-Object {
-                $_.Kind.ToString() -eq 'Comment' -and $_.Text -match '^#Requires\s+-Version\s+7\.0(\s|$)'
+                $_.Kind.ToString() -eq 'Comment' -and $_.Text -match "^#Requires\s+-Version\s+$([regex]::Escape($version))(\s|$)"
             } | Select-Object -First 1)
         $requiresInHeader = $requires.Count -gt 0 -and
             ($null -eq $firstStatement -or $requires[0].Extent.StartLineNumber -lt $firstStatement)
@@ -1626,7 +1630,7 @@ function Get-HeaderViolation {
             $desktopInHeader = $requiresDesktop.Count -gt 0 -and ($null -eq $firstStatement -or $requiresDesktop[0].Extent.StartLineNumber -lt $firstStatement)
             $requiresInHeader = $requires51InHeader -and $desktopInHeader
             $requiresMessage = 'no #Requires -Version 5.1 and #Requires -PSEdition Desktop lines'
-        } else { $requiresMessage = 'no #Requires -Version 7.0 line' }
+        } else { $requiresMessage = "no #Requires -Version $version line" }
 
         # A module function file carries no file-level header: its loader dot-sources it into the
         # module scope, and the module's version requirement is the manifest's (rule 8, #262).

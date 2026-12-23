@@ -586,3 +586,101 @@ exit $LASTEXITCODE
         @($result.Findings | ForEach-Object { $_.Rule }) | Should -Contain 'move-force-replace'
     }
 }
+
+Describe 'Test-ScriptPatterns agent-callable rules' {
+    BeforeDiscovery {
+        $import = 'Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath ''../../Modules/AgentContract/AgentContract.psd1'') -Verbose:$false 3>$null'
+    }
+
+    BeforeAll {
+        # The example in the guide is the passing script. Each case breaks it in one place.
+        $guide = [System.IO.File]::ReadAllText((Join-Path -Path $script:SourceRoot -ChildPath 'docs/guides/agent-scripts.md')) -replace "`r`n", "`n"
+        $script:AgentScript = [regex]::Match($guide, '(?s)```powershell\n(#Requires.*?)```').Groups[1].Value
+
+        function Get-AgentRule {
+            param([string]$Find, [string]$Replace, [bool]$IsTest = $false)
+
+            $text = $script:AgentScript
+            if ($Find) {
+                $text.Contains($Find) | Should -BeTrue -Because 'the case must change the script'
+                $text = $text.Replace($Find, $Replace)
+            }
+            Get-PatternFixtureFinding -Text $text -Path 'Scripts/Demo/New-ProjectFolder.ps1' -IsTest $IsTest | ForEach-Object { $_.Rule }
+        }
+    }
+
+    It 'accepts the example script of the guide' {
+        $script:AgentScript | Should -Match '(?m)^# agent-callable$'
+        Get-AgentRule | Should -BeNullOrEmpty
+    }
+
+    It 'reports only <Rule> for <Name>' -ForEach @(
+        @{ Name = 'a contract call without the marker'; Rule = 'agent-marker'; Find = "# agent-callable`n"; Replace = '' }
+        @{ Name = 'a marker after code on the line'; Rule = 'agent-marker'; Find = "# agent-callable`n`n[CmdletBinding(SupportsShouldProcess)]"; Replace = '[CmdletBinding(SupportsShouldProcess)] # agent-callable' }
+        @{ Name = 'an older version'; Rule = 'agent-requires'; Find = '-Version 7.4'; Replace = '-Version 7.0' }
+        @{ Name = 'no version'; Rule = 'agent-requires'; Find = '#Requires -Version 7.4'; Replace = '' }
+        @{ Name = 'another module'; Rule = 'agent-contract'; Find = 'AgentContract/AgentContract.psd1'; Replace = 'RemoteTarget/RemoteTarget.psd1' }
+        @{ Name = 'an import relative to the current folder'; Rule = 'agent-contract'; Find = '(Join-Path -Path $PSScriptRoot -ChildPath ''../../Modules/AgentContract/AgentContract.psd1'')'; Replace = '''../../Modules/AgentContract/AgentContract.psd1''' }
+        @{ Name = 'an import in a branch'; Rule = 'agent-contract'; Find = $import; Replace = "if (`$Path) { $import }" }
+        @{ Name = 'no contract call'; Rule = 'agent-contract'; Find = 'Invoke-AgentContract @contract'; Replace = '$null = $contract' }
+        @{ Name = 'a statement after the contract call'; Rule = 'agent-contract'; Find = 'Invoke-AgentContract @contract'; Replace = "Invoke-AgentContract @contract`n`$null = 1" }
+        @{ Name = 'a contract call with captured output'; Rule = 'agent-contract'; Find = 'Invoke-AgentContract @contract'; Replace = 'Invoke-AgentContract @contract | Out-Null' }
+        @{ Name = 'no SupportsShouldProcess'; Rule = 'agent-parameter'; Find = '(SupportsShouldProcess)'; Replace = '()' }
+        @{ Name = 'SupportsShouldProcess set to false'; Rule = 'agent-parameter'; Find = 'SupportsShouldProcess'; Replace = 'SupportsShouldProcess = $false' }
+        @{ Name = 'no -Describe'; Rule = 'agent-parameter'; Find = '[switch]$Describe'; Replace = '[switch]$Other' }
+        @{ Name = 'a -Describe that is not a switch'; Rule = 'agent-parameter'; Find = '[switch]$Describe'; Replace = '[string]$Describe' }
+        @{ Name = 'no -Apply'; Rule = 'agent-parameter'; Find = '[switch]$Apply'; Replace = '[switch]$Other' }
+        @{ Name = 'no -PlanToken'; Rule = 'agent-parameter'; Find = '[string]$PlanToken'; Replace = '[string]$Other' }
+        @{ Name = 'Write-Host in a script block'; Rule = 'agent-output'; Find = 'param($Value)'; Replace = 'param($Value) Write-Host ''x''' }
+        @{ Name = 'a module-qualified Write-Host'; Rule = 'agent-output'; Find = 'param($Value)'; Replace = 'param($Value) Microsoft.PowerShell.Utility\Write-Host ''x''' }
+        @{ Name = 'Out-Host'; Rule = 'agent-output'; Find = 'param($Value)'; Replace = 'param($Value) $Value | Out-Host' }
+        @{ Name = 'Out-Default'; Rule = 'agent-output'; Find = 'param($Value)'; Replace = 'param($Value) $Value | Out-Default' }
+        @{ Name = '[Console]::WriteLine'; Rule = 'agent-output'; Find = 'param($Value)'; Replace = 'param($Value) [Console]::WriteLine(''x'')' }
+        @{ Name = '[Console]::Out'; Rule = 'agent-output'; Find = 'param($Value)'; Replace = 'param($Value) $null = [System.Console]::Out' }
+        @{ Name = '$Host.UI'; Rule = 'agent-output'; Find = 'param($Value)'; Replace = 'param($Value) $Host.UI.WriteLine(''x'')' }
+        @{ Name = 'Write-Output at script level'; Rule = 'agent-output'; Find = '$contract = '; Replace = "Write-Output 'x'`n`$contract = " }
+        @{ Name = 'Write-Warning in a branch at script level'; Rule = 'agent-output'; Find = '$contract = '; Replace = "if (`$Path) { Write-Warning 'x' }`n`$contract = " }
+        @{ Name = 'a bare value at script level'; Rule = 'agent-output'; Find = '$contract = '; Replace = "'x'`n`$contract = " }
+        @{ Name = 'a bare value in a branch at script level'; Rule = 'agent-output'; Find = '$contract = '; Replace = "if (`$Path) { `$Path }`n`$contract = " }
+        @{ Name = 'ConvertTo-Json without -Depth'; Rule = 'agent-json-depth'; Find = 'param($Value)'; Replace = 'param($Value) $null = $Value | ConvertTo-Json -Compress' }
+    ) {
+        @(Get-AgentRule -Find $Find -Replace $Replace | Sort-Object -Unique) | Should -Be @($Rule)
+    }
+
+    It 'accepts <Name>' -ForEach @(
+        @{ Name = 'a warning in a script block'; Find = 'param($Value)'; Replace = 'param($Value) Write-Warning ''x''' }
+        @{ Name = 'Write-Output in a script block'; Find = 'param($Value)'; Replace = 'param($Value) Write-Output $Value' }
+        @{ Name = 'Write-Output in a function'; Find = '$contract = '; Replace = "function Get-Probe { Write-Output 'x' }`n`$contract = " }
+        @{ Name = 'captured values at script level'; Find = '$contract = '; Replace = "`$a = if (`$Path) { 'x' }; `$b = Write-Output 'x'; Set-Variable -Name c -Value `"`$(`$Path)`"`n`$contract = " }
+        @{ Name = 'an increment at script level'; Find = '$contract = '; Replace = "`$i = 0; `$i++`n`$contract = " }
+        @{ Name = 'ConvertTo-Json with -Depth'; Find = 'param($Value)'; Replace = 'param($Value) $null = $Value | ConvertTo-Json -Depth 5' }
+        @{ Name = 'SupportsShouldProcess set to true'; Find = 'SupportsShouldProcess'; Replace = 'SupportsShouldProcess = $true' }
+        @{ Name = 'an import path in one string'; Find = '(Join-Path -Path $PSScriptRoot -ChildPath ''../../Modules/AgentContract/AgentContract.psd1'')'; Replace = '"$PSScriptRoot\..\..\Modules\AgentContract\AgentContract.psd1"' }
+        @{ Name = 'a banned command in a comment and a string'; Find = 'param($Value)'; Replace = "param(`$Value) `$null = 'Write-Host x' # Write-Host x`n" }
+        @{ Name = 'a suppressed finding'; Find = 'param($Value)'; Replace = "param(`$Value)`n# pattern-ok: agent-json-depth the value is flat`n`$null = `$Value | ConvertTo-Json`n" }
+    ) {
+        Get-AgentRule -Find $Find -Replace $Replace | Should -BeNullOrEmpty
+    }
+
+    It 'does not apply the rules to an unmarked script' {
+        Get-PatternFixtureFinding -Text "Write-Warning 'x'; 'x' | ConvertTo-Json" | Should -BeNullOrEmpty
+    }
+
+    It 'does not apply the rules to test code' {
+        Get-AgentRule -Find "# agent-callable`n" -Replace '' -IsTest $true | Should -BeNullOrEmpty
+    }
+
+    It 'fails the gate until the script is fixed' {
+        $path = 'Scripts/Demo/New-ProjectFolder.ps1'
+        $repository = New-PatternRepository -Files @{ $path = $script:AgentScript.Replace('[switch]$Describe', '[switch]$Other') }
+        $host7 = (Get-Process -Id $PID).Path
+
+        $output = (& $host7 -NoProfile -File $script:Checker -Root $repository) -join "`n"
+        $LASTEXITCODE | Should -Be 1
+        $output | Should -Match ([regex]::Escape($path) + ':2 agent-parameter ')
+
+        [System.IO.File]::WriteAllText((Join-Path -Path $repository -ChildPath $path), $script:AgentScript)
+        $null = & $host7 -NoProfile -File $script:Checker -Root $repository
+        $LASTEXITCODE | Should -Be 0
+    }
+}

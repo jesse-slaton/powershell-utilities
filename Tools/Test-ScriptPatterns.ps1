@@ -22,6 +22,14 @@
       ps51-syntax              syntax Windows PowerShell 5.1 cannot parse: ternary, ?? and ??=,
                                && and || pipeline chains, ?. and ?[]
       parse-error              the script does not parse at all (reported whatever the syntax rules)
+      agent-marker             a call of Invoke-AgentContract in a script without the marker comment
+                               "# agent-callable". The next rules apply only to scripts that have it
+      agent-requires           no #Requires -Version 7.4 line
+      agent-contract           no import of AgentContract.psd1 through $PSScriptRoot, or a last
+                               statement that is not a call of Invoke-AgentContract
+      agent-parameter          no SupportsShouldProcess, -Describe, -Apply or -PlanToken
+      agent-output             a print to the console, or output or a warning at script level
+      agent-json-depth         ConvertTo-Json without -Depth
 
     Warning-level rules:
       fixed-temp-name          a string constant ending in .tmp
@@ -87,11 +95,12 @@
     Runs the same rules against another repository, using its own .pattern-gate.toml.
 
 .NOTES
-    Version: 1.1.0
+    Version: 1.2.0
     Provenance: copied from jesse-slaton/tanium-powershell at commit 45470bd (2026-12-11), where it
     is Tools/Test-ScriptPatterns.ps1. It was hardened here for #230, and the review fixes from
     tanium-powershell#179 are applied here too. Version 1.1.0 adds shouldprocess-rethrow (#337),
-    which the sibling repository does not have yet; the other rules are identical.
+    and version 1.2.0 the agent-callable rules (#375), which the sibling repository does not have
+    yet; the other rules are identical.
 #>
 [CmdletBinding()]
 param(
@@ -105,7 +114,7 @@ param(
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 
-$script:Version = '1.1.0'
+$script:Version = '1.2.0'
 
 $script:DefaultSeverity = @{
     'move-force-replace'       = 'error'
@@ -119,6 +128,12 @@ $script:DefaultSeverity = @{
     'fixed-temp-name'          = 'warning'
     'nested-confirm'           = 'warning'
     'test-child-stderr'        = 'warning'
+    'agent-marker'             = 'error'
+    'agent-requires'           = 'error'
+    'agent-contract'           = 'error'
+    'agent-parameter'          = 'error'
+    'agent-output'             = 'error'
+    'agent-json-depth'         = 'error'
     'suppression'              = 'error'
 }
 
@@ -134,6 +149,12 @@ $script:Hint = @{
     'fixed-temp-name'          = 'use a unique temporary path, for example [IO.Path]::GetTempFileName()'
     'nested-confirm'           = 'gate the write with if ($PSCmdlet.ShouldProcess(...)) or pass -WhatIf:$false -Confirm:$false'
     'test-child-stderr'        = 'set $ErrorActionPreference = ''Continue'' before capturing a native command with 2>&1'
+    'agent-marker'             = 'add the line "# agent-callable" below the #Requires line'
+    'agent-requires'           = 'start the script with #Requires -Version 7.4, which the AgentContract module needs'
+    'agent-contract'           = 'import the module as the agent-callable scripts guide shows, and end the script with Invoke-AgentContract'
+    'agent-parameter'          = 'declare [CmdletBinding(SupportsShouldProcess)], [switch]$Apply, [string]$PlanToken and [switch]$Describe'
+    'agent-output'             = 'return data from the script blocks of Invoke-AgentContract, and write warnings only inside them'
+    'agent-json-depth'         = 'add -Depth, because the default of 2 cuts deeper data off'
     'suppression'              = 'write "# pattern-ok: <rule-id> <reason>" on the line or the line above'
 }
 
@@ -142,6 +163,9 @@ $script:PathCommand = @('Export-Clixml', 'Get-Content', 'Set-Content', 'Out-File
 $script:WriteCommand = @('Set-Content', 'Add-Content', 'Out-File', 'Remove-Item', 'Copy-Item',
     'Move-Item', 'New-Item', 'Export-Clixml', 'Export-Csv', 'Rename-Item', 'Set-Item', 'Set-ItemProperty')
 $script:WebCommand = @('Invoke-WebRequest', 'Invoke-RestMethod')
+# The same marker is read by Get-HeaderViolation in Tests/Test-PowerShellStandards.ps1.
+$script:AgentMarker = '^#\s*agent-callable\s*$'
+$script:HostOutputCommand = @('Write-Host', 'Out-Host', 'Out-Default')
 $script:SilentValue = @('SilentlyContinue', 'Ignore')
 $script:PreferenceName = @('ErrorActionPreference', 'WarningActionPreference',
     'InformationActionPreference', 'ProgressActionPreference')
@@ -957,6 +981,148 @@ function Test-LostAnswer {
     return $false
 }
 
+function Get-AgentFinding {
+    <#
+    .SYNOPSIS
+        Returns the findings of the agent-callable rules in one parsed script (#375).
+
+    .DESCRIPTION
+        A script is agent-callable when it has the comment "# agent-callable" on a line of its own.
+        An unmarked script gets one finding, and only when it calls Invoke-AgentContract.
+
+        Script level means code that is not in a function or a script block. Inside those, output
+        and warnings can be right, because AgentContract collects them from its script blocks.
+    #>
+    param(
+        [System.Management.Automation.Language.ScriptBlockAst]$Ast,
+        [System.Management.Automation.Language.Token[]]$Token
+    )
+
+    $new = {
+        param([int]$Line, [string]$Rule, [string]$Message)
+        [pscustomobject]@{ Line = $Line; Rule = $Rule; Message = $Message }
+    }
+    $isScriptLevel = {
+        param($Node)
+        for ($parent = $Node.Parent; $parent; $parent = $parent.Parent) {
+            if ($parent -is [System.Management.Automation.Language.FunctionDefinitionAst] -or
+                $parent -is [System.Management.Automation.Language.ScriptBlockExpressionAst]) { return $false }
+        }
+        return $true
+    }
+    # Output inside an assignment, $() or @() is a value of that expression, not output.
+    $isCaptured = {
+        param($Node)
+        for ($parent = $Node.Parent; $parent; $parent = $parent.Parent) {
+            if ($parent -is [System.Management.Automation.Language.AssignmentStatementAst] -or
+                $parent -is [System.Management.Automation.Language.SubExpressionAst] -or
+                $parent -is [System.Management.Automation.Language.ArrayExpressionAst]) { return $true }
+        }
+        return $false
+    }
+
+    $command = @($Ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true))
+    $codeLine = @($Token | Where-Object { $_.Kind.ToString() -notin 'Comment', 'NewLine' } | ForEach-Object { $_.Extent.StartLineNumber })
+    $marker = @($Token | Where-Object {
+            $_.Kind.ToString() -eq 'Comment' -and $_.Text -match $script:AgentMarker -and $codeLine -notcontains $_.Extent.StartLineNumber
+        })
+    if ($marker.Count -eq 0) {
+        foreach ($node in $command) {
+            if ((Get-CommandDetail -Command $node).Name -eq 'Invoke-AgentContract') {
+                & $new $node.Extent.StartLineNumber 'agent-marker' 'calls Invoke-AgentContract without the "# agent-callable" marker'
+            }
+        }
+        return
+    }
+    $markerLine = $marker[0].Extent.StartLineNumber
+
+    $required = if ($Ast.ScriptRequirements) { $Ast.ScriptRequirements.RequiredPSVersion } else { $null }
+    if ($required -ne [version]'7.4') {
+        & $new $markerLine 'agent-requires' 'no #Requires -Version 7.4 line'
+    }
+
+    # The parameters that AgentContract reads, and SupportsShouldProcess.
+    $supports = $false
+    $declared = @{}
+    if ($Ast.ParamBlock) {
+        foreach ($attribute in $Ast.ParamBlock.Attributes) {
+            if ($attribute.TypeName.Name -ne 'CmdletBinding') { continue }
+            foreach ($named in $attribute.NamedArguments) {
+                if ($named.ArgumentName -eq 'SupportsShouldProcess') {
+                    $supports = $named.ExpressionOmitted -or $named.Argument.Extent.Text -eq '$true'
+                }
+            }
+        }
+        foreach ($parameter in $Ast.ParamBlock.Parameters) {
+            $declared[$parameter.Name.VariablePath.UserPath] = $parameter.StaticType.Name
+        }
+    }
+    if (-not $supports) { & $new $markerLine 'agent-parameter' 'the script does not declare SupportsShouldProcess' }
+    foreach ($entry in @(@('Describe', 'SwitchParameter'), @('Apply', 'SwitchParameter'), @('PlanToken', 'String'))) {
+        if ($declared[$entry[0]] -ne $entry[1]) {
+            & $new $markerLine 'agent-parameter' "the script does not declare [$($entry[1] -replace 'Parameter$')]`$$($entry[0])"
+        }
+    }
+
+    # The import must be a statement of the script itself, so that no branch can skip it, and the
+    # contract call must be the last statement, because nothing after it runs.
+    $statement = @(if ($Ast.EndBlock) { $Ast.EndBlock.Statements })
+    $imported = $false
+    $last = $null
+    foreach ($item in $statement) {
+        $last = $null
+        if ($item -isnot [System.Management.Automation.Language.PipelineAst] -or
+            $item.PipelineElements[0] -isnot [System.Management.Automation.Language.CommandAst]) { continue }
+        $detail = Get-CommandDetail -Command $item.PipelineElements[0]
+        if ($item.PipelineElements.Count -eq 1) { $last = $detail.Name }
+        if ($detail.Name -ne 'Import-Module') { continue }
+        $target = if ($detail.Parameters.ContainsKey('Name')) { $detail.Parameters['Name'] } elseif ($detail.Positional.Count -gt 0) { $detail.Positional[0] } else { $null }
+        if ($target -and $target.Extent.Text -match '\$PSScriptRoot\b' -and
+            $target.Extent.Text -match '[\\/]AgentContract[\\/]AgentContract\.psd1[''"]?\)*$') { $imported = $true }
+    }
+    if (-not $imported) {
+        & $new $markerLine 'agent-contract' 'the script does not import AgentContract.psd1 from a path that starts at $PSScriptRoot'
+    }
+    if ($last -ne 'Invoke-AgentContract') {
+        & $new $markerLine 'agent-contract' 'the last statement of the script is not a call of Invoke-AgentContract'
+    }
+
+    foreach ($node in $command) {
+        $detail = Get-CommandDetail -Command $node
+        $line = $node.Extent.StartLineNumber
+        if ($script:HostOutputCommand -contains $detail.Name) {
+            & $new $line 'agent-output' "$($detail.Name) prints outside the JSON result"
+        } elseif ((& $isScriptLevel $node) -and
+            ($detail.Name -eq 'Write-Warning' -or ($detail.Name -eq 'Write-Output' -and -not (& $isCaptured $node)))) {
+            & $new $line 'agent-output' "$($detail.Name) at script level prints on stdout before the JSON result"
+        }
+        if ($detail.Name -eq 'ConvertTo-Json' -and -not $detail.Parameters.ContainsKey('Depth') -and -not $detail.Splatted) {
+            & $new $line 'agent-json-depth' 'ConvertTo-Json has no -Depth'
+        }
+    }
+    # [Console]::WriteLine(), [Console]::Out and $Host.UI.WriteLine().
+    foreach ($node in $Ast.FindAll({ param($inner) $inner -is [System.Management.Automation.Language.MemberExpressionAst] }, $true)) {
+        if ($node.Extent.Text -match '(?i)^(\[(System\.)?Console\]::(Write|Out\b|Error\b|OpenStandard(Output|Error))|\$Host\.UI\.Write)') {
+            & $new $node.Extent.StartLineNumber 'agent-output' 'writes to the console, outside the JSON result'
+        }
+    }
+    # A bare value, such as 'text' or $result, is output too.
+    foreach ($item in $Ast.FindAll({
+                param($inner)
+                $inner -is [System.Management.Automation.Language.PipelineAst] -and
+                ($inner.Parent -is [System.Management.Automation.Language.NamedBlockAst] -or
+                $inner.Parent -is [System.Management.Automation.Language.StatementBlockAst])
+            }, $true)) {
+        if (-not (& $isScriptLevel $item) -or (& $isCaptured $item)) { continue }
+        $value = $item.PipelineElements[-1]
+        if ($value -isnot [System.Management.Automation.Language.CommandExpressionAst] -or $value.Redirections.Count -gt 0) { continue }
+        # $i++ and a method call may print nothing, so the gate cannot tell.
+        if ($value.Expression -is [System.Management.Automation.Language.UnaryExpressionAst] -or
+            $value.Expression -is [System.Management.Automation.Language.InvokeMemberExpressionAst]) { continue }
+        & $new $item.Extent.StartLineNumber 'agent-output' 'a value at script level prints on stdout before the JSON result'
+    }
+}
+
 function Get-PatternFinding {
     <#
     .SYNOPSIS
@@ -1236,6 +1402,10 @@ function Get-PatternFinding {
                 & $add $inner.Extent.StartLineNumber 'nested-confirm' "$($innerDetail.Name) outside the ShouldProcess gate in $($function.Name)"
             }
         }
+    }
+
+    if (-not $IsTest) {
+        foreach ($item in (Get-AgentFinding -Ast $ast -Token $tokens)) { & $add $item.Line $item.Rule $item.Message }
     }
 
     # Suppression: a valid pattern-ok comment on the line or the line above.
