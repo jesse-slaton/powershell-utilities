@@ -191,6 +191,7 @@ function Start-AgentReplayProcess {
         $StartInfo.FileName = 'perl'
         $process = [System.Diagnostics.Process]::Start($StartInfo)
         # kill fails when nothing is left in the group. Until then, the last ones are still ending.
+        # pattern-ok: test-child-stderr this file needs PowerShell 7.4, where the merged text is discarded
         $kill = { $null = & '/bin/kill' -KILL -- "-$($process.Id)" 2>&1; $LASTEXITCODE -ne 0 }.GetNewClosure()
         return $process, { if (-not [System.Threading.SpinWait]::SpinUntil($kill, 10000)) { throw 'A program that the script started could not be ended.' } }.GetNewClosure()
     }
