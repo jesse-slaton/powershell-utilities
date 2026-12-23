@@ -1,0 +1,129 @@
+# Agent-callable scripts
+
+An agent-callable script is one that an AI agent may run by itself. The `AgentContract` module gives
+such a script fixed rules: predictable output, a dry run first, and changes only inside one folder
+that an administrator chose. The rules are opt-in. Other scripts in this repository are not affected.
+
+The module needs PowerShell 7.4 or later, and it works only on Windows, because the allowed folder
+comes from a machine-level environment variable.
+
+## Set the allowed root
+
+An administrator sets the folder once, from an elevated session:
+
+```powershell
+[Environment]::SetEnvironmentVariable('AGENT_ALLOWED_ROOT', 'D:\AgentWork', 'Machine')
+```
+
+It must be an existing local folder with no link or junction in its path. Without it every run stops
+with exit code 78. No parameter and no process variable can replace it.
+
+## Run a script
+
+Start the script with `-File`, so that exit codes and arguments arrive unchanged:
+
+```powershell
+pwsh -NoProfile -NonInteractive -File ./New-ProjectFolder.ps1 -Describe
+pwsh -NoProfile -NonInteractive -File ./New-ProjectFolder.ps1 -Path D:\AgentWork\demo
+pwsh -NoProfile -NonInteractive -File ./New-ProjectFolder.ps1 -Path D:\AgentWork\demo -Apply -PlanToken <planToken>
+```
+
+1. `-Describe` prints the parameters and exit codes.
+2. Without `-Apply` the run is a dry run. It lists the items and returns a `planToken`.
+3. `-Apply` with that token makes the changes. If the item list is no longer the same, the token
+   does not match and nothing is written.
+
+The same apply command again reports `"changed": false` and exits 0. `-WhatIf` always means a dry
+run. An approved apply run asks no question; with `-Confirm` and nobody to answer, it stops with
+exit code 10.
+
+## Output
+
+Success prints one JSON document on stdout and nothing on stderr:
+
+| Field | Meaning |
+| --- | --- |
+| `operation`, `root` | What the script does, and the allowed root. |
+| `mode` | `dry_run` or `apply`. |
+| `changed` | Whether this run changed anything. |
+| `totalItems`, `maxItems`, `truncated` | The size of the plan, the limit, and whether the list was cut short. |
+| `planToken` | The token for `-PlanToken`, or null when the list was cut short. |
+| `items` | Each `item` with its `state`: `pending`, `changed` or `unchanged`. |
+| `warnings` | Warnings from the script. |
+
+Failure prints nothing on stdout and one JSON line on stderr with `kind`, `message` and `hint`:
+
+| Exit code | Kind | Meaning |
+| --- | --- | --- |
+| 0 | `ok` | The run finished. The result is on stdout. |
+| 10 | `confirmation_required` | Apply needs the plan token of a current dry run, or a confirmation was not given. |
+| 64 | `usage` | A parameter value is missing, malformed or out of range. |
+| 66 | `not_found` | Something the script needs does not exist. |
+| 70 | `internal` | The script failed in an unexpected way. |
+| 77 | `refused` | The request breaks a safety rule, such as the allowed root or the item cap. |
+| 78 | `config` | The allowed root is not set up correctly on this computer. |
+
+Exit code 1 comes from PowerShell itself, for example for an unknown parameter. Its error text is
+not JSON.
+
+## Write a script
+
+The script makes one call, to
+[Invoke-AgentContract](../reference/modules/AgentContract/Invoke-AgentContract.md):
+
+```powershell
+#Requires -Version 7.4
+
+[CmdletBinding(SupportsShouldProcess)]
+param(
+    [string]$Path,
+    [switch]$Apply,
+    [string]$PlanToken,
+    [switch]$Describe
+)
+
+Set-StrictMode -Version 3.0
+$ErrorActionPreference = 'Stop'
+Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/AgentContract/AgentContract.psd1') -Verbose:$false
+
+$contract = @{
+    Cmdlet    = $PSCmdlet
+    Operation = 'create project folders'
+    MaxItem   = 20
+    Parameter = [ordered]@{
+        Path = @{ Type = 'path'; Required = $true; Description = 'The project folder to create.' }
+    }
+    GetItem   = {
+        param($Value)
+        foreach ($name in 'in', 'out') { @{ Path = Join-Path -Path $Value.Path -ChildPath $name } }
+    }
+    TestItem  = { param($Item) Test-Path -LiteralPath $Item.Path -PathType Container }
+    SetItem   = { param($Item) New-Item -Path $Item.Path -ItemType Directory }
+}
+Invoke-AgentContract @contract
+```
+
+- Print nothing before the call, and do not call `exit` in a script block.
+- Declare your own parameters as `[string]` or `[switch]`, without `Mandatory` or a default. Put the
+  type, range and default in the `Parameter` table, so that a bad value gets the JSON error and
+  `-Describe` shows the rule.
+- `GetItem` must list what the result should be, not what is left to do. A list that gets shorter as
+  the work is done gives a new token, so the second run stops with exit code 10. A script that
+  deletes should therefore list the names it was asked to delete, also when they are already gone.
+- Put every value that decides what is written into the item, and name every property that holds a
+  path in `PathProperty`. Only those are covered by the token and the path check.
+- Use [Exit-AgentContract](../reference/modules/AgentContract/Exit-AgentContract.md) to stop with a
+  kind of your own, such as `not_found`. Other errors are reported as `internal`, without their text.
+- Do not put secrets in items, warnings or messages. They are printed.
+- Do not let a parameter set `MaxItem`.
+
+## What this does not protect against
+
+- **An agent that ignores the dry run.** The token shows that the plan is the same as in a dry run.
+  It does not show that a person approved it. An agent can pass it on by itself.
+- **An elevated agent.** It can change the machine variable, or the script.
+- **A path swapped at the last moment.** Each path is checked again right before its change, but
+  another process can still replace a folder with a link between that check and the write.
+- **Hard links.** A file in the root can share its content with a file elsewhere on the same drive.
+- **A failure halfway.** Finished items are not rolled back. The error hint says how many finished.
+- **A script that does not keep to its plan.** The module checks the items, not what `SetItem` does.

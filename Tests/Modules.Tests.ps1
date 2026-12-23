@@ -55,8 +55,9 @@ Describe 'Module <Name>' -ForEach $script:ModuleCases {
     It 'follows the manifest rules' {
         # The exceptions (README.md, "Manifest rules"): DisaStig serves the PowerSTIG audit,
         # which runs only on Windows PowerShell 5.1 Desktop, and RemoteTarget and SettingsBackup
-        # load on both editions, because scripts on both editions use them.
-        $exceptions = @{ DisaStig = @('5.1', 'Desktop'); RemoteTarget = @('5.1', 'Core, Desktop'); SettingsBackup = @('5.1', 'Core, Desktop') }
+        # load on both editions, because scripts on both editions use them. AgentContract needs
+        # 7.4 for $PSNativeCommandUseErrorActionPreference.
+        $exceptions = @{ AgentContract = @('7.4', 'Core'); DisaStig = @('5.1', 'Desktop'); RemoteTarget = @('5.1', 'Core, Desktop'); SettingsBackup = @('5.1', 'Core, Desktop') }
         $version, $edition = if ($exceptions.ContainsKey($Name)) { $exceptions[$Name] } else { '7.0', 'Core' }
         $data.RootModule | Should -Be "$Name.psm1"
         $data.PowerShellVersion | Should -Be $version

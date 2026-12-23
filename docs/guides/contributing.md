@@ -62,9 +62,10 @@ flowchart LR
   the public functions.
 - Each `Public/` file holds one function and is named after it. To add a command, add its file
   and add its name to `FunctionsToExport`.
-- Every module declares PowerShell 7.0 and the Core edition, with three exceptions. `DisaStig`
+- Every module declares PowerShell 7.0 and the Core edition, with four exceptions. `DisaStig`
   declares Windows PowerShell 5.1 and the Desktop edition for the PowerSTIG audit. `RemoteTarget`
   and `SettingsBackup` declare PowerShell 5.1 and both editions, because scripts on both use them.
+  `AgentContract` declares PowerShell 7.4.
 
 ## Run the checks locally
 

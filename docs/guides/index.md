@@ -8,6 +8,8 @@ the [reference](../reference/index.md).
   output goes.
 - [Baseline audits](baseline-audit.md): auditing a computer against a CIS, Microsoft or DISA STIG
   baseline, and reading the saved result.
+- [Agent-callable scripts](agent-scripts.md): the rules for a script that an AI agent may run, how
+  to run and write one, and what the rules do not protect against.
 - [Contributing code](contributing.md): the module structure, the local checks and the pull
   request checks.
 - [Contributing to the documentation](../contributing.md): building this site and regenerating

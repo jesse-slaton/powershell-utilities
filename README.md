@@ -41,6 +41,7 @@ or copy its folder into a folder on `$env:PSModulePath` and run `Import-Module M
 
 | Module | What it does | Commands |
 | --- | --- | --- |
+| `AgentContract` | The rules for a script that an AI agent may run: JSON output, fixed exit codes, an allowed root folder, an item cap and a dry run with a plan token. PowerShell 7.4 or later. See the [guide](docs/guides/agent-scripts.md). | `Invoke-AgentContract`, `Exit-AgentContract` |
 | `BaselineAudit` | Read, summarize and view the baseline audit result that the HardeningKitty and PowerSTIG audit scripts write. Viewing a saved result needs only PowerShell 7, not the audit tool. | `Read-BaselineAuditResult`, `Get-BaselineAuditSummary`, `Export-BaselineAuditHtml` |
 | `ChromeProfile` | Back up and restore a Google Chrome profile or its bookmarks, and list installed extensions. | `Backup-ChromeProfile`, `Restore-ChromeProfile`, `Backup-ChromeBookmark`, `Restore-ChromeBookmark`, `Get-ChromeExtension` |
 | `DisaStig` | The PowerSTIG helpers that `Invoke-PowerStigAudit.ps1` uses: host and prerequisite checks, STIG selection, STIG data reading and MOF compilation. Windows PowerShell 5.1 (Desktop edition) only. | `Test-StigAuditHost`, `Get-StigMissingPrerequisite`, `Get-StigPowerStigModuleBase`, `Get-StigAuditOperatingSystem`, `Resolve-StigAuditTarget`, `Select-StigRelease`, `Get-StigDefinition`, `Resolve-StigAuditDomain`, `Invoke-StigMofCompile` |
@@ -253,7 +254,9 @@ because the PowerSTIG audit it serves runs only on Windows PowerShell 5.1. `Remo
 `PowerShellVersion = '5.1'` and `CompatiblePSEditions = @('Desktop', 'Core')`, because scripts on
 both editions use it for their remote target parameters (STANDARDS.md, "Remote targets").
 `SettingsBackup` declares the same two values, because scripts on both editions back up settings.
-`Tests/Modules.Tests.ps1` lists all three by name; every other module follows the table.
+`AgentContract` declares `PowerShellVersion = '7.4'`, because it turns on
+`$PSNativeCommandUseErrorActionPreference`, which is a stable feature only from 7.4.
+`Tests/Modules.Tests.ps1` lists all four by name; every other module follows the table.
 
 Module behavior tests live in `Tests/Unit/` with the script tests rather than inside the module
 folder: CI runs the test files listed in `Tests/shards.psd1` on PowerShell 7, the shared harness
