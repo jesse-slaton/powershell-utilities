@@ -223,6 +223,9 @@ a list with only the chosen rows. Afterwards the script reads each value itself,
 `AlreadySet` and `Failed` do not depend on what HardeningKitty reports. A failed setting does not stop
 the others: the result has the reason, and the script writes an error that names the backup.
 
+Do not change the same settings with another tool during an apply. A change that lands between the
+backup and the write is replaced, and it is not in the backup.
+
 Restoring from the backup comes in a later release.
 
 ### Settings it does not change

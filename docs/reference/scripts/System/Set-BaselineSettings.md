@@ -130,10 +130,10 @@ Asks once, writes the backup, applies the setting and shows the value before and
 Import-Module .\Modules\BaselineAudit\BaselineAudit.psd1
 (Read-BaselineAuditResult -Path C:\Audit\ms.json).Results |
     Where-Object { $_.Name -like 'Windows Firewall*' -and $_.Result -eq 'Failed' } |
-    .\Set-BaselineSettings.ps1 -AuditPath C:\Audit\ms.json -Apply -BackupPath C:\BaselineBackup\2.json -WhatIf
+    .\Scripts\System\Set-BaselineSettings.ps1 -AuditPath C:\Audit\ms.json -Apply -BackupPath C:\BaselineBackup\2.json -WhatIf
 ```
 
-Pipes failed settings in and shows what an apply would do. -WhatIf writes nothing, not even the backup.
+Run from the repository folder. Pipes failed settings in and shows what an apply would do. -WhatIf writes nothing, not even the backup.
 
 ## Notes
 
@@ -144,6 +144,8 @@ A setting can cut off remote access or sign-in. The script warns about the ones 
 HardeningKitty always writes the listed value. For a setting such as "4 or less" it can replace a stricter value with a weaker one. The script warns when the current value already meets the baseline.
 
 Group Policy, or another management tool, can set a value again later. The script warns when the local policy file has an entry for the value. It cannot see what a domain policy will do.
+
+Do not change the same settings with another tool during an apply. A change that lands between the backup and the write is replaced, and it is not in the backup.
 
 NeedsRestart is Yes for changed settings that are known to need a restart, and Unknown for all others. The list of known settings is not complete, so Unknown does not mean that no restart is needed.
 

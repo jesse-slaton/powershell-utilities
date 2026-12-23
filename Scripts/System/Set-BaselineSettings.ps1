@@ -95,9 +95,9 @@
     Import-Module .\Modules\BaselineAudit\BaselineAudit.psd1
     (Read-BaselineAuditResult -Path C:\Audit\ms.json).Results |
         Where-Object { $_.Name -like 'Windows Firewall*' -and $_.Result -eq 'Failed' } |
-        .\Set-BaselineSettings.ps1 -AuditPath C:\Audit\ms.json -Apply -BackupPath C:\BaselineBackup\2.json -WhatIf
+        .\Scripts\System\Set-BaselineSettings.ps1 -AuditPath C:\Audit\ms.json -Apply -BackupPath C:\BaselineBackup\2.json -WhatIf
 
-    Pipes failed settings in and shows what an apply would do. -WhatIf writes nothing, not even the
+    Run from the repository folder. Pipes failed settings in and shows what an apply would do. -WhatIf writes nothing, not even the
     backup.
 
 .NOTES
@@ -114,6 +114,9 @@
 
     Group Policy, or another management tool, can set a value again later. The script warns when the
     local policy file has an entry for the value. It cannot see what a domain policy will do.
+
+    Do not change the same settings with another tool during an apply. A change that lands between
+    the backup and the write is replaced, and it is not in the backup.
 
     NeedsRestart is Yes for changed settings that are known to need a restart, and Unknown for all
     others. The list of known settings is not complete, so Unknown does not mean that no restart is
@@ -210,15 +213,22 @@ begin {
     }
     function Assert-BaselineModuleFile {
         # The module runs elevated and can come from a folder that the user can write to. The values
-        # that this script expects also depend on exactly this code.
-        param([string]$ManifestPath)
+        # that this script expects also depend on exactly this code. With -KeepOpen it returns the open
+        # files: until the caller closes them, Windows lets no other process replace them.
+        param([string]$ManifestPath, [switch]$KeepOpen)
         $folder = Split-Path -Path $ManifestPath -Parent
         $hashes = Get-BaselineModuleHash
         $paths = @{ 'HardeningKitty.psd1' = $ManifestPath; 'HardeningKitty.psm1' = Join-Path -Path $folder -ChildPath 'HardeningKitty.psm1' }
+        $files = @()
         foreach ($name in $hashes.Keys) {
-            try { $problem = if ((Get-FileHash -LiteralPath $paths[$name] -Algorithm SHA256 -ErrorAction Stop).Hash -ne $hashes[$name]) { 'is not the file of the HardeningKitty 0.9.4 release' } } catch { $problem = "could not be checked: $($_.Exception.Message)" }
-            if ($problem) { throw "'$($paths[$name])' $problem. Nothing was changed. Delete the folder '$folder', and then install the release again with Invoke-HardeningKittyAudit.ps1 -InstallPrerequisites, which installs only when no copy is found." }
+            try {
+                $files += [System.IO.FileStream]::new($paths[$name], [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
+                $problem = if ((Get-FileHash -InputStream $files[-1] -Algorithm SHA256 -ErrorAction Stop).Hash -ne $hashes[$name]) { 'is not the file of the HardeningKitty 0.9.4 release' }
+            } catch { $problem = "could not be checked: $($_.Exception.Message)" }
+            if ($problem) { $files | ForEach-Object { $_.Dispose() }; throw "'$($paths[$name])' $problem. Nothing was changed. Delete the folder '$folder', and then install the release again with Invoke-HardeningKittyAudit.ps1 -InstallPrerequisites, which installs only when no copy is found." }
         }
+        if ($KeepOpen) { return $files }
+        $files | ForEach-Object { $_.Dispose() }
     }
     function Read-BaselineVerifiedList {
         # The checks of Confirm-FindingListIntegrity in HardeningKitty, which callers cannot reach.
@@ -748,8 +758,8 @@ namespace BaselineSettings
         } catch { throw "Nothing was changed, because the confirmation prompt failed: $($_.Exception.Message)" }
         if (-not $proceed) { return $result }
         # Again, because the files could change while the prompt was open.
-        Assert-BaselineModuleFile -ManifestPath $module.ManifestPath
-        $null = Import-HardeningKittyModule -ManifestPath $module.ManifestPath
+        $moduleFiles = @(Assert-BaselineModuleFile -ManifestPath $module.ManifestPath -KeepOpen)
+        try { $null = Import-HardeningKittyModule -ManifestPath $module.ManifestPath } finally { $moduleFiles | ForEach-Object { $_.Dispose() } }
         $backup = Write-BaselineBackup -Settings $settings -Path $backupFile -Source ([ordered]@{
                 ComputerName = $result.ComputerName; OSVersion = [string]$target.Version; OSBuild = [int]$target.BuildNumber; Benchmark = $listInfo.Benchmark; BenchmarkVersion = $listInfo.BenchmarkVersion
                 ToolVersion = $module.Version; ListName = $list.Name; ListSha256 = $list.Sha256
@@ -763,6 +773,7 @@ namespace BaselineSettings
             $before = @($backup.Values | Where-Object { $_.Target -ceq $setting.Target })[0].Previous
             $row.Before = Format-BaselineState -State $before
             $expectedText = Get-BaselineStateText -State $setting.Expected
+            $after = $null
             try {
                 $after = Get-BaselineState -Setting $setting
                 $row.After = Format-BaselineState -State $after
@@ -773,13 +784,14 @@ namespace BaselineSettings
                 if ($run.Report.ContainsKey($setting.SettingId)) { $reasons += "HardeningKitty reported: $($run.Report[$setting.SettingId] -join ', ')." }
                 $row.Outcome = 'Failed'
             } elseif ((Get-BaselineStateText -State $before) -ceq $expectedText) { $row.Outcome = 'AlreadySet' } else { $row.Outcome = 'Changed' }
-            if ($row.Outcome -eq 'AlreadySet') { $row.NeedsRestart = 'Unknown' }
+            # Only a change that was seen can need a restart, also when it is not the wanted value.
+            if ($null -eq $after -or (Get-BaselineStateText -State $after) -ceq (Get-BaselineStateText -State $before)) { $row.NeedsRestart = 'Unknown' }
             $row.Reason = $reasons -join ' '
         }
         foreach ($outcome in 'Changed', 'AlreadySet', 'Failed') { $result.$outcome = @($plan | Where-Object { $_.Outcome -eq $outcome } | ForEach-Object { $_.SettingId }) }
         # A failed setting has this text in its reason.
         if ($run.Failure -and $result.Failed.Count -eq 0) { Write-Warning -Message "Every value is as expected, but HardeningKitty had a problem: $($run.Failure)" -WarningAction Continue }
-        if (@($plan | Where-Object { $_.Outcome -ne 'AlreadySet' -and $_.NeedsRestart -eq 'Yes' }).Count -gt 0) { $result.NeedsRestart = 'Yes' }
+        if (@($plan | Where-Object { $_.NeedsRestart -eq 'Yes' }).Count -gt 0) { $result.NeedsRestart = 'Yes' }
         return $result
     }
     # Refusals use ThrowTerminatingError: under -ErrorAction SilentlyContinue a plain throw goes on

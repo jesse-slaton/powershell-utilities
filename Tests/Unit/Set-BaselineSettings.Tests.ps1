@@ -289,6 +289,16 @@ Describe 'The plan and the refusals before the prompt' {
         Should -Invoke Import-HardeningKittyModule -Times 0 -Exactly
         Assert-NothingChanged
     }
+    It 'holds the checked module files open during the import, and closes them when it <Case>' -ForEach @(@{ Case = 'works'; Fails = $false }, @{ Case = 'fails'; Fails = $true }) {
+        $held = [System.Collections.Generic.List[string]]::new()
+        $names = 'HardeningKitty.psd1', 'HardeningKitty.psm1'
+        # Linux has no share modes, so there only an exclusive open shows that a file is held.
+        $tryOpen = { param($Name) try { [System.IO.File]::Open("$script:ModuleFolder/$Name", 'Open', 'ReadWrite', $(if ($IsWindows) { 'ReadWrite, Delete' } else { 'None' })).Dispose(); $false } catch { $true } }
+        Mock Import-HardeningKittyModule { foreach ($name in $names) { if (& $tryOpen $name) { $held.Add($name) } }; if ($Fails) { throw 'no module' } }
+        if ($Fails) { { Invoke-TestApply -Id '1' } | Should -Throw '*no module*' } else { $null = Invoke-TestApply -Id '1' }
+        $held | Should -Be $names
+        foreach ($name in $names) { & $tryOpen $name | Should -BeFalse }
+    }
     It 'works out <Kind> for <Item> = <Value>' -ForEach @(
         @{ Item = 'Any'; Value = '007'; Kind = 'DWord'; Data = 7 }, @{ Item = 'Any'; Value = '2147483647'; Kind = 'DWord'; Data = 2147483647 }, @{ Item = 'Retention'; Value = '0'; Kind = 'String'; Data = '0' }
         @{ Item = 'autoadminlogon'; Value = '0'; Kind = 'String'; Data = '0' }, @{ Item = 'NullSessionShares'; Value = ''; Kind = 'MultiString'; Data = @('') }, @{ Item = 'EccCurves'; Value = '1;2'; Kind = 'MultiString'; Data = @('1', '2') }
@@ -524,6 +534,16 @@ Describe 'The apply' {
         $result.Settings.NeedsRestart | Should -Be @('Unknown', 'Unknown', 'Yes')
         $result.NeedsRestart | Should -Be 'Yes'
         $result.Settings[1].Before, $result.Settings[1].After | Should -Be @('(no value)', 'String: %SystemRoot%\a, "b".log')
+    }
+    It 'gives NeedsRestart <Expected> for a failed setting that <Case>' -ForEach @(
+        @{ Case = 'did not change'; Expected = 'Unknown'; Prepare = { $script:Skip = @('12') } }
+        @{ Case = 'changed to another value'; Expected = 'Yes'; Prepare = { $script:Wrong = @{ '12' = '7' } } }
+        @{ Case = 'could not be read'; Expected = 'Unknown'; Prepare = { Mock Get-SettingRegistryValue { if ($script:Calls.Count -gt 0) { throw 'no access' }; Get-TestValue -Key $Key -Name $ValueName } } }
+    ) {
+        . $Prepare
+        $result = Invoke-TestApply -Id '12'
+        $result.Failed | Should -Be '12'
+        $result.Settings[0].NeedsRestart, $result.NeedsRestart | Should -Be @($Expected, $Expected)
     }
     It 'uses the value at the backup, not at the plan, as Before' {
         Mock Import-HardeningKittyModule { Set-TestValue -Key 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Test' -Name 'Enabled' -Kind DWord -Data 5 }
