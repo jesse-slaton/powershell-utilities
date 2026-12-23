@@ -89,6 +89,8 @@ Describe 'Set-DisaStigSettings source' {
         # The restore depends on /force, because it does not raise the version in gpt.ini.
         @{ Name = 'Invoke-StigPolicyRefresh'; Expected = "'System32\gpupdate.exe') /target:computer /force)" }
         @{ Name = 'Invoke-StigPolicyRefresh'; Expected = 'ExitCode = $LASTEXITCODE;' }
+        # A mock of the real command does not see -WarningAction in PowerShell 7 on Windows.
+        @{ Name = 'Restore-StigSetting'; Expected = 'Remove-DscConfigurationDocument -Stage Current, Pending, Previous -Confirm:$false -WhatIf:$false -ErrorAction Stop -WarningAction Continue' }
         @{ Name = 'Open-StigRegistryKey'; Expected = 'if ($Create) { return [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey($subKey) }' }
         @{ Name = 'Open-StigRegistryKey'; Expected = 'return [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($subKey, $true)' }
         @{ Name = 'Test-StigRestoreElevated'; Expected = 'return (New-Object -TypeName Security.Principal.WindowsPrincipal -ArgumentList ([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)' }
@@ -1417,7 +1419,6 @@ Describe 'Restore-StigSetting' {
         $script:DscPresent = $true
         Mock Write-Warning { throw "stopped by a warning: $Message" }
         Mock Invoke-StigPolicyRefresh { [pscustomobject]@{ ExitCode = 1; Output = '' } }
-        Mock Remove-DscConfigurationDocument { if ("$($PesterBoundParameters['WarningAction'])" -ne 'Continue') { throw 'a warning from DSC would stop the run' }; $script:DscPresent = $false }
         $result = Restore-StigSetting -BackupPath $script:BackupPath -ReplaceExistingDscConfiguration -Confirm:$false -WarningAction Stop
         $result.DscDocumentsRemoved | Should -BeTrue
         $result.Failed.SubRuleId | Should -Be 'V-200.a'
