@@ -265,7 +265,8 @@ Describe 'Set-Shortcut' {
         Get-Item -LiteralPath $script:Second | Set-Shortcut -Arguments 'a'
         [pscustomobject]@{ Path = $script:First } | Set-Shortcut -Arguments 'a'
         Get-Shortcut -LiteralPath $script:Second | Set-Shortcut -Arguments 'a'
-        $script:Written.Path | Should -Be @($script:First, $script:Second, $script:Second, $script:First, $script:Second)
+        [pscustomobject]@{ FullName = $script:First } | Set-Shortcut -Arguments 'a'
+        $script:Written.Path | Should -Be @($script:First, $script:Second, $script:Second, $script:First, $script:Second, $script:First)
         @($script:Written.Link.Keys | Sort-Object -Unique) | Should -Be @('Arguments') # nothing else binds from the object
     }
 
@@ -336,6 +337,15 @@ Describe 'Set-Shortcut' {
         Mock -ModuleName Shortcut -CommandName Invoke-ShortcutShellLink -MockWith { } # no new file to move
         { Set-Shortcut -LiteralPath $script:First -Arguments 'a' -ErrorAction Stop } | Should -Throw -ErrorId 'ShortcutSaveFailed,Set-Shortcut'
         [System.IO.File]::ReadAllText($script:First) | Should -BeExactly 'old'
+    }
+
+    It 'does not bring back a file that is deleted during the save' {
+        Mock -ModuleName Shortcut -CommandName Invoke-ShortcutShellLink -MockWith {
+            [System.IO.File]::WriteAllText($NewPath, 'new')
+            [System.IO.File]::Delete($Path)
+        }
+        { Set-Shortcut -LiteralPath $script:First -Arguments 'a' -ErrorAction Stop } | Should -Throw -ErrorId 'ShortcutSaveFailed,Set-Shortcut'
+        @(Get-ChildItem -LiteralPath $script:Folder -Name) | Should -Be @('second.lnk')
     }
 
     It 'names a temporary file that it cannot delete' {
