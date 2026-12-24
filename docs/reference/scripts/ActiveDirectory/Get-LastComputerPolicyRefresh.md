@@ -1,10 +1,10 @@
-# GetLastComputerPolicyRefresh
+# Get-LastComputerPolicyRefresh
 
-<!-- Generated from the comment-based help in Scripts/ActiveDirectory/GetLastComputerPolicyRefresh.ps1. Edit the help there, not this page. -->
+<!-- Generated from the comment-based help in Scripts/ActiveDirectory/Get-LastComputerPolicyRefresh.ps1. Edit the help there, not this page. -->
 
 Reports how long ago Group Policy last finished processing for this computer or remote computers.
 
-Script: [`Scripts/ActiveDirectory/GetLastComputerPolicyRefresh.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/ActiveDirectory/GetLastComputerPolicyRefresh.ps1)
+Script: [`Scripts/ActiveDirectory/Get-LastComputerPolicyRefresh.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/ActiveDirectory/Get-LastComputerPolicyRefresh.ps1)
 
 ## Description
 
@@ -25,11 +25,11 @@ The key is read through the 64-bit registry view (\[Microsoft.Win32.RegistryView
 ## Syntax
 
 ```powershell
-GetLastComputerPolicyRefresh.ps1 [<CommonParameters>]
-GetLastComputerPolicyRefresh.ps1 -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [<CommonParameters>]
-GetLastComputerPolicyRefresh.ps1 [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [<CommonParameters>]
-GetLastComputerPolicyRefresh.ps1 -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [<CommonParameters>]
-GetLastComputerPolicyRefresh.ps1 -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [<CommonParameters>]
+Get-LastComputerPolicyRefresh.ps1 [<CommonParameters>]
+Get-LastComputerPolicyRefresh.ps1 -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [<CommonParameters>]
+Get-LastComputerPolicyRefresh.ps1 [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [<CommonParameters>]
+Get-LastComputerPolicyRefresh.ps1 -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [<CommonParameters>]
+Get-LastComputerPolicyRefresh.ps1 -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [<CommonParameters>]
 ```
 
 ## Parameters
@@ -171,7 +171,7 @@ The most targets to connect to and run on at once. Defaults to 32.
 ### Example 1
 
 ```powershell
-.\GetLastComputerPolicyRefresh.ps1
+.\Get-LastComputerPolicyRefresh.ps1
 ```
 
 3 hours
@@ -179,7 +179,7 @@ The most targets to connect to and run on at once. Defaults to 32.
 ### Example 2
 
 ```powershell
-.\GetLastComputerPolicyRefresh.ps1 -ComputerName PC01, PC02
+.\Get-LastComputerPolicyRefresh.ps1 -ComputerName PC01, PC02
 ```
 
 Checks PC01 and PC02 over WinRM as the current user. Each line has PSComputerName set to the target.
@@ -187,7 +187,7 @@ Checks PC01 and PC02 over WinRM as the current user. Each line has PSComputerNam
 ### Example 3
 
 ```powershell
-.\GetLastComputerPolicyRefresh.ps1 -HostName admin@server01 -KeyFilePath ~/.ssh/id_ed25519
+.\Get-LastComputerPolicyRefresh.ps1 -HostName admin@server01 -KeyFilePath ~/.ssh/id_ed25519
 ```
 
 Checks server01 over SSH. Needs PowerShell 7 here and on server01.

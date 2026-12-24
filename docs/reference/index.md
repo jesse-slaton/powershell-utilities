@@ -10,7 +10,7 @@ One page per script and per exported module function, generated from the comment
 | --- | --- | --- |
 | [Get-AllWorkstationsOUs](scripts/ActiveDirectory/Get-AllWorkstationsOUs.md) | ActiveDirectory | Exports stale enabled Windows workstation computer accounts and their OUs to a CSV file. |
 | [Get-GPProcessingTime](scripts/ActiveDirectory/Get-GPProcessingTime.md) | ActiveDirectory | Defines Get-GPProcessingTime. |
-| [GetLastComputerPolicyRefresh](scripts/ActiveDirectory/GetLastComputerPolicyRefresh.md) | ActiveDirectory | Reports how long ago Group Policy last finished processing for this computer or remote computers. |
+| [Get-LastComputerPolicyRefresh](scripts/ActiveDirectory/Get-LastComputerPolicyRefresh.md) | ActiveDirectory | Reports how long ago Group Policy last finished processing for this computer or remote computers. |
 | [RemoveTableauDesktop](scripts/Application/RemoveTableauDesktop.md) | Application | Runs the Tableau Desktop uninstaller passed as the first argument, silently, on this computer or on remote computers. |
 | [Test-Threatpulse](scripts/Development/Test-Threatpulse.md) | Development | Tests whether web traffic is going through the Symantec (Broadcom) WSS/ThreatPulse proxy. |
 | [Get-WiredLANProfile](scripts/FileSystem/Get-WiredLANProfile.md) | FileSystem | Outputs the 802.1X settings of the first wired LAN profile and the dot3svc status. |

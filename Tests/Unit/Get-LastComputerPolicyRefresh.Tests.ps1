@@ -97,7 +97,7 @@ Describe 'Get-LocalMachineRegistryValue' {
     }
 }
 
-Describe 'GetLastComputerPolicyRefresh.ps1' {
+Describe 'Get-LastComputerPolicyRefresh.ps1' {
     It 'never calls Invoke-Command' {
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
         $names = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() })
@@ -114,7 +114,7 @@ Describe 'GetLastComputerPolicyRefresh.ps1' {
     }
 }
 
-Describe 'GetLastComputerPolicyRefresh.ps1 targets' {
+Describe 'Get-LastComputerPolicyRefresh.ps1 targets' {
     BeforeAll {
         Import-Module (Join-Path -Path (Get-RepoRoot) -ChildPath 'Modules/RemoteTarget/RemoteTarget.psd1') -Force
         # A refresh 30 hours ago (1 day, even across a daylight saving change), as a registry stub in text, so the Pester mock
@@ -144,7 +144,7 @@ Describe 'GetLastComputerPolicyRefresh.ps1 targets' {
     It 'runs on this computer with no target, without a session or the RemoteTarget module' {
         # A copy with no Modules folder beside it: importing the module would fail.
         Copy-Item -LiteralPath $script:ScriptPath -Destination $TestDrive
-        $result = @(& (Join-Path -Path $TestDrive -ChildPath 'GetLastComputerPolicyRefresh.ps1'))
+        $result = @(& (Join-Path -Path $TestDrive -ChildPath 'Get-LastComputerPolicyRefresh.ps1'))
         $result | Should -BeExactly @('1 day')
         Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
         Should -Invoke Invoke-Command -ModuleName RemoteTarget -Times 0 -Exactly
