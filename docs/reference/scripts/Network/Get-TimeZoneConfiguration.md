@@ -192,6 +192,6 @@ Checks server01 over SSH. Needs PowerShell 7 here and on server01.
 
 ## Notes
 
-No admin rights needed on this computer. If one of the registry keys is missing, OpenSubKey returns nothing and the GetValue call on it fails with a "null-valued expression" error. That error stops only that statement, so the script continues: the matching field is empty and the line is still written. Works in PowerShell 7. EnableTimeZoneUpdate.ps1 and EnableNTPClient.ps1 change the settings it checks.
+No admin rights needed on this computer. If one of the registry keys is missing, OpenSubKey returns nothing and the GetValue call on it fails with a "null-valued expression" error. That error stops only that statement, so the script continues: the matching field is empty and the line is still written. Works in PowerShell 7. Enable-TimeZoneUpdate.ps1 and Enable-NtpClient.ps1 change the settings it checks.
 
 Remote targets need the repository's Modules folder next to Scripts on this computer, and PowerShell 7 on each target. Over WinRM, run Enable-PSRemoting in PowerShell 7 on the target, which registers the PowerShell.7 endpoint, and use an account that is an administrator on the target; in testing, membership in Remote Management Users was not enough to open a session on that endpoint. SSH needs PowerShell 7 on both ends, with the powershell SSH subsystem configured on the target.

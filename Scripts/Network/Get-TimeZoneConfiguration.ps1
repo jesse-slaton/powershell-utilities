@@ -77,7 +77,7 @@
     nothing and the GetValue call on it fails with a "null-valued expression" error.
     That error stops only that statement, so the script continues: the matching field
     is empty and the line is still written. Works in PowerShell 7.
-    EnableTimeZoneUpdate.ps1 and EnableNTPClient.ps1 change the settings it checks.
+    Enable-TimeZoneUpdate.ps1 and Enable-NtpClient.ps1 change the settings it checks.
 
     Remote targets need the repository's Modules folder next to Scripts on this computer,
     and PowerShell 7 on each target. Over WinRM, run Enable-PSRemoting in PowerShell 7 on

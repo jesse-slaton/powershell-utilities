@@ -195,6 +195,6 @@ Shows what would change on PC01, over SSH, and changes nothing. Needs PowerShell
 
 ## Notes
 
-Requires administrator rights and PowerShell 7. GetTZConfiguration.ps1 reports on these settings, as does GetWindowsTimeSettings-Package.ps1, now in jesse-slaton/tanium-powershell.
+Requires administrator rights and PowerShell 7. Get-TimeZoneConfiguration.ps1 reports on these settings, as does GetWindowsTimeSettings-Package.ps1, now in jesse-slaton/tanium-powershell.
 
 Remote targets need the repository's Modules folder next to Scripts on this computer, and PowerShell 7 on each target. Over WinRM, run Enable-PSRemoting in PowerShell 7 on the target, which registers the PowerShell.7 endpoint, and use an account that is an administrator on the target. SSH needs the powershell SSH subsystem configured on the target.
