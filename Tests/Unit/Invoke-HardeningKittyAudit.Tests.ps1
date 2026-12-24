@@ -2090,9 +2090,9 @@ Describe 'Invoke-HardeningKittyAudit.ps1 on remote targets' {
         @($records | Where-Object { $_ -is [System.Management.Automation.VerboseRecord] -and $_.Message -like "Saved the audit result to '*baseline-audit-*.json'*" }).Count | Should -Be 1
     }
 
-    It 'opens no session for a refused argument under SilentlyContinue outside a try (<Mode>), under <Preference>' -ForEach @(
-        @{ Mode = 'Parameter'; Preference = 'Stop' }
-        @{ Mode = 'Preference'; Preference = 'Continue' }
+    It 'opens no session for a refused argument under SilentlyContinue outside a try (<Mode>)' -ForEach @(
+        @{ Mode = 'Parameter' }
+        @{ Mode = 'Preference' }
     ) {
         # Pester runs each test inside a try, where any throw stops; a console run has no try, so
         # the script runs at the top level of a child process. The session cmdlets are replaced
@@ -2117,7 +2117,7 @@ foreach ($case in @(@{ Scope = 'User' }, @{ OutputPath = 'rel.json' }, @{ Harden
     "$(& $m { $script:log -join ','; $script:log.Clear() })|$message"
 }
 '@
-        $ErrorActionPreference = $Preference
+        $ErrorActionPreference = 'Continue' # PowerShell 7.0 would stop at the error text of the child
         $shell = (Get-Process -Id $PID).Path
         $remoteTarget = Join-Path -Path $script:RepoRoot -ChildPath 'Modules/RemoteTarget/RemoteTarget.psd1'
 
@@ -2176,9 +2176,9 @@ $Error.Clear()
         $lines[-1] | Should -BeLike 'ERROR|*-PrerequisiteSource requires -InstallPrerequisites*'
     }
 
-    It 'stops at a refusal inside the audit function (<Mode>), under <Preference>' -ForEach @(
-        @{ Mode = 'Parameter'; Preference = 'Stop' }
-        @{ Mode = 'Preference'; Preference = 'Continue' }
+    It 'stops at a refusal inside the audit function (<Mode>)' -ForEach @(
+        @{ Mode = 'Parameter' }
+        @{ Mode = 'Preference' }
     ) {
         # Pester runs each test inside a try, where any throw stops; a console run has no try, so
         # the script runs at the top level of a child process. Without the guard, the .json refusal
@@ -2192,7 +2192,7 @@ $Error.Clear()
 & $ScriptPath -Benchmark CIS -OutputPath $OutputPath -WhatIf @common
 "ERROR|$(if ($Error.Count -gt 0) { $Error[0].Exception.Message })"
 '@
-        $ErrorActionPreference = $Preference
+        $ErrorActionPreference = 'Continue' # PowerShell 7.0 would stop at the error text of the child
         $shell = (Get-Process -Id $PID).Path
 
         $lines = @(& $shell -NoProfile -NonInteractive -File $child -ScriptPath $script:ScriptPath -OutputPath (Join-Path -Path $TestDrive -ChildPath 'result.html') -Mode $Mode 2>$null) # the refusal also prints its error
