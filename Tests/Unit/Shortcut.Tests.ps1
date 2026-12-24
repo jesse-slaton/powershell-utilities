@@ -691,10 +691,126 @@ Describe 'Internet shortcuts (.url)' {
         (Get-Shortcut -LiteralPath $script:Url -ErrorAction Stop).IconPath | Should -BeExactly ([System.Text.Encoding]::GetEncoding(0).GetString([byte[]]$icon))
     }
 
-    It 'says that Set-Shortcut cannot change the file, and keeps it' {
+    It 'changes <Name> and keeps every other line' -ForEach @(
+        @{ Name = 'the address'; Change = @{ TargetPath = 'https://b.example/' }; Line = 3; Text = 'URL=https://b.example/' }
+        @{ Name = 'the icon path'; Change = @{ IconPath = 'b.ico' }; Line = 5; Text = 'IconFile=b.ico' }
+        @{ Name = 'the icon number'; Change = @{ IconIndex = 0 }; Line = 4; Text = 'IconIndex=0' }
+    ) {
+        $lines = '; note', '[InternetShortcut]', 'IDList=', 'URL=https://a.example/', 'IconIndex=3', 'IconFile=C:\a.ico', 'HotKey=833', 'URL=https://second.example/', '[Other]', 'URL=x', 'word'
+        [System.IO.File]::WriteAllText($script:Url, $lines -join "`r`n")
+        Set-Shortcut -LiteralPath $script:Url @Change -ErrorAction Stop | Should -BeNullOrEmpty
+        $lines[$Line] = $Text
+        [System.IO.File]::ReadAllText($script:Url) | Should -BeExactly ($lines -join "`r`n")
+        @(Get-ChildItem -LiteralPath (Split-Path -Path $script:Url)).Count | Should -Be 1
+    }
+
+    It 'adds a line that is not there, and removes one with an empty text' {
         New-Shortcut -LiteralPath $script:Url -TargetPath 'https://a.example/'
-        { Set-Shortcut -LiteralPath $script:Url -TargetPath 'https://b.example/' -ErrorAction Stop } | Should -Throw -ErrorId 'ShortcutSaveFailed,Set-Shortcut' -ExpectedMessage 'Cannot change*'
-        (Get-Shortcut -LiteralPath $script:Url).TargetPath | Should -BeExactly 'https://a.example/'
+        Set-Shortcut -LiteralPath $script:Url -IconPath 'a.ico' -ErrorAction Stop
+        [System.IO.File]::ReadAllLines($script:Url) | Should -Be @('[InternetShortcut]', 'IconFile=a.ico', 'URL=https://a.example/')
+        (Set-Shortcut -LiteralPath $script:Url -IconPath '' -PassThru -ErrorAction Stop).IconPath | Should -BeExactly ''
+        [System.IO.File]::ReadAllLines($script:Url) | Should -Be @('[InternetShortcut]', 'URL=https://a.example/')
+    }
+
+    It 'changes only the first section, and forgets the location of the old target' {
+        [System.IO.File]::WriteAllText($script:Url, "[InternetShortcut]`nIDList=old`nURL=https://a.example/`n[InternetShortcut]`nURL=https://second.example/")
+        Set-Shortcut -LiteralPath $script:Url -TargetPath 'https://b.example/' -ErrorAction Stop
+        [System.IO.File]::ReadAllLines($script:Url) | Should -Be @('[InternetShortcut]', 'IDList=', 'URL=https://b.example/', '[InternetShortcut]', 'URL=https://second.example/')
+    }
+
+    It 'keeps the bytes of other lines' {
+        $other = [byte[]](0x3B, 0xE9, 0xC3, 0xA9, 0x0D, 0x0A) # a comment that is neither UTF-8 nor text in every code page
+        [System.IO.File]::WriteAllBytes($script:Url, [byte[]]($other + [System.Text.Encoding]::ASCII.GetBytes("[InternetShortcut]`r`nURL=https://a.example/")))
+        Set-Shortcut -LiteralPath $script:Url -IconIndex 2 -ErrorAction Stop
+        [System.IO.File]::ReadAllBytes($script:Url)[0..5] | Should -Be $other
+    }
+
+    It 'keeps UTF-16, the last line break and the text outside ASCII when the icon number changes' {
+        $text = "[InternetShortcut]`r`nURL=$($script:Japanese)`r`nIconIndex={0}`r`n"
+        [System.IO.File]::WriteAllText($script:Url, ($text -f 1), [System.Text.Encoding]::Unicode)
+        $expected = [byte[]]([System.Text.Encoding]::Unicode.GetPreamble() + [System.Text.Encoding]::Unicode.GetBytes(($text -f 2)))
+        Set-Shortcut -LiteralPath $script:Url -IconIndex 2 -ErrorAction Stop
+        [System.IO.File]::ReadAllBytes($script:Url) | Should -Be $expected
+    }
+
+    It 'finds a section and a name with spaces, other letter case and quotes, as the reader does' {
+        [System.IO.File]::WriteAllText($script:Url, "  [internetshortcut] x`r`n url = `"https://a.example/`"`r`n")
+        Set-Shortcut -LiteralPath $script:Url -TargetPath 'https://b.example/' -ErrorAction Stop
+        [System.IO.File]::ReadAllText($script:Url) | Should -BeExactly "  [internetshortcut] x`r`nurl=https://b.example/`r`n"
+    }
+
+    It 'changes the address that is read when byte <Byte> stands before a section or a name' -ForEach @{ Byte = 0x85 }, @{ Byte = 0xA0 } {
+        # Both bytes are white space in Latin-1. In code page 1252 the first one is an ellipsis.
+        $latin = [System.Text.Encoding]::GetEncoding(28591)
+        $odd = [char]$Byte
+        [System.IO.File]::WriteAllText($script:Url, "${odd}[InternetShortcut]`r`nURL=https://no.example/`r`n[InternetShortcut]`r`n${odd}URL=https://no.example/`r`nURL=https://a.example/", $latin)
+        (Get-Shortcut -LiteralPath $script:Url -ErrorAction Stop).TargetPath | Should -BeExactly 'https://a.example/'
+        (Set-Shortcut -LiteralPath $script:Url -TargetPath 'https://b.example/' -PassThru -ErrorAction Stop).TargetPath | Should -BeExactly 'https://b.example/'
+        [System.IO.File]::ReadAllText($script:Url, $latin) | Should -BeExactly "${odd}[InternetShortcut]`r`nURL=https://no.example/`r`n[InternetShortcut]`r`n${odd}URL=https://no.example/`r`nURL=https://b.example/"
+    }
+
+    It 'keeps the other text when a new value moves the file to UTF-16' {
+        $ansi = [System.Text.Encoding]::GetEncoding(0)
+        $note = $ansi.GetString($ansi.GetBytes("; caf$([char]0xE9)"))
+        [System.IO.File]::WriteAllText($script:Url, "$note`r`n[InternetShortcut]`r`nURL=https://a.example/", $ansi)
+        Set-Shortcut -LiteralPath $script:Url -TargetPath $script:Japanese -ErrorAction Stop
+        [System.IO.File]::ReadAllText($script:Url) | Should -BeExactly "$note`r`n[InternetShortcut]`r`nURL=$($script:Japanese)"
+    }
+
+    It 'removes every icon path line with an empty text' {
+        [System.IO.File]::WriteAllText($script:Url, "[InternetShortcut]`r`nIconFile=a.ico`r`nURL=https://a.example/`r`nIconFile=b.ico")
+        (Set-Shortcut -LiteralPath $script:Url -IconPath '' -PassThru -ErrorAction Stop).IconPath | Should -BeExactly ''
+        [System.IO.File]::ReadAllLines($script:Url) | Should -Be @('[InternetShortcut]', 'URL=https://a.example/')
+    }
+
+    It 'ignores a UTF-7 copy that holds <Name>' -ForEach @{ Name = 'a line break'; Copy = 'https://z.example/+AA0ACg-IconFile+AD0-evil' }, @{ Name = 'no text'; Copy = '+' } {
+        [System.IO.File]::WriteAllText($script:Url, "[InternetShortcut]`r`nURL=https://a.example/`r`n[InternetShortcut.A]`r`nURL=https://a.example/`r`n[InternetShortcut.W]`r`nURL=$Copy")
+        $result = Set-Shortcut -LiteralPath $script:Url -IconIndex 1 -PassThru -ErrorAction Stop
+        $result.TargetPath, $result.IconPath | Should -Be @('https://a.example/', '')
+    }
+
+    It 'changes <Name> of a file that Windows saved with text outside ANSI, and keeps the other text' -ForEach @(
+        @{ Name = 'the address'; Change = @{ TargetPath = 'https://b.example/' } }, @{ Name = 'the icon'; Change = @{ IconPath = 'b.ico' } }
+        @{ Name = 'the icon number'; Change = @{ IconIndex = 9 } }
+    ) {
+        $lines = '[InternetShortcut]', 'IconIndex=5', 'URL=https://example.com/??a=1&b=2', 'IconFile=C:\?\i.ico',
+        '[InternetShortcut.A]', 'URL=https://example.com/??a=1&b=2', 'IconFile=C:\?\i.ico',
+        '[InternetShortcut.W]', 'URL=https://example.com/+ZeU-?a+AD0-1+ACY-b+AD0-2', 'IconFile=C:+AFxl5QBc-i.ico'
+        [System.IO.File]::WriteAllText($script:Url, $lines -join "`r`n")
+        $expected = @{ TargetPath = $script:Japanese; IconPath = "C:\$([char]0x65E5)\i.ico"; IconIndex = 5 }
+        foreach ($key in $Change.Keys) { $expected[$key] = $Change[$key] }
+        $result = Set-Shortcut -LiteralPath $script:Url @Change -PassThru -ErrorAction Stop
+        foreach ($key in $expected.Keys) { $result.$key | Should -BeExactly $expected[$key] -Because $key }
+        [System.IO.File]::ReadAllText($script:Url) | Should -Not -Match '\+ZeU|\+AFx|/\?\?a' # no old copy is left
+    }
+
+    It 'keeps the file and reports it when -<Name> is given, then changes the next file' -ForEach @(
+        @{ Name = 'Arguments'; Change = @{ Arguments = 'a' }; ErrorId = 'NotForUrlFile' }
+        @{ Name = 'TargetPath'; Change = @{ TargetPath = 'C:\a.exe' }; ErrorId = 'InvalidShortcutValue' }
+    ) {
+        New-Shortcut -LiteralPath $script:Url -TargetPath 'https://a.example/'
+        $before = [System.IO.File]::ReadAllBytes($script:Url)
+        $link = Join-Path -Path (Split-Path -Path $script:Url) -ChildPath 'b.lnk'
+        [System.IO.File]::WriteAllText($link, 'old')
+        Mock -ModuleName Shortcut -CommandName Invoke-ShortcutShellLink -MockWith { [System.IO.File]::WriteAllText($NewPath, 'new') }
+        { Set-Shortcut -LiteralPath $script:Url @Change -WhatIf -ErrorAction Stop } | Should -Throw -ErrorId "$ErrorId,Set-Shortcut"
+        Set-Shortcut -LiteralPath $script:Url, $link @Change -ErrorAction Continue 2>$null
+        [System.IO.File]::ReadAllBytes($script:Url) | Should -Be $before
+        [System.IO.File]::ReadAllText($link) | Should -BeExactly 'new'
+    }
+
+    It 'does not change a file without an address' {
+        [System.IO.File]::WriteAllText($script:Url, 'text')
+        { Set-Shortcut -LiteralPath $script:Url -TargetPath 'https://a.example/' -ErrorAction Stop } | Should -Throw -ErrorId 'ShortcutReadFailed,Set-Shortcut'
+        [System.IO.File]::ReadAllText($script:Url) | Should -BeExactly 'text'
+    }
+
+    It 'is deleted by Remove-Shortcut only when it has an address' {
+        [System.IO.File]::WriteAllText($script:Url, "[InternetShortcut]`nIconIndex=1")
+        { Remove-Shortcut -LiteralPath $script:Url -ErrorAction Stop } | Should -Throw -ErrorId 'ShortcutReadFailed,Remove-Shortcut'
+        New-Shortcut -LiteralPath $script:Url -TargetPath 'https://a.example/' -Force
+        Remove-Shortcut -LiteralPath $script:Url -ErrorAction Stop
+        [System.IO.File]::Exists($script:Url) | Should -BeFalse
     }
 
     It 'refuses <Name> and writes no file' -ForEach @(
@@ -789,6 +905,11 @@ namespace PowerShellUtilities.Tests {
         }
         New-Shortcut -LiteralPath $script:Url -TargetPath "https://example.com/$Tail"
         [PowerShellUtilities.Tests.UrlReader]::Read($script:Url) | Should -BeExactly "https://example.com/$Tail"
+        # Another name, because Windows remembers what it read from this one.
+        $second = Join-Path -Path (Split-Path -Path $script:Url) -ChildPath 'second.url'
+        New-Shortcut -LiteralPath $second -TargetPath $script:Japanese -IconPath 'a.ico'
+        Set-Shortcut -LiteralPath $second -TargetPath "https://example.com/$Tail"
+        [PowerShellUtilities.Tests.UrlReader]::Read($second) | Should -BeExactly "https://example.com/$Tail"
     }
 }
 
