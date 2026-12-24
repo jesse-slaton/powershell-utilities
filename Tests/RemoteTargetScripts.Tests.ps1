@@ -16,7 +16,7 @@ BeforeDiscovery {
         @{ Script = 'Scripts/System/Install-PSWindowsUpdateModule-Package.ps1'; Entry = 'Install-PSWindowsUpdateModule' }
         @{ Script = 'Scripts/System/Get-WMIActivityTrace.ps1'; Entry = 'Invoke-WmiActivityTrace'; SentArgs = @{ ErrorAction = { "$ErrorActionPreference" } }; Grouped = $true; Call = 'Invoke-WmiActivityTrace @Arguments -OnTarget' }
         @{ Script = 'Scripts/System/Remove-WsusSetting.ps1'; Entry = 'Remove-WsusSetting' }
-        @{ Script = 'Scripts/System/ResetDisplay.ps1'; Entry = 'Reset-Display' }
+        @{ Script = 'Scripts/System/Reset-Display.ps1'; Entry = 'Reset-Display' }
     )
     foreach ($row in $scripts) {
         # The OwnArgs column is optional: a script without it sends no arguments of its own.

@@ -63,17 +63,17 @@
     The most targets to connect to and run on at once. Defaults to 32.
 
 .EXAMPLE
-    .\ResetDisplay.ps1
+    .\Reset-Display.ps1
 
     Resets every monitor device.
 
 .EXAMPLE
-    .\ResetDisplay.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential)
+    .\Reset-Display.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential)
 
     Resets the monitor devices on PC01 and PC02 over WinRM.
 
 .EXAMPLE
-    .\ResetDisplay.ps1 -HostName admin@PC01 -KeyFilePath ~/.ssh/id_ed25519 -WhatIf
+    .\Reset-Display.ps1 -HostName admin@PC01 -KeyFilePath ~/.ssh/id_ed25519 -WhatIf
 
     Shows what would change on PC01, over SSH, and changes nothing. Needs PowerShell 7
     here and on PC01.
@@ -89,7 +89,7 @@
     administrator on the target. SSH needs the powershell SSH subsystem configured on the
     target.
 .LINK
-    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/ResetDisplay/
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/Reset-Display/
 #>
 
 [CmdletBinding(DefaultParameterSetName = 'Local', SupportsShouldProcess)]

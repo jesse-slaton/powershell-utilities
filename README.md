@@ -104,7 +104,7 @@ Some commands also answer to an older name through an alias (for example `Colori
 | `System` | `Install-PSWindowsUpdateModule-Package` | Installs the PSWindowsUpdate module if it is missing. |
 | `System` | `Remove-WsusSetting` | Removes the Windows Update (WSUS) policy settings and restarts the Windows Update service. |
 | `System` | `Reset-AclInheritance` | Defines `Reset-AclInheritance`, which removes explicit ACEs and re-enables inheritance. |
-| `System` | `ResetDisplay` | Disables and re-enables every monitor device to reset the displays. |
+| `System` | `Reset-Display` | Disables and re-enables every monitor device to reset the displays. |
 | `System` | `UpdatePSModules` | Defines `Update-Modules`, which updates Gallery modules and removes older versions. |
 | `Utilities` | `GPOAudit` | Exports an HTML report for every Group Policy Object in the domain. |
 
@@ -123,6 +123,7 @@ A scheduled task or a deployment that uses the old path has to be changed.
 | `Scripts/Network/multipleips.ps1` | `Scripts/Network/Get-DuplicateIpComputer.ps1` |
 | `Scripts/System/PSWindowsUpdateModule-Package.ps1` | `Scripts/System/Install-PSWindowsUpdateModule-Package.ps1` |
 | `Scripts/System/RemoveWSUSSettings.ps1` | `Scripts/System/Remove-WsusSetting.ps1` |
+| `Scripts/System/ResetDisplay.ps1` | `Scripts/System/Reset-Display.ps1` |
 
 ## Repository layout
 
