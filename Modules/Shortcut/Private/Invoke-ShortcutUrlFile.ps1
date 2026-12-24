@@ -70,11 +70,11 @@ function Invoke-ShortcutUrlFile {
     $ansi = $values['InternetShortcut.A']
     $wide = $values['InternetShortcut.W']
     $read = foreach ($name in 'URL', 'IconFile') {
-        if ($ansi -and $wide -and $wide[$name] -and $ansi[$name] -ceq $main[$name]) {
+        $copy = if ($ansi -and $wide -and $wide[$name] -and $ansi[$name] -ceq $main[$name]) {
             [System.Text.UTF7Encoding]::new().GetString([System.Text.Encoding]::ASCII.GetBytes($wide[$name]))
-        } else {
-            [string]$main[$name]
         }
+        # A damaged copy could hold a line break.
+        if ($copy -and $copy -notmatch '\p{Cc}') { $copy } else { [string]$main[$name] }
     }
     if ($Operation -eq 'Change') {
         $new = @{}
@@ -123,14 +123,16 @@ function Save-ShortcutUrlChange {
         [Parameter(Mandatory)][hashtable]$Value
     )
 
-    $reader = [System.IO.StreamReader]::new($Path, [System.Text.Encoding]::GetEncoding(0), $true)
+    # Latin-1 (28591) keeps every byte of the other lines. Only a move to UTF-16 needs the real ANSI text.
+    $needsUnicode = ($Value.Values -join '') -match '[^\x00-\x7F]'
+    $reader = [System.IO.StreamReader]::new($Path, [System.Text.Encoding]::GetEncoding($(if ($needsUnicode) { 0 } else { 28591 })), $true)
     try {
         $text = $reader.ReadToEnd()
         $encoding = $reader.CurrentEncoding
     } finally {
         $reader.Dispose()
     }
-    if (($Value.Values -join '') -match '[^\x00-\x7F]') { $encoding = [System.Text.UnicodeEncoding]::new($false, $true, $true) }
+    if ($needsUnicode) { $encoding = [System.Text.UnicodeEncoding]::new($false, $true, $true) }
 
     $left = @{} + $Value
     # Windows can keep the location of the old target here, and empties it when it saves an address.
@@ -147,8 +149,8 @@ function Save-ShortcutUrlChange {
             $name = $line.Split('=', 2)[0].Trim()
             if ($section -eq 'InternetShortcut' -and $left.ContainsKey($name)) {
                 $item = $left[$name]
-                $left.Remove($name)
-                if ($item -or $name -eq 'IDList') { $lines.Add("$name=$item") }
+                # Without a new value every line of this name goes, or the next one would count.
+                if ($item -or $name -eq 'IDList') { $lines.Add("$name=$item"); $left.Remove($name) }
                 continue
             }
             if ($section -in 'InternetShortcut.A', 'InternetShortcut.W' -and $Value.ContainsKey($name)) { continue }

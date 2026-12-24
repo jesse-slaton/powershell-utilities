@@ -14,7 +14,8 @@ function Set-Shortcut {
         $null counts as given: it clears a text and sets IconIndex to 0.
 
         For a .url file only TargetPath, IconPath and IconIndex can change. Another value is an
-        error for that file, and the next file is changed.
+        error for that file, and the next file is changed. Line ends become CRLF, and text
+        outside ASCII makes it a UTF-16 file.
     .PARAMETER LiteralPath
         The shortcut files. Wildcards are not expanded. Accepts pipeline input.
     .PARAMETER TargetPath

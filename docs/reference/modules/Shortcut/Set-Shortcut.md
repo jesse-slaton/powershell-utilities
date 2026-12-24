@@ -10,7 +10,7 @@ Module: [Shortcut](index.md). Source: [`Modules/Shortcut/Public/Set-Shortcut.ps1
 
 Changes only the values of the parameters you give. Everything else in the file stays, also settings not offered here, such as "Run as administrator". The changed shortcut is saved to a new file in the same folder, which then replaces the old one and keeps its permissions, attributes and creation time. A failure keeps the old shortcut, unless Windows had already removed it. Then the changed shortcut is kept and the error names its path. A missing file, a file that is not a shortcut, a symbolic link, or a failed save writes a non-terminating error and the next file is changed. A value that Windows would cut off is refused: over 260 characters, or 32767 for Arguments. \$null counts as given: it clears a text and sets IconIndex to 0.
 
-For a .url file only TargetPath, IconPath and IconIndex can change. Another value is an error for that file, and the next file is changed.
+For a .url file only TargetPath, IconPath and IconIndex can change. Another value is an error for that file, and the next file is changed. Line ends become CRLF, and text outside ASCII makes it a UTF-16 file.
 
 ## Syntax
 

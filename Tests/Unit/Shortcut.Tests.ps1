@@ -714,10 +714,36 @@ Describe 'Internet shortcuts (.url)' {
     }
 
     It 'keeps the bytes of other lines' {
-        $other = [byte[]](0x3B, 0x63, 0xC3, 0xA9, 0x0D, 0x0A) # a comment in UTF-8
+        $other = [byte[]](0x3B, 0xE9, 0xC3, 0xA9, 0x0D, 0x0A) # a comment that is neither UTF-8 nor text in every code page
         [System.IO.File]::WriteAllBytes($script:Url, [byte[]]($other + [System.Text.Encoding]::ASCII.GetBytes("[InternetShortcut]`r`nURL=https://a.example/")))
         Set-Shortcut -LiteralPath $script:Url -IconIndex 2 -ErrorAction Stop
         [System.IO.File]::ReadAllBytes($script:Url)[0..5] | Should -Be $other
+    }
+
+    It 'keeps UTF-16, the last line break and the text outside ASCII when the icon number changes' {
+        $text = "[InternetShortcut]`r`nURL=$($script:Japanese)`r`nIconIndex={0}`r`n"
+        [System.IO.File]::WriteAllText($script:Url, ($text -f 1), [System.Text.Encoding]::Unicode)
+        $expected = [byte[]]([System.Text.Encoding]::Unicode.GetPreamble() + [System.Text.Encoding]::Unicode.GetBytes(($text -f 2)))
+        Set-Shortcut -LiteralPath $script:Url -IconIndex 2 -ErrorAction Stop
+        [System.IO.File]::ReadAllBytes($script:Url) | Should -Be $expected
+    }
+
+    It 'finds a section and a name with spaces, other letter case and quotes, as the reader does' {
+        [System.IO.File]::WriteAllText($script:Url, "  [internetshortcut] x`r`n url = `"https://a.example/`"`r`n")
+        Set-Shortcut -LiteralPath $script:Url -TargetPath 'https://b.example/' -ErrorAction Stop
+        [System.IO.File]::ReadAllText($script:Url) | Should -BeExactly "  [internetshortcut] x`r`nurl=https://b.example/`r`n"
+    }
+
+    It 'removes every icon path line with an empty text' {
+        [System.IO.File]::WriteAllText($script:Url, "[InternetShortcut]`r`nIconFile=a.ico`r`nURL=https://a.example/`r`nIconFile=b.ico")
+        (Set-Shortcut -LiteralPath $script:Url -IconPath '' -PassThru -ErrorAction Stop).IconPath | Should -BeExactly ''
+        [System.IO.File]::ReadAllLines($script:Url) | Should -Be @('[InternetShortcut]', 'URL=https://a.example/')
+    }
+
+    It 'ignores a UTF-7 copy that holds <Name>' -ForEach @{ Name = 'a line break'; Copy = 'https://z.example/+AA0ACg-IconFile+AD0-evil' }, @{ Name = 'no text'; Copy = '+' } {
+        [System.IO.File]::WriteAllText($script:Url, "[InternetShortcut]`r`nURL=https://a.example/`r`n[InternetShortcut.A]`r`nURL=https://a.example/`r`n[InternetShortcut.W]`r`nURL=$Copy")
+        $result = Set-Shortcut -LiteralPath $script:Url -IconIndex 1 -PassThru -ErrorAction Stop
+        $result.TargetPath, $result.IconPath | Should -Be @('https://a.example/', '')
     }
 
     It 'changes <Name> of a file that Windows saved with text outside ANSI, and keeps the other text' -ForEach @(
