@@ -301,10 +301,33 @@ function Invoke-RestMethod {
         $text | Should -Match 'LEFT \[\]\[\]\[\]\[\]'
     }
 
+    It 'leaves no data from an earlier run in the variables when a credential is gone' {
+        $command = ". $script:Quoted; `$env:CRESTRON_XIO_API_KEY = ''; try { . $script:Quoted } catch { 'REFUSED' }; `"LEFT [`$account][`$devices][`$groups][`$deviceStatus]`""
+        $text = Invoke-Child -Command $command
+        [regex]::Matches($text, 'REQUEST').Count | Should -Be 5
+        $text | Should -Match 'REFUSED'
+        $text | Should -Match 'LEFT \[\]\[\]\[\]\[\]'
+    }
+
     It 'goes on to the next device when one status request fails' {
         $command = "`$o = & $script:Quoted; `"STATUS `$(@(`$o.DeviceStatus).Count)`""
         $text = Invoke-Child -Fail 'status' -Command $command
         [regex]::Matches($text, 'REQUEST').Count | Should -Be 5
         $text | Should -Match 'STATUS 0'
+    }
+
+    It 'goes on to the next device inside a try block of the caller' {
+        $command = "try { `$o = & $script:Quoted } catch { 'CAUGHT' }; `"STATUS `$(@(`$o.DeviceStatus).Uri)`""
+        $text = Invoke-Child -Fail 'cid-1/status' -Command $command
+        $text | Should -Match '401 from the fake'
+        $text | Should -Not -Match 'CAUGHT'
+        $text | Should -Match 'STATUS \S+/cid-2/status'
+    }
+
+    It 'stops at the first failed status request when the error preference is Stop' {
+        $command = "`$ErrorActionPreference = 'Stop'; try { & $script:Quoted } catch { 'CAUGHT' }"
+        $text = Invoke-Child -Fail 'cid-1/status' -Command $command
+        [regex]::Matches($text, 'REQUEST').Count | Should -Be 4
+        $text | Should -Match 'CAUGHT'
     }
 }

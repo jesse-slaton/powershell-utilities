@@ -20,8 +20,9 @@
 
     The script stops before the first request when either environment variable is missing
     or blank. When the account, devices or groups request fails, it writes that error and
-    no object, and a dot-sourced run leaves the four variables empty. When one device
-    status request fails, it writes that error and goes on to the next device.
+    no object. In both cases a dot-sourced run leaves the four variables empty. When one
+    device status request fails, it writes that error and goes on to the next device,
+    unless $ErrorActionPreference is Stop.
 
     Changes nothing on the remote side (GET requests only).
 
@@ -100,7 +101,12 @@ function Get-CrestronXioData {
             if ($null -ne $deviceCidProperty -and $null -ne $deviceCidProperty.Value) { $deviceCidProperty.Value }
         })
     $deviceStatus = foreach ($deviceCid in $deviceCids) {
-        Invoke-RestMethod "$rootUrl/device/accountid/$AccountId/devicecid/$deviceCid/status" -Headers $headers -TimeoutSec $TimeoutSeconds
+        # Caught here, because a try block in the caller would otherwise end the loop.
+        try {
+            Invoke-RestMethod "$rootUrl/device/accountid/$AccountId/devicecid/$deviceCid/status" -Headers $headers -TimeoutSec $TimeoutSeconds
+        } catch {
+            $PSCmdlet.WriteError($_)
+        }
         Start-Sleep -Seconds $StatusDelaySeconds
     }
     [pscustomobject]@{
@@ -111,6 +117,9 @@ function Get-CrestronXioData {
     }
 }
 
+# Emptied first, so a failed dot-sourced run does not leave the data of an earlier one.
+$crestronData = $account = $devices = $groups = $deviceStatus = $null
+
 $missingNames = @('CRESTRON_XIO_ACCOUNT_ID', 'CRESTRON_XIO_API_KEY' |
         Where-Object { [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($_)) })
 if ($missingNames.Count -gt 0) {
@@ -120,8 +129,6 @@ if ($missingNames.Count -gt 0) {
             [System.Management.Automation.ErrorCategory]::InvalidOperation, $null))
 }
 
-# Emptied first, so a failed dot-sourced run does not leave the data of an earlier one.
-$crestronData = $account = $devices = $groups = $deviceStatus = $null
 $crestronData = Get-CrestronXioData -AccountId $env:CRESTRON_XIO_ACCOUNT_ID -ApiKey $env:CRESTRON_XIO_API_KEY
 if ($null -eq $crestronData) { return }
 

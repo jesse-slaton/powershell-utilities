@@ -14,7 +14,7 @@ A normal run writes one object to the pipeline, after the last status call, with
 
 A dot-sourced run writes nothing. It sets \$account, \$devices, \$groups and \$deviceStatus in your session instead, and leaves strict mode 3.0 on there.
 
-The script stops before the first request when either environment variable is missing or blank. When the account, devices or groups request fails, it writes that error and no object, and a dot-sourced run leaves the four variables empty. When one device status request fails, it writes that error and goes on to the next device.
+The script stops before the first request when either environment variable is missing or blank. When the account, devices or groups request fails, it writes that error and no object. In both cases a dot-sourced run leaves the four variables empty. When one device status request fails, it writes that error and goes on to the next device, unless \$ErrorActionPreference is Stop.
 
 Changes nothing on the remote side (GET requests only).
 
