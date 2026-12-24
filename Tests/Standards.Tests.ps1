@@ -149,6 +149,52 @@ Describe 'PowerShell standards: the tree' {
     }
 }
 
+Describe 'PowerShell standards: analyzer rules outside the tests (#396)' {
+    BeforeAll {
+        $repository = New-StandardsRepository -Name 'analyzer-rules' -Baseline '@{ }' -Files @()
+        $bad = @'
+function Get-Probes {
+    [CmdletBinding(SupportsShouldProcess)]
+    param([string]$Event)
+    $unused = 1
+    $global:probe = $Event
+    Get-Process -ComputerName 'server01'
+}
+'@
+        $reason = "    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'It is an example.')]`n"
+        foreach ($path in 'Scripts/Bad.ps1', 'Tools/Bad.psm1', 'Tests/Bad.ps1') {
+            $null = New-Item -ItemType Directory -Path (Split-Path -Path (Join-Path -Path $repository -ChildPath $path)) -Force
+            Write-LfFile -Path (Join-Path -Path $repository -ChildPath $path) -Text ($bad + "`n")
+        }
+        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Scripts/Reason.ps1') -Text ($bad.Insert($bad.IndexOf('    [Cmdlet'), $reason) + "`n")
+        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Scripts/Noun.ps1') -Text "function Get-ProbeBytes { 1 }`n"
+        & git -C $repository add --all
+        $script:AnalyzerFinding = @(Get-LayoutViolation -RepositoryRoot $repository | ForEach-Object { '{0}|{1}' -f $_.Path, $_.Rule })
+    }
+
+    It 'flags <Rule> in Scripts/ and Tools/, and not in Tests/' -ForEach @(
+        @{ Rule = 'PSUseDeclaredVarsMoreThanAssignments' }, @{ Rule = 'PSAvoidAssignmentToAutomaticVariable' }, @{ Rule = 'PSShouldProcess' }
+        @{ Rule = 'PSUseSingularNouns' }, @{ Rule = 'PSAvoidUsingComputerNameHardcoded' }, @{ Rule = 'PSAvoidGlobalVars' }
+    ) {
+        $script:AnalyzerFinding | Should -Contain "Scripts/Bad.ps1|$Rule"
+        $script:AnalyzerFinding | Should -Contain "Tools/Bad.psm1|$Rule"
+        $script:AnalyzerFinding | Should -Not -Contain "Tests/Bad.ps1|$Rule"
+    }
+
+    It 'accepts a SuppressMessage attribute, for its rule only' {
+        $script:AnalyzerFinding | Should -Not -Contain 'Scripts/Reason.ps1|PSShouldProcess'
+        $script:AnalyzerFinding | Should -Contain 'Scripts/Reason.ps1|PSAvoidGlobalVars'
+    }
+
+    It 'accepts a noun from the allow list' {
+        $script:AnalyzerFinding | Should -Not -Contain 'Scripts/Noun.ps1|PSUseSingularNouns'
+    }
+
+    It 'leaves <_> turned off' -ForEach 'PSReviewUnusedParameter', 'PSUseOutputTypeCorrectly' {
+        (Import-PowerShellDataFile -LiteralPath (Join-Path -Path $script:RepositoryRoot -ChildPath 'PSScriptAnalyzerSettings.psd1')).ExcludeRules | Should -Contain $_
+    }
+}
+
 Describe 'PowerShell standards: fixtures are flagged' {
     It 'flags indentation in <File>' -ForEach @(
         @{ File = 'Indentation.Bad.ps1' }
@@ -272,7 +318,7 @@ Describe 'PowerShell standards: the entry point fails and says why' {
     It 'exits 1 and names a baseline entry that no longer occurs' {
         $repository = New-StandardsRepository -Name 'stale' `
             -Baseline "@{ 'Get-CleanProbe.ps1' = @{ 'PSAvoidTrailingWhitespace' = 1 } }" -Files @()
-        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Get-CleanProbe.ps1') -Text "#Requires -Version 7.0`n`n[CmdletBinding()]`nparam()`n`nSet-StrictMode -Version 3.0`n`nfunction Test-Probe {`n    `$probe = 1`n}`n"
+        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Get-CleanProbe.ps1') -Text "#Requires -Version 7.0`n`n[CmdletBinding()]`nparam()`n`nSet-StrictMode -Version 3.0`n`nfunction Test-Probe {`n    'probe'`n}`n"
         & git -C $repository add --all
 
         $run = Invoke-StandardsEntryPoint -Repository $repository
@@ -283,7 +329,7 @@ Describe 'PowerShell standards: the entry point fails and says why' {
 
     It 'exits 0 when the tree matches the baseline' {
         $repository = New-StandardsRepository -Name 'clean' -Baseline '@{ }' -Files @()
-        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Get-CleanProbe.ps1') -Text "#Requires -Version 7.0`n`n[CmdletBinding()]`nparam()`n`nSet-StrictMode -Version 3.0`n`nfunction Test-Probe {`n    `$probe = 1`n}`n"
+        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Get-CleanProbe.ps1') -Text "#Requires -Version 7.0`n`n[CmdletBinding()]`nparam()`n`nSet-StrictMode -Version 3.0`n`nfunction Test-Probe {`n    'probe'`n}`n"
         & git -C $repository add --all
 
         $run = Invoke-StandardsEntryPoint -Repository $repository

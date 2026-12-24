@@ -748,6 +748,32 @@ keeps the old debt from growing or being forgotten.
 How it is checked: `Tests/Test-PowerShellStandards.ps1` runs in the Pester suite, which is a required
 check on PowerShell 7, and again in the CI analyzer job where it fails the step. It uses the extended `PSScriptAnalyzerSettings.psd1` and the baseline.
 
+### Analyzer rules
+
+`PSScriptAnalyzerSettings.psd1` configures the PSScriptAnalyzer rules. Besides the rules that the
+sections above name, these are decided (#396):
+
+| Rule | Decision | Why |
+| --- | --- | --- |
+| `PSUseDeclaredVarsMoreThanAssignments` | enforced outside `Tests/` | An unused variable is a leftover or a typo |
+| `PSAvoidAssignmentToAutomaticVariable` | enforced outside `Tests/` | PowerShell can overwrite such a variable, or the script changes it for others |
+| `PSShouldProcess` | enforced outside `Tests/` | `SupportsShouldProcess` without a question makes `-WhatIf` a false promise |
+| `PSUseSingularNouns` | enforced outside `Tests/` | Rule 1. `Data`, `Windows`, `Bytes` and `Metadata` are allowed |
+| `PSAvoidUsingComputerNameHardcoded` | enforced outside `Tests/` | A script must not name one computer |
+| `PSAvoidGlobalVars` | enforced outside `Tests/` | A script must not leave state in the session |
+| `PSReviewUnusedParameter` | off | It does not see a use inside a nested script block, and most findings were wrong |
+| `PSUseOutputTypeCorrectly` | off | The help names the output, and the rule asks for types that say less |
+
+Tests are left out because a mock needs the parameter names of the real command, a test shares
+variables between its blocks, and its computer names are made up.
+
+Where an enforced rule is wrong, put a `SuppressMessage` attribute with a `Justification` on the
+function, not an entry in the baseline.
+
+How it is checked: `Tests/Test-PowerShellStandards.ps1`, with a failing example of each rule in
+`Tests/Standards.Tests.ps1`. The informational analyzer step reports the other default rules and the
+PowerShell 7 compatibility rules.
+
 ### Pattern gate
 
 `Tools/Test-ScriptPatterns.ps1` parses every tracked `.ps1` and `.psm1` outside the configured

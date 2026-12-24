@@ -2,7 +2,7 @@
 #
 # Enables the compatibility rules against the PowerShell 7 profile, so 7.x problems show up
 # without a Windows host. Every other default rule still runs. CI reports these findings in the
-# "PSScriptAnalyzer compatibility (informational)" step of the "PSScriptAnalyzer
+# "PSScriptAnalyzer warnings and compatibility (informational)" step of the "PSScriptAnalyzer
 # (informational)" job; to run them locally:
 #
 #   Invoke-ScriptAnalyzer -Path ./Scripts -Recurse -Settings ./PSScriptAnalyzerSettings.psd1 `
@@ -25,6 +25,10 @@
 # Windows PowerShell 5.1 is no longer supported (#145), so its syntax version and framework
 # profile are gone; code here may use PowerShell 7 syntax.
 @{
+    # Turned off (#396, STANDARDS.md "Analyzer rules"): the first does not see a use inside a nested
+    # script block, and the second asks for an output type that the help already names.
+    ExcludeRules = @('PSReviewUnusedParameter', 'PSUseOutputTypeCorrectly')
+
     Rules = @{
         PSUseCompatibleSyntax   = @{
             Enable         = $true
@@ -84,6 +88,11 @@
         }
         PSUseApprovedVerbs         = @{
             Enable = $true
+        }
+        # The first two are the default. The others have no singular form that means the same.
+        PSUseSingularNouns         = @{
+            Enable        = $true
+            NounAllowList = @('Data', 'Windows', 'Bytes', 'Metadata')
         }
         # Reported at Warning by the rule itself; the gate fails on any finding from the rules it
         # runs, so it is an error there even though PSScriptAnalyzer settings cannot promote a
