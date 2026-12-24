@@ -52,7 +52,7 @@ or copy its folder into a folder on `$env:PSModulePath` and run `Import-Module M
 | `SearchableLog` | A synchronous single-file logger: plain ASCII, one line per entry, plus a console status mark. | `Initialize-LogSession`, `Write-Log`, `Close-LogSession`, `Format-LogText`, `Format-StatusMark` |
 | `SecurityPosture` | BitLocker volume status with its Active Directory recovery backup, and Device Guard properties and status. | `Get-BitLockerVolumeStatus`, `Get-DeviceGuardSecurityProperty`, `Get-DeviceGuardStatus` |
 | `SettingsBackup` | Read, compare and restore registry values under `HKEY_LOCAL_MACHINE` with their exact kind and data, for scripts that back up a setting before they change it. Loads on Windows PowerShell 5.1 and PowerShell 7. | `Get-SettingRegistryValue`, `Get-SettingBackupState`, `Get-SettingValueText`, `Restore-SettingRegistryValue` |
-| `Shortcut` | Create and read Windows shortcut (`.lnk`) files without `WScript.Shell`. Windows only. | `New-Shortcut`, `Get-Shortcut` |
+| `Shortcut` | Create, read and change Windows shortcut (`.lnk`) files without `WScript.Shell`. Windows only. | `New-Shortcut`, `Get-Shortcut`, `Set-Shortcut` |
 | `StorageHealth` | Disk, SMART, SSD and Volume Shadow Copy checks for the local computer. | `Get-DriveHealth`, `Get-SmartAttribute`, `Test-SSD`, `Test-ShadowCopy`, `Get-LastShadowCopyDate`, `Get-ShadowStorageMaxSize`, `Enable-SystemDriveRestore` |
 | `SupportPath` | Pick the folder a script writes to: its own parameter, else the machine `SUPPORT_PATH` or `SUPPORT_LOGS_PATH` variable that `CreateSupportPath.ps1` sets, else the user or SYSTEM temp folder. | `Resolve-SupportPath` |
 

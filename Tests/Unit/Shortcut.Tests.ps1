@@ -216,7 +216,169 @@ Describe 'New-Shortcut' {
     }
 }
 
-Describe 'New-Shortcut at top level of a non-interactive run' {
+Describe 'Set-Shortcut' {
+    BeforeEach {
+        $script:Folder = New-TestFolder
+        $script:First = Join-Path -Path $script:Folder -ChildPath 'first[1].lnk'
+        $script:Second = Join-Path -Path $script:Folder -ChildPath 'second.lnk'
+        [System.IO.File]::WriteAllText($script:First, 'old')
+        [System.IO.File]::WriteAllText($script:Second, 'old')
+        $script:Written = [System.Collections.Generic.List[object]]::new()
+        Mock -ModuleName Shortcut -CommandName Invoke-ShortcutShellLink -MockWith {
+            if ($Operation -eq 'Read') { return New-Link }
+            $script:Written.Add(@{ Operation = $Operation; Path = $Path; NewPath = $NewPath; Link = $Link })
+            [System.IO.File]::WriteAllText($NewPath, 'new')
+        }
+    }
+
+    It 'saves to a new file in the same folder, then replaces the old one' {
+        Set-Shortcut -LiteralPath $script:First -Arguments '-b' | Should -BeNullOrEmpty
+        $script:Written.Count | Should -Be 1
+        $script:Written[0].Operation | Should -BeExactly 'Change'
+        $script:Written[0].Path | Should -BeExactly $script:First
+        Split-Path -Path $script:Written[0].NewPath -Parent | Should -BeExactly $script:Folder
+        Split-Path -Path $script:Written[0].NewPath -Leaf | Should -Match '^\w{8}\.\w{3}\.lnk$' # short, for long folder paths
+        [System.IO.File]::ReadAllText($script:First) | Should -BeExactly 'new'
+        @(Get-ChildItem -LiteralPath $script:Folder).Count | Should -Be 2
+    }
+
+    It 'passes on only <Name>' -ForEach @(
+        @{ Name = 'TargetPath'; Value = '%TEMP%\a.exe'; Key = 'TargetPath'; Expected = '%TEMP%\a.exe' }
+        @{ Name = 'Arguments'; Value = ''; Key = 'Arguments'; Expected = '' }
+        @{ Name = 'WorkingDirectory'; Value = ''; Key = 'WorkingDirectory'; Expected = '' }
+        @{ Name = 'Description'; Value = ''; Key = 'Description'; Expected = '' }
+        @{ Name = 'IconPath'; Value = ''; Key = 'IconPath'; Expected = '' }
+        @{ Name = 'IconIndex'; Value = 0; Key = 'IconIndex'; Expected = 0 }
+        @{ Name = 'WindowStyle'; Value = 'Normal'; Key = 'ShowCommand'; Expected = 1 }
+        @{ Name = 'WindowStyle'; Value = 'Minimized'; Key = 'ShowCommand'; Expected = 7 }
+        @{ Name = 'Hotkey'; Value = ''; Key = 'HotkeyCode'; Expected = 0 }
+        @{ Name = 'Hotkey'; Value = 'Ctrl+Alt+F'; Key = 'HotkeyCode'; Expected = 0x0646 }
+    ) {
+        $change = @{ $Name = $Value }
+        Set-Shortcut -LiteralPath $script:First @change
+        @($script:Written[0].Link.Keys) -join ',' | Should -BeExactly $Key
+        $script:Written[0].Link[$Key] | Should -BeExactly $Expected
+    }
+
+    It 'takes paths, files and Get-Shortcut output from the pipeline' {
+        $script:First, $script:Second | Set-Shortcut -Arguments 'a'
+        Get-Item -LiteralPath $script:Second | Set-Shortcut -Arguments 'a'
+        [pscustomobject]@{ Path = $script:First } | Set-Shortcut -Arguments 'a'
+        Get-Shortcut -LiteralPath $script:Second | Set-Shortcut -Arguments 'a'
+        [pscustomobject]@{ FullName = $script:First } | Set-Shortcut -Arguments 'a'
+        $script:Written.Path | Should -Be @($script:First, $script:Second, $script:Second, $script:First, $script:Second, $script:First)
+        @($script:Written.Link.Keys | Sort-Object -Unique) | Should -Be @('Arguments') # nothing else binds from the object
+    }
+
+    It 'returns the changed shortcut with -PassThru' {
+        $result = @(Set-Shortcut -LiteralPath $script:First, $script:Second -Arguments 'a' -PassThru)
+        $result.Path | Should -Be @($script:First, $script:Second)
+        $result[0].Hotkey | Should -BeExactly ''
+    }
+
+    It 'stops without a value parameter before any file is read' {
+        { Set-Shortcut -LiteralPath $script:First -PassThru } | Should -Throw -ErrorId 'NothingToChange,Set-Shortcut'
+        Should -Invoke -ModuleName Shortcut -CommandName Invoke-ShortcutShellLink -Times 0 -Exactly
+    }
+
+    It 'refuses <Name> before any file is touched' -ForEach @(
+        @{ Name = 'a bad hot key'; Change = @{ Hotkey = 'Shift+A' }; ErrorId = 'InvalidHotkey' }
+        @{ Name = 'an empty target'; Change = @{ TargetPath = '' }; ErrorId = 'InvalidShortcutValue' }
+        @{ Name = 'a NUL character'; Change = @{ TargetPath = "a$([char]0)b" }; ErrorId = 'InvalidShortcutValue' }
+        @{ Name = 'long arguments'; Change = @{ Arguments = 'x' * 32768 }; ErrorId = 'InvalidShortcutValue' }
+        @{ Name = 'a long description'; Change = @{ Description = 'x' * 261 }; ErrorId = 'InvalidShortcutValue' }
+    ) {
+        { $script:First, $script:Second | Set-Shortcut @Change } | Should -Throw -ErrorId "$ErrorId,Set-Shortcut"
+        Should -Invoke -ModuleName Shortcut -CommandName Invoke-ShortcutShellLink -Times 0 -Exactly
+    }
+
+    It 'reports <Name> by name and changes the next file' -ForEach @(
+        @{ Name = 'a missing file'; Bad = 'none.lnk'; ErrorId = 'ShortcutNotFound' }
+        @{ Name = 'an unknown drive'; Bad = 'nodrive:\a.lnk'; ErrorId = 'ShortcutNotFound' }
+        @{ Name = 'a path outside the file system'; Bad = 'Variable:\second.lnk'; ErrorId = 'ShortcutNotFound' }
+    ) {
+        $path = if ($Bad -like '*:*') { $Bad } else { Join-Path -Path $script:Folder -ChildPath $Bad }
+        Push-Location -LiteralPath $script:Folder
+        $before = [System.IO.Directory]::GetCurrentDirectory()
+        try {
+            [System.IO.Directory]::SetCurrentDirectory($script:Folder) # where a provider path without its drive would point
+            Set-Shortcut -LiteralPath $path, $script:First -Arguments 'a' -ErrorAction Continue -ErrorVariable problems 2>$null
+        } finally {
+            [System.IO.Directory]::SetCurrentDirectory($before)
+            Pop-Location
+        }
+        $script:Written.Path | Should -Be @($script:First)
+        # A caught resolve failure is in the list too, so pick the errors of the command.
+        $reported = @($problems | Where-Object { $_.FullyQualifiedErrorId -like '*,Set-Shortcut' })
+        $reported.FullyQualifiedErrorId | Should -Be @("$ErrorId,Set-Shortcut")
+        "$($reported[0])" | Should -BeLike "*$($Bad.Split('\')[0])*"
+        { Set-Shortcut -LiteralPath $path -Arguments 'a' -ErrorAction Stop } | Should -Throw -ErrorId "$ErrorId,Set-Shortcut"
+    }
+
+    It 'keeps the old file, reports <Name> and changes the next one' -ForEach @(
+        @{ Name = 'a file that is not a shortcut'; Failure = [System.FormatException]::new('Unspecified error'); ErrorId = 'ShortcutReadFailed'; Expected = 'is not a shortcut' }
+        @{ Name = 'a failed save'; Failure = [System.IO.IOException]::new('disk full'); ErrorId = 'ShortcutSaveFailed'; Expected = 'Cannot change*disk full' }
+    ) {
+        Mock -ModuleName Shortcut -CommandName Invoke-ShortcutShellLink -MockWith {
+            [System.IO.File]::WriteAllText($NewPath, 'new')
+            if ($Path -like '*first*') { throw $Failure }
+        }
+        Set-Shortcut -LiteralPath $script:First, $script:Second -Arguments 'a' -ErrorAction Continue -ErrorVariable problems 2>$null
+        $reported = @($problems | Where-Object { $_.FullyQualifiedErrorId -eq "$ErrorId,Set-Shortcut" })
+        $reported.Count | Should -Be 1
+        "$($reported[0])" | Should -BeLike "*$Expected*"
+        "$($reported[0])" | Should -BeLike "*$($script:First.Replace('[', '?').Replace(']', '?'))*"
+        [System.IO.File]::ReadAllText($script:First) | Should -BeExactly 'old'
+        [System.IO.File]::ReadAllText($script:Second) | Should -BeExactly 'new'
+        @(Get-ChildItem -LiteralPath $script:Folder).Count | Should -Be 2
+    }
+
+    It 'refuses a symbolic link, also with -WhatIf, and changes the next file' {
+        $link = Join-Path -Path $script:Folder -ChildPath 'link.lnk'
+        $null = New-Item -Path $script:Folder -Name 'link.lnk' -ItemType SymbolicLink -Target $script:Second -ErrorAction Stop
+        { Set-Shortcut -LiteralPath $link -Arguments 'a' -WhatIf -ErrorAction Stop } | Should -Throw -ErrorId 'ShortcutIsLink,Set-Shortcut'
+        # The error is checked above. This run shows that the next file is still changed.
+        Set-Shortcut -LiteralPath $link, $script:First -Arguments 'a' -ErrorAction SilentlyContinue
+        $script:Written.Path | Should -Be @($script:First)
+        [System.IO.File]::ReadAllText($script:Second) | Should -BeExactly 'old'
+        (Get-Item -LiteralPath $link).LinkType | Should -Be 'SymbolicLink'
+    }
+
+    It 'keeps the old file when it cannot be replaced' {
+        Mock -ModuleName Shortcut -CommandName Invoke-ShortcutShellLink -MockWith { } # no new file to move
+        { Set-Shortcut -LiteralPath $script:First -Arguments 'a' -ErrorAction Stop } | Should -Throw -ErrorId 'ShortcutSaveFailed,Set-Shortcut'
+        [System.IO.File]::ReadAllText($script:First) | Should -BeExactly 'old'
+    }
+
+    It 'keeps the new file, and names it, when the old one is gone after a failure' {
+        Mock -ModuleName Shortcut -CommandName Invoke-ShortcutShellLink -MockWith {
+            [System.IO.File]::WriteAllText($NewPath, 'new')
+            [System.IO.File]::Delete($Path)
+        }
+        $problem = { Set-Shortcut -LiteralPath $script:First -Arguments 'a' -ErrorAction Stop } | Should -Throw -ErrorId 'ShortcutSaveFailed,Set-Shortcut' -PassThru
+        $kept = @(Get-ChildItem -LiteralPath $script:Folder | Where-Object { $_.Name -ne 'second.lnk' })
+        $kept.Count | Should -Be 1
+        [System.IO.File]::ReadAllText($kept[0].FullName) | Should -BeExactly 'new'
+        "$problem".Contains("is in '$($kept[0].FullName)'") | Should -BeTrue -Because "$problem"
+    }
+
+    It 'names a temporary file that it cannot delete' {
+        Mock -ModuleName Shortcut -CommandName Invoke-ShortcutShellLink -MockWith {
+            $script:Temporary = $NewPath
+            $null = [System.IO.Directory]::CreateDirectory($NewPath) # File.Delete fails on a folder
+            throw 'disk full'
+        }
+        $failure = { Set-Shortcut -LiteralPath $script:First -Arguments 'a' -ErrorAction Stop } | Should -Throw -PassThru
+        "$failure" | Should -BeLike "*disk full*$(Split-Path -Path $script:Temporary -Leaf)*"
+    }
+
+    It 'changes nothing with -WhatIf' {
+        Set-Shortcut -LiteralPath $script:First -Arguments 'a' -PassThru -WhatIf | Should -BeNullOrEmpty
+        Should -Invoke -ModuleName Shortcut -CommandName Invoke-ShortcutShellLink -Times 0 -Exactly
+    }
+}
+
+Describe 'New-Shortcut and Set-Shortcut at top level of a non-interactive run' {
     # Pester runs each test inside try, which hides whether an error really ends the function,
     # so these run a child whose stand-in records every save.
     BeforeAll {
@@ -226,8 +388,8 @@ param($Manifest, $Folder, $Case, $Action)
 Import-Module -Name $Manifest
 & (Get-Module -Name Shortcut) {
     function script:Invoke-ShortcutShellLink {
-        param($Operation, $Path, $Link)
-        [System.IO.File]::WriteAllText($Path, 'partial')
+        param($Operation, $Path, $NewPath, $Link)
+        [System.IO.File]::WriteAllText($(if ($NewPath) { $NewPath } else { $Path }), 'partial')
         [System.IO.File]::AppendAllText((Join-Path -Path (Split-Path -Path $Path) -ChildPath 'calls'), "$Operation ")
         if ($env:SHORTCUT_FAIL) { throw 'disk full' }
     }
@@ -236,6 +398,13 @@ $link = Join-Path -Path $Folder -ChildPath 'a.lnk'
 $common = @{ TargetPath = 'a.exe'; PassThru = $true; ErrorAction = $Action }
 switch ($Case) {
     'Confirm' { New-Shortcut -LiteralPath $link -Force -Confirm @common }
+    'SetConfirm' {
+        $link, $link | Set-Shortcut -Arguments 'b' -Confirm -PassThru -ErrorAction $Action -ErrorVariable seen
+        # One failure can add several records, so compare with the count for a single file.
+        Set-Shortcut -LiteralPath $link -Arguments 'b' -Confirm -ErrorAction $Action -ErrorVariable once
+        "records: two files $($seen.Count), one file $($once.Count)"
+    }
+    'SetWhatIf' { Set-Shortcut -LiteralPath $link -Arguments 'b' -Hotkey 'Ctrl+A' -WhatIf }
     'Drive' { New-Shortcut -LiteralPath 'nodrive:\a.lnk' @common }
     'Exists' { New-Shortcut -LiteralPath $link @common }
     'Create' { New-Shortcut -LiteralPath (Join-Path -Path $Folder -ChildPath 'b.lnk') -WhatIf @common }
@@ -272,6 +441,23 @@ switch ($Case) {
         $run.Output -match 'NonInteractive' | Should -Be $Reported -Because $run.Output
     }
 
+    It 'stops Set-Shortcut at a -Confirm that cannot be asked, with -ErrorAction <Action>' -ForEach @(
+        @{ Action = 'Continue'; Reported = $true }, @{ Action = 'Stop'; Reported = $true }
+        @{ Action = 'SilentlyContinue'; Reported = $false }, @{ Action = 'Ignore'; Reported = $false }
+    ) {
+        $run = Invoke-Child -Case 'SetConfirm' -Action $Action
+        $run.Files | Should -BeExactly 'a.lnk' -Because $run.Output
+        $run.Old | Should -BeExactly 'old'
+        $run.Code -ne 0 | Should -Be $Reported -Because $run.Output
+        $run.Output -match 'NonInteractive' | Should -Be $Reported -Because $run.Output
+        # Silenced, the script goes on. One failed question for two files: the second was not asked.
+        if (-not $Reported) { $run.Output | Should -Match 'records: two files ([1-9]\d*), one file \1$' }
+    }
+
+    It 'says what Set-Shortcut changes in the -WhatIf text' {
+        (Invoke-Child -Case 'SetWhatIf' -Action 'Stop').Output | Should -BeLike '*"Change Arguments, Hotkey of the shortcut"*a.lnk*'
+    }
+
     It 'stops at the <Case> refusal with -ErrorAction SilentlyContinue' -ForEach @(
         @{ Case = 'Drive' }, @{ Case = 'Exists' }
     ) {
@@ -299,7 +485,7 @@ Describe 'The shell link code' {
         InModuleScope -ModuleName Shortcut {
             # Compiles on any system; reading fails where there is no shell or no file.
             { Invoke-ShortcutShellLink -Operation Read -Path (Join-Path -Path $TestDrive -ChildPath 'none.lnk') } | Should -Throw
-            'PowerShellUtilities.Shortcut.ShellLinkV1' -as [type] | Should -Not -BeNullOrEmpty
+            'PowerShellUtilities.Shortcut.ShellLinkV2' -as [type] | Should -Not -BeNullOrEmpty
             Mock -CommandName Add-Type
             { Invoke-ShortcutShellLink -Operation Read -Path (Join-Path -Path $TestDrive -ChildPath 'none.lnk') } | Should -Throw
             Should -Invoke -CommandName Add-Type -Times 0 -Exactly
@@ -357,5 +543,133 @@ Describe 'Shortcut with the real shell' -Skip:(-not $IsWindows) {
     It 'says that a text file is not a shortcut' {
         Set-Content -LiteralPath $script:Link -Value 'text'
         { Get-Shortcut -LiteralPath $script:Link -ErrorAction Stop } | Should -Throw -ExpectedMessage '*is not a shortcut*'
+    }
+}
+
+Describe 'Set-Shortcut with the real shell' -Skip:(-not $IsWindows) {
+    BeforeAll {
+        $script:Full = @{
+            TargetPath = '%SYSTEMROOT%\System32\rundll32.exe'; Arguments = "a $([char]0x65E5)"; WorkingDirectory = '%TEMP%'
+            Description = "caf$([char]0xE9)"; IconPath = '%SYSTEMROOT%\System32\imageres.dll'; IconIndex = 74
+            WindowStyle = 'Minimized'; Hotkey = 'Ctrl+Alt+F'
+        }
+        function Get-RawText {
+            param($Path)
+            # A text can start at an even or an odd byte.
+            $bytes = [System.IO.File]::ReadAllBytes($Path)
+            [System.Text.Encoding]::Unicode.GetString($bytes) + [System.Text.Encoding]::Unicode.GetString($bytes, 1, $bytes.Length - 1)
+        }
+    }
+
+    BeforeEach {
+        $script:Folder = New-TestFolder
+        $script:Link = Join-Path -Path $script:Folder -ChildPath "caf$([char]0xE9) [1].lnk"
+        $full = $script:Full
+        New-Shortcut -LiteralPath $script:Link @full
+    }
+
+    It 'changes <Name> and keeps the rest' -ForEach @(
+        @{ Name = 'TargetPath'; Value = '%SYSTEMROOT%\notepad.exe' }, @{ Name = 'Arguments'; Value = '-b' }
+        @{ Name = 'WorkingDirectory'; Value = 'C:\Windows' }, @{ Name = 'Description'; Value = 'other' }
+        @{ Name = 'IconPath'; Value = 'C:\Windows\System32\shell32.dll' }, @{ Name = 'IconIndex'; Value = 3 }
+        @{ Name = 'WindowStyle'; Value = 'Maximized' }, @{ Name = 'Hotkey'; Value = 'Ctrl+Shift+F12' }
+    ) {
+        $change = @{ $Name = $Value }
+        $result = Set-Shortcut -LiteralPath $script:Link @change -PassThru -ErrorAction Stop
+        foreach ($key in $script:Full.Keys) {
+            $expected = if ($key -eq $Name) { $Value } else { $script:Full[$key] }
+            $result.$key | Should -BeExactly $expected -Because $key
+        }
+        @(Get-ChildItem -LiteralPath $script:Folder).Count | Should -Be 1
+    }
+
+    It 'clears a value with an empty string' {
+        $result = Set-Shortcut -LiteralPath $script:Link -Arguments '' -WorkingDirectory '' -Description '' -IconPath '' -Hotkey '' -PassThru -ErrorAction Stop
+        ($result.Arguments, $result.WorkingDirectory, $result.Description, $result.IconPath, $result.Hotkey) -join '' | Should -BeExactly ''
+        $result.TargetPath | Should -BeExactly $script:Full.TargetPath
+    }
+
+    It 'keeps Run as administrator and the taskbar app ID' {
+        $bytes = [System.IO.File]::ReadAllBytes($script:Link)
+        $bytes[21] = $bytes[21] -bor 0x20 # LinkFlags bit 0x2000
+        $text = [System.Text.Encoding]::Unicode.GetBytes("Contoso.App`0")
+        $valueSize = 17 + $text.Length
+        $storageSize = 24 + $valueSize + 4
+        $store = [System.IO.MemoryStream]::new()
+        $writer = [System.IO.BinaryWriter]::new($store)
+        # PropertyStoreDataBlock with System.AppUserModel.ID (property 5, VT_LPWSTR), then the terminal block.
+        # 2684354569 is 0xA0000009, which PowerShell 7.0 reads as a negative number.
+        foreach ($number in ($storageSize + 12), 2684354569, $storageSize, 0x53505331) { $writer.Write([uint32]$number) }
+        $writer.Write([guid]::new('9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3').ToByteArray())
+        foreach ($number in $valueSize, 5) { $writer.Write([uint32]$number) }
+        $writer.Write([byte]0)
+        $writer.Write([uint32]31)
+        $writer.Write([uint32]($text.Length / 2))
+        $writer.Write($text)
+        foreach ($number in 0, 0, 0) { $writer.Write([uint32]$number) }
+        [System.IO.File]::WriteAllBytes($script:Link, [byte[]]($bytes[0..($bytes.Length - 5)] + $store.ToArray()))
+
+        Set-Shortcut -LiteralPath $script:Link -Description 'changed' -TargetPath 'C:\Windows\notepad.exe' -ErrorAction Stop
+        [System.IO.File]::ReadAllBytes($script:Link)[21] -band 0x20 | Should -Be 0x20
+        Get-RawText -Path $script:Link | Should -BeLike '*Contoso.App*'
+        $item = (New-Object -ComObject Shell.Application).NameSpace($script:Folder).ParseName((Split-Path -Path $script:Link -Leaf))
+        $item.ExtendedProperty('System.AppUserModel.ID') | Should -BeExactly 'Contoso.App'
+    }
+
+    It 'keeps a hot key that -Hotkey would refuse (<Code>)' -ForEach @{ Code = 0x0141; Text = 'Shift+A' }, @{ Code = 0x0291; Text = 'Ctrl+0x91' } {
+        $bytes = [System.IO.File]::ReadAllBytes($script:Link)
+        [System.BitConverter]::GetBytes([uint16]$Code).CopyTo($bytes, 64)
+        [System.IO.File]::WriteAllBytes($script:Link, $bytes)
+        (Set-Shortcut -LiteralPath $script:Link -Arguments 'b' -PassThru -ErrorAction Stop).Hotkey | Should -BeExactly $Text
+    }
+
+    It 'changes a target with a variable to a plain path and back, stored as written' {
+        foreach ($target in 'C:\Windows\notepad.exe', '%SYSTEMROOT%\regedit.exe', 'C:\Windows\explorer.exe') {
+            (Set-Shortcut -LiteralPath $script:Link -TargetPath $target -PassThru -ErrorAction Stop).TargetPath | Should -BeExactly $target
+        }
+    }
+
+    It 'keeps a description that names a missing text resource' {
+        Set-Shortcut -LiteralPath $script:Link -Description '@%SystemRoot%\none.exe,-1021' -ErrorAction Stop
+        $result = Set-Shortcut -LiteralPath $script:Link -Arguments 'b' -PassThru -ErrorAction Stop
+        $result.Description | Should -BeNullOrEmpty
+        Get-RawText -Path $script:Link | Should -BeLike '*none.exe,-1021*'
+    }
+
+    It 'keeps the permissions, the hidden attribute and the creation time' {
+        $acl = Get-Acl -LiteralPath $script:Link
+        $everyone = [System.Security.Principal.SecurityIdentifier]::new('S-1-1-0')
+        $acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($everyone, 'Read', 'Allow'))
+        Set-Acl -LiteralPath $script:Link -AclObject $acl
+        [System.IO.File]::SetCreationTimeUtc($script:Link, [datetime]::new(2020, 1, 2, 3, 4, 5, [System.DateTimeKind]::Utc))
+        [System.IO.File]::SetAttributes($script:Link, 'Hidden, Archive')
+        $before = (Get-Acl -LiteralPath $script:Link).Sddl
+        Set-Shortcut -LiteralPath $script:Link -Arguments 'b' -ErrorAction Stop
+        (Get-Acl -LiteralPath $script:Link).Sddl | Should -BeExactly $before
+        [System.IO.File]::GetAttributes($script:Link).HasFlag([System.IO.FileAttributes]::Hidden) | Should -BeTrue
+        [System.IO.File]::GetCreationTimeUtc($script:Link).Year | Should -Be 2020
+    }
+
+    It 'keeps the old file when <Name>' -ForEach @(
+        @{ Name = 'it is locked'; Change = @{ Arguments = 'b' }; Lock = $true }
+        @{ Name = 'it is read-only'; Change = @{ Arguments = 'b' }; Lock = $false; ReadOnly = $true }
+        @{ Name = 'the target cannot be held'; Change = @{ TargetPath = 'https://example.com' }; Lock = $false }
+    ) {
+        $before = [System.IO.File]::ReadAllBytes($script:Link)
+        [System.IO.File]::SetAttributes($script:Link, $(if ($_['ReadOnly']) { 'ReadOnly' } else { 'Normal' }))
+        $handle = if ($Lock) { [System.IO.File]::Open($script:Link, 'Open', 'Read', 'Read') }
+        try {
+            { Set-Shortcut -LiteralPath $script:Link @Change -ErrorAction Stop } | Should -Throw -ErrorId 'ShortcutSaveFailed,Set-Shortcut'
+        } finally {
+            if ($handle) { $handle.Dispose() }
+            [System.IO.File]::SetAttributes($script:Link, 'Normal')
+        }
+        [System.IO.File]::ReadAllBytes($script:Link) | Should -Be $before
+        @(Get-ChildItem -LiteralPath $script:Folder).Count | Should -Be 1
+    }
+
+    It 'says that a text file is not a shortcut' {
+        Set-Content -LiteralPath $script:Link -Value 'text'
+        { Set-Shortcut -LiteralPath $script:Link -Arguments 'b' -ErrorAction Stop } | Should -Throw -ExpectedMessage '*is not a shortcut*'
     }
 }
