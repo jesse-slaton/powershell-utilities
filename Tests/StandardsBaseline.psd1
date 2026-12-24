@@ -10,9 +10,6 @@
 # part are the backtick pipelines in two legacy scripts and SecurityPosture.Tests.ps1,
 # where reformatting mis-nests a pipeline.
 @{
-    'Analyze-HelpCoverage.ps1' = @{
-        'FileName' = 1
-    }
     'Scripts/ActiveDirectory/Get-AllWorkstationsOUs.ps1' = @{
         'PSUseSingularNouns' = 1
     }

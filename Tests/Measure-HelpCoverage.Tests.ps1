@@ -1,10 +1,10 @@
 #Requires -Version 7.0
-# Tests for Analyze-HelpCoverage.ps1. Fixture scripts are written to $TestDrive and only parsed
+# Tests for Measure-HelpCoverage.ps1. Fixture scripts are written to $TestDrive and only parsed
 # by the analyzer; the fixtures with top-level code write a marker file so the tests can prove
 # that no fixture is ever executed.
 
 BeforeAll {
-    $script:Analyzer = Join-Path -Path (Split-Path -Parent $PSScriptRoot) -ChildPath 'Analyze-HelpCoverage.ps1'
+    $script:Analyzer = Join-Path -Path (Split-Path -Parent $PSScriptRoot) -ChildPath 'Measure-HelpCoverage.ps1'
     $script:HostExecutable = (Get-Process -Id $PID).Path
     $script:FixtureRoot = Join-Path -Path $TestDrive -ChildPath 'repo'
     $script:Marker = Join-Path -Path $TestDrive -ChildPath 'executed.txt'
@@ -144,7 +144,7 @@ __HELP__
     }
 }
 
-Describe 'Analyze-HelpCoverage.ps1' {
+Describe 'Measure-HelpCoverage.ps1' {
     It 'never executes a fixture script' {
         Test-Path -LiteralPath $script:Marker | Should -BeFalse
     }

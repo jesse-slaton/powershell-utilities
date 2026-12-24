@@ -296,7 +296,7 @@ Rule: every script starts with:
 - `#Requires -Version 7.0` (add `-Modules` or `-RunAsAdministrator` as needed), or 7.4 for an
   [agent-callable script](#agent-callable-scripts).
 - A blank line between the help block and any comment or `#Requires` line above it. Without the
-  blank line, `Get-Help` and `Analyze-HelpCoverage.ps1` do not find the help block.
+  blank line, `Get-Help` and `Measure-HelpCoverage.ps1` do not find the help block.
 - `[CmdletBinding()]` and a `param()` block, even when there are no parameters.
 - `SupportsShouldProcess` on anything that changes state, with `-WhatIf` and `-Confirm` honored
   through `$PSCmdlet.ShouldProcess`. Set `$approved = $false`, assign the answer inside a `try`
@@ -362,7 +362,7 @@ How it is checked:
   Clear, Add, Move, Copy, Rename, Reset, Repair, Register and Unregister, minus the commands that
   create an object or wait in-process: New-Object, New-TimeSpan, New-Guid, Add-Member, Add-Type,
   Update-FormatData, Update-TypeData and Start-Sleep.
-- Help grade: `Analyze-HelpCoverage.ps1` grades every file, and
+- Help grade: `Measure-HelpCoverage.ps1` grades every file, and
   `Tests/Test-PowerShellStandards.ps1` fails on any item outside `Tests/**` graded below Complete.
   The baseline has no comment-based help entries, so every item must be Complete (#156).
   Functions nested inside another function are reported as ungraded nested helpers and also fail
@@ -823,7 +823,7 @@ These already run and enforce part of this standard:
 - `Tests/Repository.Tests.ps1`: no script loads a dependency from a working-directory-relative
   path (a related load-safety rule, #120, not one of the 14 numbered rules).
 - `Tests/Modules.Tests.ps1`: the module layout standard (#40).
-- `Analyze-HelpCoverage.ps1`: grades comment-based help (rule 8, #54); the gate calls it and fails
+- `Measure-HelpCoverage.ps1`: grades comment-based help (rule 8, #54); the gate calls it and fails
   on a grade below Complete (#156).
 - `Tests/TextCharacters.Tests.ps1`: no emoji, zero-width or bidirectional control character,
   no-break space, stray byte-order mark, or typographic quote or dash outside Markdown prose in

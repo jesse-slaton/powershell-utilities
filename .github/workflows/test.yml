@@ -66,7 +66,7 @@ jobs:
         # The same report in every shard, so it runs once, in the rest shard.
         if: always() && matrix.shard == 'rest'
         continue-on-error: true
-        run: ./Analyze-HelpCoverage.ps1
+        run: ./Measure-HelpCoverage.ps1
 
       - name: Upload results
         if: always()
