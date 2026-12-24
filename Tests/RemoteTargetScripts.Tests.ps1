@@ -10,7 +10,7 @@ BeforeDiscovery {
         @{ Script = 'Scripts/General/New-MtrWallpaper.ps1'; Entry = 'New-MtrWallpaper' }
         @{ Script = 'Scripts/Network/DisableNetBIOS.ps1'; Entry = 'Disable-NetBiosOverTcpIp' }
         @{ Script = 'Scripts/Network/Enable-NtpClient.ps1'; Entry = 'Enable-NtpClient' }
-        @{ Script = 'Scripts/Network/EnableTimeZoneUpdate.ps1'; Entry = 'Enable-TimeZoneUpdate' }
+        @{ Script = 'Scripts/Network/Enable-TimeZoneUpdate.ps1'; Entry = 'Enable-TimeZoneUpdate' }
         @{ Script = 'Scripts/Network/Find-WMIPigs.ps1'; Entry = 'Invoke-WmiActivityCapture'; Modules = @('Modules/SupportPath/SupportPath.psd1'); SentArgs = @{ ErrorAction = { "$ErrorActionPreference" } } }
         @{ Script = 'Scripts/System/Invoke-HardeningKittyAudit.ps1'; Entry = 'Invoke-BaselineAuditCommand'; OwnArgs = @{ Benchmark = 'CIS' }; Modules = @('Modules/BaselineAudit/BaselineAudit.psd1', 'Modules/SupportPath/SupportPath.psd1'); SentArgs = @{ ErrorAction = { "$ErrorActionPreference" }; InstallPrerequisites = { $false }; PrerequisiteSource = { '' } }; ConfirmImpact = 'Low' }
         @{ Script = 'Scripts/System/PSWindowsUpdateModule-Package.ps1'; Entry = 'Install-PSWindowsUpdateModule' }

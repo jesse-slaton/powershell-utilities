@@ -1,10 +1,10 @@
-# EnableTimeZoneUpdate
+# Enable-TimeZoneUpdate
 
-<!-- Generated from the comment-based help in Scripts/Network/EnableTimeZoneUpdate.ps1. Edit the help there, not this page. -->
+<!-- Generated from the comment-based help in Scripts/Network/Enable-TimeZoneUpdate.ps1. Edit the help there, not this page. -->
 
 If the tzautoupdate service is not already set to Automatic, sets it to Automatic, allows location access if it is denied, and starts the service.
 
-Script: [`Scripts/Network/EnableTimeZoneUpdate.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/Network/EnableTimeZoneUpdate.ps1)
+Script: [`Scripts/Network/Enable-TimeZoneUpdate.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/Network/Enable-TimeZoneUpdate.ps1)
 
 ## Description
 
@@ -28,11 +28,11 @@ With no target parameter it runs on this computer. With -ComputerName, -HostName
 ## Syntax
 
 ```powershell
-EnableTimeZoneUpdate.ps1 [-WhatIf] [-Confirm] [<CommonParameters>]
-EnableTimeZoneUpdate.ps1 -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-EnableTimeZoneUpdate.ps1 [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-EnableTimeZoneUpdate.ps1 -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-EnableTimeZoneUpdate.ps1 -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Enable-TimeZoneUpdate.ps1 [-WhatIf] [-Confirm] [<CommonParameters>]
+Enable-TimeZoneUpdate.ps1 -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Enable-TimeZoneUpdate.ps1 [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Enable-TimeZoneUpdate.ps1 -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Enable-TimeZoneUpdate.ps1 -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ## Parameters
@@ -174,7 +174,7 @@ The most targets to connect to and run on at once. Defaults to 32.
 ### Example 1
 
 ```powershell
-.\EnableTimeZoneUpdate.ps1
+.\Enable-TimeZoneUpdate.ps1
 ```
 
 Enables automatic time zone updates and system location access if they are not already on.
@@ -182,7 +182,7 @@ Enables automatic time zone updates and system location access if they are not a
 ### Example 2
 
 ```powershell
-.\EnableTimeZoneUpdate.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential)
+.\Enable-TimeZoneUpdate.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential)
 ```
 
 Enables automatic time zone updates on PC01 and PC02 over WinRM.
@@ -190,7 +190,7 @@ Enables automatic time zone updates on PC01 and PC02 over WinRM.
 ### Example 3
 
 ```powershell
-.\EnableTimeZoneUpdate.ps1 -HostName admin@PC01 -KeyFilePath ~/.ssh/id_ed25519 -WhatIf
+.\Enable-TimeZoneUpdate.ps1 -HostName admin@PC01 -KeyFilePath ~/.ssh/id_ed25519 -WhatIf
 ```
 
 Shows what would change on PC01, over SSH, and changes nothing. Needs PowerShell 7 here and on PC01.
