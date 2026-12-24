@@ -2,15 +2,21 @@
 
 <!-- Generated from the comment-based help in Scripts/Network/Get-CrestronAPIData.ps1. Edit the help there, not this page. -->
 
-Reads account, device, group and device status data from the Crestron XiO Cloud API into variables.
+Reads account, device, group and device status data from the Crestron XiO Cloud API.
 
 Script: [`Scripts/Network/Get-CrestronAPIData.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/Network/Get-CrestronAPIData.ps1)
 
 ## Description
 
-Reads the account ID and API key from the CRESTRON\_XIO\_ACCOUNT\_ID and CRESTRON\_XIO\_API\_KEY environment variables and sends the key in the XiO-subscription-key header. Calls the XiO Cloud API at <https://api.crestron.io/api/V1> to fetch the account, its devices and its groups into \$Account, \$Devices and \$Groups, then fetches the status of each device (by device-cid) into \$DeviceStatus, waiting 120 seconds after each status call. Each request fails after 60 seconds without a response.
+Reads the account ID and API key from the CRESTRON\_XIO\_ACCOUNT\_ID and CRESTRON\_XIO\_API\_KEY environment variables and sends the key in the XiO-subscription-key header. Calls the XiO Cloud API at <https://api.crestron.io/api/V1> to fetch the account, its devices and its groups, then fetches the status of each device (by device-cid), waiting 120 seconds after each status call. Each request fails after 60 seconds without a response.
 
-The script writes nothing to the pipeline. To use the data, dot-source it so the variables stay in your session. Changes nothing on the remote side (GET requests only).
+A normal run writes one object to the pipeline, after the last status call, with the properties Account, Devices, Groups and DeviceStatus.
+
+A dot-sourced run writes nothing. It sets \$account, \$devices, \$groups and \$deviceStatus in your session instead, and leaves strict mode 3.0 on there.
+
+The script stops before the first request when either environment variable is missing or blank. When the account, devices or groups request fails, it writes that error and no object, and a dot-sourced run leaves the four variables empty. When one device status request fails, it writes that error and goes on to the next device.
+
+Changes nothing on the remote side (GET requests only).
 
 ## Syntax
 
@@ -25,11 +31,20 @@ Get-CrestronAPIData.ps1 [<CommonParameters>]
 ```powershell
 $env:CRESTRON_XIO_ACCOUNT_ID = '<AccountId>'
 $env:CRESTRON_XIO_API_KEY = '<ApiKey>'
-. .\Get-CrestronAPIData.ps1
-$DeviceStatus
+$data = .\Get-CrestronAPIData.ps1
+$data.DeviceStatus
 ```
 
-Dot-sources the script and shows the collected device status records.
+Runs the script, keeps the object it writes and shows the device status records.
+
+### Example 2
+
+```powershell
+. .\Get-CrestronAPIData.ps1
+$deviceStatus
+```
+
+With the two environment variables set, dot-sources the script and shows the device status records from the variable it sets.
 
 ## Notes
 
