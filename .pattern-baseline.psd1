@@ -6,14 +6,4 @@
 # shrinks. The comparison is skipped when no base ref resolves, for example in a shallow checkout
 # without the base branch; pass -BaselineBase in that case. The rules and their defaults live in
 # Tools/Test-ScriptPatterns.ps1.
-@{
-    'Tests/Standards.Tests.ps1' = @{
-        'literal-path' = 1
-    }
-    'Tests/Unit/MsiTools.Tests.ps1' = @{
-        'literal-path' = 6
-    }
-    'Tests/Unit/PathRepair.Tests.ps1' = @{
-        'literal-path' = 1
-    }
-}
+@{}
