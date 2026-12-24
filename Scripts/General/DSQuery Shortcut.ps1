@@ -63,6 +63,8 @@
 
 .PARAMETER Session
     Sessions you opened with New-PSSession. They are used as they are and left open.
+    A session that already has a module named Shortcut is refused with an error, and nothing is
+    changed there: remove the module first, or open a new session.
 
 .PARAMETER ThrottleLimit
     The most targets to connect to and run on at once. Defaults to 32.

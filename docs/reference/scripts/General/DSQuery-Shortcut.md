@@ -138,7 +138,7 @@ The SSH subsystem that hosts PowerShell on the target. Defaults to powershell.
 
 ### -Session
 
-Sessions you opened with New-PSSession. They are used as they are and left open.
+Sessions you opened with New-PSSession. They are used as they are and left open. A session that already has a module named Shortcut is refused with an error, and nothing is changed there: remove the module first, or open a new session.
 
 - Type: `System.Management.Automation.Runspaces.PSSession[]`
 - Mandatory: Yes
