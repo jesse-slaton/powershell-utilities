@@ -391,8 +391,8 @@ Describe 'Remove-Shortcut' {
     It 'deletes only the given file, writes nothing and only reads the shortcut' {
         Remove-Shortcut -LiteralPath $script:First | Should -BeNullOrEmpty
         Get-ChildItem -LiteralPath $script:Folder -Name | Should -Be 'second.lnk'
-        Should -Invoke -ModuleName Shortcut -CommandName Invoke-ShortcutShellLink -Times 1 -Exactly -ParameterFilter { $Operation -eq 'Read' }
-        Should -Invoke -ModuleName Shortcut -CommandName Invoke-ShortcutShellLink -Times 1 -Exactly
+        Should -Invoke -ModuleName Shortcut -CommandName Invoke-ShortcutShellLink -Times 2 -Exactly -ParameterFilter { $Operation -eq 'Read' }
+        Should -Invoke -ModuleName Shortcut -CommandName Invoke-ShortcutShellLink -Times 2 -Exactly
     }
 
     It 'takes <Name> from the pipeline' -ForEach @(
@@ -431,7 +431,7 @@ Describe 'Remove-Shortcut' {
         $said = Join-Path -Path $script:Folder -ChildPath 'second.lnk'
         Push-Location -LiteralPath $script:Folder
         try { Remove-Shortcut -LiteralPath 'second.lnk' -ErrorAction Stop } finally { Pop-Location }
-        Should -Invoke -ModuleName Shortcut -CommandName Invoke-ShortcutShellLink -Times 1 -Exactly -ParameterFilter { $Path -eq $said }
+        Should -Invoke -ModuleName Shortcut -CommandName Invoke-ShortcutShellLink -Times 2 -Exactly -ParameterFilter { $Path -eq $said }
         @(Get-ChildItem -LiteralPath $script:Folder -Name) | Should -Be @('first[1].lnk')
     }
 
@@ -442,9 +442,22 @@ Describe 'Remove-Shortcut' {
         @(Get-ChildItem -LiteralPath $script:Folder).Count | Should -Be 3
     }
 
+    It 'keeps a file that is no longer a shortcut when the question is answered' {
+        $script:Reads = 0
+        Mock -ModuleName Shortcut -CommandName Invoke-ShortcutShellLink -MockWith {
+            $script:Reads++
+            if ($script:Reads -eq 2) { throw [System.FormatException]::new('The file is empty.') }
+        }
+        { Remove-Shortcut -LiteralPath $script:First -ErrorAction Stop } | Should -Throw -ErrorId 'ShortcutRemoveFailed,Remove-Shortcut' -ExpectedMessage '*first*The file is empty.'
+        [System.IO.File]::Exists($script:First) | Should -BeTrue
+    }
+
     It 'reports a file that cannot be deleted' {
         # A folder in place of the file, put there after the checks, fails on every system.
+        $script:Reads = 0
         Mock -ModuleName Shortcut -CommandName Invoke-ShortcutShellLink -MockWith {
+            $script:Reads++
+            if ($script:Reads -eq 1) { return }
             [System.IO.File]::Delete($Path)
             $null = [System.IO.Directory]::CreateDirectory($Path)
         }

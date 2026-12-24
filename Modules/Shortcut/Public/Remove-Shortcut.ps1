@@ -70,6 +70,8 @@ function Remove-Shortcut {
             if (-not $approved) { continue }
 
             try {
+                # Read again: another program can replace the file while -Confirm waits for an answer.
+                $null = Invoke-ShortcutShellLink -Operation Read -Path $path
                 [System.IO.File]::Delete($path)
             } catch {
                 $failure = $_.Exception.GetBaseException()
