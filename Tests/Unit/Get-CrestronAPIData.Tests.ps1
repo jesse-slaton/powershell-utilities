@@ -251,7 +251,9 @@ function Invoke-RestMethod {
                 $env:CRESTRON_XIO_ACCOUNT_ID = $AccountId
                 $env:CRESTRON_XIO_API_KEY = $ApiKey
                 $env:FAIL = $Fail
-                (& $script:Pwsh -NoProfile -NonInteractive -Command ($script:Fakes + $Command) 2>&1 | Out-String) -replace '\e\[[0-9;]*m'
+                # A file, because PowerShell 7.0 drops the quotes from code passed with -Command.
+                Set-Content -LiteralPath "$TestDrive/child.ps1" -Value ($script:Fakes + $Command)
+                (& $script:Pwsh -NoProfile -NonInteractive -File "$TestDrive/child.ps1" 2>&1 | Out-String) -replace '\e\[[0-9;]*m'
             } finally {
                 $env:CRESTRON_XIO_ACCOUNT_ID, $env:CRESTRON_XIO_API_KEY, $env:FAIL = $saved
             }
@@ -276,7 +278,7 @@ function Invoke-RestMethod {
     }
 
     It 'names both variables when neither is set' {
-        $text = Invoke-Child -AccountId '' -ApiKey '' -Command "& $script:Quoted"
+        $text = Invoke-Child -AccountId '' -ApiKey '' -Command "try { & $script:Quoted } catch { `$_.Exception.Message }"
         $text | Should -Not -Match 'REQUEST'
         $text | Should -Match 'CRESTRON_XIO_ACCOUNT_ID, CRESTRON_XIO_API_KEY'
     }
