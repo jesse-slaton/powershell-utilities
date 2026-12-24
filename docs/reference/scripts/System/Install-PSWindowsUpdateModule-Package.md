@@ -1,10 +1,10 @@
-# PSWindowsUpdateModule-Package
+# Install-PSWindowsUpdateModule-Package
 
-<!-- Generated from the comment-based help in Scripts/System/PSWindowsUpdateModule-Package.ps1. Edit the help there, not this page. -->
+<!-- Generated from the comment-based help in Scripts/System/Install-PSWindowsUpdateModule-Package.ps1. Edit the help there, not this page. -->
 
 Installs the PSWindowsUpdate module from the PowerShell Gallery if it is not already installed.
 
-Script: [`Scripts/System/PSWindowsUpdateModule-Package.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/System/PSWindowsUpdateModule-Package.ps1)
+Script: [`Scripts/System/Install-PSWindowsUpdateModule-Package.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/System/Install-PSWindowsUpdateModule-Package.ps1)
 
 ## Description
 
@@ -19,11 +19,11 @@ With no target parameter it runs on this computer. With -ComputerName, -HostName
 ## Syntax
 
 ```powershell
-PSWindowsUpdateModule-Package.ps1 [-WhatIf] [-Confirm] [<CommonParameters>]
-PSWindowsUpdateModule-Package.ps1 -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-PSWindowsUpdateModule-Package.ps1 [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-PSWindowsUpdateModule-Package.ps1 -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-PSWindowsUpdateModule-Package.ps1 -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Install-PSWindowsUpdateModule-Package.ps1 [-WhatIf] [-Confirm] [<CommonParameters>]
+Install-PSWindowsUpdateModule-Package.ps1 -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Install-PSWindowsUpdateModule-Package.ps1 [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Install-PSWindowsUpdateModule-Package.ps1 -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Install-PSWindowsUpdateModule-Package.ps1 -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ## Parameters
@@ -165,7 +165,7 @@ The most targets to connect to and run on at once. Defaults to 32.
 ### Example 1
 
 ```powershell
-.\PSWindowsUpdateModule-Package.ps1
+.\Install-PSWindowsUpdateModule-Package.ps1
 ```
 
 Installs PSWindowsUpdate, or reports that it is already installed.
@@ -173,7 +173,7 @@ Installs PSWindowsUpdate, or reports that it is already installed.
 ### Example 2
 
 ```powershell
-.\PSWindowsUpdateModule-Package.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential)
+.\Install-PSWindowsUpdateModule-Package.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential)
 ```
 
 Installs PSWindowsUpdate on PC01 and PC02 over WinRM.
@@ -181,7 +181,7 @@ Installs PSWindowsUpdate on PC01 and PC02 over WinRM.
 ### Example 3
 
 ```powershell
-.\PSWindowsUpdateModule-Package.ps1 -HostName admin@PC01 -KeyFilePath ~/.ssh/id_ed25519 -WhatIf
+.\Install-PSWindowsUpdateModule-Package.ps1 -HostName admin@PC01 -KeyFilePath ~/.ssh/id_ed25519 -WhatIf
 ```
 
 Shows what would change on PC01, over SSH, and changes nothing. Needs PowerShell 7 here and on PC01.

@@ -79,7 +79,7 @@ Describe 'Install-PSWindowsUpdateModule' {
     }
 }
 
-Describe 'PSWindowsUpdateModule-Package.ps1' {
+Describe 'Install-PSWindowsUpdateModule-Package.ps1' {
     It 'has no registry TLS plumbing and no ServicePointManager use' {
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
         $code = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -or $n -is [System.Management.Automation.Language.ExpressionAst] }, $true) | ForEach-Object { $_.Extent.Text })
@@ -87,11 +87,11 @@ Describe 'PSWindowsUpdateModule-Package.ps1' {
     }
 }
 
-Describe 'PSWindowsUpdateModule-Package.ps1 in a local run' {
+Describe 'Install-PSWindowsUpdateModule-Package.ps1 in a local run' {
     BeforeAll {
         # A copy with no Modules folder beside it: importing the module would fail.
         Copy-Item -LiteralPath $script:ScriptPath -Destination $TestDrive
-        $script:LocalCopy = Join-Path -Path $TestDrive -ChildPath 'PSWindowsUpdateModule-Package.ps1'
+        $script:LocalCopy = Join-Path -Path $TestDrive -ChildPath 'Install-PSWindowsUpdateModule-Package.ps1'
     }
 
     BeforeEach {
@@ -116,7 +116,7 @@ Describe 'PSWindowsUpdateModule-Package.ps1 in a local run' {
     }
 }
 
-Describe 'PSWindowsUpdateModule-Package.ps1 exit code after an error that ends it' {
+Describe 'Install-PSWindowsUpdateModule-Package.ps1 exit code after an error that ends it' {
     BeforeEach {
         Mock Get-Module { } -ParameterFilter { $Name -eq 'PSWindowsUpdate' }
         Mock Install-PSResource { throw 'gallery unreachable' }
@@ -147,7 +147,7 @@ $null = & $Package -ErrorAction SilentlyContinue
     }
 }
 
-Describe 'PSWindowsUpdateModule-Package.ps1 exit code for targets' {
+Describe 'Install-PSWindowsUpdateModule-Package.ps1 exit code for targets' {
     It 'is <Expected> when <Case>' -ForEach @(
         @{ Case = 'every target worked'; Fail = $false; Action = 'SilentlyContinue'; Expected = 0 }
         @{ Case = 'a target failed'; Fail = $true; Action = 'SilentlyContinue'; Expected = 1 }

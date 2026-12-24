@@ -101,7 +101,7 @@ Some commands also answer to an older name through an alias (for example `Colori
 | `System` | `Get-LoadAvg` | Samples CPU load on Active Directory computers and outputs an average per computer. |
 | `System` | `Get-OSArchitecture` | Reports whether the operating system is 64-bit or 32-bit. |
 | `System` | `Get-WMIActivityTrace` | Captures WMI activity for three minutes and reports which processes ran which operations. |
-| `System` | `PSWindowsUpdateModule-Package` | Installs the PSWindowsUpdate module if it is missing. |
+| `System` | `Install-PSWindowsUpdateModule-Package` | Installs the PSWindowsUpdate module if it is missing. |
 | `System` | `RemoveWSUSSettings` | Removes the Windows Update (WSUS) policy settings and restarts the Windows Update service. |
 | `System` | `Reset-AclInheritance` | Defines `Reset-AclInheritance`, which removes explicit ACEs and re-enables inheritance. |
 | `System` | `ResetDisplay` | Disables and re-enables every monitor device to reset the displays. |
@@ -121,6 +121,7 @@ A scheduled task or a deployment that uses the old path has to be changed.
 | `Scripts/Network/GetLocation.ps1` | `Scripts/Network/Get-DeviceLocationReport.ps1` |
 | `Scripts/Network/GetTZConfiguration.ps1` | `Scripts/Network/Get-TimeZoneConfiguration.ps1` |
 | `Scripts/Network/multipleips.ps1` | `Scripts/Network/Get-DuplicateIpComputer.ps1` |
+| `Scripts/System/PSWindowsUpdateModule-Package.ps1` | `Scripts/System/Install-PSWindowsUpdateModule-Package.ps1` |
 
 ## Repository layout
 
