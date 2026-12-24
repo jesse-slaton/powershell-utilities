@@ -93,23 +93,20 @@ Describe 'Get-UserCredential' {
         Should -Invoke Start-Sleep -Times 0 -Exactly
     }
 
-    It 'waits 30 seconds, with a warning, before each prompt after three failures' {
-        $script:Passwords = @('a', 'b', 'c', 'secret')
-        $script:DirectoryResults = @($null, $null, $null, 'CORP')
-        $null = Get-UserCredential
-        Should -Invoke Read-Host -Times 4 -Exactly -ParameterFilter { $Prompt -eq 'Please enter your password' }
-        Should -Invoke Start-Sleep -Times 1 -Exactly -ParameterFilter { $Seconds -eq 30 }
-        Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter {
-            $Message -like 'Take a deep breath and perhaps a break.  You have entered your password 3 times incorrectly'
-        }
-        Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -like 'Please wait until * to try again to avoid risking locking yourself out.' }
+    It 'takes the right password at the third attempt' {
+        $script:Passwords = @('a', 'b', 'secret')
+        $script:DirectoryResults = @($null, $null, 'CORP')
+        (Get-UserCredential).GetNetworkCredential().Password | Should -Be 'secret'
     }
 
-    It 'keeps waiting on every prompt after the third failure' {
-        $script:Passwords = @('a', 'b', 'c', 'd', 'secret')
-        $script:DirectoryResults = @($null, $null, $null, $null, 'CORP')
-        $null = Get-UserCredential
-        Should -Invoke Start-Sleep -Times 2 -Exactly -ParameterFilter { $Seconds -eq 30 }
+    It 'stops after three wrong passwords, without a fourth prompt or a wait' {
+        $script:Passwords = @('a', 'b', 'c', 'secret')
+        $script:DirectoryResults = @($null, $null, $null, 'CORP')
+        { Get-UserCredential } | Should -Throw -ErrorId 'TooManyFailedAttempts,Get-UserCredential' -ExpectedMessage '*jsmith*3 times*wrong*reached*Wait*'
+        Should -Invoke Read-Host -Times 3 -Exactly -ParameterFilter { $Prompt -eq 'Please enter your password' }
+        $script:DirectoryCalls.Count | Should -Be 3
+        Should -Invoke Write-Warning -Times 2 -Exactly -ParameterFilter { $Message -like '*Please try again.' }
+        Should -Invoke Start-Sleep -Times 0 -Exactly
     }
 
     It 'warns and asks again, without counting an attempt, when the entry cannot make a credential' {
@@ -118,6 +115,18 @@ Describe 'Get-UserCredential' {
         Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -like 'There was a problem with what you entered: *' }
         Should -Invoke Read-Host -Times 2 -Exactly -ParameterFilter { $Prompt -eq 'Please enter your domain\username' }
         $script:DirectoryCalls.Count | Should -Be 1
+    }
+
+    It 'asks again after a blank password, without asking the domain or counting it' {
+        $answers = [System.Collections.Generic.Queue[securestring]]::new()
+        foreach ($text in 'a', '', '', 'b', 'secret') {
+            $answers.Enqueue($(if ($text) { New-TestSecret -Text $text } else { [securestring]::new() }))
+        }
+        Mock Read-Host { $answers.Dequeue() } -ParameterFilter { $AsSecureString }
+        $script:DirectoryResults = @($null, $null, 'CORP')
+        (Get-UserCredential).GetNetworkCredential().Password | Should -Be 'secret'
+        $script:DirectoryCalls.Count | Should -Be 3
+        Should -Invoke Write-Warning -Times 2 -Exactly -ParameterFilter { $Message -like '*password is blank*' }
     }
 
     It 'returns the credential under strict mode' {
@@ -262,5 +271,33 @@ Describe 'Get-ServiceNowUserList.ps1 run' {
             try { $null = $neverAssigned; $false } catch { $true }
         }
         $strict | Should -BeTrue
+    }
+
+    It 'sends nothing to ServiceNow after three wrong passwords, with -ErrorAction <Action>' -ForEach @{ Action = 'Continue' }, @{ Action = 'SilentlyContinue' } {
+        # A new session, because the try block of Pester would end the script by itself.
+        # Functions win over cmdlets, so these stand in for the prompts, the domain and ServiceNow.
+        $child = @'
+param($Manifest, $Path, $Action)
+Import-Module $Manifest
+function Read-Host { param($Prompt, [switch]$AsSecureString) if ($AsSecureString) { 'ASKED' | Out-Host; $s = [securestring]::new(); $s.AppendChar('x'); $s } else { 'CORP\jsmith' } }
+function New-Object {
+    param($TypeName, $ArgumentList)
+    if ($TypeName -like '*DirectoryEntry') { [pscustomobject]@{ name = $null } } else { Microsoft.PowerShell.Utility\New-Object @PSBoundParameters }
+}
+function New-ServiceNowSession { 'SESSION' | Out-Host }
+function Get-ServiceNowRecord { 'RECORDS' | Out-Host }
+$output = @(& $Path -ServiceNowUrl 'example.service-now.com' -ErrorAction $Action)
+"OUTPUT $($output.Count)"
+$users = 'old'
+. $Path -ServiceNowUrl 'example.service-now.com' -ErrorAction $Action
+"LEFT $(@($users).Count)"
+'@
+        Set-Content -LiteralPath "$TestDrive/child.ps1" -Value $child
+        $ErrorActionPreference = 'Continue' # PowerShell 7.0 would stop at the error text of the child
+        $text = & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File "$TestDrive/child.ps1" $script:StandIn.Path.Replace('.psm1', '.psd1') $script:ScriptPath $Action 2>&1 | Out-String
+        [regex]::Matches($text, 'ASKED').Count | Should -Be 6 -Because $text
+        $text | Should -Not -Match 'SESSION|RECORDS'
+        $text | Should -Match 'OUTPUT 0'
+        $text | Should -Match 'LEFT 0'
     }
 }
