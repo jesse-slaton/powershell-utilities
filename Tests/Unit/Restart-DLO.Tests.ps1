@@ -22,7 +22,7 @@ Describe 'Invoke-DloProcessTerminate' {
     }
 }
 
-Describe 'EXTERMINATE' {
+Describe 'Invoke-DloProcessStop' {
     BeforeEach {
         Mock Get-CimInstance {
             [pscustomobject]@{ ProcessId = 11 }
@@ -32,14 +32,14 @@ Describe 'EXTERMINATE' {
     }
 
     It 'looks up the processes by image name through Win32_Process' {
-        EXTERMINATE -ProcessName 'DLOClientu.exe'
+        Invoke-DloProcessStop -ProcessName 'DLOClientu.exe'
         Should -Invoke Get-CimInstance -Times 1 -Exactly -ParameterFilter {
             $ClassName -eq 'Win32_Process' -and $Filter -eq "name='DLOClientu.exe'"
         }
     }
 
     It 'terminates every process it finds' {
-        EXTERMINATE -ProcessName 'DLOClientu.exe'
+        Invoke-DloProcessStop -ProcessName 'DLOClientu.exe'
         Should -Invoke Invoke-DloProcessTerminate -Times 2 -Exactly
         Should -Invoke Invoke-DloProcessTerminate -Times 1 -Exactly -ParameterFilter { $Process.ProcessId -eq 11 }
         Should -Invoke Invoke-DloProcessTerminate -Times 1 -Exactly -ParameterFilter { $Process.ProcessId -eq 12 }
@@ -47,13 +47,13 @@ Describe 'EXTERMINATE' {
 
     It 'terminates nothing when no process has that name' {
         Mock Get-CimInstance { }
-        EXTERMINATE -ProcessName 'DLOClientu.exe'
+        Invoke-DloProcessStop -ProcessName 'DLOClientu.exe'
         Should -Invoke Invoke-DloProcessTerminate -Times 0 -Exactly
     }
 
     It 'writes the Terminate results to the output' {
         Mock Invoke-DloProcessTerminate { [pscustomobject]@{ ReturnValue = 0 } }
-        @(EXTERMINATE -ProcessName 'DLOClientu.exe').Count | Should -Be 2
+        @(Invoke-DloProcessStop -ProcessName 'DLOClientu.exe').Count | Should -Be 2
     }
 }
 
@@ -103,6 +103,13 @@ Describe 'Invoke-DloRestart' {
     It 'gets the DLO change-journal service by name' {
         Invoke-DloRestart
         Should -Invoke Get-Service -Times 1 -Exactly -ParameterFilter { $Name -eq 'DLOChangeJournalSvc' }
+    }
+
+    It 'reports a service that does not exist, and still restarts the client' {
+        Mock Get-Service { Write-Error 'Cannot find any service' -ErrorAction Continue }
+        $output = @(Invoke-DloRestart 2>&1)
+        @($output | Where-Object { "$_" -eq 'Cannot find any service' }).Count | Should -Be 1
+        $script:Calls | Should -Contain 'start-process'
     }
 
     It 'stops the service with -Force and does not kill its process when that works' {
@@ -218,6 +225,7 @@ function Invoke-CimMethod { Add-Content -LiteralPath $Marker -Value 'Invoke-CimM
 Invoke-DloRestart -Confirm
 '@
         $shell = (Get-Process -Id $PID).Path
+        $ErrorActionPreference = 'Continue' # PowerShell 7.0 would stop at the error text of the child
         $output = (& $shell -NoProfile -NonInteractive -File $child "$PSScriptRoot/../TestHelpers.psm1" $script:ScriptPath $marker *>&1) -join "`n"
         $LASTEXITCODE | Should -Not -Be 0
         $output | Should -Match 'NonInteractive'

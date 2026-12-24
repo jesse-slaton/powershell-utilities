@@ -51,12 +51,12 @@ function Remove-StigManualRuleResource {
     if ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) { $encoding = [System.Text.Encoding]::Unicode }
     elseif ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) { $encoding = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $true }
     $text = [System.IO.File]::ReadAllText($MofPath)
-    $matches = [regex]::Matches($text, '(?ms)^instance of\s+[^\r\n]+\s+as\s+\$\w+\r?\n\{\r?\n.*?^\};\s*(?:\r?\n)?')
-    if ($matches.Count -eq 0) { return }
+    $instances = [regex]::Matches($text, '(?ms)^instance of\s+[^\r\n]+\s+as\s+\$\w+\r?\n\{\r?\n.*?^\};\s*(?:\r?\n)?')
+    if ($instances.Count -eq 0) { return }
     $builder = New-Object -TypeName System.Text.StringBuilder
     $position = 0
     $changed = $false
-    foreach ($instance in $matches) {
+    foreach ($instance in $instances) {
         $idMatch = [regex]::Match($instance.Value, 'ResourceID = "\[[^\]]+\]\[(V-\d+)(?:\.[a-z])?\]')
         if ($idMatch.Success -and $manualIds.Contains($idMatch.Groups[1].Value)) {
             [void]$builder.Append($text.Substring($position, $instance.Index - $position))

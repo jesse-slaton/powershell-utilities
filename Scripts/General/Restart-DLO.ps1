@@ -60,7 +60,11 @@ function Invoke-DloProcessTerminate {
     Invoke-CimMethod -InputObject $Process -MethodName Terminate -Confirm:$false
 }
 
-function EXTERMINATE {
+function Invoke-DloProcessStop {
+    <#
+    .SYNOPSIS
+        Terminates every process with the given image name.
+    #>
     [cmdletbinding()]
     param(
         $ProcessName
@@ -94,7 +98,8 @@ function Invoke-DloRestart {
     if (-not $approved) { return }
 
     $dloClientExe = 'DLOClientu.exe'
-    $dloService = Get-Service -Name DLOChangeJournalSvc
+    # Only for its error, which says that the service does not exist. The restart goes on.
+    $null = Get-Service -Name DLOChangeJournalSvc
     $dloServiceExe = 'DLOChangeLogSvcu.exe'
     $dloClient = Get-Item "$env:Systemdrive\Program Files*\*\*DLO\DLO\DloClientu.exe" | `
             Sort-Object VersionInfo -Descending | Select-Object -First 1
@@ -104,11 +109,11 @@ function Invoke-DloRestart {
     try {
         Stop-Service -Name 'DLOChangeJournalSvc' -Force -ErrorAction Stop -Confirm:$false
     } catch {
-        EXTERMINATE -ProcessName $dloServiceExe
+        Invoke-DloProcessStop -ProcessName $dloServiceExe
     }
 
     #Stop DLO Client
-    EXTERMINATE -ProcessName $dloClientExe
+    Invoke-DloProcessStop -ProcessName $dloClientExe
 
     #Clean Out DLO User Settings
     # pattern-ok: nested-confirm the whole restart is gated by the ShouldProcess at the top of Invoke-DloRestart

@@ -232,7 +232,6 @@ function Get-ReferenceDocModel {
             $category = [IO.Path]::GetRelativePath($scriptRoot, $file.DirectoryName) -replace '\\', '/' -replace '^\.$', ''
             $command = Get-CommandModel -Name $file.Name -Kind 'Script' -Ast $ast
             $fileFunctions = @(Get-TopLevelFunction -Ast $ast)
-            $statements = @(if ($ast.EndBlock) { $ast.EndBlock.Statements })
             # A function library (only function definitions, or the standard header then only
             # function definitions) documents its functions.
             $isLibrary = Test-IsFunctionLibrary -Ast $ast -Tokens $tokens
