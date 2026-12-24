@@ -2,20 +2,15 @@ function New-Shortcut {
     <#
     .SYNOPSIS
         Creates a Windows shortcut (.lnk) file.
-
     .DESCRIPTION
-        Saves the shortcut to a new file in the same folder, then moves it into place in one
-        step. When anything fails, the new file is removed and an existing shortcut stays as it
-        was. An existing file is refused without -Force; -Force replaces it with a new shortcut,
-        so settings this command does not offer, such as "Run as administrator", are not kept.
-        The target does not have to exist. Supports -WhatIf and -Confirm.
-
+        Saves to a new file in the same folder, then moves it into place, so a failure keeps the
+        old shortcut. An existing file needs -Force, which writes a new shortcut: settings not
+        offered here, such as "Run as administrator", are lost. The target need not exist.
     .PARAMETER LiteralPath
-        The shortcut to create. The name ends in .lnk and the folder exists. Wildcards are not
-        expanded.
+        The shortcut to create, ending in .lnk, in a folder that exists. No wildcards.
     .PARAMETER TargetPath
         What the shortcut opens. Environment variables such as %SYSTEMROOT% are stored as
-        written; use single quotes so that PowerShell leaves them alone.
+        written; use single quotes. A bare name such as notepad.exe is stored as its full path.
     .PARAMETER Arguments
         The command line arguments for the target.
     .PARAMETER WorkingDirectory
@@ -29,24 +24,20 @@ function New-Shortcut {
     .PARAMETER WindowStyle
         Normal (default), Maximized or Minimized.
     .PARAMETER Hotkey
-        The shortcut key: any of Ctrl, Alt and Shift, then a letter, digit or key name,
-        joined with +, such as Ctrl+Alt+F.
+        The shortcut key, such as Ctrl+Alt+F: modifiers and a letter, digit, key name or 0xNN
+        code, joined with +. Only F1 to F24 may go without Ctrl or Alt.
     .PARAMETER Force
         Replace an existing file.
     .PARAMETER PassThru
         Return the new shortcut, as Get-Shortcut does.
-
     .EXAMPLE
         New-Shortcut -LiteralPath "$env:PUBLIC\Desktop\Notepad.lnk" -TargetPath '%SYSTEMROOT%\notepad.exe'
 
         Puts a Notepad shortcut on the desktop of all users.
-
     .EXAMPLE
         New-Shortcut -LiteralPath C:\Temp\Tool.lnk -TargetPath C:\Tools\tool.exe -Hotkey Ctrl+Alt+T -Force
-
     .OUTPUTS
         None, or with -PassThru the object that Get-Shortcut returns.
-
     .NOTES
         Windows only. Part of the Shortcut module.
     .LINK
@@ -87,7 +78,7 @@ function New-Shortcut {
     } elseif ($path -notlike '*.lnk') {
         'NotLnkPath', "'$path' does not end in .lnk."
     } elseif ($null -eq $hotkeyCode) {
-        'InvalidHotkey', "'$Hotkey' is not a hot key. Use Ctrl, Alt and Shift with one key, such as Ctrl+Alt+F."
+        'InvalidHotkey', "'$Hotkey' is not a hot key. Use Ctrl or Alt with one key, such as Ctrl+Alt+F."
     } elseif (-not [System.IO.Directory]::Exists([System.IO.Path]::GetDirectoryName($path))) {
         'FolderNotFound', "The folder of '$path' does not exist."
     } elseif ([System.IO.Directory]::Exists($path)) {
@@ -102,7 +93,8 @@ function New-Shortcut {
 
     $approved = $false
     try {
-        $approved = $PSCmdlet.ShouldProcess($path, "Create a shortcut to $TargetPath")
+        $verb = if ([System.IO.File]::Exists($path)) { 'Replace the file with' } else { 'Create' }
+        $approved = $PSCmdlet.ShouldProcess($path, "$verb a shortcut to $TargetPath")
     } catch {
         # A non-interactive -Confirm cannot prompt; end the run with an error and change nothing.
         throw
@@ -120,18 +112,21 @@ function New-Shortcut {
         ShowCommand      = @{ Normal = 1; Maximized = 3; Minimized = 7 }[$WindowStyle]
         HotkeyCode       = $hotkeyCode
     }
-    $newPath = [System.IO.Path]::Combine([System.IO.Path]::GetDirectoryName($path), "~$([guid]::NewGuid().ToString('N')).lnk")
+    $newPath = [System.IO.Path]::Combine([System.IO.Path]::GetDirectoryName($path), [System.IO.Path]::GetRandomFileName() + '.lnk')
+    $failure = $null
+    $leftover = ''
     try {
         Invoke-ShortcutShellLink -Operation Write -Path $newPath -Link $link
-        # Without -Force the move fails when a file has appeared since the check above.
         [System.IO.File]::Move($newPath, $path, $Force.IsPresent)
     } catch {
-        $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new(
-                [System.IO.IOException]::new("Cannot save the shortcut '$path': $($_.Exception.GetBaseException().Message)", $_.Exception),
-                'ShortcutSaveFailed', 'WriteError', $path))
+        $failure = $_.Exception
     } finally {
-        # Does nothing after a successful move.
-        [System.IO.File]::Delete($newPath)
+        try { [System.IO.File]::Delete($newPath) } catch { $leftover = " The temporary file '$newPath' could not be deleted." }
+    }
+    if ($failure) {
+        $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new(
+                [System.IO.IOException]::new("Cannot save the shortcut '$path': $($failure.GetBaseException().Message)$leftover", $failure),
+                'ShortcutSaveFailed', 'WriteError', $path))
     }
 
     if ($PassThru) {

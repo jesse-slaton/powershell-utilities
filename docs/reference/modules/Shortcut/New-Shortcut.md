@@ -8,7 +8,7 @@ Module: [Shortcut](index.md). Source: [`Modules/Shortcut/Public/New-Shortcut.ps1
 
 ## Description
 
-Saves the shortcut to a new file in the same folder, then moves it into place in one step. When anything fails, the new file is removed and an existing shortcut stays as it was. An existing file is refused without -Force; -Force replaces it with a new shortcut, so settings this command does not offer, such as "Run as administrator", are not kept. The target does not have to exist. Supports -WhatIf and -Confirm.
+Saves to a new file in the same folder, then moves it into place, so a failure keeps the old shortcut. An existing file needs -Force, which writes a new shortcut: settings not offered here, such as "Run as administrator", are lost. The target need not exist.
 
 ## Syntax
 
@@ -20,7 +20,7 @@ New-Shortcut [-LiteralPath] <string> -TargetPath <string> [-Arguments <string>] 
 
 ### -LiteralPath
 
-The shortcut to create. The name ends in .lnk and the folder exists. Wildcards are not expanded.
+The shortcut to create, ending in .lnk, in a folder that exists. No wildcards.
 
 - Type: `string`
 - Mandatory: Yes
@@ -30,7 +30,7 @@ The shortcut to create. The name ends in .lnk and the folder exists. Wildcards a
 
 ### -TargetPath
 
-What the shortcut opens. Environment variables such as %SYSTEMROOT% are stored as written; use single quotes so that PowerShell leaves them alone.
+What the shortcut opens. Environment variables such as %SYSTEMROOT% are stored as written; use single quotes. A bare name such as notepad.exe is stored as its full path.
 
 - Type: `string`
 - Mandatory: Yes
@@ -101,7 +101,7 @@ Normal (default), Maximized or Minimized.
 
 ### -Hotkey
 
-The shortcut key: any of Ctrl, Alt and Shift, then a letter, digit or key name, joined with \+, such as Ctrl\+Alt\+F.
+The shortcut key, such as Ctrl\+Alt\+F: modifiers and a letter, digit, key name or 0xNN code, joined with \+. Only F1 to F24 may go without Ctrl or Alt.
 
 - Type: `string`
 - Mandatory: No

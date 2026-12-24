@@ -1,5 +1,3 @@
-# Shortcut loader, the standard layout (see README.md, "Modules").
-
 Set-StrictMode -Version 3.0
 
 # A module without helpers is allowed.

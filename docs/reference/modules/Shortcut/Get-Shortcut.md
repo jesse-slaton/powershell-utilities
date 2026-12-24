@@ -8,7 +8,7 @@ Module: [Shortcut](index.md). Source: [`Modules/Shortcut/Public/Get-Shortcut.ps1
 
 ## Description
 
-Returns one object per file with the values stored in the shortcut. The target is not resolved: a moved or missing target is not searched for, and environment variables such as %SYSTEMROOT% stay as they are. A missing file, or a file that is not a shortcut, writes a non-terminating error and the next file is read.
+Returns one object per file with the values stored in the shortcut. The target is not resolved: a moved or missing target is not searched for, and environment variables such as %SYSTEMROOT% stay as they are. A missing file, or a file that is not a shortcut, writes a non-terminating error and the next file is read. Description is null when it names a text resource that does not exist.
 
 ## Syntax
 
@@ -20,18 +20,18 @@ Get-Shortcut [-LiteralPath] <string[]> [<CommonParameters>]
 
 ### -LiteralPath
 
-The shortcut files. Wildcards are not expanded. Accepts paths and files from the pipeline.
+The shortcut files. Wildcards are not expanded. Accepts pipeline input.
 
 - Type: `string[]`
 - Mandatory: Yes
 - Position: 0
 - Default value: None
 - Pipeline input: ByValue, ByPropertyName
-- Aliases: `FullName`
+- Aliases: `FullName`, `Path`
 
 ## Outputs
 
-PSCustomObject with Path, TargetPath, Arguments, WorkingDirectory, Description, IconPath, IconIndex, WindowStyle (Normal, Maximized or Minimized) and Hotkey (text such as Ctrl\+Alt\+F, or empty).
+PSCustomObject with Path, TargetPath, Arguments, WorkingDirectory, Description, IconPath, IconIndex, WindowStyle (Normal, Maximized or Minimized) and Hotkey (such as Ctrl\+Alt\+F).
 
 ## Examples
 

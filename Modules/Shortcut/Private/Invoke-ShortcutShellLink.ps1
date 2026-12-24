@@ -1,20 +1,15 @@
-# The shell link COM object behind the Shortcut commands. The C# stays as text in a .ps1 file,
-# because Invoke-ScriptOnTarget -Module sends only those. Tests mock Invoke-ShortcutShellLink.
-
 function Invoke-ShortcutShellLink {
     <#
     .SYNOPSIS
         Reads or writes one .lnk file through the compiled ShellLink class.
     .DESCRIPTION
-        Compiles the class when it is not loaded yet. Read returns the values without resolving
-        the link; Write saves the values of -Link to -Path, replacing a file there. Private to Shortcut.
+        Compiles the class on first use; the C# is text here so that it can be sent to a target.
     .PARAMETER Operation
         Read or Write.
     .PARAMETER Path
         The full file system path of the .lnk file.
     .PARAMETER Link
-        For Write: TargetPath, Arguments, WorkingDirectory, Description, IconPath, IconIndex,
-        ShowCommand and HotkeyCode.
+        For Write: an object with the properties that Read returns.
     .EXAMPLE
         Invoke-ShortcutShellLink -Operation Read -Path 'C:\Users\Public\Desktop\Tool.lnk'
     .EXAMPLE
@@ -34,8 +29,7 @@ function Invoke-ShortcutShellLink {
         [psobject]$Link
     )
 
-    if (-not ('PowerShellUtilities.Shortcut.ShellLink' -as [type])) {
-        # Compiles on any system; the COM object itself works only on Windows.
+    if (-not ('PowerShellUtilities.Shortcut.ShellLinkV1' -as [type])) {
         Add-Type -ErrorAction Stop -TypeDefinition @'
 using System;
 using System.Text;
@@ -44,15 +38,15 @@ using System.Runtime.InteropServices.ComTypes;
 
 namespace PowerShellUtilities.Shortcut
 {
-    public class ShellLinkData {
-        public string TargetPath, Arguments, WorkingDirectory, Description, IconPath;
-        public int IconIndex, ShowCommand;
-        public ushort HotkeyCode;
-    }
+    // Raise the V number when this code changes: a loaded type cannot be replaced.
+    public static class ShellLinkV1 {
+        public class Data {
+            public string TargetPath, Arguments, WorkingDirectory, Description, IconPath;
+            public int IconIndex, ShowCommand;
+            public ushort HotkeyCode;
+        }
 
-    public static class ShellLink {
-        [ComImport, Guid("00021401-0000-0000-C000-000000000046")]
-        class CShellLink { }
+        [ComImport, Guid("00021401-0000-0000-C000-000000000046")] class CShellLink { }
 
         // The method order is the order of the interface's vtable; do not reorder or remove any.
         [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("000214F9-0000-0000-C000-000000000046")]
@@ -77,12 +71,13 @@ namespace PowerShellUtilities.Shortcut
             void SetPath([MarshalAs(UnmanagedType.LPWStr)] string path);
         }
 
-        public static ShellLinkData Read(string file) {
+        public static Data Read(string file) {
             object instance = new CShellLink();
             try {
-                ((IPersistFile)instance).Load(file, 0);
+                try { ((IPersistFile)instance).Load(file, 0); }
+                catch (COMException e) when (e.HResult == unchecked((int)0x80004005)) { throw new FormatException(e.Message); }
                 IShellLinkW link = (IShellLinkW)instance;
-                ShellLinkData data = new ShellLinkData();
+                Data data = new Data();
                 StringBuilder buffer = new StringBuilder(32768);
                 link.GetPath(buffer, buffer.Capacity, IntPtr.Zero, 4); // SLGP_RAWPATH: keep %VARIABLES%
                 data.TargetPath = buffer.ToString();
@@ -90,8 +85,10 @@ namespace PowerShellUtilities.Shortcut
                 data.Arguments = buffer.ToString();
                 link.GetWorkingDirectory(buffer.Clear(), buffer.Capacity);
                 data.WorkingDirectory = buffer.ToString();
-                link.GetDescription(buffer.Clear(), buffer.Capacity);
-                data.Description = buffer.ToString();
+                try { // fails for a description that names a missing text resource; it stays null
+                    link.GetDescription(buffer.Clear(), buffer.Capacity);
+                    data.Description = buffer.ToString();
+                } catch (COMException) { }
                 link.GetIconLocation(buffer.Clear(), buffer.Capacity, out data.IconIndex);
                 data.IconPath = buffer.ToString();
                 link.GetShowCmd(out data.ShowCommand);
@@ -102,18 +99,21 @@ namespace PowerShellUtilities.Shortcut
             }
         }
 
-        public static void Create(string file, string targetPath, string arguments, string workingDirectory,
-            string description, string iconPath, int iconIndex, int showCommand, ushort hotkeyCode) {
+        public static void Create(string file, Data data) {
             object instance = new CShellLink();
             try {
                 IShellLinkW link = (IShellLinkW)instance;
-                link.SetPath(targetPath);
-                link.SetArguments(arguments);
-                link.SetWorkingDirectory(workingDirectory);
-                link.SetDescription(description);
-                link.SetIconLocation(iconPath, iconIndex);
-                link.SetShowCmd(showCommand);
-                link.SetHotkey(hotkeyCode);
+                link.SetPath(data.TargetPath);
+                StringBuilder stored = new StringBuilder(32768);
+                link.GetPath(stored, stored.Capacity, IntPtr.Zero, 4);
+                if (stored.Length == 0) // SetPath drops a web address, for example, without an error
+                    throw new ArgumentException("A shortcut cannot hold the target '" + data.TargetPath + "'.");
+                link.SetArguments(data.Arguments);
+                link.SetWorkingDirectory(data.WorkingDirectory);
+                link.SetDescription(data.Description);
+                link.SetIconLocation(data.IconPath, data.IconIndex);
+                link.SetShowCmd(data.ShowCommand);
+                link.SetHotkey(data.HotkeyCode);
                 ((IPersistFile)instance).Save(file, true);
             } finally {
                 Marshal.FinalReleaseComObject(instance);
@@ -124,10 +124,9 @@ namespace PowerShellUtilities.Shortcut
 '@
     }
     if ($Operation -eq 'Read') {
-        [PowerShellUtilities.Shortcut.ShellLink]::Read($Path)
+        [PowerShellUtilities.Shortcut.ShellLinkV1]::Read($Path)
     } else {
-        [PowerShellUtilities.Shortcut.ShellLink]::Create($Path, $Link.TargetPath, $Link.Arguments, $Link.WorkingDirectory,
-            $Link.Description, $Link.IconPath, $Link.IconIndex, $Link.ShowCommand, $Link.HotkeyCode)
+        [PowerShellUtilities.Shortcut.ShellLinkV1]::Create($Path, [PowerShellUtilities.Shortcut.ShellLinkV1+Data]$Link)
     }
 }
 
@@ -137,8 +136,7 @@ function ConvertTo-ShortcutHotkeyText {
         Turns a shell link hot key value into text such as Ctrl+Alt+F.
     .DESCRIPTION
         The low byte is the virtual key code and the high byte holds the modifiers (1 Shift,
-        2 Ctrl, 4 Alt). No key gives an empty string. A key code that System.ConsoleKey does
-        not name is written in hexadecimal. Private to Shortcut.
+        2 Ctrl, 4 Alt). A key code that System.ConsoleKey does not name is written as 0xNN.
     .PARAMETER Code
         The hot key value.
     .EXAMPLE
@@ -172,9 +170,8 @@ function ConvertFrom-ShortcutHotkeyText {
     .SYNOPSIS
         Turns hot key text such as Ctrl+Alt+F into the shell link value.
     .DESCRIPTION
-        The text is any of Ctrl, Alt and Shift, then one key: a digit or a System.ConsoleKey
-        name (F, F12, Delete), joined with +. Empty text gives 0. Returns nothing when the
-        text is not a hot key. Private to Shortcut.
+        Modifiers and one key (digit, System.ConsoleKey name or 0xNN), joined with +. Ctrl or
+        Alt is required except for F1 to F24. Returns 0 for empty text, nothing for bad text.
     .PARAMETER Text
         The hot key text.
     .EXAMPLE
@@ -191,13 +188,15 @@ function ConvertFrom-ShortcutHotkeyText {
     if (-not $Text) { return 0 }
     $parts = @($Text.Split('+'))
     $key = $parts[-1] -replace '^(\d)$', 'D$1'
-    $code = 0
+    $modifiers = 0
     $bits = @{ Shift = 0x100; Ctrl = 0x200; Alt = 0x400 }
     foreach ($modifier in @($parts | Select-Object -SkipLast 1)) {
         if (-not $bits.ContainsKey($modifier)) { return }
-        $code = $code -bor $bits[$modifier]
+        $modifiers = $modifiers -bor $bits[$modifier]
     }
-    # Matched by name only: a number such as 65 would otherwise pass as a key code.
-    if ($key -notin [enum]::GetNames([System.ConsoleKey])) { return }
-    $code -bor [int][System.ConsoleKey]$key
+    # Names only: a number such as 65 would otherwise pass as a key code.
+    $code = if ($key -match '^0x[0-9a-f]{2}$') { [int]$key } elseif ($key -in [enum]::GetNames([System.ConsoleKey])) { [int][System.ConsoleKey]$key }
+    # 0x70 to 0x87 are F1 to F24.
+    if (-not $code -or (($code -lt 0x70 -or $code -gt 0x87) -and -not ($modifiers -band 0x600))) { return }
+    $modifiers -bor $code
 }
