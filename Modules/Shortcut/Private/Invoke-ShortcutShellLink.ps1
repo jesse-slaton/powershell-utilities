@@ -165,6 +165,10 @@ namespace PowerShellUtilities.Shortcut
 }
 '@
     }
+    # Windows loads an empty file as a shortcut without a target.
+    if ($Operation -ne 'Write' -and [System.IO.FileInfo]::new($Path).Length -eq 0) {
+        throw [System.FormatException]::new('The file is empty.')
+    }
     switch ($Operation) {
         'Read' { [PowerShellUtilities.Shortcut.ShellLinkV2]::Read($Path) }
         'Write' { [PowerShellUtilities.Shortcut.ShellLinkV2]::Create($Path, [PowerShellUtilities.Shortcut.ShellLinkV2+Data]$Link) }
@@ -290,12 +294,28 @@ function ConvertFrom-ShortcutHotkeyText {
     $modifiers -bor $code
 }
 
-# The full path of a shortcut file to change or delete. Otherwise nothing, after an error in the name of the command.
 function Resolve-ShortcutPath {
+    <#
+    .SYNOPSIS
+        Returns the full path of a shortcut file that a command may change or delete.
+    .DESCRIPTION
+        For a missing file, a path outside the file system or a symbolic link it returns nothing
+        and writes a non-terminating error in the name of the calling command.
+    .PARAMETER LiteralPath
+        The path as the user gave it.
+    .PARAMETER Cmdlet
+        The $PSCmdlet of the calling command.
+    .EXAMPLE
+        Resolve-ShortcutPath -LiteralPath $item -Cmdlet $PSCmdlet
+    .EXAMPLE
+        Resolve-ShortcutPath -LiteralPath '.\Tool.lnk' -Cmdlet $PSCmdlet
+    .NOTES
+        Runs on any system. Does not check that the file is a shortcut.
+    #>
     [CmdletBinding()]
     [OutputType([string])]
     param(
-        [Parameter(Mandatory)][AllowEmptyString()][string]$LiteralPath,
+        [Parameter(Mandatory)][string]$LiteralPath,
         [Parameter(Mandatory)][System.Management.Automation.PSCmdlet]$Cmdlet
     )
 

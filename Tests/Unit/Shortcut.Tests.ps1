@@ -427,6 +427,14 @@ Describe 'Remove-Shortcut' {
         @(Get-ChildItem -LiteralPath $script:Folder -Name) | Should -Be @('second.lnk')
     }
 
+    It 'resolves a relative path against the current location' {
+        $said = Join-Path -Path $script:Folder -ChildPath 'second.lnk'
+        Push-Location -LiteralPath $script:Folder
+        try { Remove-Shortcut -LiteralPath 'second.lnk' -ErrorAction Stop } finally { Pop-Location }
+        Should -Invoke -ModuleName Shortcut -CommandName Invoke-ShortcutShellLink -Times 1 -Exactly -ParameterFilter { $Path -eq $said }
+        @(Get-ChildItem -LiteralPath $script:Folder -Name) | Should -Be @('first[1].lnk')
+    }
+
     It 'refuses a symbolic link and keeps the link and its target' {
         $link = Join-Path -Path $script:Folder -ChildPath 'link.lnk'
         $null = New-Item -Path $script:Folder -Name 'link.lnk' -ItemType SymbolicLink -Target $script:Second -ErrorAction Stop
@@ -571,6 +579,15 @@ switch ($Case) {
 }
 
 Describe 'The shell link code' {
+    It 'refuses an empty file, which Windows would load as a shortcut' {
+        $empty = Join-Path -Path (New-TestFolder) -ChildPath 'empty.txt'
+        [System.IO.File]::WriteAllText($empty, '')
+        { Get-Shortcut -LiteralPath $empty -ErrorAction Stop } | Should -Throw -ExpectedMessage '*is not a shortcut*file is empty*'
+        { Set-Shortcut -LiteralPath $empty -Arguments 'a' -ErrorAction Stop } | Should -Throw -ExpectedMessage '*is not a shortcut*file is empty*'
+        { Remove-Shortcut -LiteralPath $empty -ErrorAction Stop } | Should -Throw -ExpectedMessage '*is not a shortcut*file is empty*'
+        [System.IO.File]::Exists($empty) | Should -BeTrue
+    }
+
     It 'compiles once and is not defined again' {
         InModuleScope -ModuleName Shortcut {
             # Compiles on any system; reading fails where there is no shell or no file.
@@ -657,6 +674,12 @@ Describe 'Remove-Shortcut with the real shell' -Skip:(-not $IsWindows) {
             { Remove-Shortcut -LiteralPath $path -ErrorAction Stop } | Should -Throw -ExpectedMessage '*is not a shortcut*'
         }
         @(Get-ChildItem -LiteralPath $script:Folder).Count | Should -Be 3
+    }
+
+    It 'keeps a file of <Size> bytes' -ForEach @{ Size = 0 }, @{ Size = 1 }, @{ Size = 76 } {
+        [System.IO.File]::WriteAllBytes($script:Link, [byte[]]@([System.IO.File]::ReadAllBytes($script:Link) | Select-Object -First $Size))
+        { Remove-Shortcut -LiteralPath $script:Link -ErrorAction Stop } | Should -Throw -ErrorId 'ShortcutReadFailed,Remove-Shortcut'
+        [System.IO.File]::Exists($script:Link) | Should -BeTrue
     }
 
     It 'keeps a read-only shortcut and says so' {

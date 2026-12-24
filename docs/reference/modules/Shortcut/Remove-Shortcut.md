@@ -8,7 +8,7 @@ Module: [Shortcut](index.md). Source: [`Modules/Shortcut/Public/Remove-Shortcut.
 
 ## Description
 
-Reads each file first and deletes it only when it is a shortcut, whatever its name. The target of the shortcut is not touched. A missing file, a file that is not a shortcut or is damaged, a symbolic link, or a file that cannot be deleted, such as a read-only one, writes a non-terminating error, stays as it is, and the next file is handled. Use Remove-Item for those. The file does not go to the Recycle Bin.
+Reads each file first and deletes it only when Windows can read it as a shortcut, whatever its name. The target of the shortcut is not touched, and the file does not go to the Recycle Bin. A missing file, a file that is not a shortcut, a symbolic link, or a file that cannot be deleted, such as a read-only one, writes a non-terminating error and the next file is handled. Use Remove-Item to delete a symbolic link or a damaged file. -WhatIf does not check whether Windows allows the deletion.
 
 ## Syntax
 
