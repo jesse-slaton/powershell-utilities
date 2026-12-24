@@ -565,7 +565,7 @@ switch ($Case) {
                 if (-not $read.Wait(60000) -or $read.Result -eq 0) { throw "No question: $text" }
                 $null = $text.Append($buffer[0])
             }
-            { [System.IO.File]::Open($link, 'Open', 'ReadWrite', 'None').Dispose() } | Should -Throw -ExceptionType ([System.IO.IOException])
+            { [System.IO.File]::Open($link, 'Open', 'ReadWrite', 'None').Dispose() } | Should -Throw -ErrorId 'IOException'
             $child.StandardInput.WriteLine($Answer)
             $child.StandardInput.Close()
             $null = $child.StandardOutput.ReadToEnd()
