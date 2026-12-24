@@ -90,8 +90,8 @@ Some commands also answer to an older name through an alias (for example `Colori
 | `Network` | `Find-WMIPigs` | Records WMI activity for a set number of seconds (five by default), matches it to the calling processes, and writes CSV and JSON plus the report rows to the pipeline. |
 | `Network` | `Get-CrestronAPIData` | Reads account, device, group and status data from the Crestron XiO Cloud API. |
 | `Network` | `Get-DeviceLocationReport` | Reports the computer's approximate address, coordinates and public IP address. |
+| `Network` | `Get-DuplicateIpComputer` | Lists Active Directory computers whose DNS name resolves to another computer's IPv4 address. |
 | `Network` | `Get-TimeZoneConfiguration` | Reports the automatic time zone and NTP settings. |
-| `Network` | `multipleips` | Lists Active Directory computers whose DNS name resolves to another computer's IPv4 address. |
 | `Network` | `Test-DomainSecureChannel` | Tests the computer's secure channel to its domain. |
 | `Office` | `ChangeOLP` | Shows a dialog that adds or removes an Office 365 language pack. |
 | `Office` | `Get-OutlookInbox` | Defines `Search-Office2016`, which searches indexed Outlook items through Windows Search. |
@@ -120,6 +120,7 @@ A scheduled task or a deployment that uses the old path has to be changed.
 | `Scripts/Network/EnableTimeZoneUpdate.ps1` | `Scripts/Network/Enable-TimeZoneUpdate.ps1` |
 | `Scripts/Network/GetLocation.ps1` | `Scripts/Network/Get-DeviceLocationReport.ps1` |
 | `Scripts/Network/GetTZConfiguration.ps1` | `Scripts/Network/Get-TimeZoneConfiguration.ps1` |
+| `Scripts/Network/multipleips.ps1` | `Scripts/Network/Get-DuplicateIpComputer.ps1` |
 
 ## Repository layout
 
