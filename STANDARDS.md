@@ -181,10 +181,8 @@ Rule: install and update modules with PSResourceGet (`Install-PSResource`, `Find
   fallback call must be inside `Invoke-StigModuleInstall` in
   `Modules/DisaStig/Private/Install-StigModule.ps1`, in an `else` or later `elseif` branch whose
   earlier `if` condition is a single positive `Get-Command -Name Install-PSResource` availability
-  check; the checker exempts only that structure, so any other `Install-Module` is still flagged. One legacy admin script,
-  `Scripts/System/Update-PSModule.ps1`, is a separate tracked exception: its whole job is managing
-  modules installed with PowerShellGet v2, and it is recorded in the standards baseline until it is
-  migrated. Without `-InstallPrerequisites` the PowerSTIG audit script still installs nothing; its
+  check; the checker exempts only that structure, so any other `Install-Module` is still flagged.
+  Without `-InstallPrerequisites` the PowerSTIG audit script still installs nothing; its
   prerequisites are either saved from an elevated PowerShell 7 session with
   `Save-PSResource -Path "$env:ProgramFiles\WindowsPowerShell\Modules"` (the LCM runs as SYSTEM and
   searches there), using the exact module versions in the PowerSTIG 4.30.0 manifest RequiredModules
