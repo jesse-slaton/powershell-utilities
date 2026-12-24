@@ -418,6 +418,7 @@ function Write-SecurityDescriptor {
         [string]$Path,
         $AclObject
     )
+    Set-StrictMode -Version 3.0
     # Set-Acl -LiteralPath fails on a drive-qualified registry path (HKLM:\...) with "The registry
     # key at the specified path does not exist"; the provider-qualified PSPath works for both.
     $providerPath = (Get-Item -LiteralPath $Path -Force).PSPath

@@ -10,54 +10,8 @@
 # part are the backtick pipelines in two legacy scripts and SecurityPosture.Tests.ps1,
 # where reformatting mis-nests a pipeline.
 @{
-    '.build.ps1' = @{
-        'FileName' = 1
-    }
     'Analyze-HelpCoverage.ps1' = @{
         'FileName' = 1
-    }
-    'Modules/ChromeProfile/Private/ChromeBackupZip.ps1' = @{
-        'FileName' = 1
-    }
-    'Modules/ChromeProfile/Private/ChromePaths.ps1' = @{
-        'FileName' = 1
-    }
-    'Modules/MsiTools/Private/MsiComHelpers.ps1' = @{
-        'FileName' = 1
-    }
-    'Modules/OfficeC2R/Private/OfficeC2RRegistry.ps1' = @{
-        'FileName' = 1
-    }
-    'Modules/OfficeC2R/Private/ProcessInfo.ps1' = @{
-        'FileName' = 1
-    }
-    'Modules/PathRepair/Private/PathHelpers.ps1' = @{
-        'FileName' = 1
-    }
-    'Modules/PathRepair/Private/PathRepairCore.ps1' = @{
-        'FileName' = 1
-    }
-    'Modules/SearchableLog/Private/LogState.ps1' = @{
-        'FileName' = 1
-    }
-    'Modules/SecurityPosture/Private/BitLockerHelpers.ps1' = @{
-        'FileName' = 1
-    }
-    'Modules/SecurityPosture/Private/DeviceGuardHelpers.ps1' = @{
-        'FileName' = 1
-    }
-    'Modules/StorageHealth/Private/ShadowCim.ps1' = @{
-        'FileName' = 1
-    }
-    'Modules/StorageHealth/Private/SsdNativeMethods.ps1' = @{
-        'FileName' = 1
-    }
-    'Modules/StorageHealth/Private/StorageHealthHelpers.ps1' = @{
-        'FileName' = 1
-    }
-    'Scripts/ActiveDirectory/Get-GPProcessingTime.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingStrictMode' = 1
     }
     'Scripts/ActiveDirectory/GetLastComputerPolicyRefresh.ps1' = @{
         'FileName' = 1
@@ -70,22 +24,6 @@
     }
     'Scripts/General/DSQuery Shortcut.ps1' = @{
         'FileName' = 1
-    }
-    'Scripts/General/Get-IndexedItem.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingStrictMode' = 1
-    }
-    'Scripts/General/Get-Weather.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingStrictMode' = 1
-    }
-    'Scripts/General/Get-WindowsErrorCodeInfo.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingStrictMode' = 1
-    }
-    'Scripts/General/Test-VPNConnection.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingStrictMode' = 1
     }
     'Scripts/Network/DisableNetBIOS.ps1' = @{
         'FileName' = 1
@@ -108,27 +46,17 @@
     'Scripts/Office/ChangeOLP.ps1' = @{
         'FileName' = 1
     }
-    'Scripts/Office/Get-PowerShellType.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingStrictMode' = 1
-    }
     'Scripts/System/PSWindowsUpdateModule-Package.ps1' = @{
         'FileName' = 1
     }
     'Scripts/System/RemoveWSUSSettings.ps1' = @{
         'FileName' = 1
     }
-    'Scripts/System/Reset-AclInheritance.ps1' = @{
-        'MissingParamBlock' = 1
-        'MissingStrictMode' = 1
-    }
     'Scripts/System/ResetDisplay.ps1' = @{
         'FileName' = 1
     }
     'Scripts/System/UpdatePSModules.ps1' = @{
         'FileName' = 1
-        'MissingParamBlock' = 1
-        'MissingStrictMode' = 1
     }
     'Scripts/Utilities/GPOAudit.ps1' = @{
         'FileName' = 1
