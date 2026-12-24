@@ -337,6 +337,7 @@ Describe 'Set-Shortcut' {
         $link = Join-Path -Path $script:Folder -ChildPath 'link.lnk'
         $null = New-Item -Path $script:Folder -Name 'link.lnk' -ItemType SymbolicLink -Target $script:Second -ErrorAction Stop
         { Set-Shortcut -LiteralPath $link -Arguments 'a' -WhatIf -ErrorAction Stop } | Should -Throw -ErrorId 'ShortcutIsLink,Set-Shortcut'
+        # The error is checked above. This run shows that the next file is still changed.
         Set-Shortcut -LiteralPath $link, $script:First -Arguments 'a' -ErrorAction SilentlyContinue
         $script:Written.Path | Should -Be @($script:First)
         [System.IO.File]::ReadAllText($script:Second) | Should -BeExactly 'old'
