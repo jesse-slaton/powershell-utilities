@@ -31,7 +31,7 @@ BeforeDiscovery {
         @{ Script = 'Scripts/FileSystem/Get-WiredLANProfile.ps1'; Site = 'Get-WiredLANProfile'; Call = 'Get-WiredLANProfile'
             Changes = @('Set-Service', 'netsh'); Setup = "function Get-Service { [pscustomobject]@{ Status = 'Stopped' } }"
         }
-        @{ Script = 'Scripts/General/CreateSupportPath.ps1'; Site = 'Initialize-SupportPath'; Call = "Initialize-SupportPath -Path 'C:\Support' -LogsPath 'C:\Support\Logs'"
+        @{ Script = 'Scripts/General/Initialize-SupportPath.ps1'; Site = 'Initialize-SupportPath'; Call = "Initialize-SupportPath -Path 'C:\Support' -LogsPath 'C:\Support\Logs'"
             Changes = @('Initialize-SupportFolder', 'Enable-FolderCompression', 'Write-MachineVariable')
             Setup = 'function Test-ElevatedSession { $true }; function Get-MachineVariable { }; function ConvertTo-FullPath { param($Value, $ParameterName) $Value }'
         }

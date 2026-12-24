@@ -54,7 +54,7 @@ or copy its folder into a folder on `$env:PSModulePath` and run `Import-Module M
 | `SettingsBackup` | Read, compare and restore registry values under `HKEY_LOCAL_MACHINE` with their exact kind and data, for scripts that back up a setting before they change it. Loads on Windows PowerShell 5.1 and PowerShell 7. | `Get-SettingRegistryValue`, `Get-SettingBackupState`, `Get-SettingValueText`, `Restore-SettingRegistryValue` |
 | `Shortcut` | Create, read, change and delete Windows shortcut (`.lnk`) and Internet shortcut (`.url`) files without `WScript.Shell`. Windows only. | `New-Shortcut`, `Get-Shortcut`, `Set-Shortcut`, `Remove-Shortcut` |
 | `StorageHealth` | Disk, SMART, SSD and Volume Shadow Copy checks for the local computer. | `Get-DriveHealth`, `Get-SmartAttribute`, `Test-SSD`, `Test-ShadowCopy`, `Get-LastShadowCopyDate`, `Get-ShadowStorageMaxSize`, `Enable-SystemDriveRestore` |
-| `SupportPath` | Pick the folder a script writes to: its own parameter, else the machine `SUPPORT_PATH` or `SUPPORT_LOGS_PATH` variable that `CreateSupportPath.ps1` sets, else the user or SYSTEM temp folder. | `Resolve-SupportPath` |
+| `SupportPath` | Pick the folder a script writes to: its own parameter, else the machine `SUPPORT_PATH` or `SUPPORT_LOGS_PATH` variable that `Initialize-SupportPath.ps1` sets, else the user or SYSTEM temp folder. | `Resolve-SupportPath` |
 
 Some commands also answer to an older name through an alias (for example `Colorize-MsiLog`);
 `Get-Command -Module <Name>` lists them.
@@ -72,13 +72,13 @@ Some commands also answer to an older name through an alias (for example `Colori
 | `FileSystem` | `Read-XmlFile` | Defines `Read-XmlFile`, which loads a file as an `[xml]` document. |
 | `FileSystem` | `Test-JsonFile` | Tests whether a file contains valid JSON. |
 | `FileSystem` | `Test-XmlFile` | Tests whether a file contains valid XML. |
-| `General` | `CreateSupportPath` | Creates the support folder and its compressed Logs folder and sets the machine `SUPPORT_PATH` and `SUPPORT_LOGS_PATH` variables. |
 | `General` | `DSQuery Shortcut` | Creates "Manage Distribution Lists" shortcuts that open the Active Directory Find dialog. |
 | `General` | `Get-COMObject` | Defines `Get-ComObject` and lists the registered COM ProgIDs. |
 | `General` | `Get-IndexedItem` | Defines `Get-IndexedItem`, which gets files indexed by Windows Search. |
 | `General` | `Get-ServiceNowUserList` | Checks domain credentials against Active Directory and reads every ServiceNow user record. |
 | `General` | `Get-Weather` | Defines `Get-Weather`, which returns the current weather for a postal code from OpenWeatherMap. |
 | `General` | `Get-WindowsErrorCodeInfo` | Defines `Get-WindowsErrorCodeInfo`, which looks up Windows error codes. |
+| `General` | `Initialize-SupportPath` | Creates the support folder and its compressed Logs folder and sets the machine `SUPPORT_PATH` and `SUPPORT_LOGS_PATH` variables. |
 | `General` | `New-MtrWallpaper` | Sets a random custom wallpaper on a Microsoft Teams Room system. |
 | `General` | `Restart-DLO` | Restarts the DLO (Desktop and Laptop Option) backup client and clears the user's DLO settings. |
 | `General` | `Search-WindowsIndex` | Defines `Search-WindowsIndex`, which finds files through the Windows Search index. |
@@ -116,6 +116,7 @@ A scheduled task or a deployment that uses the old path has to be changed.
 | --- | --- |
 | `Scripts/ActiveDirectory/GetLastComputerPolicyRefresh.ps1` | `Scripts/ActiveDirectory/Get-LastComputerPolicyRefresh.ps1` |
 | `Scripts/Application/RemoveTableauDesktop.ps1` | `Scripts/Application/Remove-TableauDesktop.ps1` |
+| `Scripts/General/CreateSupportPath.ps1` | `Scripts/General/Initialize-SupportPath.ps1` |
 | `Scripts/Network/CheckDomainTrust.ps1` | `Scripts/Network/Test-DomainSecureChannel.ps1` |
 | `Scripts/Network/DisableNetBIOS.ps1` | `Scripts/Network/Disable-NetBiosOverTcpIp.ps1` |
 | `Scripts/Network/EnableNTPClient.ps1` | `Scripts/Network/Enable-NtpClient.ps1` |
