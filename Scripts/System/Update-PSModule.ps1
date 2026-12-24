@@ -25,6 +25,7 @@
     target it sends itself to each one through Invoke-ScriptOnTarget (Modules/RemoteTarget)
     and runs there, elevation check included, with the names piped or given sent together.
     Its full help is shown by Get-Help Update-PSModule after dot-sourcing.
+    The old name Update-Modules still works as an alias.
 
 .EXAMPLE
     . .\Update-PSModule.ps1
@@ -219,6 +220,7 @@ function Update-PSModule {
     .LINK
         https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/Update-PSModule/
     #>
+    [Alias('Update-Modules')] # the name before #398
     [CmdletBinding(DefaultParameterSetName = 'Local', SupportsShouldProcess)]
     param (
         [switch]$AllowPrerelease,

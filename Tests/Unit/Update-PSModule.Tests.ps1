@@ -304,6 +304,13 @@ Write-ColoredInformation -Message 'shown line' -ForegroundColor Green
     }
 }
 
+Describe 'Update-Modules, the old name' {
+    It 'is an alias that a dot-sourced run defines' {
+        $target = & { . $script:ScriptPath; (Get-Alias -Name Update-Modules -ErrorAction Stop).Definition }
+        $target | Should -BeExactly 'Update-PSModule'
+    }
+}
+
 Describe 'Update-PSModule positions' {
     BeforeEach {
         Mock Write-ColoredInformation { }
@@ -426,7 +433,7 @@ Describe 'A missing PSResourceGet stops the whole run under SilentlyContinue (#3
         $call = if ($Mode -eq 'Parameter') {
             'Update-PSModule -ErrorAction SilentlyContinue'
         } else {
-            "`$ErrorActionPreference = 'SilentlyContinue'`nUpdate-Modules"
+            "`$ErrorActionPreference = 'SilentlyContinue'`nUpdate-PSModule"
         }
         # No try around the call: inside one, a throw would always stop and the test would prove nothing.
         $child = Join-Path -Path $root -ChildPath 'child.ps1'
