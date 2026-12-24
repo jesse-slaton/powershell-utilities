@@ -84,7 +84,7 @@ Some commands also answer to an older name through an alias (for example `Colori
 | `General` | `Search-WindowsIndex` | Defines `Search-WindowsIndex`, which finds files through the Windows Search index. |
 | `General` | `ConvertTo-TextCase` | Defines `ConvertTo-TextCase`, which converts text to a chosen case, and `Set-ProperCase`. |
 | `General` | `Test-VPNConnection` | Defines `Test-VPNConnection`, which checks for an active VPN connection. |
-| `Network` | `DisableNetBIOS` | Disables NetBIOS over TCP/IP on every IP-enabled adapter. |
+| `Network` | `Disable-NetBiosOverTcpIp` | Disables NetBIOS over TCP/IP on every IP-enabled adapter. |
 | `Network` | `Enable-NtpClient` | Points the Windows Time service at time.windows.com with a 15-minute poll interval. |
 | `Network` | `Enable-TimeZoneUpdate` | Turns on automatic time zone updates (the tzautoupdate service and location access). |
 | `Network` | `Find-WMIPigs` | Records WMI activity for a set number of seconds (five by default), matches it to the calling processes, and writes CSV and JSON plus the report rows to the pipeline. |
@@ -115,6 +115,7 @@ A scheduled task or a deployment that uses the old path has to be changed.
 | Old path | New path |
 | --- | --- |
 | `Scripts/Network/CheckDomainTrust.ps1` | `Scripts/Network/Test-DomainSecureChannel.ps1` |
+| `Scripts/Network/DisableNetBIOS.ps1` | `Scripts/Network/Disable-NetBiosOverTcpIp.ps1` |
 | `Scripts/Network/EnableNTPClient.ps1` | `Scripts/Network/Enable-NtpClient.ps1` |
 | `Scripts/Network/EnableTimeZoneUpdate.ps1` | `Scripts/Network/Enable-TimeZoneUpdate.ps1` |
 | `Scripts/Network/GetTZConfiguration.ps1` | `Scripts/Network/Get-TimeZoneConfiguration.ps1` |
