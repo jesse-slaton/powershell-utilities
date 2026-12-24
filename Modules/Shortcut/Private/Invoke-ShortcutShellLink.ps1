@@ -1,15 +1,17 @@
 function Invoke-ShortcutShellLink {
     <#
     .SYNOPSIS
-        Reads or writes one .lnk file through the compiled ShellLink class.
+        Reads, writes or changes one .lnk file through the compiled ShellLink class.
     .DESCRIPTION
         Compiles the class on first use; the C# is text here so that it can be sent to a target.
     .PARAMETER Operation
-        Read or Write.
+        Read, Write or Change.
     .PARAMETER Path
         The full file system path of the .lnk file.
     .PARAMETER Link
-        For Write: an object with the properties that Read returns.
+        For Write: every property that Read returns. For Change: a hashtable of those to set.
+    .PARAMETER NewPath
+        For Change: the file to save the changed shortcut of Path to.
     .EXAMPLE
         Invoke-ShortcutShellLink -Operation Read -Path 'C:\Users\Public\Desktop\Tool.lnk'
     .EXAMPLE
@@ -20,16 +22,18 @@ function Invoke-ShortcutShellLink {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
-        [ValidateSet('Read', 'Write')]
+        [ValidateSet('Read', 'Write', 'Change')]
         [string]$Operation,
 
         [Parameter(Mandatory)]
         [string]$Path,
 
-        [psobject]$Link
+        [psobject]$Link,
+
+        [string]$NewPath
     )
 
-    if (-not ('PowerShellUtilities.Shortcut.ShellLinkV1' -as [type])) {
+    if (-not ('PowerShellUtilities.Shortcut.ShellLinkV2' -as [type])) {
         Add-Type -ErrorAction Stop -TypeDefinition @'
 using System;
 using System.Text;
@@ -39,7 +43,7 @@ using System.Runtime.InteropServices.ComTypes;
 namespace PowerShellUtilities.Shortcut
 {
     // Raise the V number when this code changes: a loaded type cannot be replaced.
-    public static class ShellLinkV1 {
+    public static class ShellLinkV2 {
         public class Data {
             public string TargetPath, Arguments, WorkingDirectory, Description, IconPath;
             public int IconIndex, ShowCommand;
@@ -71,11 +75,48 @@ namespace PowerShellUtilities.Shortcut
             void SetPath([MarshalAs(UnmanagedType.LPWStr)] string path);
         }
 
+        static void Load(object instance, string file) {
+            try { ((IPersistFile)instance).Load(file, 0); }
+            catch (COMException e) when (e.HResult == unchecked((int)0x80004005)) { throw new FormatException(e.Message); }
+        }
+
+        // SetPath drops a web address, for example, without an error. A new object is asked,
+        // because a loaded one could still hold its old target.
+        static void CheckTarget(string target) {
+            object instance = new CShellLink();
+            try {
+                IShellLinkW link = (IShellLinkW)instance;
+                link.SetPath(target);
+                StringBuilder stored = new StringBuilder(32768);
+                link.GetPath(stored, stored.Capacity, IntPtr.Zero, 4);
+                if (stored.Length == 0)
+                    throw new ArgumentException("A shortcut cannot hold the target '" + target + "'.");
+            } finally {
+                Marshal.FinalReleaseComObject(instance);
+            }
+        }
+
+        // Calls the setters of the named values only, or all of them when names is null.
+        static void Apply(IShellLinkW link, Data data, string[] names) {
+            Func<string, bool> has = name => names == null || Array.IndexOf(names, name) >= 0;
+            if (has("TargetPath")) { CheckTarget(data.TargetPath); link.SetPath(data.TargetPath); }
+            if (has("Arguments")) link.SetArguments(data.Arguments);
+            if (has("WorkingDirectory")) link.SetWorkingDirectory(data.WorkingDirectory);
+            if (has("Description")) link.SetDescription(data.Description);
+            if (has("IconPath") || has("IconIndex")) { // one setter: keep the half that was not named
+                StringBuilder path = new StringBuilder(32768);
+                int index;
+                link.GetIconLocation(path, path.Capacity, out index);
+                link.SetIconLocation(has("IconPath") ? data.IconPath : path.ToString(), has("IconIndex") ? data.IconIndex : index);
+            }
+            if (has("ShowCommand")) link.SetShowCmd(data.ShowCommand);
+            if (has("HotkeyCode")) link.SetHotkey(data.HotkeyCode);
+        }
+
         public static Data Read(string file) {
             object instance = new CShellLink();
             try {
-                try { ((IPersistFile)instance).Load(file, 0); }
-                catch (COMException e) when (e.HResult == unchecked((int)0x80004005)) { throw new FormatException(e.Message); }
+                Load(instance, file);
                 IShellLinkW link = (IShellLinkW)instance;
                 Data data = new Data();
                 StringBuilder buffer = new StringBuilder(32768);
@@ -102,19 +143,20 @@ namespace PowerShellUtilities.Shortcut
         public static void Create(string file, Data data) {
             object instance = new CShellLink();
             try {
-                IShellLinkW link = (IShellLinkW)instance;
-                link.SetPath(data.TargetPath);
-                StringBuilder stored = new StringBuilder(32768);
-                link.GetPath(stored, stored.Capacity, IntPtr.Zero, 4);
-                if (stored.Length == 0) // SetPath drops a web address, for example, without an error
-                    throw new ArgumentException("A shortcut cannot hold the target '" + data.TargetPath + "'.");
-                link.SetArguments(data.Arguments);
-                link.SetWorkingDirectory(data.WorkingDirectory);
-                link.SetDescription(data.Description);
-                link.SetIconLocation(data.IconPath, data.IconIndex);
-                link.SetShowCmd(data.ShowCommand);
-                link.SetHotkey(data.HotkeyCode);
+                Apply((IShellLinkW)instance, data, null);
                 ((IPersistFile)instance).Save(file, true);
+            } finally {
+                Marshal.FinalReleaseComObject(instance);
+            }
+        }
+
+        // Saving the loaded object keeps what this class does not know, such as "Run as administrator".
+        public static void Change(string file, string newFile, Data data, string[] names) {
+            object instance = new CShellLink();
+            try {
+                Load(instance, file);
+                Apply((IShellLinkW)instance, data, names);
+                ((IPersistFile)instance).Save(newFile, true);
             } finally {
                 Marshal.FinalReleaseComObject(instance);
             }
@@ -123,11 +165,58 @@ namespace PowerShellUtilities.Shortcut
 }
 '@
     }
-    if ($Operation -eq 'Read') {
-        [PowerShellUtilities.Shortcut.ShellLinkV1]::Read($Path)
-    } else {
-        [PowerShellUtilities.Shortcut.ShellLinkV1]::Create($Path, [PowerShellUtilities.Shortcut.ShellLinkV1+Data]$Link)
+    switch ($Operation) {
+        'Read' { [PowerShellUtilities.Shortcut.ShellLinkV2]::Read($Path) }
+        'Write' { [PowerShellUtilities.Shortcut.ShellLinkV2]::Create($Path, [PowerShellUtilities.Shortcut.ShellLinkV2+Data]$Link) }
+        default { [PowerShellUtilities.Shortcut.ShellLinkV2]::Change($Path, $NewPath, [PowerShellUtilities.Shortcut.ShellLinkV2+Data]$Link, [string[]]@($Link.Keys)) }
     }
+}
+
+function ConvertTo-ShortcutData {
+    <#
+    .SYNOPSIS
+        Checks shortcut values and turns them into the fields of the shell link class.
+    .DESCRIPTION
+        Takes the values of the parameters of New-Shortcut and Set-Shortcut by name, and ignores
+        other names. Returns Data, a hashtable of the fields for the given values only, and
+        Refusal, the error id and message for a value that cannot be saved.
+    .PARAMETER Value
+        The parameters, such as $PSBoundParameters.
+    .EXAMPLE
+        ConvertTo-ShortcutData -Value @{ Arguments = '/a'; WindowStyle = 'Maximized' }
+    .EXAMPLE
+        ConvertTo-ShortcutData -Value $PSBoundParameters
+    .NOTES
+        Runs on any system.
+    #>
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param([Parameter(Mandatory)][System.Collections.IDictionary]$Value)
+
+    $data = @{}
+    $refusal = $null
+    # Windows cuts longer text off without an error.
+    $limits = [ordered]@{ TargetPath = 0; Arguments = 32767; WorkingDirectory = 260; Description = 260; IconPath = 260 }
+    foreach ($name in $limits.Keys) {
+        if (-not $Value.ContainsKey($name)) { continue }
+        $text = [string]$Value[$name]
+        $data[$name] = $text
+        $nul = $text.Contains([char]0)
+        if ($name -eq 'TargetPath') {
+            if ($nul -or -not $text) { $refusal = 'InvalidShortcutValue', '-TargetPath: Give a target without a NUL character.' }
+        } elseif ($nul -or $text.Length -gt $limits[$name]) {
+            $refusal = 'InvalidShortcutValue', "-${name}: Use at most $($limits[$name]) characters, without a NUL character: Windows cuts the rest off."
+        }
+    }
+    if ($Value.ContainsKey('IconIndex')) { $data.IconIndex = $Value.IconIndex }
+    if ($Value.ContainsKey('WindowStyle')) { $data.ShowCommand = @{ Normal = 1; Maximized = 3; Minimized = 7 }[[string]$Value.WindowStyle] }
+    if ($Value.ContainsKey('Hotkey')) {
+        $data.HotkeyCode = ConvertFrom-ShortcutHotkeyText -Text $Value.Hotkey
+        if ($null -eq $data.HotkeyCode) {
+            $refusal = 'InvalidHotkey', "'$($Value.Hotkey)' is not a hot key. Use Ctrl or Alt with one key, such as Ctrl+Alt+F."
+        }
+    }
+    [pscustomobject]@{ Data = $data; Refusal = $refusal }
 }
 
 function ConvertTo-ShortcutHotkeyText {

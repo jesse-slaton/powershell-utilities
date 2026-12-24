@@ -51,15 +51,10 @@ function New-Shortcut {
         [string]$LiteralPath,
 
         [Parameter(Mandatory)]
-        [ValidatePattern('\A[^\0]+\z', ErrorMessage = 'Give a target without a NUL character.')]
         [string]$TargetPath,
-        [ValidatePattern('\A[^\0]{0,32767}\z', ErrorMessage = 'Use at most 32767 characters, without a NUL character: Windows cuts the rest off.')]
         [string]$Arguments,
-        [ValidatePattern('\A[^\0]{0,260}\z', ErrorMessage = 'Use at most 260 characters, without a NUL character: Windows cuts the rest off.')]
         [string]$WorkingDirectory,
-        [ValidatePattern('\A[^\0]{0,260}\z', ErrorMessage = 'Use at most 260 characters, without a NUL character: Windows cuts the rest off.')]
         [string]$Description,
-        [ValidatePattern('\A[^\0]{0,260}\z', ErrorMessage = 'Use at most 260 characters, without a NUL character: Windows cuts the rest off.')]
         [string]$IconPath,
         [int]$IconIndex,
         [ValidateSet('Normal', 'Maximized', 'Minimized')]
@@ -76,14 +71,17 @@ function New-Shortcut {
     } catch {
         $PSCmdlet.ThrowTerminatingError($_)
     }
-    $hotkeyCode = ConvertFrom-ShortcutHotkeyText -Text $Hotkey
+    $checked = ConvertTo-ShortcutData -Value @{
+        TargetPath = $TargetPath; Arguments = $Arguments; WorkingDirectory = $WorkingDirectory; Description = $Description
+        IconPath = $IconPath; IconIndex = $IconIndex; WindowStyle = $WindowStyle; Hotkey = $Hotkey
+    }
 
     $refusal = if ($provider.Name -ne 'FileSystem') {
         'NotFileSystemPath', "'$LiteralPath' is not a file system path."
     } elseif ($path -notlike '*.lnk') {
         'NotLnkPath', "'$path' does not end in .lnk."
-    } elseif ($null -eq $hotkeyCode) {
-        'InvalidHotkey', "'$Hotkey' is not a hot key. Use Ctrl or Alt with one key, such as Ctrl+Alt+F."
+    } elseif ($checked.Refusal) {
+        $checked.Refusal
     } elseif (-not [System.IO.Directory]::Exists([System.IO.Path]::GetDirectoryName($path))) {
         'FolderNotFound', "The folder of '$path' does not exist."
     } elseif ([System.IO.Directory]::Exists($path)) {
@@ -107,21 +105,11 @@ function New-Shortcut {
     # Tested after the catch: with -ErrorAction SilentlyContinue, throw does not end this run.
     if (-not $approved) { return }
 
-    $link = [pscustomobject]@{
-        TargetPath       = $TargetPath
-        Arguments        = $Arguments
-        WorkingDirectory = $WorkingDirectory
-        Description      = $Description
-        IconPath         = $IconPath
-        IconIndex        = $IconIndex
-        ShowCommand      = @{ Normal = 1; Maximized = 3; Minimized = 7 }[$WindowStyle]
-        HotkeyCode       = $hotkeyCode
-    }
     $newPath = [System.IO.Path]::Combine([System.IO.Path]::GetDirectoryName($path), [System.IO.Path]::GetRandomFileName() + '.lnk')
     $failure = $null
     $leftover = ''
     try {
-        Invoke-ShortcutShellLink -Operation Write -Path $newPath -Link $link
+        Invoke-ShortcutShellLink -Operation Write -Path $newPath -Link $checked.Data
         [System.IO.File]::Move($newPath, $path, $Force.IsPresent)
     } catch {
         $failure = $_.Exception
