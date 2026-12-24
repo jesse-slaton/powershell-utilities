@@ -24,13 +24,13 @@
     SYSTEM).
 
 .EXAMPLE
-    .\GPOAudit.ps1
+    .\Export-GPOAudit.ps1
 
     Writes one HTML report per GPO to the machine SUPPORT_PATH folder, or the temp folder when
     that variable is not set.
 
 .EXAMPLE
-    .\GPOAudit.ps1 -OutputPath 'D:\Reports\GPO'
+    .\Export-GPOAudit.ps1 -OutputPath 'D:\Reports\GPO'
 
     Writes one HTML report per GPO to D:\Reports\GPO.
 
@@ -38,7 +38,7 @@
     Requires the GroupPolicy module (RSAT Group Policy Management Tools), a domain-joined
     computer, and read access to the domain's GPOs. The output folder must exist.
 .LINK
-    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Utilities/GPOAudit/
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Utilities/Export-GPOAudit/
 #>
 
 [CmdletBinding(SupportsShouldProcess)]

@@ -233,7 +233,7 @@ Describe 'Export-GPOAudit' {
     }
 }
 
-Describe 'GPOAudit.ps1' {
+Describe 'Export-GPOAudit.ps1' {
     BeforeAll {
         $script:Ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
         $script:Top = @($script:Ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
@@ -255,7 +255,7 @@ Describe 'GPOAudit.ps1' {
     }
 }
 
-Describe 'GPOAudit.ps1 output folder' {
+Describe 'Export-GPOAudit.ps1 output folder' {
     BeforeEach {
         # A mock body cannot read $script: variables while the script under test is running.
         Mock Get-GPO { @([pscustomobject]@{ Id = '11111111-1111-1111-1111-111111111111'; DisplayName = 'Policy' }) }
@@ -334,7 +334,7 @@ Describe 'A refusal stops the whole script under SilentlyContinue (#346)' {
         Copy-Item -LiteralPath (Join-Path -Path (Get-RepoRoot) -ChildPath 'Modules') -Destination (Join-Path -Path $root -ChildPath 'Modules') -Recurse
         # A copy with a marker line after the script's last statement: reaching it means the guard
         # did not stop the script.
-        $copy = Join-Path -Path $utilities -ChildPath 'GPOAudit.ps1'
+        $copy = Join-Path -Path $utilities -ChildPath 'Export-GPOAudit.ps1'
         [System.IO.File]::WriteAllText($copy, ([System.IO.File]::ReadAllText($script:ScriptPath) + "`n[Console]::Out.WriteLine('CARRIED-ON')`n"))
         $scriptPath = $copy -replace "'", "''"
         $arguments = "-OutputPath 'C:\GPOExport' -Confirm"

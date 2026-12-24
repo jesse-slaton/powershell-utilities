@@ -55,7 +55,7 @@ One page per script and per exported module function, generated from the comment
 | [Set-BaselineSettings](scripts/System/Set-BaselineSettings.md) | System | Checks chosen CIS or Microsoft baseline settings against a saved audit result, and with -Apply backs up, applies and re-reads them on this computer with HardeningKitty 0.9.4. -Restore puts the values from that backup back. |
 | [Set-DisaStigSettings](scripts/System/Set-DisaStigSettings.md) | System | Checks chosen DISA STIG registry rules against an audit report and compiles a reduced PowerSTIG configuration for them, on the local computer or over WinRM; with -Apply it applies and audits them again on the local computer only, and with -Restore it puts back the values recorded in a backup. |
 | [Update-PSModule](scripts/System/Update-PSModule.md) | System | Defines Update-PSModule, a function that updates installed PowerShell Gallery modules and removes older versions, on this computer or on remote targets. |
-| [GPOAudit](scripts/Utilities/GPOAudit.md) | Utilities | Exports an HTML report for every Group Policy Object in the domain. |
+| [Export-GPOAudit](scripts/Utilities/Export-GPOAudit.md) | Utilities | Exports an HTML report for every Group Policy Object in the domain. |
 
 ## Modules
 

@@ -82,7 +82,7 @@ nav = [
         { "Update-PSModule" = "reference/scripts/System/Update-PSModule.md" },
       ] },
       { "Utilities" = [
-        { "GPOAudit" = "reference/scripts/Utilities/GPOAudit.md" },
+        { "Export-GPOAudit" = "reference/scripts/Utilities/Export-GPOAudit.md" },
       ] },
     ] },
     { "Modules" = [
@@ -238,3 +238,4 @@ enabled = true
 "reference/scripts/System/RemoveWSUSSettings.md" = "reference/scripts/System/Remove-WsusSetting.md"
 "reference/scripts/System/ResetDisplay.md" = "reference/scripts/System/Reset-Display.md"
 "reference/scripts/System/UpdatePSModules.md" = "reference/scripts/System/Update-PSModule.md"
+"reference/scripts/Utilities/GPOAudit.md" = "reference/scripts/Utilities/Export-GPOAudit.md"

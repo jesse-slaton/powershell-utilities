@@ -140,7 +140,7 @@ function Get-StigPolicyEntry { [pscustomobject]@{ Exists = $false; ValueType = '
 function Read-StigSettingsBackup { [pscustomobject]@{ ComputerName = 'HOST01'; Values = @([pscustomobject]@{ RuleId = 'V-200'; SubRuleId = 'V-200'; ResourceName = 'RegistryPolicyFile'; Key = 'K'; ValueName = 'N'; ValueType = 'DWord'; StigValueData = '1'; Existed = $false; CurrentValueType = ''; ValueData = $null; PolicyEntryExisted = $false; PolicyEntryType = ''; PolicyEntryData = $null }) } }
 '@
         }
-        @{ Script = 'Scripts/Utilities/GPOAudit.ps1'; Site = 'Export-GPOAudit'; Call = "Export-GPOAudit -OutputPath 'C:\GPOExport'"
+        @{ Script = 'Scripts/Utilities/Export-GPOAudit.ps1'; Site = 'Export-GPOAudit'; Call = "Export-GPOAudit -OutputPath 'C:\GPOExport'"
             Changes = @('Get-GPOReport'); Setup = "function Get-GPO { [pscustomobject]@{ DisplayName = 'Policy'; Id = [guid]::NewGuid() } }"
         }
     )

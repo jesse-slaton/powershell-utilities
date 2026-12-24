@@ -22,9 +22,6 @@
     'Scripts/General/DSQuery Shortcut.ps1' = @{
         'FileName' = 1
     }
-    'Scripts/Utilities/GPOAudit.ps1' = @{
-        'FileName' = 1
-    }
     'Tools/Hooks/GitHooks.psm1' = @{
         'PSUseSingularNouns' = 1
     }
