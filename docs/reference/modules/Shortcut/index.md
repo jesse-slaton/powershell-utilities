@@ -2,9 +2,9 @@
 
 <!-- Generated from the comment-based help in Modules/Shortcut/Shortcut.psd1. Edit the help there, not this page. -->
 
-Create, read, change and delete Windows shortcut (.lnk) files.
+Create, read, change and delete Windows shortcut (.lnk) files; create and read Internet shortcut (.url) files.
 
-Manifest: [`Modules/Shortcut/Shortcut.psd1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Modules/Shortcut/Shortcut.psd1). Version 0.3.0, PowerShell 7.0 or later, editions: Core.
+Manifest: [`Modules/Shortcut/Shortcut.psd1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Modules/Shortcut/Shortcut.psd1). Version 0.4.0, PowerShell 7.0 or later, editions: Core.
 
 ## Commands
 

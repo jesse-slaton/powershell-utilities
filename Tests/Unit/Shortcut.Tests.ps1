@@ -663,6 +663,35 @@ Describe 'Internet shortcuts (.url)' {
         (New-Shortcut -LiteralPath $script:Url -TargetPath 'https://example.com/' -IconIndex 3 -PassThru).IconIndex | Should -Be 3
     }
 
+    It 'writes icon number 0 with an icon path' {
+        New-Shortcut -LiteralPath $script:Url -TargetPath 'https://example.com/' -IconPath 'a.ico'
+        [System.IO.File]::ReadAllLines($script:Url) | Should -Be @('[InternetShortcut]', 'URL=https://example.com/', 'IconFile=a.ico', 'IconIndex=0')
+    }
+
+    It 'refuses half of a character pair, which would be replaced' {
+        { New-Shortcut -LiteralPath $script:Url -TargetPath "https://example.com/$([char]0xD83D)" } | Should -Throw -ErrorId 'ShortcutSaveFailed,New-Shortcut'
+        @(Get-ChildItem -LiteralPath (Split-Path -Path $script:Url)).Count | Should -Be 0
+    }
+
+    It 'reads a long line of spaces at once' {
+        [System.IO.File]::WriteAllText($script:Url, "[InternetShortcut]`n$(' ' * 3000)`na=b$(' ' * 3000)c`nURL=https://a.example/")
+        $clock = [System.Diagnostics.Stopwatch]::StartNew()
+        (Get-Shortcut -LiteralPath $script:Url -ErrorAction Stop).TargetPath | Should -BeExactly 'https://a.example/'
+        $clock.Elapsed.TotalSeconds | Should -BeLessThan 5
+    }
+
+    It 'reads ANSI text with the code page of the system' -Skip:(-not $IsWindows) {
+        $ansi = [System.Text.Encoding]::GetEncoding([cultureinfo]::InstalledUICulture.TextInfo.ANSICodePage)
+        [System.IO.File]::WriteAllText($script:Url, "[InternetShortcut]`nURL=https://a.example/`nIconFile=C:\caf$([char]0xE9).ico", $ansi)
+        (Get-Shortcut -LiteralPath $script:Url -ErrorAction Stop).IconPath | Should -BeExactly "C:\caf$([char]0xE9).ico"
+    }
+
+    It 'says that Set-Shortcut cannot change the file, and keeps it' {
+        New-Shortcut -LiteralPath $script:Url -TargetPath 'https://a.example/'
+        { Set-Shortcut -LiteralPath $script:Url -TargetPath 'https://b.example/' -ErrorAction Stop } | Should -Throw -ErrorId 'ShortcutSaveFailed,Set-Shortcut' -ExpectedMessage 'Cannot change*'
+        (Get-Shortcut -LiteralPath $script:Url).TargetPath | Should -BeExactly 'https://a.example/'
+    }
+
     It 'refuses <Name> and writes no file' -ForEach @(
         @{ Name = 'an address without a scheme'; Change = @{ TargetPath = 'example.com' }; ErrorId = 'InvalidShortcutValue' }
         @{ Name = 'a file path'; Change = @{ TargetPath = 'C:\Windows\notepad.exe' }; ErrorId = 'InvalidShortcutValue' }
@@ -671,7 +700,14 @@ Describe 'Internet shortcuts (.url)' {
         @{ Name = 'a space in the address'; Change = @{ TargetPath = 'https://a.example/b c' }; ErrorId = 'InvalidShortcutValue' }
         @{ Name = 'a long address'; Change = @{ TargetPath = 'https://a.example/' + 'x' * 2066 }; ErrorId = 'InvalidShortcutValue' }
         @{ Name = 'a line break in the icon path'; Change = @{ IconPath = "a.ico`r`nURL=x" }; ErrorId = 'InvalidShortcutValue' }
+        @{ Name = 'a carriage return in the icon path'; Change = @{ IconPath = "a.ico`rURL=x" }; ErrorId = 'InvalidShortcutValue' }
+        @{ Name = 'a control character in the address'; Change = @{ TargetPath = "https://a.example/$([char]1)" }; ErrorId = 'InvalidShortcutValue' }
+        @{ Name = 'quotes around the icon path'; Change = @{ IconPath = '"C:\a b\x.ico"' }; ErrorId = 'InvalidShortcutValue' }
+        @{ Name = 'a space after the icon path'; Change = @{ IconPath = 'x.ico ' }; ErrorId = 'InvalidShortcutValue' }
         @{ Name = 'arguments'; Change = @{ Arguments = '' }; ErrorId = 'NotForUrlFile' }
+        @{ Name = 'a working directory'; Change = @{ WorkingDirectory = 'C:\' }; ErrorId = 'NotForUrlFile' }
+        @{ Name = 'a description'; Change = @{ Description = 'a' }; ErrorId = 'NotForUrlFile' }
+        @{ Name = 'a hot key'; Change = @{ Hotkey = 'Ctrl+A' }; ErrorId = 'NotForUrlFile' }
         @{ Name = 'a window style'; Change = @{ WindowStyle = 'Normal' }; ErrorId = 'NotForUrlFile' }
     ) {
         $values = @{ TargetPath = 'https://a.example/' }
@@ -685,10 +721,13 @@ Describe 'Internet shortcuts (.url)' {
         @{ Name = 'other letter case'; Text = "[internetshortcut]`r`nurl=https://a.example/"; Expected = 'https://a.example/' }
         @{ Name = 'spaces'; Text = "[InternetShortcut]`n URL = https://a.example/ `n"; Expected = 'https://a.example/' }
         @{ Name = 'quotes'; Text = "[InternetShortcut]`nURL=`"https://a.example/`""; Expected = 'https://a.example/' }
+        @{ Name = 'single quotes'; Text = "[InternetShortcut]`nURL='https://a.example/'"; Expected = 'https://a.example/' }
+        @{ Name = 'a quote at one end'; Text = "[InternetShortcut]`nURL='https://a.example/`""; Expected = "'https://a.example/`"" }
         @{ Name = 'a second address'; Text = "[InternetShortcut]`nURL=https://a.example/`nURL=https://b.example/"; Expected = 'https://a.example/' }
         @{ Name = 'another section'; Text = "[Other]`nURL=https://b.example/`n[InternetShortcut]`nURL=https://a.example/"; Expected = 'https://a.example/' }
         @{ Name = 'a comment'; Text = "[InternetShortcut]`n;URL=https://b.example/`nURL=https://a.example/;x?a=b=c"; Expected = 'https://a.example/;x?a=b=c' }
         @{ Name = 'a UTF-7 copy without its ANSI copy'; Text = "[InternetShortcut]`nURL=https://a.example/`n[InternetShortcut.W]`nURL=https://b.example/caf+AOk-"; Expected = 'https://a.example/' }
+        @{ Name = 'a UTF-7 copy of an address in other letter case'; Text = "[InternetShortcut]`nURL=https://a.example/?B`n[InternetShortcut.A]`nURL=https://a.example/?b`n[InternetShortcut.W]`nURL=https://a.example/+ZeU-b"; Expected = 'https://a.example/?B' }
         @{ Name = 'a UTF-7 copy of an older address'; Text = "[InternetShortcut]`nURL=https://a.example/`n[InternetShortcut.A]`nURL=https://b.example/?`n[InternetShortcut.W]`nURL=https://b.example/+ZeU-"; Expected = 'https://a.example/' }
     ) {
         [System.IO.File]::WriteAllText($script:Url, $Text)

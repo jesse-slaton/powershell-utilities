@@ -34,7 +34,7 @@ function Invoke-ShortcutShellLink {
     )
 
     if ($Path -like '*.url') {
-        if ($Operation -eq 'Change') { throw [System.FormatException]::new('A .url file cannot be changed.') }
+        if ($Operation -eq 'Change') { throw [System.NotSupportedException]::new('A .url file cannot be changed.') }
         return Invoke-ShortcutUrlFile @PSBoundParameters
     }
 

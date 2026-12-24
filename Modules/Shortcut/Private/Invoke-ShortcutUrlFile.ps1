@@ -33,11 +33,11 @@ function Invoke-ShortcutUrlFile {
 
     if ($Operation -eq 'Write') {
         $lines = @('[InternetShortcut]', "URL=$($Link.TargetPath)")
-        if ($Link.IconPath) { $lines += "IconFile=$($Link.IconPath)" }
-        if ($Link.IconPath -or $Link.IconIndex) { $lines += "IconIndex=$([int]$Link.IconIndex)" }
+        if ($Link['IconPath']) { $lines += "IconFile=$($Link['IconPath'])" }
+        if ($Link['IconPath'] -or $Link['IconIndex']) { $lines += "IconIndex=$([int]$Link['IconIndex'])" }
         $text = ($lines -join "`r`n") + "`r`n"
-        # Unicode writes a byte order mark, which Windows needs to recognize UTF-16.
-        $encoding = if ($text -match '[^\x00-\x7F]') { [System.Text.Encoding]::Unicode } else { [System.Text.Encoding]::ASCII }
+        # Little-endian with a byte order mark, which Windows needs, and an error for half of a character pair.
+        $encoding = if ($text -match '[^\x00-\x7F]') { [System.Text.UnicodeEncoding]::new($false, $true, $true) } else { [System.Text.Encoding]::ASCII }
         [System.IO.File]::WriteAllText($Path, $text, $encoding)
         return
     }
@@ -49,8 +49,10 @@ function Invoke-ShortcutUrlFile {
         if ($line -match '^\s*\[(.*?)\]') {
             # Windows ignores a second section of the same name.
             $section = if ($values.ContainsKey($Matches[1])) { @{} } else { $values[$Matches[1]] = @{}; $values[$Matches[1]] }
-        } elseif ($null -ne $section -and $line -match '^\s*([^;=][^=]*?)\s*=\s*(.*?)\s*$' -and -not $section.ContainsKey($Matches[1])) {
-            $section[$Matches[1]] = $Matches[2] -replace '^"(.*)"$', '$1'
+        } elseif ($null -ne $section -and $line.Contains('=') -and -not $line.TrimStart().StartsWith(';')) {
+            # Split, because a pattern takes minutes for a long line of spaces.
+            $key, $value = $line.Split('=', 2).Trim()
+            if (-not $section.ContainsKey($key)) { $section[$key] = $value -replace '^(["''])(.*)\1$', '$2' }
         }
     }
     $main = $values['InternetShortcut']
@@ -103,7 +105,7 @@ function Get-ShortcutUrlRefusal {
     if ($Value.ContainsKey('TargetPath') -and ($Value.TargetPath -notmatch '^[a-z][a-z0-9+.-]+:[^\s\p{Cc}]+\z' -or $Value.TargetPath.Length -gt 2083)) {
         return 'InvalidShortcutValue', '-TargetPath: Give a whole address, such as https://example.com/, without spaces and with at most 2083 characters.'
     }
-    if ($Value.ContainsKey('IconPath') -and $Value.IconPath -match '\p{Cc}') {
-        return 'InvalidShortcutValue', '-IconPath: Give a path without line breaks or other control characters.'
+    if ($Value.ContainsKey('IconPath') -and $Value.IconPath -match '\p{Cc}|^[\s"'']|[\s"'']\z') {
+        return 'InvalidShortcutValue', '-IconPath: Give a path without control characters, and without a space or quote at either end: Windows drops those.'
     }
 }
