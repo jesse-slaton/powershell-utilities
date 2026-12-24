@@ -1,13 +1,16 @@
 function Get-Shortcut {
     <#
     .SYNOPSIS
-        Reads Windows shortcut (.lnk) files.
+        Reads Windows shortcut (.lnk) and Internet shortcut (.url) files.
     .DESCRIPTION
         Returns one object per file with the values stored in the shortcut. The target is not
         resolved: a moved or missing target is not searched for, and environment variables such
         as %SYSTEMROOT% stay as they are. A missing file, or a file that is not a shortcut,
         writes a non-terminating error and the next file is read. Description is null when it
         names a text resource that does not exist.
+
+        A file that ends in .url gives its address as TargetPath, and IconPath and IconIndex. The
+        other values are null. A .url file without an address is not a shortcut.
     .PARAMETER LiteralPath
         The shortcut files. Wildcards are not expanded. Accepts pipeline input.
     .EXAMPLE
@@ -71,9 +74,10 @@ function Get-Shortcut {
                 WindowStyle      = switch ($link.ShowCommand) {
                     3 { 'Maximized' }
                     7 { 'Minimized' }
+                    $null { $null }
                     default { 'Normal' }
                 }
-                Hotkey           = ConvertTo-ShortcutHotkeyText -Code $link.HotkeyCode
+                Hotkey           = if ($null -ne $link.HotkeyCode) { ConvertTo-ShortcutHotkeyText -Code $link.HotkeyCode }
             }
         }
     }

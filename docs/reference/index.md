@@ -104,8 +104,8 @@ One page per script and per exported module function, generated from the comment
 | [Get-SettingRegistryValue](modules/SettingsBackup/Get-SettingRegistryValue.md) | [SettingsBackup](modules/SettingsBackup/index.md) | Reads one registry value under HKEY\_LOCAL\_MACHINE with its exact kind and data. |
 | [Get-SettingValueText](modules/SettingsBackup/Get-SettingValueText.md) | [SettingsBackup](modules/SettingsBackup/index.md) | Returns one text for the kind and data of a registry value, to compare two values. |
 | [Restore-SettingRegistryValue](modules/SettingsBackup/Restore-SettingRegistryValue.md) | [SettingsBackup](modules/SettingsBackup/index.md) | Puts one recorded registry value back, or deletes a value that did not exist. |
-| [Get-Shortcut](modules/Shortcut/Get-Shortcut.md) | [Shortcut](modules/Shortcut/index.md) | Reads Windows shortcut (.lnk) files. |
-| [New-Shortcut](modules/Shortcut/New-Shortcut.md) | [Shortcut](modules/Shortcut/index.md) | Creates a Windows shortcut (.lnk) file. |
+| [Get-Shortcut](modules/Shortcut/Get-Shortcut.md) | [Shortcut](modules/Shortcut/index.md) | Reads Windows shortcut (.lnk) and Internet shortcut (.url) files. |
+| [New-Shortcut](modules/Shortcut/New-Shortcut.md) | [Shortcut](modules/Shortcut/index.md) | Creates a Windows shortcut (.lnk) or an Internet shortcut (.url) file. |
 | [Remove-Shortcut](modules/Shortcut/Remove-Shortcut.md) | [Shortcut](modules/Shortcut/index.md) | Deletes Windows shortcut (.lnk) files. |
 | [Set-Shortcut](modules/Shortcut/Set-Shortcut.md) | [Shortcut](modules/Shortcut/index.md) | Changes Windows shortcut (.lnk) files. |
 | [Enable-SystemDriveRestore](modules/StorageHealth/Enable-SystemDriveRestore.md) | [StorageHealth](modules/StorageHealth/index.md) | Turns on System Restore for the system drive and caps its shadow storage at 10 percent. |

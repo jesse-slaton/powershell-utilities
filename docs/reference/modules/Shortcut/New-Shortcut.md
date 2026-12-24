@@ -2,13 +2,15 @@
 
 <!-- Generated from the comment-based help in Modules/Shortcut/Public/New-Shortcut.ps1. Edit the help there, not this page. -->
 
-Creates a Windows shortcut (.lnk) file.
+Creates a Windows shortcut (.lnk) or an Internet shortcut (.url) file.
 
 Module: [Shortcut](index.md). Source: [`Modules/Shortcut/Public/New-Shortcut.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Modules/Shortcut/Public/New-Shortcut.ps1)
 
 ## Description
 
-Saves to a new file in the same folder, then moves it into place, so a failure keeps the old shortcut. An existing file needs -Force, which writes a new shortcut: settings not offered here, such as "Run as administrator", are lost. The target need not exist. A value that Windows would cut off is refused: over 260 characters, or 32767 for Arguments.
+Saves to a new file in the same folder, then moves it into place, so a failure keeps the old shortcut. An existing file needs -Force, which writes a new shortcut: settings not offered here, such as "Run as administrator", are lost. The target need not exist. A value that Windows would cut off is refused: over 260 characters, 32767 for Arguments, or 2083 for the address of a .url file.
+
+A .url file opens an address, such as a web page. It holds only TargetPath, IconPath and IconIndex; giving another value is an error.
 
 ## Syntax
 
@@ -20,7 +22,7 @@ New-Shortcut [-LiteralPath] <string> -TargetPath <string> [-Arguments <string>] 
 
 ### -LiteralPath
 
-The shortcut to create, ending in .lnk, in a folder that exists. No wildcards.
+The shortcut to create, ending in .lnk or .url, in a folder that exists. No wildcards.
 
 - Type: `string`
 - Mandatory: Yes
@@ -30,7 +32,7 @@ The shortcut to create, ending in .lnk, in a folder that exists. No wildcards.
 
 ### -TargetPath
 
-What the shortcut opens. Environment variables such as %SYSTEMROOT% are stored as written; use single quotes. A bare name such as notepad.exe is stored as its full path.
+What the shortcut opens. Environment variables such as %SYSTEMROOT% are stored as written; use single quotes. A bare name such as notepad.exe is stored as its full path. For a .url file, a whole address of at most 2083 characters, stored as written.
 
 - Type: `string`
 - Mandatory: Yes
@@ -148,6 +150,14 @@ Puts a Notepad shortcut on the desktop of all users.
 ```powershell
 New-Shortcut -LiteralPath C:\Temp\Tool.lnk -TargetPath C:\Tools\tool.exe -Hotkey Ctrl+Alt+T -Force
 ```
+
+### Example 3
+
+```powershell
+New-Shortcut -LiteralPath "$env:PUBLIC\Desktop\Help desk.url" -TargetPath 'https://helpdesk.example.com/'
+```
+
+Puts a link to a web page on the desktop of all users.
 
 ## Notes
 
