@@ -1,10 +1,10 @@
-# ResetDisplay
+# Reset-Display
 
-<!-- Generated from the comment-based help in Scripts/System/ResetDisplay.ps1. Edit the help there, not this page. -->
+<!-- Generated from the comment-based help in Scripts/System/Reset-Display.ps1. Edit the help there, not this page. -->
 
 Disables and re-enables every monitor device to reset the displays.
 
-Script: [`Scripts/System/ResetDisplay.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/System/ResetDisplay.ps1)
+Script: [`Scripts/System/Reset-Display.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/System/Reset-Display.ps1)
 
 ## Description
 
@@ -15,11 +15,11 @@ With no target parameter it runs on this computer. With -ComputerName, -HostName
 ## Syntax
 
 ```powershell
-ResetDisplay.ps1 [-WhatIf] [-Confirm] [<CommonParameters>]
-ResetDisplay.ps1 -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-ResetDisplay.ps1 [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-ResetDisplay.ps1 -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-ResetDisplay.ps1 -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Reset-Display.ps1 [-WhatIf] [-Confirm] [<CommonParameters>]
+Reset-Display.ps1 -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Reset-Display.ps1 [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Reset-Display.ps1 -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Reset-Display.ps1 -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ## Parameters
@@ -161,7 +161,7 @@ The most targets to connect to and run on at once. Defaults to 32.
 ### Example 1
 
 ```powershell
-.\ResetDisplay.ps1
+.\Reset-Display.ps1
 ```
 
 Resets every monitor device.
@@ -169,7 +169,7 @@ Resets every monitor device.
 ### Example 2
 
 ```powershell
-.\ResetDisplay.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential)
+.\Reset-Display.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential)
 ```
 
 Resets the monitor devices on PC01 and PC02 over WinRM.
@@ -177,7 +177,7 @@ Resets the monitor devices on PC01 and PC02 over WinRM.
 ### Example 3
 
 ```powershell
-.\ResetDisplay.ps1 -HostName admin@PC01 -KeyFilePath ~/.ssh/id_ed25519 -WhatIf
+.\Reset-Display.ps1 -HostName admin@PC01 -KeyFilePath ~/.ssh/id_ed25519 -WhatIf
 ```
 
 Shows what would change on PC01, over SSH, and changes nothing. Needs PowerShell 7 here and on PC01.

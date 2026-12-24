@@ -163,11 +163,11 @@ Reset-Display -Confirm -ErrorAction $Action
     }
 }
 
-Describe 'ResetDisplay.ps1 in a local run' {
+Describe 'Reset-Display.ps1 in a local run' {
     BeforeAll {
         # A copy with no Modules folder beside it: importing the module would fail.
         Copy-Item -LiteralPath $script:ScriptPath -Destination $TestDrive
-        $script:LocalCopy = Join-Path -Path $TestDrive -ChildPath 'ResetDisplay.ps1'
+        $script:LocalCopy = Join-Path -Path $TestDrive -ChildPath 'Reset-Display.ps1'
     }
 
     BeforeEach {
@@ -212,7 +212,7 @@ Describe 'A refusal stops the whole script under SilentlyContinue (#346)' {
         $null = New-Item -ItemType Directory -Path $root
         # A copy with a marker line after the script's last statement: reaching it means the guard
         # did not stop the script.
-        $copy = Join-Path -Path $root -ChildPath 'ResetDisplay.ps1'
+        $copy = Join-Path -Path $root -ChildPath 'Reset-Display.ps1'
         [System.IO.File]::WriteAllText($copy, ([System.IO.File]::ReadAllText($script:ScriptPath) + "`n[Console]::Out.WriteLine('CARRIED-ON')`n"))
         $scriptPath = $copy -replace "'", "''"
         $arguments = '-Confirm'

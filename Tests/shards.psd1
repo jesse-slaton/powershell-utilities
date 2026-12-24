@@ -75,7 +75,7 @@
                 './Tests/Unit/RemoteTarget.Tests.ps1'
                 './Tests/Unit/Remove-WsusSetting.Tests.ps1'
                 './Tests/Unit/Reset-AclInheritance.Tests.ps1'
-                './Tests/Unit/ResetDisplay.Tests.ps1'
+                './Tests/Unit/Reset-Display.Tests.ps1'
                 './Tests/Unit/Restart-DLO.Tests.ps1'
                 './Tests/Unit/Search-WindowsIndex.Tests.ps1'
                 './Tests/Unit/SearchableLog.Tests.ps1'
