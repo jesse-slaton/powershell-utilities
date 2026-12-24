@@ -86,7 +86,7 @@ Describe 'Test-ConsoleNeeded' {
         Test-ConsoleNeeded | Should -Be $Expected
     }
 }
-Describe 'ChangeOLP.ps1' {
+Describe 'Invoke-OfficeLanguagePackDialog.ps1' {
     It 'hides the console only when it is not needed' {
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
         $hide = @($ast.FindAll({ "$($args[0])" -match '^\[Console\.Window\]::ShowWindow\(' -and $args[0] -is [System.Management.Automation.Language.InvokeMemberExpressionAst] }, $true))
@@ -146,7 +146,7 @@ function global:New-Object { [Console]::Out.WriteLine('CARRIED-ON') }
         $null = New-Item -ItemType Directory -Path $root
         # A copy with a marker line after the script's last statement: reaching it means the guard
         # did not stop the script.
-        $copy = Join-Path -Path $root -ChildPath 'ChangeOLP.ps1'
+        $copy = Join-Path -Path $root -ChildPath 'Invoke-OfficeLanguagePackDialog.ps1'
         [System.IO.File]::WriteAllText($copy, ([System.IO.File]::ReadAllText($script:ScriptPath) + "`n[Console]::Out.WriteLine('CARRIED-ON')`n"))
         $scriptPath = $copy -replace "'", "''"
         $arguments = '-Confirm'

@@ -115,7 +115,7 @@ For scripts that use the [SupportPath](../reference/modules/SupportPath/index.md
 
 When neither a parameter nor the machine variable names a folder, those scripts fall back to the
 TEMP folder: the machine TEMP when it runs as SYSTEM, otherwise the user TEMP. Other scripts may
-write elsewhere; for example `ChangeOLP.ps1` writes `configure.xml` in the current directory.
+write elsewhere; for example `Invoke-OfficeLanguagePackDialog.ps1` writes `configure.xml` in the current directory.
 Check each script's help for its output location.
 
 ## Find help

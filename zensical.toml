@@ -61,9 +61,9 @@ nav = [
         { "Test-DomainSecureChannel" = "reference/scripts/Network/Test-DomainSecureChannel.md" },
       ] },
       { "Office" = [
-        { "ChangeOLP" = "reference/scripts/Office/ChangeOLP.md" },
         { "Get-OutlookInbox" = "reference/scripts/Office/Get-OutlookInbox.md" },
         { "Get-PowerShellType" = "reference/scripts/Office/Get-PowerShellType.md" },
+        { "Invoke-OfficeLanguagePackDialog" = "reference/scripts/Office/Invoke-OfficeLanguagePackDialog.md" },
         { "Test-Command" = "reference/scripts/Office/Test-Command.md" },
         { "Test-SoapData" = "reference/scripts/Office/Test-SoapData.md" },
       ] },
@@ -232,6 +232,7 @@ enabled = true
 "reference/scripts/Network/GetLocation.md" = "reference/scripts/Network/Get-DeviceLocationReport.md"
 "reference/scripts/Network/GetTZConfiguration.md" = "reference/scripts/Network/Get-TimeZoneConfiguration.md"
 "reference/scripts/Network/multipleips.md" = "reference/scripts/Network/Get-DuplicateIpComputer.md"
+"reference/scripts/Office/ChangeOLP.md" = "reference/scripts/Office/Invoke-OfficeLanguagePackDialog.md"
 "reference/scripts/System/PSWindowsUpdateModule-Package.md" = "reference/scripts/System/Install-PSWindowsUpdateModule-Package.md"
 "reference/scripts/System/RemoveWSUSSettings.md" = "reference/scripts/System/Remove-WsusSetting.md"
 "reference/scripts/System/ResetDisplay.md" = "reference/scripts/System/Reset-Display.md"

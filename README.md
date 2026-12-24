@@ -93,9 +93,9 @@ Some commands also answer to an older name through an alias (for example `Colori
 | `Network` | `Get-DuplicateIpComputer` | Lists Active Directory computers whose DNS name resolves to another computer's IPv4 address. |
 | `Network` | `Get-TimeZoneConfiguration` | Reports the automatic time zone and NTP settings. |
 | `Network` | `Test-DomainSecureChannel` | Tests the computer's secure channel to its domain. |
-| `Office` | `ChangeOLP` | Shows a dialog that adds or removes an Office 365 language pack. |
 | `Office` | `Get-OutlookInbox` | Defines `Search-Office2016`, which searches indexed Outlook items through Windows Search. |
 | `Office` | `Get-PowerShellType` | Defines `Get-PowerShellType`, which reports the PowerShell edition and platform. |
+| `Office` | `Invoke-OfficeLanguagePackDialog` | Shows a dialog that adds or removes an Office 365 language pack. |
 | `Office` | `Test-Command` | Defines `Test-Command`, which reports whether a command is available. |
 | `Office` | `Test-SoapData` | Defines `Test-SoapData`, which checks that a web response contains a SOAP body. |
 | `System` | `Get-LoadAvg` | Samples CPU load on Active Directory computers and outputs an average per computer. |
@@ -123,6 +123,7 @@ A scheduled task or a deployment that uses the old path has to be changed.
 | `Scripts/Network/GetLocation.ps1` | `Scripts/Network/Get-DeviceLocationReport.ps1` |
 | `Scripts/Network/GetTZConfiguration.ps1` | `Scripts/Network/Get-TimeZoneConfiguration.ps1` |
 | `Scripts/Network/multipleips.ps1` | `Scripts/Network/Get-DuplicateIpComputer.ps1` |
+| `Scripts/Office/ChangeOLP.ps1` | `Scripts/Office/Invoke-OfficeLanguagePackDialog.ps1` |
 | `Scripts/System/PSWindowsUpdateModule-Package.ps1` | `Scripts/System/Install-PSWindowsUpdateModule-Package.ps1` |
 | `Scripts/System/RemoveWSUSSettings.ps1` | `Scripts/System/Remove-WsusSetting.ps1` |
 | `Scripts/System/ResetDisplay.ps1` | `Scripts/System/Reset-Display.ps1` |

@@ -1,10 +1,10 @@
-# ChangeOLP
+# Invoke-OfficeLanguagePackDialog
 
-<!-- Generated from the comment-based help in Scripts/Office/ChangeOLP.ps1. Edit the help there, not this page. -->
+<!-- Generated from the comment-based help in Scripts/Office/Invoke-OfficeLanguagePackDialog.ps1. Edit the help there, not this page. -->
 
 Shows a Windows Forms dialog that adds or removes an Office 365 language pack.
 
-Script: [`Scripts/Office/ChangeOLP.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/Office/ChangeOLP.ps1)
+Script: [`Scripts/Office/Invoke-OfficeLanguagePackDialog.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/Office/Invoke-OfficeLanguagePackDialog.ps1)
 
 ## Description
 
@@ -19,7 +19,7 @@ Supports -WhatIf and -Confirm: writing configure.xml and running setup.exe is on
 ## Syntax
 
 ```powershell
-ChangeOLP.ps1 [-WhatIf] [-Confirm] [<CommonParameters>]
+Invoke-OfficeLanguagePackDialog.ps1 [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ## Examples
@@ -27,7 +27,7 @@ ChangeOLP.ps1 [-WhatIf] [-Confirm] [<CommonParameters>]
 ### Example 1
 
 ```powershell
-Set-Location 'C:\ODT'; .\ChangeOLP.ps1
+Set-Location 'C:\ODT'; .\Invoke-OfficeLanguagePackDialog.ps1
 ```
 
 Opens the dialog. C:\\ODT must contain the Office Deployment Tool setup.exe; the generated configure.xml is written there too.

@@ -26,7 +26,7 @@
     -WhatIf message appear there.
 
 .EXAMPLE
-    Set-Location 'C:\ODT'; .\ChangeOLP.ps1
+    Set-Location 'C:\ODT'; .\Invoke-OfficeLanguagePackDialog.ps1
 
     Opens the dialog. C:\ODT must contain the Office Deployment Tool setup.exe; the
     generated configure.xml is written there too.
@@ -37,7 +37,7 @@
     directory, and internet access: setup downloads the language pack (the dialog says
     about 500 MB). Assumes 64-bit Office 365 ProPlus (O365ProPlusRetail) Click-to-Run.
 .LINK
-    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Office/ChangeOLP/
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Office/Invoke-OfficeLanguagePackDialog/
 #>
 
 [CmdletBinding(SupportsShouldProcess)]

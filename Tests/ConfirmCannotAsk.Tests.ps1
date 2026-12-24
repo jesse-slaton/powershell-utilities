@@ -55,7 +55,7 @@ BeforeDiscovery {
         @{ Script = 'Scripts/Network/Find-WMIPigs.ps1'; Site = 'the script'; Call = '& $Script -OutputPath ([System.IO.Path]::GetDirectoryName($Marker))'
             Changes = @('wevtutil', 'auditpol.exe', 'Get-Item', 'New-ItemProperty', 'New-Item', 'Start-Sleep', 'Get-WinEvent', 'Export-Csv', 'Out-File'); Setup = ''
         }
-        @{ Script = 'Scripts/Office/ChangeOLP.ps1'; Site = 'Invoke-OfficeLanguagePackSetup'; Call = "Invoke-OfficeLanguagePackSetup -Language 'de-de'"
+        @{ Script = 'Scripts/Office/Invoke-OfficeLanguagePackDialog.ps1'; Site = 'Invoke-OfficeLanguagePackSetup'; Call = "Invoke-OfficeLanguagePackSetup -Language 'de-de'"
             Changes = @('Out-File', 'Start-Process'); Setup = "function Get-OfficeLanguagePackAction { 'Add' }"
         }
         @{ Script = 'Scripts/System/Get-WMIActivityTrace.ps1'; Site = 'Invoke-WmiActivityTrace'; Call = 'Invoke-WmiActivityTrace'
