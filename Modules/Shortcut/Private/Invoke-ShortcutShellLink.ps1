@@ -165,6 +165,10 @@ namespace PowerShellUtilities.Shortcut
 }
 '@
     }
+    # Windows loads an empty file as a shortcut without a target.
+    if ($Operation -ne 'Write' -and [System.IO.FileInfo]::new($Path).Length -eq 0) {
+        throw [System.FormatException]::new('The file is empty.')
+    }
     switch ($Operation) {
         'Read' { [PowerShellUtilities.Shortcut.ShellLinkV2]::Read($Path) }
         'Write' { [PowerShellUtilities.Shortcut.ShellLinkV2]::Create($Path, [PowerShellUtilities.Shortcut.ShellLinkV2+Data]$Link) }
@@ -288,4 +292,55 @@ function ConvertFrom-ShortcutHotkeyText {
     # 0x70 to 0x87 are F1 to F24.
     if (-not $code -or (($code -lt 0x70 -or $code -gt 0x87) -and -not ($modifiers -band 0x600))) { return }
     $modifiers -bor $code
+}
+
+function Resolve-ShortcutPath {
+    <#
+    .SYNOPSIS
+        Returns the full path of a shortcut file that a command may change or delete.
+    .DESCRIPTION
+        For a missing file, a path outside the file system or a symbolic link it returns nothing
+        and writes a non-terminating error in the name of the calling command.
+    .PARAMETER LiteralPath
+        The path as the user gave it.
+    .PARAMETER Cmdlet
+        The $PSCmdlet of the calling command.
+    .EXAMPLE
+        Resolve-ShortcutPath -LiteralPath $item -Cmdlet $PSCmdlet
+    .EXAMPLE
+        Resolve-ShortcutPath -LiteralPath '.\Tool.lnk' -Cmdlet $PSCmdlet
+    .NOTES
+        Runs on any system. Does not check that the file is a shortcut.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][string]$LiteralPath,
+        [Parameter(Mandatory)][System.Management.Automation.PSCmdlet]$Cmdlet
+    )
+
+    $provider = $null
+    $drive = $null
+    $isLink = $false
+    try {
+        $path = $Cmdlet.SessionState.Path.GetUnresolvedProviderPathFromPSPath($LiteralPath, [ref]$provider, [ref]$drive)
+        $problem = if ($provider.Name -ne 'FileSystem') {
+            "'$LiteralPath' is not a file system path."
+        } elseif (-not [System.IO.File]::Exists($path)) {
+            "No shortcut file at '$path'."
+        } else {
+            $isLink = (Get-Item -LiteralPath "Microsoft.PowerShell.Core\FileSystem::$path" -Force -ErrorAction Stop).LinkType -eq 'SymbolicLink'
+        }
+    } catch {
+        $problem = "Cannot resolve '$LiteralPath': $($_.Exception.Message)"
+    }
+    if ($problem) {
+        $Cmdlet.WriteError([System.Management.Automation.ErrorRecord]::new(
+                [System.IO.FileNotFoundException]::new($problem), 'ShortcutNotFound', 'ObjectNotFound', $LiteralPath))
+    } elseif ($isLink) {
+        $Cmdlet.WriteError([System.Management.Automation.ErrorRecord]::new(
+                [System.IO.IOException]::new("'$path' is a symbolic link. Give the path of the shortcut it points to."), 'ShortcutIsLink', 'InvalidArgument', $LiteralPath))
+    } else {
+        $path
+    }
 }

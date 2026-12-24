@@ -90,31 +90,8 @@ function Set-Shortcut {
         foreach ($item in $LiteralPath) {
             # With -ErrorAction SilentlyContinue the throw below does not end the run; this does.
             if ($cannotAsk) { return }
-            $provider = $null
-            $drive = $null
-            $isLink = $false
-            try {
-                $path = $PSCmdlet.SessionState.Path.GetUnresolvedProviderPathFromPSPath($item, [ref]$provider, [ref]$drive)
-                $problem = if ($provider.Name -ne 'FileSystem') {
-                    "'$item' is not a file system path."
-                } elseif (-not [System.IO.File]::Exists($path)) {
-                    "No shortcut file at '$path'."
-                } else {
-                    $isLink = (Get-Item -LiteralPath "Microsoft.PowerShell.Core\FileSystem::$path" -Force -ErrorAction Stop).LinkType -eq 'SymbolicLink'
-                }
-            } catch {
-                $problem = "Cannot resolve '$item': $($_.Exception.Message)"
-            }
-            if ($problem) {
-                $PSCmdlet.WriteError([System.Management.Automation.ErrorRecord]::new(
-                        [System.IO.FileNotFoundException]::new($problem), 'ShortcutNotFound', 'ObjectNotFound', $item))
-                continue
-            }
-            if ($isLink) {
-                $PSCmdlet.WriteError([System.Management.Automation.ErrorRecord]::new(
-                        [System.IO.IOException]::new("'$path' is a symbolic link. Give the path of the shortcut it points to."), 'ShortcutIsLink', 'InvalidArgument', $item))
-                continue
-            }
+            $path = Resolve-ShortcutPath -LiteralPath $item -Cmdlet $PSCmdlet
+            if (-not $path) { continue }
 
             $approved = $false
             try {
