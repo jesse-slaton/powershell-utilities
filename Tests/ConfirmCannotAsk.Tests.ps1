@@ -92,7 +92,7 @@ function Get-Acl {
 }
 '@
         }
-        @{ Script = 'Scripts/System/RemoveWSUSSettings.ps1'; Site = 'Remove-WSUSSettings'; Call = 'Remove-WSUSSettings'
+        @{ Script = 'Scripts/System/Remove-WsusSetting.ps1'; Site = 'Remove-WsusSetting'; Call = 'Remove-WsusSetting'
             Changes = @('Stop-Service', 'Remove-ItemProperty', 'Remove-Item', 'Set-Service', 'Start-Service'); Setup = ''
         }
         @{ Script = 'Scripts/System/Set-BaselineSettings.ps1'; Site = 'Set-BaselineSetting'; Call = "Set-BaselineSetting -AuditPath 'a.json' -SettingId '1' -Apply -BackupPath 'b.json'"

@@ -11,7 +11,7 @@ AfterAll {
     Remove-CommandStub -Name Stop-Service, Start-Service, Set-Service
 }
 
-Describe 'Remove-WSUSSettings' {
+Describe 'Remove-WsusSetting' {
     BeforeEach {
         $script:Calls = [System.Collections.Generic.List[string]]::new()
         Mock Stop-Service { $script:Calls.Add('stop-service') }
@@ -22,28 +22,28 @@ Describe 'Remove-WSUSSettings' {
     }
 
     It 'does the steps in order' {
-        Remove-WSUSSettings
+        Remove-WsusSetting
         $script:Calls -join ',' | Should -Be 'stop-service,remove-itemproperty:WUServer,remove-itemproperty:WUStatusServer,remove-item,set-service,start-service'
     }
 
     It 'removes the WUServer and WUStatusServer values from the WindowsUpdate key' {
-        Remove-WSUSSettings
+        Remove-WsusSetting
         Should -Invoke Remove-ItemProperty -Times 1 -Exactly -ParameterFilter { $Path -eq 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' -and $Name -eq 'WUServer' }
         Should -Invoke Remove-ItemProperty -Times 1 -Exactly -ParameterFilter { $Path -eq 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' -and $Name -eq 'WUStatusServer' }
     }
 
     It 'removes the whole WindowsUpdate key recursively' {
-        Remove-WSUSSettings
+        Remove-WsusSetting
         Should -Invoke Remove-Item -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' -and $Recurse }
     }
 
     It 'sets wuauserv back to Automatic startup' {
-        Remove-WSUSSettings
+        Remove-WsusSetting
         Should -Invoke Set-Service -Times 1 -Exactly -ParameterFilter { $Name -eq 'wuauserv' -and $StartupType -eq 'Automatic' }
     }
 
     It 'stops then starts the wuauserv service by name' {
-        Remove-WSUSSettings
+        Remove-WsusSetting
         Should -Invoke Stop-Service -Times 1 -Exactly -ParameterFilter { $Name -eq 'wuauserv' }
         Should -Invoke Start-Service -Times 1 -Exactly -ParameterFilter { $Name -eq 'wuauserv' }
     }
@@ -54,14 +54,14 @@ Describe 'Remove-WSUSSettings' {
             Mock $command { $script:Seen.Add("$($PesterBoundParameters['Confirm'])") }
         }
 
-        Remove-WSUSSettings
+        Remove-WsusSetting
 
         $script:Seen.Count | Should -Be 6
         $script:Seen | Select-Object -Unique | Should -Be 'False'
     }
 
     It 'changes nothing under -WhatIf' {
-        Remove-WSUSSettings -WhatIf
+        Remove-WsusSetting -WhatIf
         Should -Invoke Stop-Service -Times 0 -Exactly
         Should -Invoke Remove-ItemProperty -Times 0 -Exactly
         Should -Invoke Remove-Item -Times 0 -Exactly
@@ -71,7 +71,7 @@ Describe 'Remove-WSUSSettings' {
 
     It 'changes no registry or service state when the service will not stop' {
         Mock Stop-Service { throw 'cannot stop wuauserv' }
-        { Remove-WSUSSettings } | Should -Throw
+        { Remove-WsusSetting } | Should -Throw
         Should -Invoke Remove-ItemProperty -Times 0 -Exactly
         Should -Invoke Remove-Item -Times 0 -Exactly
         Should -Invoke Set-Service -Times 0 -Exactly
@@ -80,22 +80,22 @@ Describe 'Remove-WSUSSettings' {
 
     It 'reports an error when the service will not start' {
         Mock Start-Service { throw 'cannot start wuauserv' }
-        { Remove-WSUSSettings } | Should -Throw
+        { Remove-WsusSetting } | Should -Throw
     }
 }
 
-Describe 'RemoveWSUSSettings.ps1' {
+Describe 'Remove-WsusSetting.ps1' {
     It 'runs on this computer with no target, without the RemoteTarget module' {
         # A copy with no Modules folder beside it: importing the module would fail.
         Copy-Item -LiteralPath $script:ScriptPath -Destination $TestDrive
         foreach ($command in 'Stop-Service', 'Remove-ItemProperty', 'Remove-Item', 'Set-Service', 'Start-Service') { Mock $command { } }
-        & (Join-Path -Path $TestDrive -ChildPath 'RemoveWSUSSettings.ps1')
+        & (Join-Path -Path $TestDrive -ChildPath 'Remove-WsusSetting.ps1')
         Should -Invoke Stop-Service -Times 1 -Exactly
         Should -Invoke Start-Service -Times 1 -Exactly
     }
 }
 
-Describe 'Remove-WSUSSettings -Confirm without a console' {
+Describe 'Remove-WsusSetting -Confirm without a console' {
     It 'exits nonzero and changes nothing when the confirmation cannot be asked' {
         # A non-interactive child cannot prompt, so ShouldProcess throws. The stand-ins record any change.
         $child = Join-Path -Path $TestDrive -ChildPath 'unpromptable.ps1'
@@ -109,7 +109,7 @@ function Remove-ItemProperty { Add-Content -LiteralPath $Marker -Value 'Remove-I
 function Remove-Item { Add-Content -LiteralPath $Marker -Value 'Remove-Item' -Confirm:$false }
 function Set-Service { Add-Content -LiteralPath $Marker -Value 'Set-Service' -Confirm:$false }
 function Start-Service { Add-Content -LiteralPath $Marker -Value 'Start-Service' -Confirm:$false }
-Remove-WSUSSettings -Confirm
+Remove-WsusSetting -Confirm
 '@
         $shell = (Get-Process -Id $PID).Path
         $output = (& $shell -NoProfile -NonInteractive -File $child "$PSScriptRoot/../TestHelpers.psm1" $script:ScriptPath $marker *>&1) -join "`n"
@@ -135,7 +135,7 @@ Describe 'A refusal stops the whole script under SilentlyContinue (#346)' {
         $null = New-Item -ItemType Directory -Path $root
         # A copy with a marker line after the script's last statement: reaching it means the guard
         # did not stop the script.
-        $copy = Join-Path -Path $root -ChildPath 'RemoveWSUSSettings.ps1'
+        $copy = Join-Path -Path $root -ChildPath 'Remove-WsusSetting.ps1'
         [System.IO.File]::WriteAllText($copy, ([System.IO.File]::ReadAllText($script:ScriptPath) + "`n[Console]::Out.WriteLine('CARRIED-ON')`n"))
         $scriptPath = $copy -replace "'", "''"
         $arguments = '-Confirm'

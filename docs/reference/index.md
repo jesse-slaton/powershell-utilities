@@ -49,7 +49,7 @@ One page per script and per exported module function, generated from the comment
 | [Install-PSWindowsUpdateModule-Package](scripts/System/Install-PSWindowsUpdateModule-Package.md) | System | Installs the PSWindowsUpdate module from the PowerShell Gallery if it is not already installed. |
 | [Invoke-HardeningKittyAudit](scripts/System/Invoke-HardeningKittyAudit.md) | System | Audits this Windows computer, or remote computers, against a CIS or Microsoft security baseline with HardeningKitty and writes the shared result JSON plus an HTML report. |
 | [Invoke-PowerStigAudit](scripts/System/Invoke-PowerStigAudit.md) | System | Audits the local computer, or remote computers over WinRM, against a DISA STIG with PowerSTIG and writes the shared audit JSON report. |
-| [RemoveWSUSSettings](scripts/System/RemoveWSUSSettings.md) | System | Removes the Windows Update (WSUS) policy settings and restarts the Windows Update service. |
+| [Remove-WsusSetting](scripts/System/Remove-WsusSetting.md) | System | Removes the Windows Update (WSUS) policy settings and restarts the Windows Update service. |
 | [Reset-AclInheritance](scripts/System/Reset-AclInheritance.md) | System | Defines Reset-AclInheritance, a function that removes explicit ACEs and re-enables inheritance on this computer or on remote targets. |
 | [ResetDisplay](scripts/System/ResetDisplay.md) | System | Disables and re-enables every monitor device to reset the displays. |
 | [Set-BaselineSettings](scripts/System/Set-BaselineSettings.md) | System | Checks chosen CIS or Microsoft baseline settings against a saved audit result, and with -Apply backs up, applies and re-reads them on this computer with HardeningKitty 0.9.4. -Restore puts the values from that backup back. |
