@@ -31,7 +31,7 @@
         @{
             Name = 'rest'
             Paths = @(
-                './Tests/Analyze-HelpCoverage.Tests.ps1'
+                './Tests/Measure-HelpCoverage.Tests.ps1'
                 './Tests/Encoding.Tests.ps1'
                 './Tests/Install-TestDependencies.Tests.ps1'
                 './Tests/LintTools.Tests.ps1'

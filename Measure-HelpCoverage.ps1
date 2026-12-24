@@ -54,12 +54,12 @@
     not empty, or a nested-helper baseline entry is stale. Use this once help coverage is meant to be a blocking CI check.
 
 .EXAMPLE
-    .\Analyze-HelpCoverage.ps1
+    .\Measure-HelpCoverage.ps1
 
     Prints a summary and the files missing help, and writes help-coverage-report.json.
 
 .EXAMPLE
-    .\Analyze-HelpCoverage.ps1 -OutputPath '' -FailOnIncomplete
+    .\Measure-HelpCoverage.ps1 -OutputPath '' -FailOnIncomplete
 
     Prints the summary without writing a report and exits 1 if any item is incomplete.
 

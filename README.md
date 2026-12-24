@@ -114,6 +114,7 @@ A scheduled task or a deployment that uses the old path has to be changed.
 
 | Old path | New path |
 | --- | --- |
+| `Analyze-HelpCoverage.ps1` | `Measure-HelpCoverage.ps1` |
 | `Scripts/ActiveDirectory/GetLastComputerPolicyRefresh.ps1` | `Scripts/ActiveDirectory/Get-LastComputerPolicyRefresh.ps1` |
 | `Scripts/Application/RemoveTableauDesktop.ps1` | `Scripts/Application/Remove-TableauDesktop.ps1` |
 | `Scripts/General/CreateSupportPath.ps1` | `Scripts/General/Initialize-SupportPath.ps1` |
@@ -236,7 +237,7 @@ Rules:
   `.reference-docs.psd1`), so `Get-Help <name> -Online` opens the page; other `.LINK` lines follow
   it. A function library's functions share the library's page URL. `-Check` fails when one is
   missing or wrong; `Build-ReferenceDocs.ps1 -FixLinks` sets them (#294).
-- `Analyze-HelpCoverage.ps1` grades every file against this standard (Complete, Partial or None)
+- `Measure-HelpCoverage.ps1` grades every file against this standard (Complete, Partial or None)
   without running any script. Run it locally before opening a PR; CI fails on anything outside
   `Tests/**` graded below Complete and on any function nested inside another function, which is
   reported as an ungraded nested helper. The three helpers that predate that check are listed in

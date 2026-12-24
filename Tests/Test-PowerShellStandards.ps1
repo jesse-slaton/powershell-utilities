@@ -15,7 +15,7 @@
     - a CRLF line ending, and a missing final newline;
     - the output, alias, error, ShouldProcess, header, legacy API, module management, branching,
       file-name, strict-mode and casing rules no stock analyzer rule covers;
-    - comment-based help graded below Complete, using Analyze-HelpCoverage.ps1, which is the one
+    - comment-based help graded below Complete, using Measure-HelpCoverage.ps1, which is the one
       implementation of the help standard.
 
     Tests/Fixtures/ is exempt: a fixture exists to be flagged.
@@ -87,9 +87,9 @@ $script:AnalyzerRulesOutsideTests = @(
     'PSAvoidGlobalVars'
 )
 
-# The comment-based help grading lives in Analyze-HelpCoverage.ps1, the one implementation of the
+# The comment-based help grading lives in Measure-HelpCoverage.ps1, the one implementation of the
 # help standard, so the gate dot-sources it instead of restating the rules (#156).
-$script:HelpAnalyzerPath = Join-Path -Path (Split-Path -Parent $PSScriptRoot) -ChildPath 'Analyze-HelpCoverage.ps1'
+$script:HelpAnalyzerPath = Join-Path -Path (Split-Path -Parent $PSScriptRoot) -ChildPath 'Measure-HelpCoverage.ps1'
 
 function Get-TrackedPowerShellFile {
     [CmdletBinding()]
@@ -1595,7 +1595,7 @@ function Get-HelpViolation {
         Reports comment-based help graded below Complete (STANDARDS.md rule 8).
 
     .DESCRIPTION
-        The grading rules live in Analyze-HelpCoverage.ps1, so this check dot-sources that file
+        The grading rules live in Measure-HelpCoverage.ps1, so this check dot-sources that file
         rather than restating them; a dot-source only defines its functions. The scan covers
         Scripts/ and Modules/, which is the scope of the help standard, so Tests/** is never
         scanned. A file that is not tracked is skipped, because the scan walks the directories and
