@@ -318,7 +318,7 @@ Describe 'PowerShell standards: the entry point fails and says why' {
     It 'exits 1 and names a baseline entry that no longer occurs' {
         $repository = New-StandardsRepository -Name 'stale' `
             -Baseline "@{ 'Get-CleanProbe.ps1' = @{ 'PSAvoidTrailingWhitespace' = 1 } }" -Files @()
-        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Get-CleanProbe.ps1') -Text "#Requires -Version 7.0`n`n[CmdletBinding()]`nparam()`n`nSet-StrictMode -Version 3.0`n`nfunction Test-Probe {`n    `$probe = 1`n}`n"
+        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Get-CleanProbe.ps1') -Text "#Requires -Version 7.0`n`n[CmdletBinding()]`nparam()`n`nSet-StrictMode -Version 3.0`n`nfunction Test-Probe {`n    'probe'`n}`n"
         & git -C $repository add --all
 
         $run = Invoke-StandardsEntryPoint -Repository $repository
@@ -329,7 +329,7 @@ Describe 'PowerShell standards: the entry point fails and says why' {
 
     It 'exits 0 when the tree matches the baseline' {
         $repository = New-StandardsRepository -Name 'clean' -Baseline '@{ }' -Files @()
-        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Get-CleanProbe.ps1') -Text "#Requires -Version 7.0`n`n[CmdletBinding()]`nparam()`n`nSet-StrictMode -Version 3.0`n`nfunction Test-Probe {`n    `$probe = 1`n}`n"
+        Write-LfFile -Path (Join-Path -Path $repository -ChildPath 'Get-CleanProbe.ps1') -Text "#Requires -Version 7.0`n`n[CmdletBinding()]`nparam()`n`nSet-StrictMode -Version 3.0`n`nfunction Test-Probe {`n    'probe'`n}`n"
         & git -C $repository add --all
 
         $run = Invoke-StandardsEntryPoint -Repository $repository
