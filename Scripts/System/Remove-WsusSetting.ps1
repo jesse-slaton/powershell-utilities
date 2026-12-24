@@ -5,10 +5,10 @@
     Removes the Windows Update (WSUS) policy settings and restarts the Windows Update service.
 
 .DESCRIPTION
-    The script defines the Remove-WSUSSettings function and then calls it, so running the
+    The script defines the Remove-WsusSetting function and then calls it, so running the
     file applies the change directly.
 
-    Remove-WSUSSettings stops the wuauserv service (it stops if this fails), removes the
+    Remove-WsusSetting stops the wuauserv service (it stops if this fails), removes the
     WUServer and WUStatusServer values, then deletes the whole
     HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate key recursively. That also
     removes every other Windows Update policy under it, including the AU subkey. It then
@@ -65,17 +65,17 @@
     The most targets to connect to and run on at once. Defaults to 32.
 
 .EXAMPLE
-    .\RemoveWSUSSettings.ps1
+    .\Remove-WsusSetting.ps1
 
     Points the computer back at Windows Update instead of the configured WSUS server.
 
 .EXAMPLE
-    .\RemoveWSUSSettings.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential)
+    .\Remove-WsusSetting.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential)
 
     Removes the WSUS settings on PC01 and PC02 over WinRM.
 
 .EXAMPLE
-    .\RemoveWSUSSettings.ps1 -HostName admin@PC01 -KeyFilePath ~/.ssh/id_ed25519 -WhatIf
+    .\Remove-WsusSetting.ps1 -HostName admin@PC01 -KeyFilePath ~/.ssh/id_ed25519 -WhatIf
 
     Shows what would change on PC01, over SSH, and changes nothing. Needs PowerShell 7
     here and on PC01.
@@ -89,7 +89,7 @@
     administrator on the target. SSH needs the powershell SSH subsystem configured on the
     target.
 .LINK
-    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/RemoveWSUSSettings/
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/Remove-WsusSetting/
 #>
 
 [CmdletBinding(DefaultParameterSetName = 'Local', SupportsShouldProcess)]
@@ -151,7 +151,7 @@ param (
 
 Set-StrictMode -Version 3.0
 
-function Remove-WSUSSettings {
+function Remove-WsusSetting {
     <#
     .SYNOPSIS
         Removes the Windows Update (WSUS) policy settings and restarts the Windows Update service.
@@ -187,7 +187,7 @@ function Remove-WSUSSettings {
     $policyKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
     Remove-ItemProperty -Path $policyKey -Name 'WUServer' -Confirm:$false -ErrorAction SilentlyContinue # absent when the policy was never set
     Remove-ItemProperty -Path $policyKey -Name 'WUStatusServer' -Confirm:$false -ErrorAction SilentlyContinue # absent when the policy was never set
-    # pattern-ok: nested-confirm the whole change is gated by the ShouldProcess at the top of Remove-WSUSSettings
+    # pattern-ok: nested-confirm the whole change is gated by the ShouldProcess at the top of Remove-WsusSetting
     Remove-Item -LiteralPath $policyKey -Recurse -Confirm:$false -ErrorAction SilentlyContinue # absent when the policy was never set
 
     # Reset the Windows Update service
@@ -198,7 +198,7 @@ function Remove-WSUSSettings {
 if ($PSCmdlet.ParameterSetName -eq 'Local') {
     # In a try, so that a refusal in the function ends the run: outside a try, a throw does not
     # stop a script or function run with -ErrorAction SilentlyContinue, and the run carries on.
-    try { Remove-WSUSSettings } catch { $PSCmdlet.ThrowTerminatingError($_) }
+    try { Remove-WsusSetting } catch { $PSCmdlet.ThrowTerminatingError($_) }
 } else {
     if ($PSBoundParameters.ContainsKey('ComputerName') -and -not $SSHTransport -and -not $PSBoundParameters.ContainsKey('ConfigurationName')) {
         # This script requires PowerShell 7, and the default WinRM endpoint is Windows PowerShell 5.1.
@@ -209,8 +209,8 @@ if ($PSCmdlet.ParameterSetName -eq 'Local') {
     $probe = [scriptblock]::Create(@"
 param([hashtable]`$Arguments)
 Set-StrictMode -Version 3.0
-function Remove-WSUSSettings {${function:Remove-WSUSSettings}}
-Remove-WSUSSettings @Arguments
+function Remove-WsusSetting {${function:Remove-WsusSetting}}
+Remove-WsusSetting @Arguments
 "@)
     # The target does not see -WhatIf, -Confirm or the preferences behind them, so the values in
     # effect here are sent. Like a local run, it asks when $ConfirmPreference is Medium or lower.

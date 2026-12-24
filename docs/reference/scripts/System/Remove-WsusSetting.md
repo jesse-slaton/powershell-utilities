@@ -1,16 +1,16 @@
-# RemoveWSUSSettings
+# Remove-WsusSetting
 
-<!-- Generated from the comment-based help in Scripts/System/RemoveWSUSSettings.ps1. Edit the help there, not this page. -->
+<!-- Generated from the comment-based help in Scripts/System/Remove-WsusSetting.ps1. Edit the help there, not this page. -->
 
 Removes the Windows Update (WSUS) policy settings and restarts the Windows Update service.
 
-Script: [`Scripts/System/RemoveWSUSSettings.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/System/RemoveWSUSSettings.ps1)
+Script: [`Scripts/System/Remove-WsusSetting.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/System/Remove-WsusSetting.ps1)
 
 ## Description
 
-The script defines the Remove-WSUSSettings function and then calls it, so running the file applies the change directly.
+The script defines the Remove-WsusSetting function and then calls it, so running the file applies the change directly.
 
-Remove-WSUSSettings stops the wuauserv service (it stops if this fails), removes the WUServer and WUStatusServer values, then deletes the whole HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate key recursively. That also removes every other Windows Update policy under it, including the AU subkey. It then sets wuauserv to Automatic startup and starts it. Produces no output on success.
+Remove-WsusSetting stops the wuauserv service (it stops if this fails), removes the WUServer and WUStatusServer values, then deletes the whole HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate key recursively. That also removes every other Windows Update policy under it, including the AU subkey. It then sets wuauserv to Automatic startup and starts it. Produces no output on success.
 
 Supports -WhatIf and -Confirm: the whole change is one confirmed operation.
 
@@ -21,11 +21,11 @@ With no target parameter it runs on this computer. With -ComputerName, -HostName
 ## Syntax
 
 ```powershell
-RemoveWSUSSettings.ps1 [-WhatIf] [-Confirm] [<CommonParameters>]
-RemoveWSUSSettings.ps1 -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-RemoveWSUSSettings.ps1 [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-RemoveWSUSSettings.ps1 -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-RemoveWSUSSettings.ps1 -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Remove-WsusSetting.ps1 [-WhatIf] [-Confirm] [<CommonParameters>]
+Remove-WsusSetting.ps1 -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Remove-WsusSetting.ps1 [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Remove-WsusSetting.ps1 -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Remove-WsusSetting.ps1 -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ## Parameters
@@ -167,7 +167,7 @@ The most targets to connect to and run on at once. Defaults to 32.
 ### Example 1
 
 ```powershell
-.\RemoveWSUSSettings.ps1
+.\Remove-WsusSetting.ps1
 ```
 
 Points the computer back at Windows Update instead of the configured WSUS server.
@@ -175,7 +175,7 @@ Points the computer back at Windows Update instead of the configured WSUS server
 ### Example 2
 
 ```powershell
-.\RemoveWSUSSettings.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential)
+.\Remove-WsusSetting.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential)
 ```
 
 Removes the WSUS settings on PC01 and PC02 over WinRM.
@@ -183,7 +183,7 @@ Removes the WSUS settings on PC01 and PC02 over WinRM.
 ### Example 3
 
 ```powershell
-.\RemoveWSUSSettings.ps1 -HostName admin@PC01 -KeyFilePath ~/.ssh/id_ed25519 -WhatIf
+.\Remove-WsusSetting.ps1 -HostName admin@PC01 -KeyFilePath ~/.ssh/id_ed25519 -WhatIf
 ```
 
 Shows what would change on PC01, over SSH, and changes nothing. Needs PowerShell 7 here and on PC01.
