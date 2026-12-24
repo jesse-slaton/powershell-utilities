@@ -21,8 +21,8 @@ generated reference page per script and exported module command, and the standar
 Clone the repository, then read a script's help before running it:
 
 ```powershell
-Get-Help './Scripts/Network/GetTZConfiguration.ps1' -Full
-./Scripts/Network/GetTZConfiguration.ps1
+Get-Help './Scripts/Network/Get-TimeZoneConfiguration.ps1' -Full
+./Scripts/Network/Get-TimeZoneConfiguration.ps1
 ```
 
 Quote the path when it has a space (`DSQuery Shortcut.ps1`). The help says what a script changes,
@@ -89,8 +89,8 @@ Some commands also answer to an older name through an alias (for example `Colori
 | `Network` | `EnableTimeZoneUpdate` | Turns on automatic time zone updates (the tzautoupdate service and location access). |
 | `Network` | `Find-WMIPigs` | Records WMI activity for a set number of seconds (five by default), matches it to the calling processes, and writes CSV and JSON plus the report rows to the pipeline. |
 | `Network` | `Get-CrestronAPIData` | Reads account, device, group and status data from the Crestron XiO Cloud API. |
+| `Network` | `Get-TimeZoneConfiguration` | Reports the automatic time zone and NTP settings. |
 | `Network` | `GetLocation` | Reports the computer's approximate address, coordinates and public IP address. |
-| `Network` | `GetTZConfiguration` | Reports the automatic time zone and NTP settings. |
 | `Network` | `multipleips` | Lists Active Directory computers whose DNS name resolves to another computer's IPv4 address. |
 | `Network` | `Test-DomainSecureChannel` | Tests the computer's secure channel to its domain. |
 | `Office` | `ChangeOLP` | Shows a dialog that adds or removes an Office 365 language pack. |
@@ -115,6 +115,7 @@ A scheduled task or a deployment that uses the old path has to be changed.
 | Old path | New path |
 | --- | --- |
 | `Scripts/Network/CheckDomainTrust.ps1` | `Scripts/Network/Test-DomainSecureChannel.ps1` |
+| `Scripts/Network/GetTZConfiguration.ps1` | `Scripts/Network/Get-TimeZoneConfiguration.ps1` |
 
 ## Repository layout
 

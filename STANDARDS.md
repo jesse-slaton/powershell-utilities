@@ -640,7 +640,7 @@ Get-ServiceState -Name `$Name
   `-ErrorAction`.
 - A script that needs PowerShell 7 sets `-ConfigurationName` to `PowerShell.7` for WinRM targets when
   the user gave no endpoint, because the WinRM default is Windows PowerShell 5.1. See
-  `Scripts/Network/GetTZConfiguration.ps1`.
+  `Scripts/Network/Get-TimeZoneConfiguration.ps1`.
 - A script that changes something sends the `-WhatIf` and `-Confirm` values in effect to the target,
   because the target sees neither. See `Scripts/FileSystem/Get-WiredLANProfile.ps1`.
 

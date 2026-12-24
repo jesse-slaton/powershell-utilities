@@ -56,8 +56,8 @@ Read a script's help before you run it. The help says what the script reads or c
 whether it supports `-WhatIf`.
 
 ```powershell
-Get-Help ./Scripts/Network/GetTZConfiguration.ps1 -Full
-./Scripts/Network/GetTZConfiguration.ps1
+Get-Help ./Scripts/Network/Get-TimeZoneConfiguration.ps1 -Full
+./Scripts/Network/Get-TimeZoneConfiguration.ps1
 ```
 
 Quote a path that has a space:

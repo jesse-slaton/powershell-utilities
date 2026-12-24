@@ -55,8 +55,8 @@ nav = [
         { "EnableTimeZoneUpdate" = "reference/scripts/Network/EnableTimeZoneUpdate.md" },
         { "Find-WMIPigs" = "reference/scripts/Network/Find-WMIPigs.md" },
         { "Get-CrestronAPIData" = "reference/scripts/Network/Get-CrestronAPIData.md" },
+        { "Get-TimeZoneConfiguration" = "reference/scripts/Network/Get-TimeZoneConfiguration.md" },
         { "GetLocation" = "reference/scripts/Network/GetLocation.md" },
-        { "GetTZConfiguration" = "reference/scripts/Network/GetTZConfiguration.md" },
         { "multipleips" = "reference/scripts/Network/multipleips.md" },
         { "Test-DomainSecureChannel" = "reference/scripts/Network/Test-DomainSecureChannel.md" },
       ] },
@@ -224,3 +224,4 @@ enabled = true
 # Old addresses of renamed reference pages: a copy of the script still links to them.
 [project.plugins.redirects.redirect_maps]
 "reference/scripts/Network/CheckDomainTrust.md" = "reference/scripts/Network/Test-DomainSecureChannel.md"
+"reference/scripts/Network/GetTZConfiguration.md" = "reference/scripts/Network/Get-TimeZoneConfiguration.md"

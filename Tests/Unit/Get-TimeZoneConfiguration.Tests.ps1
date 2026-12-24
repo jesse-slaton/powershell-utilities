@@ -113,7 +113,7 @@ Describe 'Get-TimeZoneConfiguration' {
     }
 }
 
-Describe 'GetTZConfiguration.ps1' {
+Describe 'Get-TimeZoneConfiguration.ps1' {
     BeforeAll {
         Import-Module (Join-Path -Path (Get-RepoRoot) -ChildPath 'Modules/RemoteTarget/RemoteTarget.psd1') -Force
         # The platform stubs as text, so the Pester mocks and the clean runspace use the same ones.
@@ -146,7 +146,7 @@ function Get-ServiceStub { [pscustomobject]@{ StartType = 'Manual'; Status = 'St
     It 'runs on this computer with no target, without a session or the RemoteTarget module' {
         # A copy with no Modules folder beside it: importing the module would fail.
         Copy-Item -LiteralPath $script:ScriptPath -Destination $TestDrive
-        $result = @(& (Join-Path -Path $TestDrive -ChildPath 'GetTZConfiguration.ps1'))
+        $result = @(& (Join-Path -Path $TestDrive -ChildPath 'Get-TimeZoneConfiguration.ps1'))
         $result | Should -BeExactly @('Manual|Stopped|True|False|True')
         Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
         Should -Invoke Invoke-Command -ModuleName RemoteTarget -Times 0 -Exactly
