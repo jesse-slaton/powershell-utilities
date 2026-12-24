@@ -17,7 +17,7 @@ AfterAll {
     Remove-CommandStub -Name New-ServiceNowSession, Get-ServiceNowRecord
 }
 
-Describe 'Get-UserCredentials' {
+Describe 'Get-UserCredential' {
     BeforeEach {
         # Each prompt answer is the next item of its list, so a test can enter a wrong
         # password first. Nothing asks the console and nothing queries a domain.
@@ -49,13 +49,13 @@ Describe 'Get-UserCredentials' {
     }
 
     It 'asks for the domain\username and the password' {
-        $null = Get-UserCredentials
+        $null = Get-UserCredential
         Should -Invoke Read-Host -Times 1 -Exactly -ParameterFilter { $Prompt -eq 'Please enter your domain\username' }
         Should -Invoke Read-Host -Times 1 -Exactly -ParameterFilter { $Prompt -eq 'Please enter your password' -and $AsSecureString }
     }
 
     It 'binds to LDAP://<domain> with the user name and password to check them' {
-        $null = Get-UserCredentials
+        $null = Get-UserCredential
         $script:DirectoryCalls.Count | Should -Be 1
         $script:DirectoryCalls[0][0] | Should -Be 'LDAP://CORP'
         $script:DirectoryCalls[0][1] | Should -Be 'jsmith'
@@ -63,20 +63,20 @@ Describe 'Get-UserCredentials' {
     }
 
     It 'returns the credential once the directory answers with a name' {
-        $credential = Get-UserCredentials
+        $credential = Get-UserCredential
         $credential | Should -BeOfType [pscredential]
         $credential.UserName | Should -Be 'CORP\jsmith'
         $credential.GetNetworkCredential().Password | Should -Be 'secret'
     }
 
     It 'leaves the user name without the domain, and the password, in script scope for the caller' {
-        $null = Get-UserCredentials
+        $null = Get-UserCredential
         $script:userName | Should -Be 'jsmith'
         $script:password | Should -BeOfType [securestring]
     }
 
     It 'neither warns nor waits when the first attempt works' {
-        $null = Get-UserCredentials
+        $null = Get-UserCredential
         Should -Invoke Write-Warning -Times 0 -Exactly
         Should -Invoke Start-Sleep -Times 0 -Exactly
     }
@@ -84,7 +84,7 @@ Describe 'Get-UserCredentials' {
     It 'warns, counts the attempt and asks again after a wrong password' {
         $script:Passwords = @('wrong', 'secret')
         $script:DirectoryResults = @($null, 'CORP')
-        $credential = Get-UserCredentials
+        $credential = Get-UserCredential
         Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter {
             $Message -eq 'The password you entered for jsmith was incorrect.  Attempts 1. Please try again.'
         }
@@ -96,7 +96,7 @@ Describe 'Get-UserCredentials' {
     It 'waits 30 seconds, with a warning, before each prompt after three failures' {
         $script:Passwords = @('a', 'b', 'c', 'secret')
         $script:DirectoryResults = @($null, $null, $null, 'CORP')
-        $null = Get-UserCredentials
+        $null = Get-UserCredential
         Should -Invoke Read-Host -Times 4 -Exactly -ParameterFilter { $Prompt -eq 'Please enter your password' }
         Should -Invoke Start-Sleep -Times 1 -Exactly -ParameterFilter { $Seconds -eq 30 }
         Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter {
@@ -108,20 +108,20 @@ Describe 'Get-UserCredentials' {
     It 'keeps waiting on every prompt after the third failure' {
         $script:Passwords = @('a', 'b', 'c', 'd', 'secret')
         $script:DirectoryResults = @($null, $null, $null, $null, 'CORP')
-        $null = Get-UserCredentials
+        $null = Get-UserCredential
         Should -Invoke Start-Sleep -Times 2 -Exactly -ParameterFilter { $Seconds -eq 30 }
     }
 
     It 'warns and asks again, without counting an attempt, when the entry cannot make a credential' {
         $script:Passwords = @($null, 'secret')
-        $null = Get-UserCredentials
+        $null = Get-UserCredential
         Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -like 'There was a problem with what you entered: *' }
         Should -Invoke Read-Host -Times 2 -Exactly -ParameterFilter { $Prompt -eq 'Please enter your domain\username' }
         $script:DirectoryCalls.Count | Should -Be 1
     }
 
     It 'returns the credential under strict mode' {
-        $credential = & { Set-StrictMode -Version 3.0; Get-UserCredentials }
+        $credential = & { Set-StrictMode -Version 3.0; Get-UserCredential }
         $credential.UserName | Should -Be 'CORP\jsmith'
         $credential.GetNetworkCredential().Password | Should -Be 'secret'
     }
@@ -179,7 +179,6 @@ Describe 'Get-ServiceNowUserList.ps1' {
     BeforeAll {
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
         $script:Ast = $ast
-        $script:Top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
     }
 
     It 'takes the ServiceNow host name as a parameter that defaults to a placeholder' {
@@ -188,15 +187,78 @@ Describe 'Get-ServiceNowUserList.ps1' {
         $parameter.DefaultValue.Value | Should -Be 'contoso.service-now.com'
     }
 
-    It 'keeps the records in $Users, so dot-sourcing the script leaves them in the session' {
-        $script:Top.Count | Should -Be 1
-        "$($script:Top[0])" | Should -BeExactly '$Users = Get-ServiceNowUserList -ServiceNowUrl $ServiceNowUrl'
-    }
-
     It 'requires the ServiceNow module, version 5.0.0 or later' {
         $required = @($script:Ast.ScriptRequirements.RequiredModules)
         $required.Count | Should -Be 1
         $required[0].Name | Should -Be 'ServiceNow'
         $required[0].Version | Should -Be ([version]'5.0.0')
+    }
+}
+
+Describe 'Get-ServiceNowUserList.ps1 run' {
+    BeforeAll {
+        # A stand-in module satisfies #Requires without the real one.
+        $folder = [System.IO.Path]::Combine("$TestDrive", 'ServiceNow')
+        $null = [System.IO.Directory]::CreateDirectory($folder)
+        $manifest = [System.IO.Path]::Combine($folder, 'ServiceNow.psd1')
+        New-ModuleManifest -Path $manifest -ModuleVersion '5.0.0' -FunctionsToExport @()
+        $script:StandIn = Import-Module $manifest -Global -PassThru
+    }
+
+    AfterAll {
+        Remove-Module -ModuleInfo $script:StandIn
+    }
+
+    BeforeEach {
+        # No script: prefix. In a mock that the script calls, that names the scope of the script.
+        $testRecords = @(
+            [pscustomobject]@{ user_name = 'jsmith' }
+            [pscustomobject]@{ user_name = 'adoe' }
+        )
+        Mock Read-Host { 'CORP\jsmith' } -ParameterFilter { $Prompt -eq 'Please enter your domain\username' }
+        Mock Read-Host { New-TestSecret -Text 'secret' } -ParameterFilter { $AsSecureString }
+        Mock New-Object { [pscustomobject]@{ name = 'CORP' } } -ParameterFilter { $TypeName -eq 'System.DirectoryServices.DirectoryEntry' }
+        Mock New-ServiceNowSession { 'a session object that must not reach the output' }
+        Mock Get-ServiceNowRecord { $testRecords }
+    }
+
+    It 'writes the records, and nothing else, when called with & and a full path' {
+        $result = @(& $script:ScriptPath -ServiceNowUrl 'example.service-now.com')
+        $result.Count | Should -Be 2
+        $result.user_name | Should -Be @('jsmith', 'adoe')
+        Should -Invoke New-ServiceNowSession -Times 1 -Exactly -ParameterFilter { $Url -eq 'example.service-now.com' }
+    }
+
+    It 'writes the records when called by a relative path, which also starts with a dot' {
+        Push-Location -LiteralPath (Split-Path -Parent $script:ScriptPath)
+        try {
+            $result = @(& ([scriptblock]::Create('./Get-ServiceNowUserList.ps1')))
+        } finally {
+            Pop-Location
+        }
+        $result.Count | Should -Be 2
+    }
+
+    It 'writes nothing, not even a null, when there are no records' {
+        $testRecords = @()
+        @(& $script:ScriptPath).Count | Should -Be 0
+    }
+
+    It 'writes nothing when dot-sourced, and leaves the records in $users' {
+        $run = & {
+            $written = @(. $script:ScriptPath)
+            [pscustomobject]@{ Written = $written; Kept = $users }
+        }
+        $run.Written.Count | Should -Be 0
+        $run.Kept.user_name | Should -Be @('jsmith', 'adoe')
+    }
+
+    It 'sets strict mode at script level, which a dot-sourcing caller gets too' {
+        $strict = & {
+            Set-StrictMode -Off
+            . $script:ScriptPath
+            try { $null = $neverAssigned; $false } catch { $true }
+        }
+        $strict | Should -BeTrue
     }
 }

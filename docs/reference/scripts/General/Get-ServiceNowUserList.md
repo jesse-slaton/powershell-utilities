@@ -2,13 +2,15 @@
 
 <!-- Generated from the comment-based help in Scripts/General/Get-ServiceNowUserList.ps1. Edit the help there, not this page. -->
 
-Prompts for domain credentials, checks them against Active Directory, and reads every ServiceNow user record into \$Users.
+Prompts for domain credentials, checks them against Active Directory, and returns every ServiceNow user record.
 
 Script: [`Scripts/General/Get-ServiceNowUserList.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/General/Get-ServiceNowUserList.ps1)
 
 ## Description
 
-Get-UserCredentials prompts for domain\\username and password and binds over LDAP to the domain named in the entered domain\\username (LDAP://&lt;domain&gt;), with them. On a wrong password it warns, counts the attempt and asks again; after three failures it also waits 30 seconds before each further prompt. Once the bind succeeds, the script opens a ServiceNow session with the username (without the domain) and the password, using New-ServiceNowSession from the ServiceNow module, and reads every record of the sys\_user table with Get-ServiceNowRecord -IncludeTotalCount (which pages through all records and writes a "Getting &lt;n&gt; records..." warning) into \$Users. Nothing is written to the pipeline, and despite its name the script creates no incidents. Read-only.
+Get-UserCredential prompts for domain\\username and password and binds over LDAP to the domain named in the entered domain\\username (LDAP://&lt;domain&gt;), with them. On a wrong password it warns, counts the attempt and asks again; after three failures it also waits 30 seconds before each further prompt. Once the bind succeeds, the script opens a ServiceNow session with the username (without the domain) and the password, using New-ServiceNowSession from the ServiceNow module, and reads every record of the sys\_user table with Get-ServiceNowRecord -IncludeTotalCount (which pages through all records and writes a "Getting &lt;n&gt; records..." warning). Despite its former name the script creates no incidents. Read-only.
+
+A normal run writes the records to the pipeline, and nothing when there are none. A dot-sourced run writes nothing: it puts the records in \$users and leaves the functions in the session.
 
 ## Syntax
 
@@ -33,20 +35,21 @@ Host name of the ServiceNow instance, without https:// (for example &lt;instance
 ### Example 1
 
 ```powershell
-.\Get-ServiceNowUserList.ps1 -ServiceNowUrl <instance>.service-now.com
+.\Get-ServiceNowUserList.ps1 -ServiceNowUrl <instance>.service-now.com |
+    Select-Object -Property user_name, name
 ```
 
-Prompts for credentials and reads the sys\_user table of that instance.
+Prompts for credentials, reads the sys\_user table of that instance and shows two properties of each record.
 
 ### Example 2
 
 ```powershell
 . .\Get-ServiceNowUserList.ps1 -ServiceNowUrl <instance>.service-now.com
-$Users.Count
+@($users).Count
 ```
 
-Dot-sources the script so that \$Users stays in the session, then counts the records.
+Dot-sources the script so that \$users stays in the session, then counts the records.
 
 ## Notes
 
-Requires the ServiceNow module 5.0.0 or later (Install-Module ServiceNow), which replaced the copy of v1.1.0 removed in \#39. Needs network access to the domain and to the ServiceNow instance, and an account that ServiceNow accepts for basic authentication with read access to sys\_user.
+Requires the ServiceNow module 5.0.0 or later (Install-Module ServiceNow), which replaced the copy of v1.1.0 removed in \#39. Needs network access to the domain and to the ServiceNow instance, and an account that ServiceNow accepts for basic authentication with read access to sys\_user. Dot-sourcing the script sets strict mode -Version 3.0 in the caller's session.
