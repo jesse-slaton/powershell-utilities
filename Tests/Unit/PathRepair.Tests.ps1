@@ -640,7 +640,7 @@ Describe 'Repair-PathEntry' {
         # A child process, so the broadcast type is not loaded yet and Add-Type runs (and
         # throws); off Windows the platform check throws instead. The real PATH is never touched.
         $childScript = Join-Path -Path $TestDrive -ChildPath 'broadcast-fails.ps1'
-        Set-Content -Path $childScript -Value @'
+        Set-Content -LiteralPath $childScript -Value @'
 param($Manifest)
 Import-Module $Manifest -Force -ErrorAction Stop
 & (Get-Module PathRepair) {
