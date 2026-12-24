@@ -49,6 +49,7 @@
                 './Tests/Unit/Enable-TimeZoneUpdate.Tests.ps1'
                 './Tests/Unit/Find-WMIPigs.Tests.ps1'
                 './Tests/Unit/Get-DeviceLocationReport.Tests.ps1'
+                './Tests/Unit/Get-DuplicateIpComputer.Tests.ps1'
                 './Tests/Unit/Get-TimeZoneConfiguration.Tests.ps1'
                 './Tests/Unit/GPOAudit.Tests.ps1'
                 './Tests/Unit/Get-AllWorkstationsOUs.Tests.ps1'
@@ -92,7 +93,6 @@
                 './Tests/Unit/Test-VPNConnection.Tests.ps1'
                 './Tests/Unit/Test-XmlFile.Tests.ps1'
                 './Tests/Unit/UpdatePSModules.Tests.ps1'
-                './Tests/Unit/multipleips.Tests.ps1'
             )
         }
         @{

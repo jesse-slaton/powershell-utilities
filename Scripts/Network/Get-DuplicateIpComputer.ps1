@@ -13,7 +13,7 @@
     once. Changes nothing.
 
 .EXAMPLE
-    .\multipleips.ps1
+    .\Get-DuplicateIpComputer.ps1
 
     Shows the computers that share an IPv4 address in DNS.
 
@@ -23,7 +23,7 @@
     computer's address is looked up in DNS. No admin rights needed. Works in PowerShell 7
     on Windows with the ActiveDirectory module.
 .LINK
-    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Network/multipleips/
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Network/Get-DuplicateIpComputer/
 #>
 
 #Requires -Version 7.0

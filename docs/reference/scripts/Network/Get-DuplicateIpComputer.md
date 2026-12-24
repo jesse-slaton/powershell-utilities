@@ -1,10 +1,10 @@
-# multipleips
+# Get-DuplicateIpComputer
 
-<!-- Generated from the comment-based help in Scripts/Network/multipleips.ps1. Edit the help there, not this page. -->
+<!-- Generated from the comment-based help in Scripts/Network/Get-DuplicateIpComputer.ps1. Edit the help there, not this page. -->
 
 Lists Active Directory computers whose DNS name resolves to the same IPv4 address as another computer.
 
-Script: [`Scripts/Network/multipleips.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/Network/multipleips.ps1)
+Script: [`Scripts/Network/Get-DuplicateIpComputer.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/Network/Get-DuplicateIpComputer.ps1)
 
 ## Description
 
@@ -15,7 +15,7 @@ Outputs a Format-Table of Name and IPv4Address for those computers. When an addr
 ## Syntax
 
 ```powershell
-multipleips.ps1 [<CommonParameters>]
+Get-DuplicateIpComputer.ps1 [<CommonParameters>]
 ```
 
 ## Examples
@@ -23,7 +23,7 @@ multipleips.ps1 [<CommonParameters>]
 ### Example 1
 
 ```powershell
-.\multipleips.ps1
+.\Get-DuplicateIpComputer.ps1
 ```
 
 Shows the computers that share an IPv4 address in DNS.

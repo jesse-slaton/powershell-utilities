@@ -56,8 +56,8 @@ nav = [
         { "Find-WMIPigs" = "reference/scripts/Network/Find-WMIPigs.md" },
         { "Get-CrestronAPIData" = "reference/scripts/Network/Get-CrestronAPIData.md" },
         { "Get-DeviceLocationReport" = "reference/scripts/Network/Get-DeviceLocationReport.md" },
+        { "Get-DuplicateIpComputer" = "reference/scripts/Network/Get-DuplicateIpComputer.md" },
         { "Get-TimeZoneConfiguration" = "reference/scripts/Network/Get-TimeZoneConfiguration.md" },
-        { "multipleips" = "reference/scripts/Network/multipleips.md" },
         { "Test-DomainSecureChannel" = "reference/scripts/Network/Test-DomainSecureChannel.md" },
       ] },
       { "Office" = [
@@ -229,3 +229,4 @@ enabled = true
 "reference/scripts/Network/EnableTimeZoneUpdate.md" = "reference/scripts/Network/Enable-TimeZoneUpdate.md"
 "reference/scripts/Network/GetLocation.md" = "reference/scripts/Network/Get-DeviceLocationReport.md"
 "reference/scripts/Network/GetTZConfiguration.md" = "reference/scripts/Network/Get-TimeZoneConfiguration.md"
+"reference/scripts/Network/multipleips.md" = "reference/scripts/Network/Get-DuplicateIpComputer.md"
