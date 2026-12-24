@@ -38,9 +38,9 @@ One page per script and per exported module function, generated from the comment
 | [Get-DuplicateIpComputer](scripts/Network/Get-DuplicateIpComputer.md) | Network | Lists Active Directory computers whose DNS name resolves to the same IPv4 address as another computer. |
 | [Get-TimeZoneConfiguration](scripts/Network/Get-TimeZoneConfiguration.md) | Network | Reports the automatic time zone and NTP settings of this or remote computers as one pipe-delimited line. |
 | [Test-DomainSecureChannel](scripts/Network/Test-DomainSecureChannel.md) | Network | Tests the computer's secure channel to its domain when domain controller SRV records resolve. |
-| [ChangeOLP](scripts/Office/ChangeOLP.md) | Office | Shows a Windows Forms dialog that adds or removes an Office 365 language pack. |
 | [Get-OutlookInbox](scripts/Office/Get-OutlookInbox.md) | Office | Defines Search-Office2016, which searches indexed Outlook items through Windows Search. |
 | [Get-PowerShellType](scripts/Office/Get-PowerShellType.md) | Office | Defines Get-PowerShellType, which reports the PowerShell edition and platform in use. |
+| [Invoke-OfficeLanguagePackDialog](scripts/Office/Invoke-OfficeLanguagePackDialog.md) | Office | Shows a Windows Forms dialog that adds or removes an Office 365 language pack. |
 | [Test-Command](scripts/Office/Test-Command.md) | Office | Defines Test-Command, which reports whether a command is available in the session. |
 | [Test-SoapData](scripts/Office/Test-SoapData.md) | Office | Defines Test-SoapData, which checks that a web response contains a SOAP envelope body. |
 | [Get-LoadAvg](scripts/System/Get-LoadAvg.md) | System | Samples CPU load on a set of Active Directory computers and outputs an average per computer. |
