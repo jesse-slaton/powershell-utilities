@@ -132,9 +132,8 @@ function Get-GPProcessingTime {
 .NOTES
     Requires Windows and read access to the Microsoft-Windows-GroupPolicy/Operational event log
     on each target (local admin or Event Log Readers on remote computers).
-    The current thread culture is set to en-US while events are read and is not restored.
-    On a remote target it changes the session's thread culture, so a session passed with
-    -Session keeps it.
+    The current thread culture is set to en-US while events are read, and then set back,
+    also on a remote target.
 
     Remote targets need the repository's Modules folder next to Scripts on this computer,
     and PowerShell 7 on each target. Over WinRM, run Enable-PSRemoting in PowerShell 7 on
@@ -261,71 +260,78 @@ function Get-GPProcessingTime {
             $ueventXML = $null
             $ceventXML = $null
             if ($PSCmdlet.ParameterSetName -eq 'Local') {
-                $orgCulture = Get-Culture
+                # The events are read under en-US, because under another culture Get-WinEvent can
+                # return an empty Message; the row is then built from what was read. The finally
+                # block gives the caller's culture back, also when a read fails or the pipeline is
+                # stopped.
+                $orgCulture = [System.Threading.Thread]::CurrentThread.CurrentCulture
                 [System.Threading.Thread]::CurrentThread.CurrentCulture = New-Object -TypeName System.Globalization.CultureInfo -ArgumentList 'en-US'
+                try {
+                    # variable that holds all user related event IDs
+                    $ueventids = $ugeventcodes.Keys
+                    # Get last user GP processing event
+                    $uevent = Get-WinEvent -filterHashTable @{
+                        Providername = "Microsoft-Windows-GroupPolicy"
+                        ID = $($ueventids)
+                    } -ErrorAction SilentlyContinue | Select-Object -First 1 # no event is an error; the row then shows empty values
 
-                # variable that holds all user related event IDs
-                $ueventids = $ugeventcodes.Keys
-                # Get last user GP processing event
-                $uevent = Get-WinEvent -filterHashTable @{
-                    Providername = "Microsoft-Windows-GroupPolicy"
-                    ID = $($ueventids)
-                } -ErrorAction SilentlyContinue | Select-Object -First 1 # no event is an error; the row then shows empty values
+                    # variable that holds all computer related IDs
+                    $ceventids = $cgeventcodes.Keys
+                    # Get last computer GP processing event
+                    $cevent = Get-WinEvent -filterHashTable @{
+                        Providername = "Microsoft-Windows-GroupPolicy"
+                        ID = $($ceventids)
+                    } -ErrorAction SilentlyContinue | Select-Object -First 1 # no event is an error; the row then shows empty values
 
-                # variable that holds all computer related IDs
-                $ceventids = $cgeventcodes.Keys
-                # Get last computer GP processing event
-                $cevent = Get-WinEvent -filterHashTable @{
-                    Providername = "Microsoft-Windows-GroupPolicy"
-                    ID = $($ceventids)
-                } -ErrorAction SilentlyContinue | Select-Object -First 1 # no event is an error; the row then shows empty values
+                    if (-not ([string]::IsNullOrEmpty($uevent))) {
+                        # create a variable that holds the user event details
+                        $ueventXML = [xml]$uevent.ToXml()
 
-                if (-not ([string]::IsNullOrEmpty($uevent))) {
-                    # create a variable that holds the user event details
-                    $ueventXML = [xml]$uevent.ToXml()
+                        # Retrieve Event with EventID 5308 to get the domain controller name used when processing the user
+                        $query = ' <QueryList><Query Id="0" Path="Application"><Select Path="Microsoft-Windows-GroupPolicy/Operational">*[System/Correlation/@ActivityID="{CorrelationID}"] and *[System[(EventID="5308")]] </Select></Query></QueryList>'
+                        $filterXml = $query.Replace("CorrelationID", $uevent.ActivityID)
+                        $udc = Get-WinEvent -FilterXml $filterXml -ErrorAction SilentlyContinue | Select-Object -First 1 # no event is an error; the field then stays empty
+                        if (-not ([string]::IsNullOrEmpty($udc))) {
+                            $udcevent = [xml]$udc.ToXml()
+                            $udcname = $udcevent.event.EventData.Data[0]."#Text"
+                        }
 
-                    # Retrieve Event with EventID 5308 to get the domain controller name used when processing the user
-                    $query = ' <QueryList><Query Id="0" Path="Application"><Select Path="Microsoft-Windows-GroupPolicy/Operational">*[System/Correlation/@ActivityID="{CorrelationID}"] and *[System[(EventID="5308")]] </Select></Query></QueryList>'
-                    $filterXml = $query.Replace("CorrelationID", $uevent.ActivityID)
-                    $udc = Get-WinEvent -FilterXml $filterXml -ErrorAction SilentlyContinue | Select-Object -First 1 # no event is an error; the field then stays empty
-                    if (-not ([string]::IsNullOrEmpty($udc))) {
-                        $udcevent = [xml]$udc.ToXml()
-                        $udcname = $udcevent.event.EventData.Data[0]."#Text"
+                        # Retrieve Event with EventID 5314 to get network information when processing user
+                        $query = ' <QueryList><Query Id="0" Path="Application"><Select Path="Microsoft-Windows-GroupPolicy/Operational">*[System/Correlation/@ActivityID="{CorrelationID}"] and *[System[(EventID="5314")]] </Select></Query></QueryList>'
+                        $filterXml = $query.Replace("CorrelationID", $uevent.ActivityID)
+                        $unw = Get-WinEvent -FilterXml $filterXml -ErrorAction SilentlyContinue | Select-Object -First 1 # no event is an error; the field then stays empty
+                        if (-not ([string]::IsNullOrEmpty($unw))) {
+                            $unwevent = [xml]$unw.ToXml()
+                            $uBandwidthInkbps = $unwevent.event.EventData.Data[0]."#Text"
+                            $uIsSlowLink = $unwevent.event.EventData.Data[1]."#Text"
+                        }
                     }
 
-                    # Retrieve Event with EventID 5314 to get network information when processing user
-                    $query = ' <QueryList><Query Id="0" Path="Application"><Select Path="Microsoft-Windows-GroupPolicy/Operational">*[System/Correlation/@ActivityID="{CorrelationID}"] and *[System[(EventID="5314")]] </Select></Query></QueryList>'
-                    $filterXml = $query.Replace("CorrelationID", $uevent.ActivityID)
-                    $unw = Get-WinEvent -FilterXml $filterXml -ErrorAction SilentlyContinue | Select-Object -First 1 # no event is an error; the field then stays empty
-                    if (-not ([string]::IsNullOrEmpty($unw))) {
-                        $unwevent = [xml]$unw.ToXml()
-                        $uBandwidthInkbps = $unwevent.event.EventData.Data[0]."#Text"
-                        $uIsSlowLink = $unwevent.event.EventData.Data[1]."#Text"
-                    }
-                }
+                    if (-not ([string]::IsNullOrEmpty($cevent))) {
+                        # create a variable that holds the computer event details
+                        $ceventXML = [xml]$cevent.ToXml()
 
-                if (-not ([string]::IsNullOrEmpty($cevent))) {
-                    # create a variable that holds the computer event details
-                    $ceventXML = [xml]$cevent.ToXml()
+                        # Retrieve Event with EventID 5308 to get the domain controller name when processing the computer
+                        $query = ' <QueryList><Query Id="0" Path="Application"><Select Path="Microsoft-Windows-GroupPolicy/Operational">*[System/Correlation/@ActivityID="{CorrelationID}"] and *[System[(EventID="5308")]] </Select></Query></QueryList>'
+                        $filterXml = $query.Replace("CorrelationID", $cevent.ActivityID)
+                        $cdc = Get-WinEvent -FilterXml $filterXml -ErrorAction SilentlyContinue | Select-Object -First 1 # no event is an error; the field then stays empty
+                        if (-not ([string]::IsNullOrEmpty($cdc))) {
+                            $cdcevent = [xml]$cdc.ToXml()
+                            $cdcname = $cdcevent.event.EventData.Data[0]."#Text"
+                        }
 
-                    # Retrieve Event with EventID 5308 to get the domain controller name when processing the computer
-                    $query = ' <QueryList><Query Id="0" Path="Application"><Select Path="Microsoft-Windows-GroupPolicy/Operational">*[System/Correlation/@ActivityID="{CorrelationID}"] and *[System[(EventID="5308")]] </Select></Query></QueryList>'
-                    $filterXml = $query.Replace("CorrelationID", $cevent.ActivityID)
-                    $cdc = Get-WinEvent -FilterXml $filterXml -ErrorAction SilentlyContinue | Select-Object -First 1 # no event is an error; the field then stays empty
-                    if (-not ([string]::IsNullOrEmpty($cdc))) {
-                        $cdcevent = [xml]$cdc.ToXml()
-                        $cdcname = $cdcevent.event.EventData.Data[0]."#Text"
+                        # Retrieve Event with EventID 5314 to get network information when processing computer
+                        $query = ' <QueryList><Query Id="0" Path="Application"><Select Path="Microsoft-Windows-GroupPolicy/Operational">*[System/Correlation/@ActivityID="{CorrelationID}"] and *[System[(EventID="5314")]] </Select></Query></QueryList>'
+                        $filterXml = $query.Replace("CorrelationID", $cevent.ActivityID)
+                        $cnw = Get-WinEvent -FilterXml $filterXml -ErrorAction SilentlyContinue | Select-Object -First 1 # no event is an error; the field then stays empty
+                        if (-not ([string]::IsNullOrEmpty($cnw))) {
+                            $cnwevent = [xml]$cnw.ToXml()
+                            $cBandwidthInkbps = $cnwevent.event.EventData.Data[0]."#Text"
+                            $cIsSlowLink = $cnwevent.event.EventData.Data[1]."#Text"
+                        }
                     }
-
-                    # Retrieve Event with EventID 5314 to get network information when processing computer
-                    $query = ' <QueryList><Query Id="0" Path="Application"><Select Path="Microsoft-Windows-GroupPolicy/Operational">*[System/Correlation/@ActivityID="{CorrelationID}"] and *[System[(EventID="5314")]] </Select></Query></QueryList>'
-                    $filterXml = $query.Replace("CorrelationID", $cevent.ActivityID)
-                    $cnw = Get-WinEvent -FilterXml $filterXml -ErrorAction SilentlyContinue | Select-Object -First 1 # no event is an error; the field then stays empty
-                    if (-not ([string]::IsNullOrEmpty($cnw))) {
-                        $cnwevent = [xml]$cnw.ToXml()
-                        $cBandwidthInkbps = $cnwevent.event.EventData.Data[0]."#Text"
-                        $cIsSlowLink = $cnwevent.event.EventData.Data[1]."#Text"
-                    }
+                } finally {
+                    [System.Threading.Thread]::CurrentThread.CurrentCulture = $orgCulture
                 }
 
                 $object = New-Object -TypeName PSObject
@@ -334,8 +340,8 @@ function Get-GPProcessingTime {
                 $object | Add-Member -MemberType NoteProperty -Name Cmp_Message -Value $(if ($cevent) { $cevent.Message })
                 $object | Add-Member -MemberType NoteProperty -Name Cmp_TimeCreated -Value $(if ($cevent) { $cevent.TimeCreated })
                 $object | Add-Member -MemberType NoteProperty -Name Cmp_ActivityID -Value $(if ($cevent) { $cevent.ActivityId })
-                $object | Add-Member -MemberType NoteProperty -Name Cmp_PolicyElaspedTimeInSeconds -Value ($cpe = if ([string]::IsNullOrEmpty($cevent)) {} else { $ceventXML.Event.EventData.Data[0].'#text' })
-                $object | Add-Member -MemberType NoteProperty -Name Cmp_PrincipalSamName -Value ($cpn = if ([string]::IsNullOrEmpty($cevent)) {} else { $ceventXML.Event.EventData.Data[2].'#text' })
+                $object | Add-Member -MemberType NoteProperty -Name Cmp_PolicyElaspedTimeInSeconds -Value $(if ([string]::IsNullOrEmpty($cevent)) {} else { $ceventXML.Event.EventData.Data[0].'#text' })
+                $object | Add-Member -MemberType NoteProperty -Name Cmp_PrincipalSamName -Value $(if ([string]::IsNullOrEmpty($cevent)) {} else { $ceventXML.Event.EventData.Data[2].'#text' })
                 $object | Add-Member -MemberType NoteProperty -Name Cmp_BandwidthInkbps -Value $cBandwidthInkbps
                 $object | Add-Member -MemberType NoteProperty -Name Cmp_IsSlowLink -Value $cIsSlowLink
                 $object | Add-Member -MemberType NoteProperty -Name Cmp_DomainController -Value $cdcname
@@ -345,8 +351,8 @@ function Get-GPProcessingTime {
                 $object | Add-Member -MemberType NoteProperty -Name Usr_Message -Value $(if ($uevent) { $uevent.Message })
                 $object | Add-Member -MemberType NoteProperty -Name Usr_TimeCreated -Value $(if ($uevent) { $uevent.TimeCreated })
                 $object | Add-Member -MemberType NoteProperty -Name Usr_ActivityID -Value $(if ($uevent) { $uevent.ActivityId })
-                $object | Add-Member -MemberType NoteProperty -Name Usr_PolicyElaspedTimeInSeconds -Value ($upe = if ([string]::IsNullOrEmpty($uevent)) {} else { $ueventXML.Event.EventData.Data[0].'#text' })
-                $object | Add-Member -MemberType NoteProperty -Name Usr_PrincipalSamName -Value ($upn = if ([string]::IsNullOrEmpty($uevent)) {} else { $ueventXML.Event.EventData.Data[2].'#text' })
+                $object | Add-Member -MemberType NoteProperty -Name Usr_PolicyElaspedTimeInSeconds -Value $(if ([string]::IsNullOrEmpty($uevent)) {} else { $ueventXML.Event.EventData.Data[0].'#text' })
+                $object | Add-Member -MemberType NoteProperty -Name Usr_PrincipalSamName -Value $(if ([string]::IsNullOrEmpty($uevent)) {} else { $ueventXML.Event.EventData.Data[2].'#text' })
                 $object | Add-Member -MemberType NoteProperty -Name Usr_BandwidthInkbps -Value $uBandwidthInkbps
                 $object | Add-Member -MemberType NoteProperty -Name Usr_IsSlowLink -Value $uIsSlowLink
                 $object | Add-Member -MemberType NoteProperty -Name Usr_DomainController -Value $udcname
