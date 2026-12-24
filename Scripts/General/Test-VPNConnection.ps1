@@ -83,6 +83,7 @@ function Write-ColoredInformation {
         [System.ConsoleColor]$ForegroundColor
     )
 
+    Set-StrictMode -Version 3.0
     if ($InformationPreference -eq 'Ignore') { return }
     $data = [System.Management.Automation.HostInformationMessage]@{ Message = $Message; ForegroundColor = $ForegroundColor }
     # Without a background the record is drawn on black. Copy the console's, as Write-Host does

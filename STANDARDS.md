@@ -50,6 +50,13 @@ get_installed_softwares.ps1         # bad: underscores, lower case, plural noun
 Fetch-Data.ps1                      # bad: Fetch is not an approved verb
 ```
 
+Two kinds of file have another name (#395):
+
+- A file in a module's `Private/` folder with more than one function may have a PascalCase noun that
+  says what its helpers are for, such as `PathHelpers.ps1`. With one function, it has the name of
+  that function.
+- `.build.ps1` in the repository root, because Invoke-Build looks for that name.
+
 Rule 1a: approved verbs are required in both places, function names and file names. The file-name
 check takes the part before the first hyphen and tests it against `(Get-Verb).Verb`.
 
@@ -60,8 +67,8 @@ never looks at file names.
 
 How it is checked:
 
-- File name (Verb-Noun, approved verb, allowed suffixes only): a custom check in
-  `Tests/Test-PowerShellStandards.ps1` (#155), with `Tests/**` exempt.
+- File name (Verb-Noun, approved verb, allowed suffixes only, and the two exceptions): a custom check
+  in `Tests/Test-PowerShellStandards.ps1` (#155), with `Tests/**` exempt.
 - Function names: PSScriptAnalyzer `PSUseApprovedVerbs`, run by `Tests/Test-PowerShellStandards.ps1`
   (#152).
 
@@ -320,6 +327,10 @@ the header for it. Such a file needs no file-level `param()` block, because the 
 version requirement is the manifest's (`PowerShellVersion` in `Modules/<Name>/<Name>.psd1`). A new
 file should omit the file-level header; existing files that carry one are allowed to keep it.
 
+Function libraries (#395): a script under `Scripts/` that only defines functions, which a user
+dot-sources, needs no `param()` block at the top. Its functions carry their own. It does need the
+`#Requires` line.
+
 ```powershell
 #Requires -Version 7.0
 
@@ -369,7 +380,7 @@ Why: strict mode turns use of an unset variable and reads of a missing property 
 catches typos that would otherwise return `$null`. `Latest` changes meaning with each PowerShell
 release, so a new release could break a script that did not change.
 
-Two kinds of file are exempt:
+Three kinds of file are exempt:
 
 - Pester test files (`*.Tests.ps1`) are not strict (#281). Pester runs `BeforeAll`, `It` and the
   functions defined in them in its own scopes, which a top-level `Set-StrictMode` line does not
@@ -381,9 +392,13 @@ Two kinds of file are exempt:
   or `#Requires` line); existing files that already carry that header are allowed to keep it. The
   strict-mode exemption applies only once the module loader itself sets strict mode; until then the
   function files keep their `MissingStrictMode` finding in the baseline (#262).
+- A script under `Scripts/` that only defines functions (#395). A top-level line would turn strict mode
+  on in the session that dot-sources it. Instead, every function in it calls `Set-StrictMode -Version
+  3.0` itself, as the first statement of its `begin` block, or of its body when it has no blocks. A
+  `dynamicparam` block needs it too. The check names a function that does not.
 
 How it is checked: a custom AST check in `Tests/Test-PowerShellStandards.ps1` for a top-level
-`Set-StrictMode -Version 3.0` (#155), with the two exemptions above.
+`Set-StrictMode -Version 3.0` (#155), with the three exemptions above.
 
 ## 10. Braces and whitespace
 
@@ -639,8 +654,7 @@ and calls itself on the target with only its own arguments, so it takes the loca
 finds the module through `$PSScriptRoot`, which inside a function is the folder of the file that
 defines it. Such a file has no top-level `param ()` or `Set-StrictMode`: dot-sourcing it would turn
 strict mode on for the caller and hide its functions from the reference page, so the function sets
-`Set-StrictMode -Version 3.0` in its own `begin` block (the baseline records the file's
-`MissingParamBlock` and `MissingStrictMode`). A function that takes pipeline input collects it in
+`Set-StrictMode -Version 3.0` in its own `begin` block, and so does each helper (rules 8 and 9). A function that takes pipeline input collects it in
 `process` and sends it in one call from `end`, so piped values share one set of sessions and nothing
 piped opens none. It declares the pipeline parameter for each parameter set by name, not once for
 all sets: otherwise PowerShell cannot choose between the `ComputerName` and `SSHComputerName` sets
