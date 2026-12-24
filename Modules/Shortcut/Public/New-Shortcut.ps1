@@ -1,17 +1,21 @@
 function New-Shortcut {
     <#
     .SYNOPSIS
-        Creates a Windows shortcut (.lnk) file.
+        Creates a Windows shortcut (.lnk) or an Internet shortcut (.url) file.
     .DESCRIPTION
         Saves to a new file in the same folder, then moves it into place, so a failure keeps the
         old shortcut. An existing file needs -Force, which writes a new shortcut: settings not
         offered here, such as "Run as administrator", are lost. The target need not exist. A value
         that Windows would cut off is refused: over 260 characters, or 32767 for Arguments.
+
+        A .url file opens an address, such as a web page. It holds only TargetPath, IconPath and
+        IconIndex; giving another value is an error.
     .PARAMETER LiteralPath
-        The shortcut to create, ending in .lnk, in a folder that exists. No wildcards.
+        The shortcut to create, ending in .lnk or .url, in a folder that exists. No wildcards.
     .PARAMETER TargetPath
         What the shortcut opens. Environment variables such as %SYSTEMROOT% are stored as
         written; use single quotes. A bare name such as notepad.exe is stored as its full path.
+        For a .url file, a whole address of at most 2083 characters, stored as written.
     .PARAMETER Arguments
         The command line arguments for the target.
     .PARAMETER WorkingDirectory
@@ -37,6 +41,10 @@ function New-Shortcut {
         Puts a Notepad shortcut on the desktop of all users.
     .EXAMPLE
         New-Shortcut -LiteralPath C:\Temp\Tool.lnk -TargetPath C:\Tools\tool.exe -Hotkey Ctrl+Alt+T -Force
+    .EXAMPLE
+        New-Shortcut -LiteralPath "$env:PUBLIC\Desktop\Help desk.url" -TargetPath 'https://helpdesk.example.com/'
+
+        Puts a link to a web page on the desktop of all users.
     .OUTPUTS
         None, or with -PassThru the object that Get-Shortcut returns.
     .NOTES
@@ -76,10 +84,15 @@ function New-Shortcut {
         IconPath = $IconPath; IconIndex = $IconIndex; WindowStyle = $WindowStyle; Hotkey = $Hotkey
     }
 
+    $isUrl = $path -like '*.url'
+    $urlRefusal = if ($isUrl) { Get-ShortcutUrlRefusal -Value $PSBoundParameters }
+
     $refusal = if ($provider.Name -ne 'FileSystem') {
         'NotFileSystemPath', "'$LiteralPath' is not a file system path."
-    } elseif ($path -notlike '*.lnk') {
-        'NotLnkPath', "'$path' does not end in .lnk."
+    } elseif (-not $isUrl -and $path -notlike '*.lnk') {
+        'NotLnkPath', "'$path' does not end in .lnk or .url."
+    } elseif ($urlRefusal) {
+        $urlRefusal
     } elseif ($checked.Refusal) {
         $checked.Refusal
     } elseif (-not [System.IO.Directory]::Exists([System.IO.Path]::GetDirectoryName($path))) {
@@ -105,7 +118,7 @@ function New-Shortcut {
     # Tested after the catch: with -ErrorAction SilentlyContinue, throw does not end this run.
     if (-not $approved) { return }
 
-    $newPath = [System.IO.Path]::Combine([System.IO.Path]::GetDirectoryName($path), [System.IO.Path]::GetRandomFileName() + '.lnk')
+    $newPath = [System.IO.Path]::Combine([System.IO.Path]::GetDirectoryName($path), [System.IO.Path]::GetRandomFileName() + [System.IO.Path]::GetExtension($path))
     $failure = $null
     $leftover = ''
     try {

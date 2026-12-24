@@ -1,7 +1,7 @@
 function Invoke-ShortcutShellLink {
     <#
     .SYNOPSIS
-        Reads, writes or changes one .lnk file through the compiled ShellLink class.
+        Reads, writes or changes one .lnk file through the compiled ShellLink class, or passes a .url file on.
     .DESCRIPTION
         Compiles the class on first use; the C# is text here so that it can be sent to a target.
     .PARAMETER Operation
@@ -32,6 +32,11 @@ function Invoke-ShortcutShellLink {
 
         [string]$NewPath
     )
+
+    if ($Path -like '*.url') {
+        if ($Operation -eq 'Change') { throw [System.FormatException]::new('A .url file cannot be changed.') }
+        return Invoke-ShortcutUrlFile @PSBoundParameters
+    }
 
     if (-not ('PowerShellUtilities.Shortcut.ShellLinkV2' -as [type])) {
         Add-Type -ErrorAction Stop -TypeDefinition @'

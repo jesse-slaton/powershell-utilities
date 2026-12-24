@@ -10,7 +10,7 @@ Manifest: [`Modules/Shortcut/Shortcut.psd1`](https://github.com/jesse-slaton/pow
 
 | Command | Synopsis |
 | --- | --- |
-| [Get-Shortcut](Get-Shortcut.md) | Reads Windows shortcut (.lnk) files. |
-| [New-Shortcut](New-Shortcut.md) | Creates a Windows shortcut (.lnk) file. |
+| [Get-Shortcut](Get-Shortcut.md) | Reads Windows shortcut (.lnk) and Internet shortcut (.url) files. |
+| [New-Shortcut](New-Shortcut.md) | Creates a Windows shortcut (.lnk) or an Internet shortcut (.url) file. |
 | [Remove-Shortcut](Remove-Shortcut.md) | Deletes Windows shortcut (.lnk) files. |
 | [Set-Shortcut](Set-Shortcut.md) | Changes Windows shortcut (.lnk) files. |
