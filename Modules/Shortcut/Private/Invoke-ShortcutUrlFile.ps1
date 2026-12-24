@@ -187,7 +187,7 @@ function Get-ShortcutUrlRefusal {
     if ($other) {
         return 'NotForUrlFile', "A .url file holds only -TargetPath, -IconPath and -IconIndex, not -$($other -join ', -')."
     }
-    if ($Value.ContainsKey('TargetPath') -and ($Value.TargetPath -notmatch '^[a-z][a-z0-9+.-]+:[^\s\p{Cc}]+\z' -or $Value.TargetPath.Length -gt 2083)) {
+    if ($Value.ContainsKey('TargetPath') -and ($Value.TargetPath -cnotmatch '^[A-Za-z][A-Za-z0-9+.-]+:[^\s\p{Cc}]+\z' -or $Value.TargetPath.Length -gt 2083)) {
         return 'InvalidShortcutValue', '-TargetPath: Give a whole address, such as https://example.com/, without spaces and with at most 2083 characters.'
     }
     if ($Value.ContainsKey('IconPath') -and $Value.IconPath -match '\p{Cc}|^[\s"'']|[\s"'']\z') {

@@ -659,6 +659,10 @@ Describe 'Internet shortcuts (.url)' {
         foreach ($name in 'Arguments', 'WorkingDirectory', 'Description', 'WindowStyle', 'Hotkey') { $null -eq $result.$name | Should -BeTrue -Because $name }
     }
 
+    It 'accepts a scheme in capitals and stores it as written' {
+        (New-Shortcut -LiteralPath $script:Url -TargetPath 'HTTPS://example.com/' -PassThru).TargetPath | Should -BeExactly 'HTTPS://example.com/'
+    }
+
     It 'writes the icon number also without an icon path' {
         (New-Shortcut -LiteralPath $script:Url -TargetPath 'https://example.com/' -IconIndex 3 -PassThru).IconIndex | Should -Be 3
     }
@@ -681,9 +685,10 @@ Describe 'Internet shortcuts (.url)' {
     }
 
     It 'reads ANSI text with the code page of the system' -Skip:(-not $IsWindows) {
-        $ansi = [System.Text.Encoding]::GetEncoding([cultureinfo]::InstalledUICulture.TextInfo.ANSICodePage)
-        [System.IO.File]::WriteAllText($script:Url, "[InternetShortcut]`nURL=https://a.example/`nIconFile=C:\caf$([char]0xE9).ico", $ansi)
-        (Get-Shortcut -LiteralPath $script:Url -ErrorAction Stop).IconPath | Should -BeExactly "C:\caf$([char]0xE9).ico"
+        # Byte 0x80 is the euro sign in code page 1252. Other code pages give it another meaning, so ask the system.
+        $icon = [System.Text.Encoding]::ASCII.GetBytes('C:\') + [byte]0x80 + [System.Text.Encoding]::ASCII.GetBytes('.ico')
+        [System.IO.File]::WriteAllBytes($script:Url, [byte[]]([System.Text.Encoding]::ASCII.GetBytes("[InternetShortcut]`nURL=https://a.example/`nIconFile=") + $icon))
+        (Get-Shortcut -LiteralPath $script:Url -ErrorAction Stop).IconPath | Should -BeExactly ([System.Text.Encoding]::GetEncoding(0).GetString([byte[]]$icon))
     }
 
     It 'changes <Name> and keeps every other line' -ForEach @(
@@ -792,6 +797,7 @@ Describe 'Internet shortcuts (.url)' {
 
     It 'refuses <Name> and writes no file' -ForEach @(
         @{ Name = 'an address without a scheme'; Change = @{ TargetPath = 'example.com' }; ErrorId = 'InvalidShortcutValue' }
+        @{ Name = 'a scheme with the Kelvin sign for K'; Change = @{ TargetPath = "$([char]0x212A)ttp://a.example/" }; ErrorId = 'InvalidShortcutValue' }
         @{ Name = 'a file path'; Change = @{ TargetPath = 'C:\Windows\notepad.exe' }; ErrorId = 'InvalidShortcutValue' }
         @{ Name = 'a line break in the address'; Change = @{ TargetPath = "https://a.example/`nIconFile=x" }; ErrorId = 'InvalidShortcutValue' }
         @{ Name = 'a line break after the address'; Change = @{ TargetPath = "https://a.example/`n" }; ErrorId = 'InvalidShortcutValue' }
