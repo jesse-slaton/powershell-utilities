@@ -34,10 +34,6 @@
     'Scripts/Office/ChangeOLP.ps1' = @{
         'FileName' = 1
     }
-    'Scripts/System/UpdatePSModules.ps1' = @{
-        'FileName' = 1
-        'PSUseSingularNouns' = 1
-    }
     'Scripts/Utilities/GPOAudit.ps1' = @{
         'FileName' = 1
     }

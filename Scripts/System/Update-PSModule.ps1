@@ -2,15 +2,15 @@
 
 <#
 .SYNOPSIS
-    Defines Update-Modules, a function that updates installed PowerShell Gallery modules and removes older versions, on this computer or on remote targets.
+    Defines Update-PSModule, a function that updates installed PowerShell Gallery modules and removes older versions, on this computer or on remote targets.
 
 .DESCRIPTION
-    Running the script only defines the Update-Modules function (and the helpers it
-    uses); dot-source it (. .\UpdatePSModules.ps1) to make the function available, then
+    Running the script only defines the Update-PSModule function (and the helpers it
+    uses); dot-source it (. .\Update-PSModule.ps1) to make the function available, then
     call it. Dot-sourcing changes nothing else in the calling scope: strict mode is set
     inside the function.
 
-    Update-Modules returns with a warning unless the session is elevated. It lists the
+    Update-PSModule returns with a warning unless the session is elevated. It lists the
     modules installed with PSResourceGet (Get-InstalledPSResource) that match -Name. For
     each one it compares the installed version with Find-PSResource and, when the gallery
     version is newer, runs Update-PSResource -Scope AllUsers -TrustRepository -AcceptLicense
@@ -18,34 +18,35 @@
     one. At the end it lists the modules whose version changed. Progress goes to the
     information stream, which the console shows as it shows Write-Host output.
 
-    Update-Modules takes -Name (default '*', also by position and from the pipeline) and
+    Update-PSModule takes -Name (default '*', also by position and from the pipeline) and
     -AllowPrerelease, and the target parameters of Invoke-Command: -ComputerName (WinRM, or
     SSH with -SSHTransport), -HostName (SSH) and -Session, with -Credential, -Port, -UseSSL,
     -ConfigurationName, -UserName, -KeyFilePath, -Subsystem and -ThrottleLimit. With a
     target it sends itself to each one through Invoke-ScriptOnTarget (Modules/RemoteTarget)
     and runs there, elevation check included, with the names piped or given sent together.
-    Its full help is shown by Get-Help Update-Modules after dot-sourcing.
+    Its full help is shown by Get-Help Update-PSModule after dot-sourcing.
+    The old name Update-Modules still works as an alias.
 
 .EXAMPLE
-    . .\UpdatePSModules.ps1
-    Update-Modules
+    . .\Update-PSModule.ps1
+    Update-PSModule
 
     Defines the function, then updates all installed gallery modules.
 
 .EXAMPLE
-    . .\UpdatePSModules.ps1
-    Update-Modules -Name 'Az.*' -WhatIf
+    . .\Update-PSModule.ps1
+    Update-PSModule -Name 'Az.*' -WhatIf
 
     Shows what would be updated and uninstalled for the Az modules without changing them.
 
 .EXAMPLE
-    . .\UpdatePSModules.ps1
-    Update-Modules -ComputerName PC01, PC02 -WhatIf
+    . .\Update-PSModule.ps1
+    Update-PSModule -ComputerName PC01, PC02 -WhatIf
 
     Shows what would be updated and uninstalled on PC01 and PC02, over WinRM.
 
 .NOTES
-    Update-Modules requires administrator rights, Microsoft.PowerShell.PSResourceGet
+    Update-PSModule requires administrator rights, Microsoft.PowerShell.PSResourceGet
     (built into PowerShell 7.4 and later; Get-InstalledPSResource, Find-PSResource,
     Update-PSResource, Uninstall-PSResource) and internet access to the PowerShell Gallery.
     Only modules installed with PSResourceGet are processed.
@@ -53,7 +54,7 @@
     Under pwsh, PSResourceGet works on the PowerShell 7 module folders, so it does not
     see or update modules installed for Windows PowerShell.
 .LINK
-    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/UpdatePSModules/
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/Update-PSModule/
 #>
 
 # The comment-based help above describes this script, not the function below.
@@ -66,7 +67,7 @@ function Test-IsAdministrator {
         Wrapped in its own function so tests can mock it; the Windows principal check
         cannot run on a non-Windows host.
     .LINK
-        https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/UpdatePSModules/
+        https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/Update-PSModule/
     #>
     [CmdletBinding()]
     param ()
@@ -99,9 +100,9 @@ function Write-ColoredInformation {
         Writes the line in gray.
 
     .NOTES
-        Internal helper for Update-Modules.
+        Internal helper for Update-PSModule.
     .LINK
-        https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/UpdatePSModules/
+        https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/Update-PSModule/
     #>
     [CmdletBinding()]
     param (
@@ -122,7 +123,7 @@ function Write-ColoredInformation {
     Write-Information -MessageData $data -InformationAction Continue
 }
 
-function Update-Modules {
+function Update-PSModule {
     <#
     .SYNOPSIS
         Updates installed PowerShell Gallery modules and removes their older versions.
@@ -195,17 +196,17 @@ function Update-Modules {
         The most targets to connect to and run on at once. Defaults to 32.
 
     .EXAMPLE
-        Update-Modules -Name 'Az.*' -WhatIf
+        Update-PSModule -Name 'Az.*' -WhatIf
 
         Shows what would be updated and uninstalled for the Az modules without changing them.
 
     .EXAMPLE
-        'Pester', 'PSScriptAnalyzer' | Update-Modules -ComputerName PC01, PC02 -Credential (Get-Credential)
+        'Pester', 'PSScriptAnalyzer' | Update-PSModule -ComputerName PC01, PC02 -Credential (Get-Credential)
 
         Updates the two modules on PC01 and PC02 over WinRM, one connection to each.
 
     .EXAMPLE
-        Update-Modules -HostName admin@PC01 -KeyFilePath ~/.ssh/id_ed25519 -WhatIf
+        Update-PSModule -HostName admin@PC01 -KeyFilePath ~/.ssh/id_ed25519 -WhatIf
 
         Shows what would change on PC01, over SSH, and changes nothing. Needs PowerShell 7
         here and on PC01.
@@ -217,8 +218,9 @@ function Update-Modules {
         administrator on the target. SSH needs the powershell SSH subsystem configured on the
         target. Each target needs internet access to the PowerShell Gallery.
     .LINK
-        https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/UpdatePSModules/
+        https://jesse-slaton.github.io/powershell-utilities/reference/scripts/System/Update-PSModule/
     #>
+    [Alias('Update-Modules')] # the name before #398
     [CmdletBinding(DefaultParameterSetName = 'Local', SupportsShouldProcess)]
     param (
         [switch]$AllowPrerelease,
@@ -312,7 +314,7 @@ function Update-Modules {
 
         # PSResourceGet ships with PowerShell 7.4 and later; on older hosts it must be installed first.
         if (-not (Get-Command -Name Find-PSResource -ErrorAction SilentlyContinue)) {
-            $missing = 'Update-Modules requires the Microsoft.PowerShell.PSResourceGet module. Install it or upgrade to PowerShell 7.4 or later.'
+            $missing = 'Update-PSModule requires the Microsoft.PowerShell.PSResourceGet module. Install it or upgrade to PowerShell 7.4 or later.'
             $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new(
                     [System.Management.Automation.CommandNotFoundException]::new($missing),
                     'PSResourceGetMissing',
@@ -446,8 +448,8 @@ param([hashtable]`$Arguments, [string[]]`$Name = '*')
 Set-StrictMode -Version 3.0
 function Test-IsAdministrator {${function:Test-IsAdministrator}}
 function Write-ColoredInformation {${function:Write-ColoredInformation}}
-function Update-Modules {${function:Update-Modules}}
-`$Name | Update-Modules @Arguments
+function Update-PSModule {${function:Update-PSModule}}
+`$Name | Update-PSModule @Arguments
 "@)
         # The target does not see -WhatIf, -Confirm or the preferences behind them, so the values in
         # effect here are sent. Like a local run, it asks when $ConfirmPreference is Medium or lower.

@@ -18,7 +18,7 @@ BeforeDiscovery {
         @{ Script = 'Scripts/System/Reset-AclInheritance.ps1'; Function = 'Reset-AclInheritance'; OwnArgs = @{ Path = 'C:\Data' }; Call = 'Reset-AclInheritance @Arguments'; Changes = $true; Ran = 'What if: .*Persisting new security descriptor'; LocalCommands = @{ 'Test-Path' = @('LiteralPath') }
             Own = 'Path'; Piped = @('C:\Data', 'HKLM:\Software\Contoso'); Read = { $args[0].Arguments.Path }
         }
-        @{ Script = 'Scripts/System/UpdatePSModules.ps1'; Function = 'Update-Modules'; OwnArgs = @{ AllowPrerelease = $true }; Call = '$Name | Update-Modules @Arguments'; Changes = $true; Ran = 'What if: .*Update to version 2\.0\.0'; LocalCommands = @{ 'Test-IsAdministrator' = @() }
+        @{ Script = 'Scripts/System/Update-PSModule.ps1'; Function = 'Update-PSModule'; OwnArgs = @{ AllowPrerelease = $true }; Call = '$Name | Update-PSModule @Arguments'; Changes = $true; Ran = 'What if: .*Update to version 2\.0\.0'; LocalCommands = @{ 'Test-IsAdministrator' = @() }
             Own = 'Name'; Piped = @('Pester', 'PSScriptAnalyzer'); Read = { $args[0].All[1] }
         }
         @{ Script = 'Scripts/ActiveDirectory/Get-GPProcessingTime.ps1'; Function = 'Get-GPProcessingTime'; OwnArgs = @{ ShowDetails = $true }; Call = 'Get-GPProcessingTime @Arguments'; Changes = $false; Ran = 'Cmp_ID\s+:'; LocalCommands = @{ 'Get-WinEvent' = @('FilterHashTable', 'FilterXml') }

@@ -92,7 +92,7 @@
                 './Tests/Unit/Test-Threatpulse.Tests.ps1'
                 './Tests/Unit/Test-VPNConnection.Tests.ps1'
                 './Tests/Unit/Test-XmlFile.Tests.ps1'
-                './Tests/Unit/UpdatePSModules.Tests.ps1'
+                './Tests/Unit/Update-PSModule.Tests.ps1'
             )
         }
         @{

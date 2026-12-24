@@ -182,7 +182,7 @@ Rule: install and update modules with PSResourceGet (`Install-PSResource`, `Find
   `Modules/DisaStig/Private/Install-StigModule.ps1`, in an `else` or later `elseif` branch whose
   earlier `if` condition is a single positive `Get-Command -Name Install-PSResource` availability
   check; the checker exempts only that structure, so any other `Install-Module` is still flagged. One legacy admin script,
-  `Scripts/System/UpdatePSModules.ps1`, is a separate tracked exception: its whole job is managing
+  `Scripts/System/Update-PSModule.ps1`, is a separate tracked exception: its whole job is managing
   modules installed with PowerShellGet v2, and it is recorded in the standards baseline until it is
   migrated. Without `-InstallPrerequisites` the PowerSTIG audit script still installs nothing; its
   prerequisites are either saved from an elevated PowerShell 7 session with
@@ -659,7 +659,7 @@ strict mode on for the caller and hide its functions from the reference page, so
 piped opens none. It declares the pipeline parameter for each parameter set by name, not once for
 all sets: otherwise PowerShell cannot choose between the `ComputerName` and `SSHComputerName` sets
 while it waits for piped input. When that parameter is optional, it takes no pipeline input in the
-`SSHComputerName` set, or the choice still fails (see `Scripts/System/UpdatePSModules.ps1`). See
+`SSHComputerName` set, or the choice still fails (see `Scripts/System/Update-PSModule.ps1`). See
 `Scripts/General/Test-VPNConnection.ps1`, and `Scripts/System/Reset-AclInheritance.ps1` for pipeline
 input; `Tests/RemoteTargetFunctions.Tests.ps1` checks each such function.
 
