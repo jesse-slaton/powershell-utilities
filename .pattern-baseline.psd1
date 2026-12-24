@@ -7,12 +7,6 @@
 # without the base branch; pass -BaselineBase in that case. The rules and their defaults live in
 # Tools/Test-ScriptPatterns.ps1.
 @{
-    'Modules/StorageHealth/Public/Enable-SystemDriveRestore.ps1' = @{
-        'shouldprocess-try' = 1
-    }
-    'Modules/StorageHealth/Public/Test-SSD.ps1' = @{
-        'shouldprocess-try' = 2
-    }
     'Scripts/General/Get-COMObject.ps1' = @{
         'literal-path' = 1
     }

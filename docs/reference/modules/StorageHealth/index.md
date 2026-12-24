@@ -16,4 +16,4 @@ Manifest: [`Modules/StorageHealth/StorageHealth.psd1`](https://github.com/jesse-
 | [Get-ShadowStorageMaxSize](Get-ShadowStorageMaxSize.md) | Returns the shadow storage maximum size of the system drive as a percentage and in GB. |
 | [Get-SmartAttribute](Get-SmartAttribute.md) | Returns the raw SMART attribute records of each disk that reports SMART data. |
 | [Test-ShadowCopy](Test-ShadowCopy.md) | Reports whether the local computer has at least one Volume Shadow Copy. |
-| [Test-SSD](Test-SSD.md) | Returns \$true when a physical disk is a solid state disk (SSD) and \$false when it is not; outputs nothing and writes an error when neither check can be read. |
+| [Test-SSD](Test-SSD.md) | Returns \$true when a physical disk is a solid state disk (SSD) and \$false when it is not; outputs nothing for a disk that it did not check or could not read. |

@@ -2,13 +2,15 @@
 
 <!-- Generated from the comment-based help in Modules/StorageHealth/Public/Test-SSD.ps1. Edit the help there, not this page. -->
 
-Returns \$true when a physical disk is a solid state disk (SSD) and \$false when it is not; outputs nothing and writes an error when neither check can be read.
+Returns \$true when a physical disk is a solid state disk (SSD) and \$false when it is not; outputs nothing for a disk that it did not check or could not read.
 
 Module: [StorageHealth](index.md). Source: [`Modules/StorageHealth/Public/Test-SSD.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Modules/StorageHealth/Public/Test-SSD.ps1)
 
 ## Description
 
-Reads two properties of \\\\.\\PhysicalDrive&lt;PhysicalDiskId&gt; through kernel32 DeviceIoControl calls: the nominal media rotation rate (ATA IDENTIFY DEVICE) and the seek penalty (IOCTL\_STORAGE\_QUERY\_PROPERTY). Returns \$true when the disk reports no rotation rate or no seek penalty, and \$false when it reports both. When one call fails, that check counts as "spinning disk" and the result depends on the other check; the failure is written to the verbose stream. When both calls fail for a disk, the answer is unknown, so the function writes one non-terminating error naming the disk and both failure messages, outputs nothing for that disk, and continues with the next one. A check skipped by -WhatIf, or declined at a -Confirm prompt, is not a failure. Read-only.
+Reads two properties of \\\\.\\PhysicalDrive&lt;PhysicalDiskId&gt; through kernel32 DeviceIoControl calls: the nominal media rotation rate (ATA IDENTIFY DEVICE) and the seek penalty (IOCTL\_STORAGE\_QUERY\_PROPERTY). Returns \$true when the disk reports no rotation rate or no seek penalty, and \$false when it reports both. When one call fails, that check counts as "spinning disk" and the result depends on the other check; the failure is written to the verbose stream. When both calls fail for a disk, the answer is unknown, so the function writes one non-terminating error naming the disk and both failure messages, outputs nothing for that disk, and continues with the next one. Read-only.
+
+-Confirm asks one question for both checks of a disk. A disk skipped by -WhatIf, or declined at the prompt, is not checked: the function outputs nothing for it and writes a line to the verbose stream. When -Confirm cannot ask its question, as in a non-interactive session, the function reads nothing and outputs nothing.
 
 Accepts disk numbers from the pipeline, for example from Get-PhysicalDisk.
 
@@ -34,7 +36,7 @@ The physical disk number (the N in \\\\.\\PhysicalDriveN), as in the DeviceId of
 
 ## Outputs
 
-System.Boolean. One value per disk, except a disk whose two checks both failed: that disk writes a non-terminating error (ErrorId TestSSD.BothChecksFailed, category ReadError) and outputs nothing.
+System.Boolean. One value per checked disk. A disk that was not checked (-WhatIf or a declined prompt) outputs nothing. A disk whose two checks both failed outputs nothing and writes a non-terminating error (ErrorId TestSSD.BothChecksFailed, category ReadError).
 
 ## Examples
 

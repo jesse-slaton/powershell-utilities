@@ -18,6 +18,13 @@ BeforeDiscovery {
         @{ Script = 'Modules/OfficeC2R/Public/Set-OfficeC2RChannel.ps1'; Site = 'Set-OfficeC2RChannel'; Call = 'Set-OfficeC2RChannel'
             Changes = @('Write-OfficeC2RConfigurationValue', 'Start-Process'); Setup = 'function Test-Path { $true }'
         }
+        # Two disks, so a run that goes on after the first question is seen. An answer counts as a change.
+        @{ Script = 'Modules/StorageHealth/Public/Test-SSD.ps1'; Site = 'Test-SSD'; Call = '& { 0, 1 | Test-SSD @args | ForEach-Object { Save-Change "answer $_" } }'
+            Changes = @('Invoke-SsdNativeCheck'); Setup = ''
+        }
+        @{ Script = 'Modules/StorageHealth/Public/Enable-SystemDriveRestore.ps1'; Site = 'Enable-SystemDriveRestore'; Call = 'Enable-SystemDriveRestore'
+            Changes = @('Invoke-CimMethod', 'Invoke-VssAdmin'); Setup = "`$env:SystemDrive = 'C:'; function Test-Wow64Process { `$false }"
+        }
         @{ Script = 'Modules/PathRepair/Public/Restore-PathFromBackup.ps1'; Site = 'Restore-PathFromBackup'; Call = 'Restore-PathFromBackup -WarningAction SilentlyContinue'
             Changes = @('Write-UserEnvironmentValue', 'Send-EnvironmentChange'); Setup = "function Read-UserEnvironmentValue { [pscustomobject]@{ Value = 'C:\Tools'; Kind = 'String' } }"
         }
