@@ -65,7 +65,7 @@ Some commands also answer to an older name through an alias (for example `Colori
 | --- | --- | --- |
 | `ActiveDirectory` | `Get-AllWorkstationsOUs` | Exports stale enabled Windows workstation accounts and their OUs to a CSV file. |
 | `ActiveDirectory` | `Get-GPProcessingTime` | Gets Group Policy processing time from the Group Policy event log on local and remote computers. |
-| `ActiveDirectory` | `GetLastComputerPolicyRefresh` | Reports how long ago Group Policy last finished processing for the computer. |
+| `ActiveDirectory` | `Get-LastComputerPolicyRefresh` | Reports how long ago Group Policy last finished processing for the computer. |
 | `Application` | `RemoveTableauDesktop` | Runs a Tableau Desktop uninstaller silently. |
 | `Development` | `Test-Threatpulse` | Tests whether web traffic goes through the Symantec (Broadcom) WSS/ThreatPulse proxy. |
 | `FileSystem` | `Get-WiredLANProfile` | Outputs the 802.1X settings of the first wired LAN profile and the dot3svc status. |
@@ -114,6 +114,7 @@ A scheduled task or a deployment that uses the old path has to be changed.
 
 | Old path | New path |
 | --- | --- |
+| `Scripts/ActiveDirectory/GetLastComputerPolicyRefresh.ps1` | `Scripts/ActiveDirectory/Get-LastComputerPolicyRefresh.ps1` |
 | `Scripts/Network/CheckDomainTrust.ps1` | `Scripts/Network/Test-DomainSecureChannel.ps1` |
 | `Scripts/Network/DisableNetBIOS.ps1` | `Scripts/Network/Disable-NetBiosOverTcpIp.ps1` |
 | `Scripts/Network/EnableNTPClient.ps1` | `Scripts/Network/Enable-NtpClient.ps1` |

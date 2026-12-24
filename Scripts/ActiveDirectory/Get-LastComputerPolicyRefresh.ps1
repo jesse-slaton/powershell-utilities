@@ -65,18 +65,18 @@
     The most targets to connect to and run on at once. Defaults to 32.
 
 .EXAMPLE
-    .\GetLastComputerPolicyRefresh.ps1
+    .\Get-LastComputerPolicyRefresh.ps1
 
     3 hours
 
 .EXAMPLE
-    .\GetLastComputerPolicyRefresh.ps1 -ComputerName PC01, PC02
+    .\Get-LastComputerPolicyRefresh.ps1 -ComputerName PC01, PC02
 
     Checks PC01 and PC02 over WinRM as the current user. Each line has PSComputerName set
     to the target.
 
 .EXAMPLE
-    .\GetLastComputerPolicyRefresh.ps1 -HostName admin@server01 -KeyFilePath ~/.ssh/id_ed25519
+    .\Get-LastComputerPolicyRefresh.ps1 -HostName admin@server01 -KeyFilePath ~/.ssh/id_ed25519
 
     Checks server01 over SSH. Needs PowerShell 7 here and on server01.
 
@@ -89,7 +89,7 @@
     SSH needs PowerShell 7 on both ends, with the powershell SSH subsystem configured on
     the target.
 .LINK
-    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/ActiveDirectory/GetLastComputerPolicyRefresh/
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/ActiveDirectory/Get-LastComputerPolicyRefresh/
 #>
 [CmdletBinding(DefaultParameterSetName = 'Local')]
 param (

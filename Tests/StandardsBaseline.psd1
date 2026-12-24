@@ -16,9 +16,6 @@
     'Scripts/ActiveDirectory/Get-AllWorkstationsOUs.ps1' = @{
         'PSUseSingularNouns' = 1
     }
-    'Scripts/ActiveDirectory/GetLastComputerPolicyRefresh.ps1' = @{
-        'FileName' = 1
-    }
     'Scripts/Application/RemoveTableauDesktop.ps1' = @{
         'FileName' = 1
     }
