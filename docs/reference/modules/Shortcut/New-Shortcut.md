@@ -8,7 +8,7 @@ Module: [Shortcut](index.md). Source: [`Modules/Shortcut/Public/New-Shortcut.ps1
 
 ## Description
 
-Saves to a new file in the same folder, then moves it into place, so a failure keeps the old shortcut. An existing file needs -Force, which writes a new shortcut: settings not offered here, such as "Run as administrator", are lost. The target need not exist.
+Saves to a new file in the same folder, then moves it into place, so a failure keeps the old shortcut. An existing file needs -Force, which writes a new shortcut: settings not offered here, such as "Run as administrator", are lost. The target need not exist. A value that Windows would cut off is refused: over 260 characters, or 32767 for Arguments.
 
 ## Syntax
 

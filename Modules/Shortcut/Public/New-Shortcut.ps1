@@ -5,7 +5,8 @@ function New-Shortcut {
     .DESCRIPTION
         Saves to a new file in the same folder, then moves it into place, so a failure keeps the
         old shortcut. An existing file needs -Force, which writes a new shortcut: settings not
-        offered here, such as "Run as administrator", are lost. The target need not exist.
+        offered here, such as "Run as administrator", are lost. The target need not exist. A value
+        that Windows would cut off is refused: over 260 characters, or 32767 for Arguments.
     .PARAMETER LiteralPath
         The shortcut to create, ending in .lnk, in a folder that exists. No wildcards.
     .PARAMETER TargetPath
@@ -50,11 +51,15 @@ function New-Shortcut {
         [string]$LiteralPath,
 
         [Parameter(Mandatory)]
-        [ValidateNotNullOrEmpty()]
+        [ValidatePattern('\A[^\0]+\z', ErrorMessage = 'Give a target without a NUL character.')]
         [string]$TargetPath,
+        [ValidatePattern('\A[^\0]{0,32767}\z', ErrorMessage = 'Use at most 32767 characters, without a NUL character: Windows cuts the rest off.')]
         [string]$Arguments,
+        [ValidatePattern('\A[^\0]{0,260}\z', ErrorMessage = 'Use at most 260 characters, without a NUL character: Windows cuts the rest off.')]
         [string]$WorkingDirectory,
+        [ValidatePattern('\A[^\0]{0,260}\z', ErrorMessage = 'Use at most 260 characters, without a NUL character: Windows cuts the rest off.')]
         [string]$Description,
+        [ValidatePattern('\A[^\0]{0,260}\z', ErrorMessage = 'Use at most 260 characters, without a NUL character: Windows cuts the rest off.')]
         [string]$IconPath,
         [int]$IconIndex,
         [ValidateSet('Normal', 'Maximized', 'Minimized')]

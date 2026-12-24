@@ -120,6 +120,20 @@ Describe 'New-Shortcut' {
         @(Get-ChildItem -LiteralPath $script:Folder).Count | Should -Be 1
     }
 
+    It 'refuses a value that Windows would cut off: <Name>' -ForEach @(
+        @{ Name = 'TargetPath'; Longest = 40000 }, @{ Name = 'Arguments'; Longest = 32767 }, @{ Name = 'WorkingDirectory'; Longest = 260 }
+        @{ Name = 'Description'; Longest = 260 }, @{ Name = 'IconPath'; Longest = 260 }
+    ) {
+        $value = @{ TargetPath = 'a.exe' }
+        $value[$Name] = 'x' * $Longest
+        { New-Shortcut -LiteralPath $script:Link @value -WhatIf } | Should -Not -Throw
+        foreach ($bad in @("a$([char]0)b") + @(if ($Name -ne 'TargetPath') { 'x' * ($Longest + 1) })) {
+            $value[$Name] = $bad
+            { New-Shortcut -LiteralPath $script:Link @value } | Should -Throw -ExpectedMessage '*NUL character*'
+        }
+        $script:Written | Should -BeNullOrEmpty
+    }
+
     It 'writes window style <Style> as <Command>, and no hot key' -ForEach @{ Style = $null; Command = 1 }, @{ Style = 'Maximized'; Command = 3 } {
         $extra = if ($Style) { @{ WindowStyle = $Style } } else { @{} }
         New-Shortcut -LiteralPath $script:Link -TargetPath 'a.exe' @extra
