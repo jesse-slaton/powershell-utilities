@@ -45,7 +45,7 @@
                 './Tests/Unit/CreateSupportPath.Tests.ps1'
                 './Tests/Unit/DSQuery Shortcut.Tests.ps1'
                 './Tests/Unit/DisableNetBIOS.Tests.ps1'
-                './Tests/Unit/EnableNTPClient.Tests.ps1'
+                './Tests/Unit/Enable-NtpClient.Tests.ps1'
                 './Tests/Unit/EnableTimeZoneUpdate.Tests.ps1'
                 './Tests/Unit/Find-WMIPigs.Tests.ps1'
                 './Tests/Unit/Get-TimeZoneConfiguration.Tests.ps1'

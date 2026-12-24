@@ -9,7 +9,7 @@ BeforeDiscovery {
         @{ Script = 'Scripts/General/DSQuery Shortcut.ps1'; Entry = 'Install-DistributionListShortcut'; Modules = @('Modules/Shortcut/Shortcut.psd1') }
         @{ Script = 'Scripts/General/New-MtrWallpaper.ps1'; Entry = 'New-MtrWallpaper' }
         @{ Script = 'Scripts/Network/DisableNetBIOS.ps1'; Entry = 'Disable-NetBiosOverTcpIp' }
-        @{ Script = 'Scripts/Network/EnableNTPClient.ps1'; Entry = 'Enable-NtpClient' }
+        @{ Script = 'Scripts/Network/Enable-NtpClient.ps1'; Entry = 'Enable-NtpClient' }
         @{ Script = 'Scripts/Network/EnableTimeZoneUpdate.ps1'; Entry = 'Enable-TimeZoneUpdate' }
         @{ Script = 'Scripts/Network/Find-WMIPigs.ps1'; Entry = 'Invoke-WmiActivityCapture'; Modules = @('Modules/SupportPath/SupportPath.psd1'); SentArgs = @{ ErrorAction = { "$ErrorActionPreference" } } }
         @{ Script = 'Scripts/System/Invoke-HardeningKittyAudit.ps1'; Entry = 'Invoke-BaselineAuditCommand'; OwnArgs = @{ Benchmark = 'CIS' }; Modules = @('Modules/BaselineAudit/BaselineAudit.psd1', 'Modules/SupportPath/SupportPath.psd1'); SentArgs = @{ ErrorAction = { "$ErrorActionPreference" }; InstallPrerequisites = { $false }; PrerequisiteSource = { '' } }; ConfirmImpact = 'Low' }

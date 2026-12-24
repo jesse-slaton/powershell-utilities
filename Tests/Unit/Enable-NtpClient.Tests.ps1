@@ -66,11 +66,11 @@ Describe 'Enable-NtpClient' {
     }
 }
 
-Describe 'EnableNTPClient.ps1 in a local run' {
+Describe 'Enable-NtpClient.ps1 in a local run' {
     BeforeAll {
         # A copy with no Modules folder beside it: importing the module would fail.
         Copy-Item -LiteralPath $script:ScriptPath -Destination $TestDrive
-        $script:LocalCopy = Join-Path -Path $TestDrive -ChildPath 'EnableNTPClient.ps1'
+        $script:LocalCopy = Join-Path -Path $TestDrive -ChildPath 'Enable-NtpClient.ps1'
     }
 
     BeforeEach {
