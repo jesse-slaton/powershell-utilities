@@ -193,7 +193,7 @@ function Get-EventDataValue {
     .SYNOPSIS
         Returns the text of one Data element under a Security event's EventData, or an empty string when it is absent.
 
-    .PARAMETER Event
+    .PARAMETER EventElement
         The Event element of a Security event's XML.
 
     .PARAMETER Name
@@ -202,13 +202,13 @@ function Get-EventDataValue {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
-        [object]$Event,
+        [object]$EventElement,
 
         [Parameter(Mandatory)]
         [string]$Name
     )
 
-    $eventData = $Event.EventData
+    $eventData = $EventElement.EventData
     if ($null -eq $eventData) { return '' }
     foreach ($data in $eventData.Data) {
         if ($data.Name -eq $Name) {
@@ -294,16 +294,16 @@ function ConvertFrom-ProcessAuditEvent {
 
     $xmlEvent = ([xml]$AuditEvent.ToXml()).Event
     $dateTime = ($AuditEvent.TimeCreated | Get-Date -Format g)
-    $hexPid = Get-EventDataValue -Event $xmlEvent -Name 'NewProcessId'
+    $hexPid = Get-EventDataValue -EventElement $xmlEvent -Name 'NewProcessId'
     [string]$processId = if ($hexPid.Length -gt 1) { [System.Convert]::ToInt64($hexPid, 16) }
-    $process = Get-EventDataValue -Event $xmlEvent -Name 'NewProcessName'
+    $process = Get-EventDataValue -EventElement $xmlEvent -Name 'NewProcessName'
     [string]$processName = ''
     if ($process) {
         # The process image can be gone by the time the event is read; an unresolved name stays empty.
         $processName = $process | Split-Path -Leaf -Resolve -ErrorAction SilentlyContinue
     }
-    $parentProcessName = Get-EventDataValue -Event $xmlEvent -Name 'ParentProcessName'
-    $rawCommandLine = Get-EventDataValue -Event $xmlEvent -Name 'CommandLine'
+    $parentProcessName = Get-EventDataValue -EventElement $xmlEvent -Name 'ParentProcessName'
+    $rawCommandLine = Get-EventDataValue -EventElement $xmlEvent -Name 'CommandLine'
 
     [pscustomobject]@{
         TimeCreated       = $dateTime
