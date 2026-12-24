@@ -50,7 +50,7 @@ try {
     Import-PinnedScriptAnalyzer -RepoRoot $root
     # The staged settings, not the working-tree file: the hook checks the commit being made.
     $stagedSettingsFile = Export-StagedSettingsFile -RepoRoot $root
-    $settings = Get-HookFormatterSettings -RepoRoot $root -SettingsPath $stagedSettingsFile
+    $settings = Get-HookFormatterSettings -SettingsPath $stagedSettingsFile
     $analyzerSettings = $stagedSettingsFile
     $useAnalyzerSettings = [bool]$stagedSettingsFile
 

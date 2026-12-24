@@ -127,7 +127,7 @@ function Get-HookFormatterSettings {
         Export-StagedSettingsFile) when given, otherwise an inline table of the four layout rules.
     #>
     [CmdletBinding()]
-    param ([Parameter(Mandatory)][string]$RepoRoot, [string]$SettingsPath)
+    param ([string]$SettingsPath)
     if ($SettingsPath) { return $SettingsPath }
     @{
         IncludeRules = @('PSPlaceOpenBrace', 'PSPlaceCloseBrace', 'PSUseConsistentWhitespace', 'PSUseConsistentIndentation')

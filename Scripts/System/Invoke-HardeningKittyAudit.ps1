@@ -866,7 +866,6 @@ function Install-HardeningKittyPrerequisite {
         } else {
             $destinationExisted = $false
         }
-        $createdDestination = $false
         $destinationChanged = $false
         $aclSnapshot = @()
         $backupFolder = Join-Path -Path $tempFolder -ChildPath 'previous'
@@ -888,7 +887,6 @@ function Install-HardeningKittyPrerequisite {
             } else {
                 $destinationChanged = $true
                 $null = New-Item -ItemType Directory -Path $destination -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false
-                $createdDestination = $true
             }
             Copy-Item -LiteralPath $sourceModulePath -Destination (Join-Path -Path $destination -ChildPath 'HardeningKitty.psm1') -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false
             Copy-Item -LiteralPath $sourceListsPath -Destination $destination -Recurse -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false
