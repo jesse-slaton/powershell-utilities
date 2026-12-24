@@ -2,13 +2,13 @@
 
 <!-- Generated from the comment-based help in Modules/Shortcut/Public/Remove-Shortcut.ps1. Edit the help there, not this page. -->
 
-Deletes Windows shortcut (.lnk) files.
+Deletes Windows shortcut (.lnk) and Internet shortcut (.url) files.
 
 Module: [Shortcut](index.md). Source: [`Modules/Shortcut/Public/Remove-Shortcut.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Modules/Shortcut/Public/Remove-Shortcut.ps1)
 
 ## Description
 
-Reads each file first and deletes it only when Windows can read it as a shortcut, whatever its name. The target of the shortcut is not touched, and the file does not go to the Recycle Bin. A missing file, a file that is not a shortcut, a symbolic link, or a file that cannot be deleted, such as a read-only one, writes a non-terminating error and the next file is handled. Use Remove-Item to delete a symbolic link or a damaged file. -WhatIf does not check whether Windows allows the deletion.
+Reads each file first and deletes it only when it can be read as a shortcut. A file that ends in .url needs an address. Any other file has to be a .lnk shortcut inside, whatever its name. The target of the shortcut is not touched, and the file does not go to the Recycle Bin. A missing file, a file that is not a shortcut, a symbolic link, or a file that cannot be deleted, such as a read-only one, writes a non-terminating error and the next file is handled. Use Remove-Item to delete a symbolic link or a damaged file. -WhatIf does not check whether Windows allows the deletion.
 
 ## Syntax
 

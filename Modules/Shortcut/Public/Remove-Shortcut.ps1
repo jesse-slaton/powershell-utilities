@@ -1,10 +1,11 @@
 function Remove-Shortcut {
     <#
     .SYNOPSIS
-        Deletes Windows shortcut (.lnk) files.
+        Deletes Windows shortcut (.lnk) and Internet shortcut (.url) files.
     .DESCRIPTION
-        Reads each file first and deletes it only when Windows can read it as a shortcut,
-        whatever its name. The target of the shortcut is not touched, and the file does not go
+        Reads each file first and deletes it only when it can be read as a shortcut. A file that
+        ends in .url needs an address. Any other file has to be a .lnk shortcut inside, whatever
+        its name. The target of the shortcut is not touched, and the file does not go
         to the Recycle Bin. A missing file, a file that is not a shortcut, a symbolic link, or a
         file that cannot be deleted, such as a read-only one, writes a non-terminating error and
         the next file is handled. Use Remove-Item to delete a symbolic link or a damaged file.

@@ -1,7 +1,7 @@
 function Set-Shortcut {
     <#
     .SYNOPSIS
-        Changes Windows shortcut (.lnk) files.
+        Changes Windows shortcut (.lnk) and Internet shortcut (.url) files.
     .DESCRIPTION
         Changes only the values of the parameters you give. Everything else in the file stays,
         also settings not offered here, such as "Run as administrator". The changed shortcut is
@@ -12,11 +12,16 @@ function Set-Shortcut {
         save writes a non-terminating error and the next file is changed. A value
         that Windows would cut off is refused: over 260 characters, or 32767 for Arguments.
         $null counts as given: it clears a text and sets IconIndex to 0.
+
+        For a .url file only TargetPath, IconPath and IconIndex can change. Another value is an
+        error for that file, and the next file is changed. Line ends become CRLF, and text
+        outside ASCII makes it a UTF-16 file.
     .PARAMETER LiteralPath
         The shortcut files. Wildcards are not expanded. Accepts pipeline input.
     .PARAMETER TargetPath
         What the shortcut opens. It cannot be empty. Environment variables such as %SYSTEMROOT%
-        are stored as written; use single quotes.
+        are stored as written; use single quotes. For a .url file, a whole address of at most 2083
+        characters.
     .PARAMETER Arguments
         The command line arguments for the target. An empty string removes them.
     .PARAMETER WorkingDirectory
@@ -92,6 +97,12 @@ function Set-Shortcut {
             if ($cannotAsk) { return }
             $path = Resolve-ShortcutPath -LiteralPath $item -Cmdlet $PSCmdlet
             if (-not $path) { continue }
+            $urlRefusal = if ($path -like '*.url') { Get-ShortcutUrlRefusal -Value $PSBoundParameters }
+            if ($urlRefusal) {
+                $PSCmdlet.WriteError([System.Management.Automation.ErrorRecord]::new(
+                        [System.ArgumentException]::new("Cannot change '$path'. $($urlRefusal[1])"), $urlRefusal[0], 'InvalidArgument', $item))
+                continue
+            }
 
             $approved = $false
             try {
@@ -103,7 +114,7 @@ function Set-Shortcut {
             }
             if (-not $approved) { continue }
 
-            $newPath = [System.IO.Path]::Combine([System.IO.Path]::GetDirectoryName($path), [System.IO.Path]::GetRandomFileName() + '.lnk')
+            $newPath = [System.IO.Path]::Combine([System.IO.Path]::GetDirectoryName($path), [System.IO.Path]::GetRandomFileName() + [System.IO.Path]::GetExtension($path))
             $failure = $null
             $leftover = ''
             try {
