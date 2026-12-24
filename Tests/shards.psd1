@@ -12,7 +12,7 @@
 #   heavy      136.75 s  slowest eight files split from rest (137.51 s with Shards.Tests.ps1)
 # PR #371 CI run 51031606989 (13263f7, 2026-12-22 02:15-02:19 PST) then measured heavy at
 # 103.67 s and rest at 176.04 s of suite time, so five more slow rest files moved to heavy:
-#   PatternPolicy 9.21 s, RemoveTableauDesktop 9.13 s, RemoteTargetFunctions 8.61 s,
+#   PatternPolicy 9.21 s, Remove-TableauDesktop 9.13 s, RemoteTargetFunctions 8.61 s,
 #   PathRepair 7.97 s, Invoke-HardeningKittyAudit 7.82 s (42.75 s total).
 @{
     Shards = @(
@@ -109,7 +109,7 @@
                 './Tests/Unit/Invoke-HardeningKittyAudit.Tests.ps1'
                 './Tests/Unit/Invoke-PowerStigAudit.Tests.ps1'
                 './Tests/Unit/PathRepair.Tests.ps1'
-                './Tests/Unit/RemoveTableauDesktop.Tests.ps1'
+                './Tests/Unit/Remove-TableauDesktop.Tests.ps1'
                 './Tests/Unit/Set-BaselineSettings.Tests.ps1'
                 './Tests/Unit/Set-DisaStigSettings.Tests.ps1'
             )

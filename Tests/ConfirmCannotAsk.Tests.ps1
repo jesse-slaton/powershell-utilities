@@ -4,7 +4,7 @@ Set-StrictMode -Version 3.0
 # (issue #337). With -ErrorAction SilentlyContinue or Ignore, a throw inside a catch does not end a
 # function or script: the run goes on after the try statement. Each row, script or module function,
 # runs in a non-interactive child with all four -ErrorAction values. The stand-ins record any change.
-# Reset-Display, DSQuery Shortcut, New-MtrWallpaper and RemoveTableauDesktop test this in Tests/Unit.
+# Reset-Display, DSQuery Shortcut, New-MtrWallpaper and Remove-TableauDesktop test this in Tests/Unit.
 
 BeforeDiscovery {
     $actions = @(
