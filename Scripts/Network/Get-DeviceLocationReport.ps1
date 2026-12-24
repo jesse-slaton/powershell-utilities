@@ -23,12 +23,12 @@
     How long to wait for a position, 1 to 600 seconds. Default 30.
 
 .EXAMPLE
-    .\GetLocation.ps1
+    .\Get-DeviceLocationReport.ps1
 
     Outputs the address, rounded coordinates and public IP of the computer.
 
 .EXAMPLE
-    .\GetLocation.ps1 -TimeoutSeconds 10
+    .\Get-DeviceLocationReport.ps1 -TimeoutSeconds 10
 
     Waits at most 10 seconds for a position before stopping with an error.
 
@@ -44,7 +44,7 @@
     SSH or a scheduled task under another account, even with location services allowed (tested on
     Windows 11 26H2 for #304).
 .LINK
-    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Network/GetLocation/
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Network/Get-DeviceLocationReport/
 #>
 [CmdletBinding()]
 param (

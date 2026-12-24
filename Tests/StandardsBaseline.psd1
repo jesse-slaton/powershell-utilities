@@ -31,9 +31,6 @@
     'Scripts/General/DSQuery Shortcut.ps1' = @{
         'FileName' = 1
     }
-    'Scripts/Network/GetLocation.ps1' = @{
-        'FileName' = 1
-    }
     'Scripts/Network/multipleips.ps1' = @{
         'FileName' = 1
     }

@@ -13,7 +13,7 @@ BeforeAll {
     }
 }
 
-Describe 'GetLocation.ps1' {
+Describe 'Get-DeviceLocationReport.ps1' {
     It 'uses neither System.Device nor GeoCoordinateWatcher, which PowerShell 7 does not have' {
         $tokens = $null
         $parseErrors = $null
@@ -212,7 +212,7 @@ Describe 'A refusal stops the whole script under SilentlyContinue (#346)' {
         $mode = $_
         $root = Join-Path -Path $TestDrive -ChildPath ([guid]::NewGuid())
         $null = New-Item -ItemType Directory -Path $root
-        $copy = Join-Path -Path $root -ChildPath 'GetLocation.ps1'
+        $copy = Join-Path -Path $root -ChildPath 'Get-DeviceLocationReport.ps1'
         [System.IO.File]::WriteAllText($copy, ([System.IO.File]::ReadAllText($script:ScriptPath) + "`n[Console]::Out.WriteLine('CARRIED-ON')`n"))
         $scriptPath = $copy -replace "'", "''"
         $call = if ($mode -eq 'Parameter') {
