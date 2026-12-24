@@ -406,6 +406,8 @@ function Select-ApprovedPathChange {
     .NOTES
         None.
     #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '',
+        Justification = 'It asks through the -Cmdlet of the calling command, which declares SupportsShouldProcess.')]
     [CmdletBinding()]
     param (
         [Parameter(Mandatory = $true)]
@@ -505,6 +507,8 @@ function Select-ApprovedPathRepair {
     .NOTES
         None.
     #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '',
+        Justification = 'It asks through the -Cmdlet of the calling command, which declares SupportsShouldProcess.')]
     [CmdletBinding()]
     param (
         [Parameter(Mandatory = $true)]
