@@ -72,23 +72,23 @@
     The most targets to connect to and run on at once. Defaults to 32.
 
 .EXAMPLE
-    .\CheckDomainTrust.ps1
+    .\Test-DomainSecureChannel.ps1
 
     Checks the secure channel to the domain this computer is joined to.
 
 .EXAMPLE
-    .\CheckDomainTrust.ps1 -DomainName corp.contoso.com
+    .\Test-DomainSecureChannel.ps1 -DomainName corp.contoso.com
 
     Outputs True when the secure channel is healthy, False when it is broken, or the
     resolution message when no domain controller is found.
 
 .EXAMPLE
-    .\CheckDomainTrust.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential)
+    .\Test-DomainSecureChannel.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential)
 
     Checks PC01 and PC02 over WinRM.
 
 .EXAMPLE
-    .\CheckDomainTrust.ps1 -HostName admin@server01 -KeyFilePath ~/.ssh/id_ed25519
+    .\Test-DomainSecureChannel.ps1 -HostName admin@server01 -KeyFilePath ~/.ssh/id_ed25519
 
     Checks server01 over SSH. Needs PowerShell 7 here and on server01.
 
@@ -105,7 +105,7 @@
     it. SSH needs PowerShell 7 on both ends, with the powershell SSH subsystem configured
     on the target.
 .LINK
-    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Network/CheckDomainTrust/
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Network/Test-DomainSecureChannel/
 #>
 [CmdletBinding(DefaultParameterSetName = 'Local')]
 param (
