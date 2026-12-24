@@ -53,13 +53,20 @@ function Enable-SystemDriveRestore {
         throw 'Enable-SystemDriveRestore must run in 64-bit PowerShell: vssadmin.exe is not available to a 32-bit process on 64-bit Windows.'
     }
 
-    if ($PSCmdlet.ShouldProcess($root, 'Enable System Restore and cap shadow storage at 10%')) {
-        $result = Invoke-CimMethod -Namespace 'root/default' -ClassName 'SystemRestore' -MethodName 'Enable' `
-            -Arguments @{ Drive = $root; WaitTillEnabled = $true } -ErrorAction Stop
-        if ($result.ReturnValue -ne 0) {
-            throw "SystemRestore.Enable failed for $root with return value $($result.ReturnValue)."
-        }
-
-        Invoke-VssAdmin -ArgumentList @('resize', 'ShadowStorage', "/For=$drive", "/On=$drive", '/MaxSize=10%') -ErrorAction Stop
+    $approved = $false
+    try {
+        $approved = $PSCmdlet.ShouldProcess($root, 'Enable System Restore and cap shadow storage at 10%')
+    } catch {
+        throw
     }
+    # Tested after the catch: with -ErrorAction SilentlyContinue, throw does not end this run.
+    if (-not $approved) { return }
+
+    $result = Invoke-CimMethod -Namespace 'root/default' -ClassName 'SystemRestore' -MethodName 'Enable' `
+        -Arguments @{ Drive = $root; WaitTillEnabled = $true } -ErrorAction Stop
+    if ($result.ReturnValue -ne 0) {
+        throw "SystemRestore.Enable failed for $root with return value $($result.ReturnValue)."
+    }
+
+    Invoke-VssAdmin -ArgumentList @('resize', 'ShadowStorage', "/For=$drive", "/On=$drive", '/MaxSize=10%') -ErrorAction Stop
 }

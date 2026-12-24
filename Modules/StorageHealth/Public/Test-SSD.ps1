@@ -2,7 +2,7 @@ function Test-SSD {
     <#
     .SYNOPSIS
         Returns $true when a physical disk is a solid state disk (SSD) and $false when it is not;
-        outputs nothing and writes an error when neither check can be read.
+        outputs nothing for a disk that it did not check or could not read.
 
     .DESCRIPTION
         Reads two properties of \\.\PhysicalDrive<PhysicalDiskId> through kernel32
@@ -13,8 +13,12 @@ function Test-SSD {
         check; the failure is written to the verbose stream. When both calls fail for a
         disk, the answer is unknown, so the function writes one non-terminating error naming
         the disk and both failure messages, outputs nothing for that disk, and continues with
-        the next one. A check skipped by -WhatIf, or declined at a -Confirm prompt, is not a
-        failure. Read-only.
+        the next one. Read-only.
+
+        -Confirm asks one question for both checks of a disk. A disk skipped by -WhatIf, or
+        declined at the prompt, is not checked: the function outputs nothing for it and writes
+        a line to the verbose stream. When -Confirm cannot ask its question, as in a
+        non-interactive session, the function reads nothing and outputs nothing.
 
         Accepts disk numbers from the pipeline, for example from Get-PhysicalDisk.
 
@@ -36,9 +40,10 @@ function Test-SSD {
         Sets $delay to 0 when the first physical disk is an SSD.
 
     .OUTPUTS
-        System.Boolean. One value per disk, except a disk whose two checks both failed: that
-        disk writes a non-terminating error (ErrorId TestSSD.BothChecksFailed, category
-        ReadError) and outputs nothing.
+        System.Boolean. One value per checked disk. A disk that was not checked (-WhatIf or a
+        declined prompt) outputs nothing. A disk whose two checks both failed outputs nothing
+        and writes a non-terminating error (ErrorId TestSSD.BothChecksFailed, category
+        ReadError).
 
     .NOTES
         Windows only. The rotation-rate check opens the drive for read and write and needs
@@ -62,31 +67,38 @@ function Test-SSD {
         $driveString = '\\.\PhysicalDrive' + $PhysicalDiskId
         Write-Verbose -Message "Current disk string is: $driveString"
 
-        # Reset for every disk, so a skipped (-WhatIf) or failed check never reuses the
-        # previous disk's answer.
-        $hasRotationRate = $true
-        $hasSeekPenalty = $true
+        # One question for both checks of a disk. A -Confirm that cannot be asked ends the run.
+        $approved = $false
+        try {
+            $approved = $PSCmdlet.ShouldProcess("Physical Disk $PhysicalDiskId", 'Read Nominal Media Rotation Rate and Seek Penalty Properties')
+        } catch {
+            throw
+        }
+        # Tested after the catch: with -ErrorAction SilentlyContinue, throw does not end this run.
+        if (-not $approved) {
+            # No check was made, so there is no answer: $false would read as "not an SSD".
+            Write-Verbose -Message "Physical disk $PhysicalDiskId was not checked."
+            return
+        }
+
+        # Reset for every disk, so a failure never carries over to the next one.
         $rotationError = $null
         $seekError = $null
 
-        if ($PSCmdlet.ShouldProcess("Physical Disk $PhysicalDiskId", 'Read Nominal Media Rotation Rate Property')) {
-            try {
-                $hasRotationRate = Invoke-SsdNativeCheck -Check HasNominalMediaRotationRate -DriveString $driveString
-            } catch {
-                $rotationError = (Get-SsdFailureMessage -ErrorRecord $_)
-                Write-Verbose -Message "HasNominalMediaRotationRate detection failed: $rotationError"
-                $hasRotationRate = $true
-            }
+        try {
+            $hasRotationRate = Invoke-SsdNativeCheck -Check HasNominalMediaRotationRate -DriveString $driveString
+        } catch {
+            $rotationError = (Get-SsdFailureMessage -ErrorRecord $_)
+            Write-Verbose -Message "HasNominalMediaRotationRate detection failed: $rotationError"
+            $hasRotationRate = $true
         }
 
-        if ($PSCmdlet.ShouldProcess("Physical Disk $PhysicalDiskId", 'Read Seek Penalty Property')) {
-            try {
-                $hasSeekPenalty = Invoke-SsdNativeCheck -Check HasSeekPenalty -DriveString $driveString
-            } catch {
-                $seekError = (Get-SsdFailureMessage -ErrorRecord $_)
-                Write-Verbose -Message "HasSeekPenalty detection failed: $seekError"
-                $hasSeekPenalty = $true
-            }
+        try {
+            $hasSeekPenalty = Invoke-SsdNativeCheck -Check HasSeekPenalty -DriveString $driveString
+        } catch {
+            $seekError = (Get-SsdFailureMessage -ErrorRecord $_)
+            Write-Verbose -Message "HasSeekPenalty detection failed: $seekError"
+            $hasSeekPenalty = $true
         }
 
         # Both checks failed: "not an SSD" would be indistinguishable from a real spinning

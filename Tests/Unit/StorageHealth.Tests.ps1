@@ -644,9 +644,14 @@ Describe 'Test-SSD' {
             'HasNominalMediaRotationRate: Incorrect function.; HasSeekPenalty: Incorrect function.')
     }
 
-    It 'calls nothing and reports a spinning disk for each disk under -WhatIf' {
+    It 'calls nothing and outputs nothing under -WhatIf, and says so for each disk' {
         Mock Invoke-SsdNativeCheck -ModuleName StorageHealth { $false }
-        @(0, 1 | Test-SSD -WhatIf) | Should -Be @($false, $false)
+        $all = @(0, 1 | Test-SSD -WhatIf -Verbose 4>&1)
+        @($all | Where-Object { $_ -isnot [System.Management.Automation.VerboseRecord] }).Count | Should -Be 0
+        $skipped = @($all | Where-Object { "$_" -like '*was not checked*' })
+        $skipped.Count | Should -Be 2
+        "$($skipped[0])" | Should -BeLike '*disk 0*'
+        "$($skipped[1])" | Should -BeLike '*disk 1*'
         Should -Invoke Invoke-SsdNativeCheck -ModuleName StorageHealth -Times 0 -Exactly
     }
 }
