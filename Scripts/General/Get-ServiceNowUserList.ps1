@@ -8,9 +8,10 @@
 
 .DESCRIPTION
     Get-UserCredential prompts for domain\username and password and binds over LDAP to
-    the domain named in the entered domain\username (LDAP://<domain>), with them. On a wrong password it warns, counts the attempt
-    and asks again; after three failures it also waits 30 seconds before each further
-    prompt. Once the bind succeeds, the script opens a ServiceNow session with the
+    the domain named in the entered domain\username (LDAP://<domain>), with them. On a
+    wrong password it warns and asks again. After three wrong passwords the script stops
+    with an error and sends nothing to ServiceNow, so that it does not lock the account.
+    Each run starts a new count, so wait about 15 minutes before you try again. Once the bind succeeds, the script opens a ServiceNow session with the
     username (without the domain) and the password, using New-ServiceNowSession from the
     ServiceNow module, and reads every record of the sys_user table with
     Get-ServiceNowRecord -IncludeTotalCount (which pages through all records and writes
@@ -58,16 +59,13 @@ param(
 Set-StrictMode -Version 3.0
 
 function Get-UserCredential {
+    [CmdletBinding()]
+    param()
+
     Set-StrictMode -Version 3.0
     $counter = 0
     $more = $true
     while ($more) {
-        if ($counter -ge 3) {
-            Write-Warning -Message ('Take a deep breath and perhaps a break.  You have entered your password {0} times incorrectly' -f $counter)
-            Write-Warning -Message ('Please wait until {0} to try again to avoid risking locking yourself out.' -f $((Get-Date).AddMinutes(+15).ToShortTimeString()))
-            Start-Sleep -Seconds 30
-        }
-
         # Collect the username and password and store in credential object.
         $Script:UserName = Read-Host -Prompt 'Please enter your domain\username'
         $Script:Password = Read-Host -AsSecureString -Prompt 'Please enter your password'
@@ -97,6 +95,12 @@ function Get-UserCredential {
             Remove-Variable password2 -Force
         } else {
             $counter++
+            if ($counter -ge 3) {
+                $message = "The password for $userName was wrong $counter times. Wait about 15 minutes before you run this again, so that the account does not lock."
+                $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new(
+                        [System.Security.Authentication.AuthenticationException]::new($message), 'TooManyWrongPasswords',
+                        [System.Management.Automation.ErrorCategory]::AuthenticationError, $null))
+            }
 
             Write-Warning -Message ('The password you entered for {0} was incorrect.  Attempts {1}. Please try again.' -f $userName, $counter)
         }
@@ -118,7 +122,8 @@ function Get-ServiceNowUserList {
     )
 
     Set-StrictMode -Version 3.0
-    Get-UserCredential | Out-Null
+    # Passed on, because the error would otherwise end only this one statement.
+    try { $null = Get-UserCredential } catch { $PSCmdlet.ThrowTerminatingError($_) }
 
     # ServiceNow gets the username without the domain, as the former hand-built Basic header did.
     $serviceNowCredential = New-Object -TypeName System.Management.Automation.PSCredential -ArgumentList $Script:UserName, $Script:Password
@@ -128,6 +133,8 @@ function Get-ServiceNowUserList {
     Get-ServiceNowRecord -Table sys_user -IncludeTotalCount
 }
 
+# Emptied first, so a failed dot-sourced run does not leave the records of an earlier one.
+$users = @()
 $users = Get-ServiceNowUserList -ServiceNowUrl $ServiceNowUrl
 
 # A dot-sourced run keeps the records in the session and writes nothing.
