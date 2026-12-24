@@ -195,6 +195,8 @@ function Invoke-AgentRun {
     .NOTES
         Private to the AgentContract module. Returns ExitCode and Json.
     #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '',
+        Justification = 'It asks through the $PSCmdlet of the agent-callable script, which declares SupportsShouldProcess.')]
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param (
