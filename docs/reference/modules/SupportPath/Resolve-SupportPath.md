@@ -13,7 +13,7 @@ Picks the folder in this order and returns the first one found:
 ```text
 1. The -Path value, which a script passes from its own parameter (for example
    -OutputPath or -LogPath), when it is not blank.
-2. The machine-scope environment variable CreateSupportPath.ps1 sets:
+2. The machine-scope environment variable Initialize-SupportPath.ps1 sets:
    SUPPORT_PATH for -Kind Support, SUPPORT_LOGS_PATH for -Kind Logs. A blank value
    counts as not set.
 3. A temp folder: the machine TEMP variable (normally C:\Windows\Temp) when the

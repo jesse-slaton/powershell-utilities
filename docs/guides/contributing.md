@@ -34,7 +34,7 @@ Work on a branch. Changes reach `main` only through a pull request.
 
 - Code that follows
   [STANDARDS.md](https://github.com/jesse-slaton/powershell-utilities/blob/main/STANDARDS.md).
-- Comment-based help for every script and every exported function. `Analyze-HelpCoverage.ps1`
+- Comment-based help for every script and every exported function. `Measure-HelpCoverage.ps1`
   grades it, and the Pester suite fails on any file outside `Tests/` graded below Complete.
 - Behavior tests in `Tests/Unit/<Name>.Tests.ps1`. Add a new test file to a shard list in
   `Tests/shards.psd1` (usually `rest`). [Tests/README.md](https://github.com/jesse-slaton/powershell-utilities/blob/main/Tests/README.md)

@@ -537,13 +537,13 @@ the folder from its own parameter (for example `-OutputPath` or `-LogPath`) and,
 given, calls `Resolve-SupportPath` from `Modules/SupportPath`. The resolver returns, in this order:
 
 1. The script's own parameter value, when it is not blank.
-2. The machine-scope variable that `Scripts/General/CreateSupportPath.ps1` sets: `SUPPORT_PATH`
+2. The machine-scope variable that `Scripts/General/Initialize-SupportPath.ps1` sets: `SUPPORT_PATH`
    (the support folder) for `-Kind Support`, `SUPPORT_LOGS_PATH` (the compressed logs folder) for
    `-Kind Logs`. A blank value counts as not set.
 3. A temp folder: the current user's `%TEMP%`, or, when the process runs as SYSTEM, the machine
    `TEMP` variable (normally `C:\Windows\Temp`), never the SYSTEM profile's own temp folder.
 
-`CreateSupportPath.ps1 [-Path <folder>] [-LogsPath <folder>]` needs an elevated session. The
+`Initialize-SupportPath.ps1 [-Path <folder>] [-LogsPath <folder>]` needs an elevated session. The
 support folder is `-Path`, else the existing machine `SUPPORT_PATH`, else `%ProgramData%\Support`;
 the logs folder is `-LogsPath`, else (when `-Path` is also omitted) the existing machine
 `SUPPORT_LOGS_PATH`, else `Logs` under the support folder. It supports `-WhatIf`. No script
@@ -566,7 +566,7 @@ syntax), and keeps their tests.
 
 How it is checked: `Tests/Unit/SupportPath.Tests.ps1` covers the order above with the environment
 mocked (parameter, machine variable, user TEMP and SYSTEM TEMP), and
-`Tests/Unit/CreateSupportPath.Tests.ps1` covers the producer, including a rerun with no arguments and
+`Tests/Unit/Initialize-SupportPath.Tests.ps1` covers the producer, including a rerun with no arguments and
 the non-elevated failure. `Find-WMIPigs.ps1`, `Export-GPOAudit.ps1`, `Invoke-HardeningKittyAudit.ps1`,
 `Get-AllWorkstationsOUs.ps1` and `Initialize-LogSession` resolve their default folder this way, and each
 has tests for the parameter, machine variable and temp cases.
