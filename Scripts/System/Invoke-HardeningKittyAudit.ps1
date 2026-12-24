@@ -624,7 +624,7 @@ function Assert-HardeningKittyArchiveHash {
 }
 
 function Protect-HardeningKittyStagingFolder {
-    [CmdletBinding(SupportsShouldProcess = $true)]
+    [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
         [string]$Path

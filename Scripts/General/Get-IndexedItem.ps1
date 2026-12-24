@@ -118,6 +118,8 @@ function Get-IndexedItem {
     #>
     #$t=(Get-IndexedItem -Value "title" -filter "kind=recordedtv" -path \\atom-engine\users  -recurse | Select-List -Property title).title
     #start (Get-IndexedItem -filter "kind=recordedtv","title='$t'" -path \\atom-engine\users  -recurse | Select-List -Property ORIGINALBROADCASTDATE,PROGRAMDESCRIPTION)
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '',
+        Justification = 'The prefix and field variables are read by a name built from $fieldTypes, through Get-Variable.')]
     [CmdletBinding()]
     param ( [Alias("Where", "Include")][String[]]$Filter ,
         [String]$Path,
