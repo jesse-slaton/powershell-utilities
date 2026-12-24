@@ -106,8 +106,8 @@ The output folder must exist before the script runs.
 
 For scripts that use the [SupportPath](../reference/modules/SupportPath/index.md) module's
 `Resolve-SupportPath`, when no parameter names a folder the folder comes from the machine
-`SUPPORT_PATH` (or `SUPPORT_LOGS_PATH` for logs), which
-[CreateSupportPath](../reference/scripts/General/CreateSupportPath.md) sets:
+`SUPPORT_PATH` (or `SUPPORT_LOGS_PATH` for logs). One script sets it (its page is in the
+[reference](../reference/index.md), under General):
 
 ```powershell
 ./Scripts/General/CreateSupportPath.ps1 -Path D:\Support
@@ -115,8 +115,8 @@ For scripts that use the [SupportPath](../reference/modules/SupportPath/index.md
 
 When neither a parameter nor the machine variable names a folder, those scripts fall back to the
 TEMP folder: the machine TEMP when it runs as SYSTEM, otherwise the user TEMP. Other scripts may
-write elsewhere; for example `Invoke-OfficeLanguagePackDialog.ps1` writes `configure.xml` in the current directory.
-Check each script's help for its output location.
+write elsewhere; for example `Invoke-OfficeLanguagePackDialog.ps1` writes `configure.xml` in the
+current directory. Check each script's help for its output location.
 
 ## Find help
 
