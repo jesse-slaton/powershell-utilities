@@ -110,7 +110,7 @@ For scripts that use the [SupportPath](../reference/modules/SupportPath/index.md
 [reference](../reference/index.md), under General):
 
 ```powershell
-./Scripts/General/CreateSupportPath.ps1 -Path D:\Support
+./Scripts/General/Initialize-SupportPath.ps1 -Path D:\Support
 ```
 
 When neither a parameter nor the machine variable names a folder, those scripts fall back to the
