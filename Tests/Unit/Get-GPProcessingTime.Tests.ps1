@@ -1,4 +1,4 @@
-Set-StrictMode -Version 3.0
+﻿Set-StrictMode -Version 3.0
 BeforeAll {
     Import-Module "$PSScriptRoot/../TestHelpers.psm1" -Force
     Import-Module (Join-Path -Path (Get-RepoRoot) -ChildPath 'Modules/RemoteTarget/RemoteTarget.psd1') -Force
@@ -6,7 +6,7 @@ BeforeAll {
     $script:ScriptPath = Resolve-ScriptUnderTest -Name $PSCommandPath
     . (Get-ScriptFunctionDefinition -Path $script:ScriptPath)
 
-    # The function sets the thread culture to en-US and does not restore it.
+    # A test that fails can leave a changed thread culture behind; AfterAll puts this one back.
     $script:SavedCulture = [System.Threading.Thread]::CurrentThread.CurrentCulture
 
     function New-GpEvent {
@@ -59,14 +59,17 @@ Describe 'Get-GPProcessingTime' {
         $events = @{ local = @{} }
         # The target whose log the sent text is reading; $null is this computer.
         $reading = @{ Target = $null }
-        # The function switches the thread culture to en-US. A host in globalization-invariant
-        # mode cannot create that culture, so there the switch gets the invariant culture and the
-        # rest of the function is still tested. CI runners have ICU and create en-US for real.
-        if (-not (Test-CultureData -Name 'en-US')) {
-            Mock New-Object { [System.Globalization.CultureInfo]::InvariantCulture } -ParameterFilter { $TypeName -eq 'System.Globalization.CultureInfo' }
-        }
+        # The thread culture at each read of a log.
+        $seen = [System.Collections.Generic.List[object]]::new()
+        # Stand-ins told apart by reference, so the culture tests need no culture data: the en-US
+        # the function creates, and a caller culture that differs from it.
+        $enUsStandIn = [System.Globalization.CultureInfo]::InvariantCulture.Clone()
+        $callerCulture = [System.Globalization.CultureInfo]::InvariantCulture.Clone()
+        $callerCulture.NumberFormat.NumberDecimalSeparator = ';'
+        Mock New-Object { $enUsStandIn } -ParameterFilter { $TypeName -eq 'System.Globalization.CultureInfo' -and @($ArgumentList) -contains 'en-US' }
         Mock Test-Connection { $true }
         Mock Get-WinEvent {
+            $seen.Add([System.Threading.Thread]::CurrentThread.CurrentCulture)
             $name = if ($null -eq $reading.Target) { 'local' } else { $reading.Target }
             if (-not $events.ContainsKey($name)) { return }
             $set = $events[$name]
@@ -157,18 +160,63 @@ Describe 'Get-GPProcessingTime' {
             Should -Invoke New-PSSession -ModuleName RemoteTarget -Times 0 -Exactly
         }
 
-        It 'switches the thread culture to en-US and leaves it there' {
-            if (Test-CultureData -Name 'en-US') {
-                [System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::InvariantCulture
-                $null = Get-GPProcessingTime
-                [System.Threading.Thread]::CurrentThread.CurrentCulture.Name | Should -BeExactly 'en-US'
-            } else {
-                # Only the invariant culture exists here, so the stand-in en-US is a copy of it that
-                # can be told apart by reference.
-                $standIn = [System.Globalization.CultureInfo]::InvariantCulture.Clone()
-                Mock New-Object { $standIn } -ParameterFilter { $TypeName -eq 'System.Globalization.CultureInfo' -and @($ArgumentList) -contains 'en-US' }
-                $null = Get-GPProcessingTime
-                [object]::ReferenceEquals([System.Threading.Thread]::CurrentThread.CurrentCulture, $standIn) | Should -BeTrue
+        It 'reads every event under en-US and gives the caller its own culture object back' {
+            $events.local = New-GpEventSet -Principal 'PC1' -UserSeconds '10' -ComputerSeconds '20' -Dc 'dc02.corp.com' -Bandwidth '200'
+            [System.Threading.Thread]::CurrentThread.CurrentCulture = $callerCulture
+
+            $null = Get-GPProcessingTime
+            $after = [System.Threading.Thread]::CurrentThread.CurrentCulture
+
+            [object]::ReferenceEquals($after, $callerCulture) | Should -BeTrue
+            $seen.Count | Should -Be 6
+            @($seen | Where-Object { -not [object]::ReferenceEquals($_, $enUsStandIn) }).Count | Should -Be 0
+        }
+
+        It 'gives the caller its culture back when reading an event fails' {
+            $broken = New-GpEvent -Id '8001'
+            $broken | Add-Member -MemberType ScriptMethod -Name ToXml -Value { throw 'broken event' } -Force
+            $events.local = @{ User = $broken }
+            [System.Threading.Thread]::CurrentThread.CurrentCulture = $callerCulture
+
+            { Get-GPProcessingTime } | Should -Throw '*broken event*'
+
+            [object]::ReferenceEquals([System.Threading.Thread]::CurrentThread.CurrentCulture, $callerCulture) | Should -BeTrue
+        }
+
+        It 'gives the caller its culture back when the pipeline is stopped during a read' {
+            # A second runspace, because only a stopped pipeline skips a catch block and still
+            # runs a finally block. The stand-in Get-WinEvent waits there until it is stopped.
+            $shared = [hashtable]::Synchronized(@{ Started = [System.Threading.ManualResetEventSlim]::new() })
+            $shell = [powershell]::Create()
+            try {
+                $null = $shell.AddScript({
+                        param($Path, $Shared, $Culture)
+                        . $Path
+                        function Get-WinEvent {
+                            param($FilterHashTable, $FilterXml)
+                            $Shared.During = [System.Threading.Thread]::CurrentThread.CurrentCulture
+                            $Shared.Started.Set()
+                            Start-Sleep -Seconds 60
+                        }
+                        # The real en-US cannot be created on an invariant host.
+                        function New-Object { [System.Globalization.CultureInfo]::InvariantCulture }
+                        [System.Threading.Thread]::CurrentThread.CurrentCulture = $Culture
+                        try {
+                            Get-GPProcessingTime
+                        } finally {
+                            $Shared.After = [System.Threading.Thread]::CurrentThread.CurrentCulture
+                        }
+                    }).AddArgument($script:ScriptPath).AddArgument($shared).AddArgument($callerCulture)
+                $null = $shell.BeginInvoke()
+                $shared.Started.Wait([timespan]::FromSeconds(30)) | Should -BeTrue
+
+                $shell.Stop()
+
+                [object]::ReferenceEquals($shared.During, [System.Globalization.CultureInfo]::InvariantCulture) | Should -BeTrue
+                [object]::ReferenceEquals($shared.After, $callerCulture) | Should -BeTrue
+            } finally {
+                $shell.Dispose()
+                $shared.Started.Dispose()
             }
         }
 
@@ -180,7 +228,7 @@ Describe 'Get-GPProcessingTime' {
 . '$($script:ScriptPath.Replace("'", "''"))'
 'caller not strict: ' + (`$null -eq `$notDefinedAnywhere)
 function Get-WinEvent { param(`$FilterHashTable, `$FilterXml) if (`$FilterHashTable) { [pscustomobject]@{ Id = '8001'; TimeCreated = [datetime]'2026-06-15'; ActivityId = `$null } | Add-Member -MemberType ScriptMethod -Name ToXml -Value { '<Event><EventData><Data>1</Data><Data>x</Data><Data>CORP\U</Data></EventData></Event>' } -PassThru } }
-`$null = Get-GPProcessingTime -ShowDetails
+'rows: ' + @(Get-GPProcessingTime -ShowDetails).Count
 "@
             $shell = (Get-Process -Id $PID).Path
             # The child's error lines are captured as output, so they must not stop this test under Stop.
@@ -189,6 +237,8 @@ function Get-WinEvent { param(`$FilterHashTable, `$FilterXml) if (`$FilterHashTa
 
             $output | Should -Match 'caller not strict: True'
             $output | Should -Match "property 'Message' cannot be found"
+            # An error while the row is built is reported, and the row is still returned.
+            $output | Should -Match 'rows: 1'
         }
 
         It 'outputs nothing when nothing is piped' {
@@ -262,6 +312,18 @@ function Get-WinEvent { param(`$FilterHashTable, `$FilterXml) if (`$FilterHashTa
             $result[0].Cmp_PolicyElaspedTimeInSeconds | Should -BeOfType [string]
             Should -Invoke Get-WinEvent -Times 0 -Exactly -ParameterFilter { $PesterBoundParameters.ContainsKey('ComputerName') }
             Should -Invoke Test-Connection -Times 0 -Exactly
+        }
+
+        It 'leaves each target''s culture as the sent function found it' {
+            [System.Threading.Thread]::CurrentThread.CurrentCulture = $callerCulture
+
+            $null = 'PC01', 'PC02' | Get-GPProcessingTime
+            $after = [System.Threading.Thread]::CurrentThread.CurrentCulture
+
+            # The mocked Invoke-Command runs the sent text on this thread, once per target.
+            [object]::ReferenceEquals($after, $callerCulture) | Should -BeTrue
+            $seen.Count | Should -BeGreaterThan 2
+            @($seen | Where-Object { -not [object]::ReferenceEquals($_, $enUsStandIn) }).Count | Should -Be 0
         }
 
         It 'returns the summary columns from each target without -ShowDetails' {

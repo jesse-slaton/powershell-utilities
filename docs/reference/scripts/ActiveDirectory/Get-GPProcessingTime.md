@@ -260,7 +260,7 @@ Reads TestClient1 in a session you opened, and leaves it open.
 
 ### Notes (Get-GPProcessingTime)
 
-Requires Windows and read access to the Microsoft-Windows-GroupPolicy/Operational event log on each target (local admin or Event Log Readers on remote computers). The current thread culture is set to en-US while events are read and is not restored. On a remote target it changes the session's thread culture, so a session passed with -Session keeps it.
+Requires Windows and read access to the Microsoft-Windows-GroupPolicy/Operational event log on each target (local admin or Event Log Readers on remote computers). The current thread culture is set to en-US while events are read, and then set back, also on a remote target.
 
 Remote targets need the repository's Modules folder next to Scripts on this computer, and PowerShell 7 on each target. Over WinRM, run Enable-PSRemoting in PowerShell 7 on the target, which registers the PowerShell.7 endpoint, and allow WinRM through its firewall. SSH needs the powershell SSH subsystem configured on the target. A target that cannot be reached writes an error; it is no longer reported on the output stream.
 
