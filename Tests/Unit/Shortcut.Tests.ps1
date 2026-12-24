@@ -558,13 +558,12 @@ switch ($Case) {
         $start.RedirectStandardInput = $start.RedirectStandardOutput = $true
         $child = [System.Diagnostics.Process]::Start($start)
         try {
-            $text = [System.Text.StringBuilder]::new()
-            $buffer = [char[]]::new(1)
-            while (-not $text.ToString().Contains('[Y]')) {
-                $read = $child.StandardOutput.ReadAsync($buffer, 0, 1)
-                if (-not $read.Wait(60000) -or $read.Result -eq 0) { throw "No question: $text" }
-                $null = $text.Append($buffer[0])
+            # On Windows the question does not reach the redirected output, so wait for the read just before it.
+            $clock = [System.Diagnostics.Stopwatch]::StartNew()
+            while (-not [System.IO.File]::Exists((Join-Path -Path $folder -ChildPath 'calls')) -and $clock.Elapsed.TotalSeconds -lt 60) {
+                Start-Sleep -Milliseconds 100
             }
+            $child.WaitForExit(1000) | Should -BeFalse -Because 'it waits for the answer'
             { [System.IO.File]::Open($link, 'Open', 'ReadWrite', 'None').Dispose() } | Should -Throw -ErrorId 'IOException'
             $child.StandardInput.WriteLine($Answer)
             $child.StandardInput.Close()
