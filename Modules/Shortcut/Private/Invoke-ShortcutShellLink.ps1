@@ -289,3 +289,38 @@ function ConvertFrom-ShortcutHotkeyText {
     if (-not $code -or (($code -lt 0x70 -or $code -gt 0x87) -and -not ($modifiers -band 0x600))) { return }
     $modifiers -bor $code
 }
+
+# The full path of a shortcut file to change or delete. Otherwise nothing, after an error in the name of the command.
+function Resolve-ShortcutPath {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][AllowEmptyString()][string]$LiteralPath,
+        [Parameter(Mandatory)][System.Management.Automation.PSCmdlet]$Cmdlet
+    )
+
+    $provider = $null
+    $drive = $null
+    $isLink = $false
+    try {
+        $path = $Cmdlet.SessionState.Path.GetUnresolvedProviderPathFromPSPath($LiteralPath, [ref]$provider, [ref]$drive)
+        $problem = if ($provider.Name -ne 'FileSystem') {
+            "'$LiteralPath' is not a file system path."
+        } elseif (-not [System.IO.File]::Exists($path)) {
+            "No shortcut file at '$path'."
+        } else {
+            $isLink = (Get-Item -LiteralPath "Microsoft.PowerShell.Core\FileSystem::$path" -Force -ErrorAction Stop).LinkType -eq 'SymbolicLink'
+        }
+    } catch {
+        $problem = "Cannot resolve '$LiteralPath': $($_.Exception.Message)"
+    }
+    if ($problem) {
+        $Cmdlet.WriteError([System.Management.Automation.ErrorRecord]::new(
+                [System.IO.FileNotFoundException]::new($problem), 'ShortcutNotFound', 'ObjectNotFound', $LiteralPath))
+    } elseif ($isLink) {
+        $Cmdlet.WriteError([System.Management.Automation.ErrorRecord]::new(
+                [System.IO.IOException]::new("'$path' is a symbolic link. Give the path of the shortcut it points to."), 'ShortcutIsLink', 'InvalidArgument', $LiteralPath))
+    } else {
+        $path
+    }
+}
