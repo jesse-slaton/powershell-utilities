@@ -333,6 +333,16 @@ Describe 'Set-Shortcut' {
         @(Get-ChildItem -LiteralPath $script:Folder).Count | Should -Be 2
     }
 
+    It 'refuses a symbolic link, also with -WhatIf, and changes the next file' {
+        $link = Join-Path -Path $script:Folder -ChildPath 'link.lnk'
+        $null = New-Item -Path $script:Folder -Name 'link.lnk' -ItemType SymbolicLink -Target $script:Second -ErrorAction Stop
+        { Set-Shortcut -LiteralPath $link -Arguments 'a' -WhatIf -ErrorAction Stop } | Should -Throw -ErrorId 'ShortcutIsLink,Set-Shortcut'
+        Set-Shortcut -LiteralPath $link, $script:First -Arguments 'a' -ErrorAction SilentlyContinue
+        $script:Written.Path | Should -Be @($script:First)
+        [System.IO.File]::ReadAllText($script:Second) | Should -BeExactly 'old'
+        (Get-Item -LiteralPath $link).LinkType | Should -Be 'SymbolicLink'
+    }
+
     It 'keeps the old file when it cannot be replaced' {
         Mock -ModuleName Shortcut -CommandName Invoke-ShortcutShellLink -MockWith { } # no new file to move
         { Set-Shortcut -LiteralPath $script:First -Arguments 'a' -ErrorAction Stop } | Should -Throw -ErrorId 'ShortcutSaveFailed,Set-Shortcut'

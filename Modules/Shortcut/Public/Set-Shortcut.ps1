@@ -6,9 +6,10 @@ function Set-Shortcut {
         Changes only the values of the parameters you give. Everything else in the file stays,
         also settings not offered here, such as "Run as administrator". The changed shortcut is
         saved to a new file in the same folder, which then replaces the old one and keeps its
-        permissions, attributes and creation time, so a failure keeps the old shortcut. A missing
-        file, a file that is not a shortcut, a symbolic link, or a failed save writes a
-        non-terminating error and the next file is changed. A value that Windows would cut off is refused: over 260
+        permissions, attributes and creation time. A failure keeps the old shortcut, unless
+        Windows had already removed it. Then the changed shortcut is kept and the error names
+        its path. A missing file, a file that is not a shortcut, a symbolic link, or a failed
+        save writes a non-terminating error and the next file is changed. A value that Windows would cut off is refused: over 260
         characters, or 32767 for Arguments. $null counts as given: it clears a text and sets
         IconIndex to 0.
     .PARAMETER LiteralPath
@@ -91,12 +92,15 @@ function Set-Shortcut {
             if ($cannotAsk) { return }
             $provider = $null
             $drive = $null
+            $isLink = $false
             try {
                 $path = $PSCmdlet.SessionState.Path.GetUnresolvedProviderPathFromPSPath($item, [ref]$provider, [ref]$drive)
                 $problem = if ($provider.Name -ne 'FileSystem') {
                     "'$item' is not a file system path."
                 } elseif (-not [System.IO.File]::Exists($path)) {
                     "No shortcut file at '$path'."
+                } else {
+                    $isLink = (Get-Item -LiteralPath "Microsoft.PowerShell.Core\FileSystem::$path" -Force -ErrorAction Stop).LinkType -eq 'SymbolicLink'
                 }
             } catch {
                 $problem = "Cannot resolve '$item': $($_.Exception.Message)"
@@ -104,6 +108,11 @@ function Set-Shortcut {
             if ($problem) {
                 $PSCmdlet.WriteError([System.Management.Automation.ErrorRecord]::new(
                         [System.IO.FileNotFoundException]::new($problem), 'ShortcutNotFound', 'ObjectNotFound', $item))
+                continue
+            }
+            if ($isLink) {
+                $PSCmdlet.WriteError([System.Management.Automation.ErrorRecord]::new(
+                        [System.IO.IOException]::new("'$path' is a symbolic link. Give the path of the shortcut it points to."), 'ShortcutIsLink', 'InvalidArgument', $item))
                 continue
             }
 
