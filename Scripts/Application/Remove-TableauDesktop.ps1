@@ -28,7 +28,7 @@
 .PARAMETER UninstallString
     The uninstaller path on this computer, or on the target, optionally followed by
     ' /modify'. Passed positionally, as in
-    .\RemoveTableauDesktop.ps1 '<UninstallString>'.
+    .\Remove-TableauDesktop.ps1 '<UninstallString>'.
 
 .PARAMETER ComputerName
     The computers to change over WinRM, or over SSH with -SSHTransport.
@@ -69,24 +69,24 @@
     The most targets to connect to and run on at once. Defaults to 32.
 
 .EXAMPLE
-    .\RemoveTableauDesktop.ps1 '<UninstallString>'
+    .\Remove-TableauDesktop.ps1 '<UninstallString>'
 
     Runs the given uninstaller with '/uninstall /quiet' after removing a trailing
     ' /modify'.
 
 .EXAMPLE
-    .\RemoveTableauDesktop.ps1 -UninstallString '<UninstallString>' -WhatIf
+    .\Remove-TableauDesktop.ps1 -UninstallString '<UninstallString>' -WhatIf
 
     Shows which uninstaller would run without starting it.
 
 .EXAMPLE
-    .\RemoveTableauDesktop.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential) -UninstallString '<UninstallString>'
+    .\Remove-TableauDesktop.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential) -UninstallString '<UninstallString>'
 
     Runs the uninstaller on PC01 and PC02 over WinRM; the path names the uninstaller on
     each target.
 
 .EXAMPLE
-    .\RemoveTableauDesktop.ps1 -HostName admin@PC01 -KeyFilePath ~/.ssh/id_ed25519 -UninstallString '<UninstallString>' -WhatIf
+    .\Remove-TableauDesktop.ps1 -HostName admin@PC01 -KeyFilePath ~/.ssh/id_ed25519 -UninstallString '<UninstallString>' -WhatIf
 
     Shows what would change on PC01, over SSH, and changes nothing. Needs PowerShell 7
     here and on PC01.
@@ -102,7 +102,7 @@
     administrator on the target. SSH needs the powershell SSH subsystem configured on the
     target.
 .LINK
-    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Application/RemoveTableauDesktop/
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Application/Remove-TableauDesktop/
 #>
 
 [CmdletBinding(DefaultParameterSetName = 'Local', SupportsShouldProcess)]

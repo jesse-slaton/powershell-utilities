@@ -24,7 +24,7 @@ nav = [
         { "Get-LastComputerPolicyRefresh" = "reference/scripts/ActiveDirectory/Get-LastComputerPolicyRefresh.md" },
       ] },
       { "Application" = [
-        { "RemoveTableauDesktop" = "reference/scripts/Application/RemoveTableauDesktop.md" },
+        { "Remove-TableauDesktop" = "reference/scripts/Application/Remove-TableauDesktop.md" },
       ] },
       { "Development" = [
         { "Test-Threatpulse" = "reference/scripts/Development/Test-Threatpulse.md" },
@@ -224,6 +224,7 @@ enabled = true
 # Old addresses of renamed reference pages: a copy of the script still links to them.
 [project.plugins.redirects.redirect_maps]
 "reference/scripts/ActiveDirectory/GetLastComputerPolicyRefresh.md" = "reference/scripts/ActiveDirectory/Get-LastComputerPolicyRefresh.md"
+"reference/scripts/Application/RemoveTableauDesktop.md" = "reference/scripts/Application/Remove-TableauDesktop.md"
 "reference/scripts/Network/CheckDomainTrust.md" = "reference/scripts/Network/Test-DomainSecureChannel.md"
 "reference/scripts/Network/DisableNetBIOS.md" = "reference/scripts/Network/Disable-NetBiosOverTcpIp.md"
 "reference/scripts/Network/EnableNTPClient.md" = "reference/scripts/Network/Enable-NtpClient.md"

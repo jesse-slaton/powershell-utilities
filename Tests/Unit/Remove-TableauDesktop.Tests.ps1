@@ -129,7 +129,7 @@ Remove-TableauDesktop -UninstallString 'C:\Program Files\Tableau\uninstall.exe' 
     }
 }
 
-Describe 'RemoveTableauDesktop.ps1' {
+Describe 'Remove-TableauDesktop.ps1' {
     BeforeAll {
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
         $script:Top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
@@ -164,7 +164,7 @@ Describe 'RemoveTableauDesktop.ps1' {
     }
 }
 
-Describe 'RemoveTableauDesktop.ps1 exit code' {
+Describe 'Remove-TableauDesktop.ps1 exit code' {
     It 'is <Expected> and reports "<Error>" when <Case>' -ForEach @(
         @{ Case = 'the uninstall succeeded with exit code 0'; Exit = 0; StartThrows = $false; Expected = 0; Error = '' }
         @{ Case = 'the uninstall succeeded with exit code 1605'; Exit = 1605; StartThrows = $false; Expected = 0; Error = '' }
@@ -233,7 +233,7 @@ $null = & $Script 'C:\Tableau\uninstall.exe' -ErrorAction SilentlyContinue
     }
 }
 
-Describe 'RemoveTableauDesktop.ps1 started with pwsh -File' {
+Describe 'Remove-TableauDesktop.ps1 started with pwsh -File' {
     It 'exits 1 and says why when the uninstaller cannot start, without the RemoteTarget module' {
         # A copy with no Modules folder beside it: importing the module would fail.
         $localCopy = Join-Path -Path $TestDrive -ChildPath 'local.ps1'
@@ -245,7 +245,7 @@ Describe 'RemoveTableauDesktop.ps1 started with pwsh -File' {
     }
 }
 
-Describe 'RemoveTableauDesktop.ps1 exit code for targets' {
+Describe 'Remove-TableauDesktop.ps1 exit code for targets' {
     It 'is <Expected> when <Case>' -ForEach @(
         @{ Case = 'every target worked'; Fail = $false; Action = 'SilentlyContinue'; Expected = 0 }
         @{ Case = 'a target failed'; Fail = $true; Action = 'SilentlyContinue'; Expected = 1 }

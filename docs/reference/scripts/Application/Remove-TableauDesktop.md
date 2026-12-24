@@ -1,10 +1,10 @@
-# RemoveTableauDesktop
+# Remove-TableauDesktop
 
-<!-- Generated from the comment-based help in Scripts/Application/RemoveTableauDesktop.ps1. Edit the help there, not this page. -->
+<!-- Generated from the comment-based help in Scripts/Application/Remove-TableauDesktop.ps1. Edit the help there, not this page. -->
 
 Runs the Tableau Desktop uninstaller passed as the first argument, silently, on this computer or on remote computers.
 
-Script: [`Scripts/Application/RemoveTableauDesktop.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/Application/RemoveTableauDesktop.ps1)
+Script: [`Scripts/Application/Remove-TableauDesktop.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/Application/Remove-TableauDesktop.ps1)
 
 ## Description
 
@@ -19,18 +19,18 @@ With no target parameter it runs on this computer. With -ComputerName, -HostName
 ## Syntax
 
 ```powershell
-RemoveTableauDesktop.ps1 [-UninstallString] <string> [-WhatIf] [-Confirm] [<CommonParameters>]
-RemoveTableauDesktop.ps1 [-UninstallString] <string> -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-RemoveTableauDesktop.ps1 [-UninstallString] <string> [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-RemoveTableauDesktop.ps1 [-UninstallString] <string> -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-RemoveTableauDesktop.ps1 [-UninstallString] <string> -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Remove-TableauDesktop.ps1 [-UninstallString] <string> [-WhatIf] [-Confirm] [<CommonParameters>]
+Remove-TableauDesktop.ps1 [-UninstallString] <string> -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Remove-TableauDesktop.ps1 [-UninstallString] <string> [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Remove-TableauDesktop.ps1 [-UninstallString] <string> -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Remove-TableauDesktop.ps1 [-UninstallString] <string> -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ## Parameters
 
 ### -UninstallString
 
-The uninstaller path on this computer, or on the target, optionally followed by ' /modify'. Passed positionally, as in .\\RemoveTableauDesktop.ps1 '&lt;UninstallString&gt;'.
+The uninstaller path on this computer, or on the target, optionally followed by ' /modify'. Passed positionally, as in .\\Remove-TableauDesktop.ps1 '&lt;UninstallString&gt;'.
 
 - Type: `string`
 - Mandatory: Yes
@@ -175,7 +175,7 @@ The most targets to connect to and run on at once. Defaults to 32.
 ### Example 1
 
 ```powershell
-.\RemoveTableauDesktop.ps1 '<UninstallString>'
+.\Remove-TableauDesktop.ps1 '<UninstallString>'
 ```
 
 Runs the given uninstaller with '/uninstall /quiet' after removing a trailing ' /modify'.
@@ -183,7 +183,7 @@ Runs the given uninstaller with '/uninstall /quiet' after removing a trailing ' 
 ### Example 2
 
 ```powershell
-.\RemoveTableauDesktop.ps1 -UninstallString '<UninstallString>' -WhatIf
+.\Remove-TableauDesktop.ps1 -UninstallString '<UninstallString>' -WhatIf
 ```
 
 Shows which uninstaller would run without starting it.
@@ -191,7 +191,7 @@ Shows which uninstaller would run without starting it.
 ### Example 3
 
 ```powershell
-.\RemoveTableauDesktop.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential) -UninstallString '<UninstallString>'
+.\Remove-TableauDesktop.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential) -UninstallString '<UninstallString>'
 ```
 
 Runs the uninstaller on PC01 and PC02 over WinRM; the path names the uninstaller on each target.
@@ -199,7 +199,7 @@ Runs the uninstaller on PC01 and PC02 over WinRM; the path names the uninstaller
 ### Example 4
 
 ```powershell
-.\RemoveTableauDesktop.ps1 -HostName admin@PC01 -KeyFilePath ~/.ssh/id_ed25519 -UninstallString '<UninstallString>' -WhatIf
+.\Remove-TableauDesktop.ps1 -HostName admin@PC01 -KeyFilePath ~/.ssh/id_ed25519 -UninstallString '<UninstallString>' -WhatIf
 ```
 
 Shows what would change on PC01, over SSH, and changes nothing. Needs PowerShell 7 here and on PC01.
