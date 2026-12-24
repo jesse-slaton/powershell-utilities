@@ -6,7 +6,7 @@ BeforeDiscovery {
     $scripts = @(
         @{ Script = 'Scripts/Application/RemoveTableauDesktop.ps1'; Entry = 'Remove-TableauDesktop'; OwnArgs = @{ UninstallString = 'C:\Tableau\uninstall.exe' } }
         @{ Script = 'Scripts/General/CreateSupportPath.ps1'; Entry = 'Initialize-SupportPath' }
-        @{ Script = 'Scripts/General/DSQuery Shortcut.ps1'; Entry = 'Install-DistributionListShortcut' }
+        @{ Script = 'Scripts/General/DSQuery Shortcut.ps1'; Entry = 'Install-DistributionListShortcut'; Modules = @('Modules/Shortcut/Shortcut.psd1') }
         @{ Script = 'Scripts/General/New-MtrWallpaper.ps1'; Entry = 'New-MtrWallpaper' }
         @{ Script = 'Scripts/Network/DisableNetBIOS.ps1'; Entry = 'Disable-NetBiosOverTcpIp' }
         @{ Script = 'Scripts/Network/EnableNTPClient.ps1'; Entry = 'Enable-NtpClient' }

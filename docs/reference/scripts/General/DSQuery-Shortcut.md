@@ -12,7 +12,7 @@ Creates "Manage Distribution Lists.lnk" on the Public desktop (\$env:PUBLIC\\Des
 
 Supports -WhatIf and -Confirm: the whole change is one confirmed operation, and nothing is deleted or written when the answer is no.
 
-With no target parameter it runs on this computer. With -ComputerName, -HostName or -Session it runs the same function on each target through Invoke-ScriptOnTarget (Modules/RemoteTarget). The Public desktop and Start Menu paths are read from \$env:PUBLIC and \$env:ProgramData on the target, not on this computer. A target that cannot be reached writes an error and the others still run. An error that would stop a local run is written as an error for that target; -ErrorAction Stop makes it stop the run. -WhatIf and -Confirm apply to each target: the preview or question names the target.
+With no target parameter it runs on this computer. With -ComputerName, -HostName or -Session it runs the same function on each target through Invoke-ScriptOnTarget (Modules/RemoteTarget), which sends this repository's Shortcut module into the session, so nothing is installed on the target. The Public desktop and Start Menu paths are read from \$env:PUBLIC and \$env:ProgramData on the target, not on this computer. A target that cannot be reached writes an error and the others still run. An error that would stop a local run is written as an error for that target; -ErrorAction Stop makes it stop the run. -WhatIf and -Confirm apply to each target: the preview or question names the target.
 
 ## Syntax
 
@@ -138,7 +138,7 @@ The SSH subsystem that hosts PowerShell on the target. Defaults to powershell.
 
 ### -Session
 
-Sessions you opened with New-PSSession. They are used as they are and left open.
+Sessions you opened with New-PSSession. They are used as they are and left open. A session that already has a module named Shortcut is refused with an error, and nothing is changed there: remove the module first, or open a new session.
 
 - Type: `System.Management.Automation.Runspaces.PSSession[]`
 - Mandatory: Yes
@@ -186,6 +186,6 @@ Shows what would change on PC01, over SSH, and changes nothing. Needs PowerShell
 
 ## Notes
 
-Requires administrator rights (writes to the Public desktop and the all-users Start Menu). The dialog is only useful on a domain-joined computer. Uses the WScript.Shell COM object, so Windows only. The shortcut dependency is the Windows Script Host COM object model (WScript.Shell), not the VBScript engine; verified with the VBScript feature removed on Windows Server 2025, build 26100.33828.
+Requires administrator rights (writes to the Public desktop and the all-users Start Menu). The dialog is only useful on a domain-joined computer. Writes the shortcuts with New-Shortcut of the repository's Shortcut module (Modules/Shortcut), which needs Windows and does not use Windows Script Host. The module folder must be next to Scripts; where it cannot be loaded, nothing is changed.
 
 Remote targets need the repository's Modules folder next to Scripts on this computer, and PowerShell 7 on each target. Over WinRM, run Enable-PSRemoting in PowerShell 7 on the target, which registers the PowerShell.7 endpoint, and use an account that is an administrator on the target. SSH needs the powershell SSH subsystem configured on the target.
