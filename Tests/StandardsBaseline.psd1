@@ -34,9 +34,6 @@
     'Scripts/Office/ChangeOLP.ps1' = @{
         'FileName' = 1
     }
-    'Scripts/System/PSWindowsUpdateModule-Package.ps1' = @{
-        'FileName' = 1
-    }
     'Scripts/System/RemoveWSUSSettings.ps1' = @{
         'FileName' = 1
         'PSUseSingularNouns' = 1
