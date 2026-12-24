@@ -232,9 +232,9 @@ function Get-WiredLANProfile {
         return
     }
 
-    $profile = $dot1x[0]
+    $firstProfile = $dot1x[0]
     $values = foreach ($field in 'ProfileOnInterface', 'Type', 'Enabled802_1x', 'Enforced802_1x', 'EAPType', 'AuthCredential802_1x') {
-        $property = $profile.PSObject.Properties[$field]
+        $property = $firstProfile.PSObject.Properties[$field]
         if ($property) { $property.Value } else { '' }
     }
     ($values + $serviceStatus) -join '|'
