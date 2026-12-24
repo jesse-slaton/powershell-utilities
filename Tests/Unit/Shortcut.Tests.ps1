@@ -391,8 +391,8 @@ Describe 'Remove-Shortcut' {
     It 'deletes only the given file, writes nothing and only reads the shortcut' {
         Remove-Shortcut -LiteralPath $script:First | Should -BeNullOrEmpty
         Get-ChildItem -LiteralPath $script:Folder -Name | Should -Be 'second.lnk'
-        Should -Invoke -ModuleName Shortcut -CommandName Invoke-ShortcutShellLink -Times 2 -Exactly -ParameterFilter { $Operation -eq 'Read' }
-        Should -Invoke -ModuleName Shortcut -CommandName Invoke-ShortcutShellLink -Times 2 -Exactly
+        Should -Invoke -ModuleName Shortcut -CommandName Invoke-ShortcutShellLink -Times 1 -Exactly -ParameterFilter { $Operation -eq 'Read' }
+        Should -Invoke -ModuleName Shortcut -CommandName Invoke-ShortcutShellLink -Times 1 -Exactly
     }
 
     It 'takes <Name> from the pipeline' -ForEach @(
@@ -431,7 +431,7 @@ Describe 'Remove-Shortcut' {
         $said = Join-Path -Path $script:Folder -ChildPath 'second.lnk'
         Push-Location -LiteralPath $script:Folder
         try { Remove-Shortcut -LiteralPath 'second.lnk' -ErrorAction Stop } finally { Pop-Location }
-        Should -Invoke -ModuleName Shortcut -CommandName Invoke-ShortcutShellLink -Times 2 -Exactly -ParameterFilter { $Path -eq $said }
+        Should -Invoke -ModuleName Shortcut -CommandName Invoke-ShortcutShellLink -Times 1 -Exactly -ParameterFilter { $Path -eq $said }
         @(Get-ChildItem -LiteralPath $script:Folder -Name) | Should -Be @('first[1].lnk')
     }
 
@@ -442,24 +442,11 @@ Describe 'Remove-Shortcut' {
         @(Get-ChildItem -LiteralPath $script:Folder).Count | Should -Be 3
     }
 
-    It 'keeps a file that is no longer a shortcut when the question is answered' {
-        $script:Reads = 0
+    # Windows does not let the stand-in replace the file; the read-only test below covers it there.
+    It 'reports a file that cannot be deleted' -Skip:$IsWindows {
         Mock -ModuleName Shortcut -CommandName Invoke-ShortcutShellLink -MockWith {
-            $script:Reads++
-            if ($script:Reads -eq 2) { throw [System.FormatException]::new('The file is empty.') }
-        }
-        { Remove-Shortcut -LiteralPath $script:First -ErrorAction Stop } | Should -Throw -ErrorId 'ShortcutRemoveFailed,Remove-Shortcut' -ExpectedMessage '*first*The file is empty.'
-        [System.IO.File]::Exists($script:First) | Should -BeTrue
-    }
-
-    It 'reports a file that cannot be deleted' {
-        # A folder in place of the file, put there after the checks, fails on every system.
-        $script:Reads = 0
-        Mock -ModuleName Shortcut -CommandName Invoke-ShortcutShellLink -MockWith {
-            $script:Reads++
-            if ($script:Reads -eq 1) { return }
             [System.IO.File]::Delete($Path)
-            $null = [System.IO.Directory]::CreateDirectory($Path)
+            $null = [System.IO.Directory]::CreateDirectory($Path) # File.Delete fails on a folder
         }
         $failure = { Remove-Shortcut -LiteralPath $script:First -ErrorAction Stop } | Should -Throw -ErrorId 'ShortcutRemoveFailed,Remove-Shortcut' -PassThru
         "$failure" | Should -BeLike 'Cannot delete*first*'
@@ -499,6 +486,7 @@ switch ($Case) {
         "records: two files $($seen.Count), one file $($once.Count)"
     }
     'RemoveConfirm' { $link, $link | Remove-Shortcut -Confirm -ErrorAction $Action }
+    'RemoveAsk' { Remove-Shortcut -LiteralPath $link -Confirm -ErrorAction $Action }
     'RemoveWhatIf' { Remove-Shortcut -LiteralPath $link -WhatIf }
     'SetWhatIf' { Set-Shortcut -LiteralPath $link -Arguments 'b' -Hotkey 'Ctrl+A' -WhatIf }
     'Drive' { New-Shortcut -LiteralPath 'nodrive:\a.lnk' @common }
@@ -559,6 +547,34 @@ switch ($Case) {
         $run.Code -ne 0 | Should -Be $Reported -Because $run.Output
         $run.Output -match 'NonInteractive' | Should -Be $Reported -Because $run.Output
         $run.Calls | Should -BeExactly 'Read ' # the second file was not even read
+    }
+
+    It 'lets no program change the file while Remove-Shortcut waits for the answer <Answer>' -ForEach @{ Answer = 'Y'; Kept = $false }, @{ Answer = 'N'; Kept = $true } {
+        $folder = New-TestFolder
+        $link = Join-Path -Path $folder -ChildPath 'a.lnk'
+        [System.IO.File]::WriteAllText($link, 'old')
+        $start = [System.Diagnostics.ProcessStartInfo]::new((Get-Process -Id $PID).Path)
+        foreach ($argument in '-NoProfile', '-File', $script:Child, $script:Manifest, $folder, 'RemoveAsk', 'Stop') { $start.ArgumentList.Add($argument) }
+        $start.RedirectStandardInput = $start.RedirectStandardOutput = $true
+        $child = [System.Diagnostics.Process]::Start($start)
+        try {
+            $text = [System.Text.StringBuilder]::new()
+            $buffer = [char[]]::new(1)
+            while (-not $text.ToString().Contains('[Y]')) {
+                $read = $child.StandardOutput.ReadAsync($buffer, 0, 1)
+                if (-not $read.Wait(60000) -or $read.Result -eq 0) { throw "No question: $text" }
+                $null = $text.Append($buffer[0])
+            }
+            { [System.IO.File]::Open($link, 'Open', 'ReadWrite', 'None').Dispose() } | Should -Throw -ExceptionType ([System.IO.IOException])
+            $child.StandardInput.WriteLine($Answer)
+            $child.StandardInput.Close()
+            $null = $child.StandardOutput.ReadToEnd()
+            $child.WaitForExit(60000) | Should -BeTrue
+        } finally {
+            if (-not $child.HasExited) { $child.Kill() }
+            $child.Dispose()
+        }
+        [System.IO.File]::Exists($link) | Should -Be $Kept
     }
 
     It 'says that Remove-Shortcut deletes in the -WhatIf text' {

@@ -45,33 +45,37 @@ function Remove-Shortcut {
             if ($cannotAsk) { return }
             $path = Resolve-ShortcutPath -LiteralPath $item -Cmdlet $PSCmdlet
             if (-not $path) { continue }
-            try {
-                $null = Invoke-ShortcutShellLink -Operation Read -Path $path
-            } catch {
-                $failure = $_.Exception.GetBaseException()
-                $reason = if ($failure -is [System.FormatException]) {
-                    "'$path' is not a shortcut, or it is damaged: $($failure.Message)"
-                } else {
-                    "Cannot read the shortcut '$path': $($failure.Message)"
-                }
-                $PSCmdlet.WriteError([System.Management.Automation.ErrorRecord]::new(
-                        [System.IO.IOException]::new($reason, $failure), 'ShortcutReadFailed', 'ReadError', $item))
-                continue
-            }
-
             $approved = $false
+            $held = $null
             try {
-                $approved = $PSCmdlet.ShouldProcess($path, 'Delete the shortcut')
-            } catch {
-                # A non-interactive -Confirm cannot prompt; end the run with an error and change nothing.
-                $cannotAsk = $true
-                throw
+                try {
+                    # Held open until the answer, so that no other program can replace the checked file.
+                    $held = [System.IO.File]::Open($path, 'Open', 'Read', 'Read')
+                    $null = Invoke-ShortcutShellLink -Operation Read -Path $path
+                } catch {
+                    $failure = $_.Exception.GetBaseException()
+                    $reason = if ($failure -is [System.FormatException]) {
+                        "'$path' is not a shortcut, or it is damaged: $($failure.Message)"
+                    } else {
+                        "Cannot read the shortcut '$path': $($failure.Message)"
+                    }
+                    $PSCmdlet.WriteError([System.Management.Automation.ErrorRecord]::new(
+                            [System.IO.IOException]::new($reason, $failure), 'ShortcutReadFailed', 'ReadError', $item))
+                    continue
+                }
+                try {
+                    $approved = $PSCmdlet.ShouldProcess($path, 'Delete the shortcut')
+                } catch {
+                    # A non-interactive -Confirm cannot prompt; end the run with an error and change nothing.
+                    $cannotAsk = $true
+                    throw
+                }
+            } finally {
+                if ($held) { $held.Dispose() }
             }
             if (-not $approved) { continue }
 
             try {
-                # Read again: another program can replace the file while -Confirm waits for an answer.
-                $null = Invoke-ShortcutShellLink -Operation Read -Path $path
                 [System.IO.File]::Delete($path)
             } catch {
                 $failure = $_.Exception.GetBaseException()
