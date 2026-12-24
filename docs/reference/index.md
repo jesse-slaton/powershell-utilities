@@ -106,8 +106,8 @@ One page per script and per exported module function, generated from the comment
 | [Restore-SettingRegistryValue](modules/SettingsBackup/Restore-SettingRegistryValue.md) | [SettingsBackup](modules/SettingsBackup/index.md) | Puts one recorded registry value back, or deletes a value that did not exist. |
 | [Get-Shortcut](modules/Shortcut/Get-Shortcut.md) | [Shortcut](modules/Shortcut/index.md) | Reads Windows shortcut (.lnk) and Internet shortcut (.url) files. |
 | [New-Shortcut](modules/Shortcut/New-Shortcut.md) | [Shortcut](modules/Shortcut/index.md) | Creates a Windows shortcut (.lnk) or an Internet shortcut (.url) file. |
-| [Remove-Shortcut](modules/Shortcut/Remove-Shortcut.md) | [Shortcut](modules/Shortcut/index.md) | Deletes Windows shortcut (.lnk) files. |
-| [Set-Shortcut](modules/Shortcut/Set-Shortcut.md) | [Shortcut](modules/Shortcut/index.md) | Changes Windows shortcut (.lnk) files. |
+| [Remove-Shortcut](modules/Shortcut/Remove-Shortcut.md) | [Shortcut](modules/Shortcut/index.md) | Deletes Windows shortcut (.lnk) and Internet shortcut (.url) files. |
+| [Set-Shortcut](modules/Shortcut/Set-Shortcut.md) | [Shortcut](modules/Shortcut/index.md) | Changes Windows shortcut (.lnk) and Internet shortcut (.url) files. |
 | [Enable-SystemDriveRestore](modules/StorageHealth/Enable-SystemDriveRestore.md) | [StorageHealth](modules/StorageHealth/index.md) | Turns on System Restore for the system drive and caps its shadow storage at 10 percent. |
 | [Get-DriveHealth](modules/StorageHealth/Get-DriveHealth.md) | [StorageHealth](modules/StorageHealth/index.md) | Returns selected SMART health attributes for each disk, read from WMI or from smartctl. |
 | [Get-LastShadowCopyDate](modules/StorageHealth/Get-LastShadowCopyDate.md) | [StorageHealth](modules/StorageHealth/index.md) | Returns the creation date of the newest Volume Shadow Copy on the local computer. |

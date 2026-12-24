@@ -2,13 +2,15 @@
 
 <!-- Generated from the comment-based help in Modules/Shortcut/Public/Set-Shortcut.ps1. Edit the help there, not this page. -->
 
-Changes Windows shortcut (.lnk) files.
+Changes Windows shortcut (.lnk) and Internet shortcut (.url) files.
 
 Module: [Shortcut](index.md). Source: [`Modules/Shortcut/Public/Set-Shortcut.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Modules/Shortcut/Public/Set-Shortcut.ps1)
 
 ## Description
 
 Changes only the values of the parameters you give. Everything else in the file stays, also settings not offered here, such as "Run as administrator". The changed shortcut is saved to a new file in the same folder, which then replaces the old one and keeps its permissions, attributes and creation time. A failure keeps the old shortcut, unless Windows had already removed it. Then the changed shortcut is kept and the error names its path. A missing file, a file that is not a shortcut, a symbolic link, or a failed save writes a non-terminating error and the next file is changed. A value that Windows would cut off is refused: over 260 characters, or 32767 for Arguments. \$null counts as given: it clears a text and sets IconIndex to 0.
+
+For a .url file only TargetPath, IconPath and IconIndex can change. Another value is an error for that file, and the next file is changed.
 
 ## Syntax
 
@@ -31,7 +33,7 @@ The shortcut files. Wildcards are not expanded. Accepts pipeline input.
 
 ### -TargetPath
 
-What the shortcut opens. It cannot be empty. Environment variables such as %SYSTEMROOT% are stored as written; use single quotes.
+What the shortcut opens. It cannot be empty. Environment variables such as %SYSTEMROOT% are stored as written; use single quotes. For a .url file, a whole address of at most 2083 characters.
 
 - Type: `string`
 - Mandatory: No

@@ -1,17 +1,21 @@
 function Invoke-ShortcutUrlFile {
     <#
     .SYNOPSIS
-        Reads or writes one .url file, which is a text file.
+        Reads, writes or changes one .url file, which is a text file.
     .DESCRIPTION
         Microsoft does not describe the format, so this follows what Windows Server 2025 was seen
         to do. Windows reads the first URL of the first [InternetShortcut] section. It reads text
         other than ASCII correctly only from a UTF-16 file, so such a value is written as one.
+        A change keeps every line that it does not have to touch.
     .PARAMETER Operation
-        Read or Write.
+        Read, Write or Change.
     .PARAMETER Path
         The full file system path of the .url file.
     .PARAMETER Link
-        For Write: TargetPath, and IconPath and IconIndex when there is an icon.
+        For Write: TargetPath, and IconPath and IconIndex when there is an icon. For Change:
+        those to set; an empty IconPath removes it.
+    .PARAMETER NewPath
+        For Change: the file to save the changed text of Path to.
     .EXAMPLE
         Invoke-ShortcutUrlFile -Operation Read -Path 'C:\Users\Public\Desktop\Site.url'
     .EXAMPLE
@@ -22,13 +26,15 @@ function Invoke-ShortcutUrlFile {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
-        [ValidateSet('Read', 'Write')]
+        [ValidateSet('Read', 'Write', 'Change')]
         [string]$Operation,
 
         [Parameter(Mandatory)]
         [string]$Path,
 
-        [System.Collections.IDictionary]$Link
+        [System.Collections.IDictionary]$Link,
+
+        [string]$NewPath
     )
 
     if ($Operation -eq 'Write') {
@@ -70,12 +76,89 @@ function Invoke-ShortcutUrlFile {
             [string]$main[$name]
         }
     }
+    if ($Operation -eq 'Change') {
+        $new = @{}
+        if ($Link.Contains('TargetPath')) { $new['URL'] = $Link['TargetPath'] }
+        if ($Link.Contains('IconPath')) { $new['IconFile'] = $Link['IconPath'] }
+        if ($Link.Contains('IconIndex')) { $new['IconIndex'] = [string]$Link['IconIndex'] }
+        # A value read from its UTF-7 copy moves to the main section, so that no copy is left to go stale.
+        if (-not $new.ContainsKey('URL') -and $read[0] -cne $main['URL']) { $new['URL'] = $read[0] }
+        if (-not $new.ContainsKey('IconFile') -and $read[1] -cne [string]$main['IconFile']) { $new['IconFile'] = $read[1] }
+        Save-ShortcutUrlChange -Path $Path -NewPath $NewPath -Value $new
+        return
+    }
     $index = 0
     $null = [int]::TryParse($main['IconIndex'], [ref]$index)
     [pscustomobject]@{
         TargetPath = $read[0]; IconPath = $read[1]; IconIndex = $index
         Arguments = $null; WorkingDirectory = $null; Description = $null; ShowCommand = $null; HotkeyCode = $null
     }
+}
+
+function Save-ShortcutUrlChange {
+    <#
+    .SYNOPSIS
+        Saves a copy of a .url file with other values in its [InternetShortcut] section.
+    .DESCRIPTION
+        Replaces the first line of each name, which is the one Windows reads, or adds one. The
+        old copies in the .A and .W sections are left out. The encoding stays, unless a new value
+        needs UTF-16.
+    .PARAMETER Path
+        The .url file to read.
+    .PARAMETER NewPath
+        The file to write.
+    .PARAMETER Value
+        The new values by name: URL, IconFile or IconIndex. An empty text removes the line.
+    .EXAMPLE
+        Save-ShortcutUrlChange -Path $path -NewPath $newPath -Value @{ URL = 'https://example.com/' }
+    .EXAMPLE
+        Save-ShortcutUrlChange -Path $path -NewPath $newPath -Value @{ IconFile = '' }
+    .NOTES
+        Runs on any system.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$NewPath,
+        [Parameter(Mandatory)][hashtable]$Value
+    )
+
+    $reader = [System.IO.StreamReader]::new($Path, [System.Text.Encoding]::GetEncoding(0), $true)
+    try {
+        $text = $reader.ReadToEnd()
+        $encoding = $reader.CurrentEncoding
+    } finally {
+        $reader.Dispose()
+    }
+    if (($Value.Values -join '') -match '[^\x00-\x7F]') { $encoding = [System.Text.UnicodeEncoding]::new($false, $true, $true) }
+
+    $left = @{} + $Value
+    # Windows can keep the location of the old target here, and empties it when it saves an address.
+    if ($Value.ContainsKey('URL')) { $left['IDList'] = '' }
+    $lines = [System.Collections.Generic.List[string]]::new()
+    $section = ''
+    $start = -1
+    foreach ($line in $text -split '\r\n|\r|\n') {
+        if ($line -match '^\s*\[(.*?)\]') {
+            $section = $Matches[1]
+            # Only the first section counts.
+            if ($section -eq 'InternetShortcut') { if ($start -ge 0) { $section = '' } else { $start = $lines.Count } }
+        } elseif ($line.Contains('=')) {
+            $name = $line.Split('=', 2)[0].Trim()
+            if ($section -eq 'InternetShortcut' -and $left.ContainsKey($name)) {
+                $item = $left[$name]
+                $left.Remove($name)
+                if ($item -or $name -eq 'IDList') { $lines.Add("$name=$item") }
+                continue
+            }
+            if ($section -in 'InternetShortcut.A', 'InternetShortcut.W' -and $Value.ContainsKey($name)) { continue }
+        }
+        $lines.Add($line)
+    }
+    foreach ($name in $left.Keys) {
+        if ($left[$name]) { $lines.Insert($start + 1, "$name=$($left[$name])") }
+    }
+    [System.IO.File]::WriteAllText($NewPath, $lines -join "`r`n", $encoding)
 }
 
 function Get-ShortcutUrlRefusal {
