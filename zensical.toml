@@ -50,7 +50,7 @@ nav = [
         { "Test-VPNConnection" = "reference/scripts/General/Test-VPNConnection.md" },
       ] },
       { "Network" = [
-        { "DisableNetBIOS" = "reference/scripts/Network/DisableNetBIOS.md" },
+        { "Disable-NetBiosOverTcpIp" = "reference/scripts/Network/Disable-NetBiosOverTcpIp.md" },
         { "Enable-NtpClient" = "reference/scripts/Network/Enable-NtpClient.md" },
         { "Enable-TimeZoneUpdate" = "reference/scripts/Network/Enable-TimeZoneUpdate.md" },
         { "Find-WMIPigs" = "reference/scripts/Network/Find-WMIPigs.md" },
@@ -224,6 +224,7 @@ enabled = true
 # Old addresses of renamed reference pages: a copy of the script still links to them.
 [project.plugins.redirects.redirect_maps]
 "reference/scripts/Network/CheckDomainTrust.md" = "reference/scripts/Network/Test-DomainSecureChannel.md"
+"reference/scripts/Network/DisableNetBIOS.md" = "reference/scripts/Network/Disable-NetBiosOverTcpIp.md"
 "reference/scripts/Network/EnableNTPClient.md" = "reference/scripts/Network/Enable-NtpClient.md"
 "reference/scripts/Network/EnableTimeZoneUpdate.md" = "reference/scripts/Network/Enable-TimeZoneUpdate.md"
 "reference/scripts/Network/GetTZConfiguration.md" = "reference/scripts/Network/Get-TimeZoneConfiguration.md"

@@ -8,7 +8,7 @@ BeforeDiscovery {
         @{ Script = 'Scripts/General/CreateSupportPath.ps1'; Entry = 'Initialize-SupportPath' }
         @{ Script = 'Scripts/General/DSQuery Shortcut.ps1'; Entry = 'Install-DistributionListShortcut'; Modules = @('Modules/Shortcut/Shortcut.psd1') }
         @{ Script = 'Scripts/General/New-MtrWallpaper.ps1'; Entry = 'New-MtrWallpaper' }
-        @{ Script = 'Scripts/Network/DisableNetBIOS.ps1'; Entry = 'Disable-NetBiosOverTcpIp' }
+        @{ Script = 'Scripts/Network/Disable-NetBiosOverTcpIp.ps1'; Entry = 'Disable-NetBiosOverTcpIp' }
         @{ Script = 'Scripts/Network/Enable-NtpClient.ps1'; Entry = 'Enable-NtpClient' }
         @{ Script = 'Scripts/Network/Enable-TimeZoneUpdate.ps1'; Entry = 'Enable-TimeZoneUpdate' }
         @{ Script = 'Scripts/Network/Find-WMIPigs.ps1'; Entry = 'Invoke-WmiActivityCapture'; Modules = @('Modules/SupportPath/SupportPath.psd1'); SentArgs = @{ ErrorAction = { "$ErrorActionPreference" } } }

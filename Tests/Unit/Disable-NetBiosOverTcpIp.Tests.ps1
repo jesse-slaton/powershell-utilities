@@ -92,13 +92,13 @@ Describe 'Invoke-NetBiosDisable' {
     }
 }
 
-Describe 'DisableNetBIOS.ps1' {
+Describe 'Disable-NetBiosOverTcpIp.ps1' {
     It 'runs on this computer with no target, without the RemoteTarget module' {
         # A copy with no Modules folder beside it: importing the module would fail. -WhatIf, because
         # the script defines its own Invoke-NetBiosDisable, which no mock here replaces.
         Copy-Item -LiteralPath $script:ScriptPath -Destination $TestDrive
         Mock Get-CimInstance { }
-        & (Join-Path -Path $TestDrive -ChildPath 'DisableNetBIOS.ps1') -WhatIf
+        & (Join-Path -Path $TestDrive -ChildPath 'Disable-NetBiosOverTcpIp.ps1') -WhatIf
         Should -Invoke Get-CimInstance -Times 1 -Exactly
     }
 }

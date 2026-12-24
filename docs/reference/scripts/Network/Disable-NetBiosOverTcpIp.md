@@ -1,10 +1,10 @@
-# DisableNetBIOS
+# Disable-NetBiosOverTcpIp
 
-<!-- Generated from the comment-based help in Scripts/Network/DisableNetBIOS.ps1. Edit the help there, not this page. -->
+<!-- Generated from the comment-based help in Scripts/Network/Disable-NetBiosOverTcpIp.ps1. Edit the help there, not this page. -->
 
 Disables NetBIOS over TCP/IP on every IP-enabled network adapter of this computer or of remote computers.
 
-Script: [`Scripts/Network/DisableNetBIOS.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/Network/DisableNetBIOS.ps1)
+Script: [`Scripts/Network/Disable-NetBiosOverTcpIp.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/Network/Disable-NetBiosOverTcpIp.ps1)
 
 ## Description
 
@@ -15,11 +15,11 @@ With no target parameter it runs on this computer. With -ComputerName, -HostName
 ## Syntax
 
 ```powershell
-DisableNetBIOS.ps1 [-WhatIf] [-Confirm] [<CommonParameters>]
-DisableNetBIOS.ps1 -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-DisableNetBIOS.ps1 [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-DisableNetBIOS.ps1 -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-DisableNetBIOS.ps1 -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Disable-NetBiosOverTcpIp.ps1 [-WhatIf] [-Confirm] [<CommonParameters>]
+Disable-NetBiosOverTcpIp.ps1 -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Disable-NetBiosOverTcpIp.ps1 [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Disable-NetBiosOverTcpIp.ps1 -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Disable-NetBiosOverTcpIp.ps1 -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ## Parameters
@@ -161,7 +161,7 @@ The most targets to connect to and run on at once. Defaults to 32.
 ### Example 1
 
 ```powershell
-.\DisableNetBIOS.ps1
+.\Disable-NetBiosOverTcpIp.ps1
 ```
 
 Disables NetBIOS over TCP/IP on all IP-enabled adapters.
@@ -169,7 +169,7 @@ Disables NetBIOS over TCP/IP on all IP-enabled adapters.
 ### Example 2
 
 ```powershell
-.\DisableNetBIOS.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential)
+.\Disable-NetBiosOverTcpIp.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential)
 ```
 
 Disables NetBIOS over TCP/IP on PC01 and PC02 over WinRM.
@@ -177,7 +177,7 @@ Disables NetBIOS over TCP/IP on PC01 and PC02 over WinRM.
 ### Example 3
 
 ```powershell
-.\DisableNetBIOS.ps1 -HostName admin@PC01 -KeyFilePath ~/.ssh/id_ed25519 -WhatIf
+.\Disable-NetBiosOverTcpIp.ps1 -HostName admin@PC01 -KeyFilePath ~/.ssh/id_ed25519 -WhatIf
 ```
 
 Shows what would change on PC01, over SSH, and changes nothing. Needs PowerShell 7 here and on PC01.
