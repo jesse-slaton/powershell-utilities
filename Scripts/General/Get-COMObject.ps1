@@ -1,18 +1,25 @@
 <#
 .SYNOPSIS
-    Defines Get-ComObject and stores the list of registered COM ProgIDs in $ComObjects.
+    Lists the COM ProgIDs registered on the computer.
 
 .DESCRIPTION
     Defines the Get-ComObject function, which reads HKLM:\Software\Classes and returns
     the ProgIDs (names of the form Word.Application) that have a CLSID subkey, either
     all of them (-ListAll) or those matching a -like wildcard (-Filter). The script then
-    runs Get-ComObject -ListAll and assigns the result to $ComObjects. It writes nothing
-    to the output. Run normally, the function and $ComObjects are discarded when the
-    script ends, so dot-source it to use them. Read-only.
+    runs Get-ComObject -ListAll.
+
+    A normal run writes every ProgID to the pipeline, as strings. A dot-sourced run writes
+    nothing: it defines Get-ComObject in the session and puts the ProgIDs in the array
+    $comObjects. Read-only.
+
+.EXAMPLE
+    .\Get-COMObject.ps1 | Where-Object { $_ -like 'Excel.*' }
+
+    Runs the script and keeps the ProgIDs that start with "Excel.".
 
 .EXAMPLE
     . .\Get-COMObject.ps1
-    $ComObjects.Count
+    $comObjects.Count
 
     Dot-sources the script, then shows how many ProgIDs were found.
 
@@ -78,7 +85,7 @@ function Get-ComObject {
 
     # A missing or unreadable Classes key leaves the list empty; there is nothing to list.
     $listOfObjects = Get-ChildItem HKLM:\Software\Classes -ErrorAction SilentlyContinue | Where-Object {
-        $_.PSChildName -match '^\w+\.\w+$' -and (Test-Path -Path "$($_.PSPath)\CLSID")
+        $_.PSChildName -match '^\w+\.\w+$' -and (Test-Path -LiteralPath "$($_.PSPath)\CLSID")
     } | Select-Object -ExpandProperty PSChildName
 
     if ($Filter) {
@@ -88,4 +95,9 @@ function Get-ComObject {
     }
 }
 
-$ComObjects = @(Get-ComObject -ListAll)
+$comObjects = @(Get-ComObject -ListAll)
+
+# A dot-sourced run keeps the list in the session and writes nothing.
+if ($MyInvocation.InvocationName -ne '.') {
+    $comObjects
+}

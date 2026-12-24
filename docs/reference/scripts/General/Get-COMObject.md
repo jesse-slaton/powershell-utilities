@@ -2,13 +2,15 @@
 
 <!-- Generated from the comment-based help in Scripts/General/Get-COMObject.ps1. Edit the help there, not this page. -->
 
-Defines Get-ComObject and stores the list of registered COM ProgIDs in \$ComObjects.
+Lists the COM ProgIDs registered on the computer.
 
 Script: [`Scripts/General/Get-COMObject.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/General/Get-COMObject.ps1)
 
 ## Description
 
-Defines the Get-ComObject function, which reads HKLM:\\Software\\Classes and returns the ProgIDs (names of the form Word.Application) that have a CLSID subkey, either all of them (-ListAll) or those matching a -like wildcard (-Filter). The script then runs Get-ComObject -ListAll and assigns the result to \$ComObjects. It writes nothing to the output. Run normally, the function and \$ComObjects are discarded when the script ends, so dot-source it to use them. Read-only.
+Defines the Get-ComObject function, which reads HKLM:\\Software\\Classes and returns the ProgIDs (names of the form Word.Application) that have a CLSID subkey, either all of them (-ListAll) or those matching a -like wildcard (-Filter). The script then runs Get-ComObject -ListAll.
+
+A normal run writes every ProgID to the pipeline, as strings. A dot-sourced run writes nothing: it defines Get-ComObject in the session and puts the ProgIDs in the array \$comObjects. Read-only.
 
 ## Syntax
 
@@ -21,13 +23,21 @@ Get-COMObject.ps1 [<CommonParameters>]
 ### Example 1
 
 ```powershell
+.\Get-COMObject.ps1 | Where-Object { $_ -like 'Excel.*' }
+```
+
+Runs the script and keeps the ProgIDs that start with "Excel.".
+
+### Example 2
+
+```powershell
 . .\Get-COMObject.ps1
-$ComObjects.Count
+$comObjects.Count
 ```
 
 Dot-sources the script, then shows how many ProgIDs were found.
 
-### Example 2
+### Example 3
 
 ```powershell
 . .\Get-COMObject.ps1

@@ -7,9 +7,6 @@
 # without the base branch; pass -BaselineBase in that case. The rules and their defaults live in
 # Tools/Test-ScriptPatterns.ps1.
 @{
-    'Scripts/General/Get-COMObject.ps1' = @{
-        'literal-path' = 1
-    }
     'Tests/Standards.Tests.ps1' = @{
         'literal-path' = 1
     }
