@@ -118,11 +118,11 @@ Describe 'Enable-TimeZoneUpdate' {
     }
 }
 
-Describe 'EnableTimeZoneUpdate.ps1 in a local run' {
+Describe 'Enable-TimeZoneUpdate.ps1 in a local run' {
     BeforeAll {
         # A copy with no Modules folder beside it: importing the module would fail.
         Copy-Item -LiteralPath $script:ScriptPath -Destination $TestDrive
-        $script:LocalCopy = Join-Path -Path $TestDrive -ChildPath 'EnableTimeZoneUpdate.ps1'
+        $script:LocalCopy = Join-Path -Path $TestDrive -ChildPath 'Enable-TimeZoneUpdate.ps1'
     }
 
     BeforeEach {
@@ -168,7 +168,7 @@ function global:Get-Service { [pscustomobject]@{ Name = 'tzautoupdate'; StartTyp
         $null = New-Item -ItemType Directory -Path $root
         # A copy with a marker line after the script's last statement: reaching it means the guard
         # did not stop the script.
-        $copy = Join-Path -Path $root -ChildPath 'EnableTimeZoneUpdate.ps1'
+        $copy = Join-Path -Path $root -ChildPath 'Enable-TimeZoneUpdate.ps1'
         [System.IO.File]::WriteAllText($copy, ([System.IO.File]::ReadAllText($script:ScriptPath) + "`n[Console]::Out.WriteLine('CARRIED-ON')`n"))
         $scriptPath = $copy -replace "'", "''"
         $arguments = '-Confirm'

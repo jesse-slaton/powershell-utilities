@@ -31,7 +31,7 @@ One page per script and per exported module function, generated from the comment
 | [Test-VPNConnection](scripts/General/Test-VPNConnection.md) | General | Defines Test-VPNConnection, a function that checks for an active VPN connection on this computer or on remote targets. |
 | [DisableNetBIOS](scripts/Network/DisableNetBIOS.md) | Network | Disables NetBIOS over TCP/IP on every IP-enabled network adapter of this computer or of remote computers. |
 | [Enable-NtpClient](scripts/Network/Enable-NtpClient.md) | Network | Points the Windows Time service at time.windows.com, sets a 15-minute poll interval, and sets the service to start automatically. |
-| [EnableTimeZoneUpdate](scripts/Network/EnableTimeZoneUpdate.md) | Network | If the tzautoupdate service is not already set to Automatic, sets it to Automatic, allows location access if it is denied, and starts the service. |
+| [Enable-TimeZoneUpdate](scripts/Network/Enable-TimeZoneUpdate.md) | Network | If the tzautoupdate service is not already set to Automatic, sets it to Automatic, allows location access if it is denied, and starts the service. |
 | [Find-WMIPigs](scripts/Network/Find-WMIPigs.md) | Network | Records WMI activity for a configurable number of seconds, matches it to the processes that made each call, and writes the result to a CSV file, a JSON file and the pipeline. |
 | [Get-CrestronAPIData](scripts/Network/Get-CrestronAPIData.md) | Network | Reads account, device, group and device status data from the Crestron XiO Cloud API. |
 | [Get-TimeZoneConfiguration](scripts/Network/Get-TimeZoneConfiguration.md) | Network | Reports the automatic time zone and NTP settings of this or remote computers as one pipe-delimited line. |

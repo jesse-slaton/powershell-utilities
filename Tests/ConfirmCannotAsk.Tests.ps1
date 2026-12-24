@@ -42,7 +42,7 @@ BeforeDiscovery {
         @{ Script = 'Scripts/Network/Enable-NtpClient.ps1'; Site = 'Enable-NtpClient'; Call = 'Enable-NtpClient'
             Changes = @('Set-ItemProperty', 'Set-Service'); Setup = ''
         }
-        @{ Script = 'Scripts/Network/EnableTimeZoneUpdate.ps1'; Site = 'Enable-TimeZoneUpdate'; Call = 'Enable-TimeZoneUpdate'
+        @{ Script = 'Scripts/Network/Enable-TimeZoneUpdate.ps1'; Site = 'Enable-TimeZoneUpdate'; Call = 'Enable-TimeZoneUpdate'
             Changes = @('Set-ItemProperty', 'Set-Service', 'Start-Service')
             Setup = "function Get-Service { [pscustomobject]@{ StartType = 'Manual' } }; function Get-ItemProperty { [pscustomobject]@{ Value = 'Deny' } }"
         }

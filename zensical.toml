@@ -52,7 +52,7 @@ nav = [
       { "Network" = [
         { "DisableNetBIOS" = "reference/scripts/Network/DisableNetBIOS.md" },
         { "Enable-NtpClient" = "reference/scripts/Network/Enable-NtpClient.md" },
-        { "EnableTimeZoneUpdate" = "reference/scripts/Network/EnableTimeZoneUpdate.md" },
+        { "Enable-TimeZoneUpdate" = "reference/scripts/Network/Enable-TimeZoneUpdate.md" },
         { "Find-WMIPigs" = "reference/scripts/Network/Find-WMIPigs.md" },
         { "Get-CrestronAPIData" = "reference/scripts/Network/Get-CrestronAPIData.md" },
         { "Get-TimeZoneConfiguration" = "reference/scripts/Network/Get-TimeZoneConfiguration.md" },
@@ -225,4 +225,5 @@ enabled = true
 [project.plugins.redirects.redirect_maps]
 "reference/scripts/Network/CheckDomainTrust.md" = "reference/scripts/Network/Test-DomainSecureChannel.md"
 "reference/scripts/Network/EnableNTPClient.md" = "reference/scripts/Network/Enable-NtpClient.md"
+"reference/scripts/Network/EnableTimeZoneUpdate.md" = "reference/scripts/Network/Enable-TimeZoneUpdate.md"
 "reference/scripts/Network/GetTZConfiguration.md" = "reference/scripts/Network/Get-TimeZoneConfiguration.md"
