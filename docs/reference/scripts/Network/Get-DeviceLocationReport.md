@@ -1,10 +1,10 @@
-# GetLocation
+# Get-DeviceLocationReport
 
-<!-- Generated from the comment-based help in Scripts/Network/GetLocation.ps1. Edit the help there, not this page. -->
+<!-- Generated from the comment-based help in Scripts/Network/Get-DeviceLocationReport.ps1. Edit the help there, not this page. -->
 
 Reports the computer's approximate street address, coordinates and public IP address as one pipe-delimited line.
 
-Script: [`Scripts/Network/GetLocation.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/Network/GetLocation.ps1)
+Script: [`Scripts/Network/Get-DeviceLocationReport.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/Network/Get-DeviceLocationReport.ps1)
 
 ## Description
 
@@ -15,7 +15,7 @@ Otherwise it gets the public IP address from <http://ifconfig.me/ip> and reverse
 ## Syntax
 
 ```powershell
-GetLocation.ps1 [[-TimeoutSeconds] <int>] [<CommonParameters>]
+Get-DeviceLocationReport.ps1 [[-TimeoutSeconds] <int>] [<CommonParameters>]
 ```
 
 ## Parameters
@@ -35,7 +35,7 @@ How long to wait for a position, 1 to 600 seconds. Default 30.
 ### Example 1
 
 ```powershell
-.\GetLocation.ps1
+.\Get-DeviceLocationReport.ps1
 ```
 
 Outputs the address, rounded coordinates and public IP of the computer.
@@ -43,7 +43,7 @@ Outputs the address, rounded coordinates and public IP of the computer.
 ### Example 2
 
 ```powershell
-.\GetLocation.ps1 -TimeoutSeconds 10
+.\Get-DeviceLocationReport.ps1 -TimeoutSeconds 10
 ```
 
 Waits at most 10 seconds for a position before stopping with an error.

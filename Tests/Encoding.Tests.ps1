@@ -318,8 +318,8 @@ Describe 'Line endings are enforced by Git attributes' {
     }
 
     It 'stores and checks out <Path> with <Attribute> <Value>' -ForEach @(
-        @{ Path = 'Scripts/Network/GetLocation.ps1'; Attribute = 'eol'; Value = 'lf' }
-        @{ Path = 'Scripts/Network/GetLocation.ps1'; Attribute = 'text'; Value = 'set' }
+        @{ Path = 'Scripts/Network/Get-DeviceLocationReport.ps1'; Attribute = 'eol'; Value = 'lf' }
+        @{ Path = 'Scripts/Network/Get-DeviceLocationReport.ps1'; Attribute = 'text'; Value = 'set' }
         @{ Path = 'Tests/Encoding.Tests.ps1'; Attribute = 'eol'; Value = 'lf' }
         @{ Path = 'Modules/ChromeProfile/ChromeProfile.psm1'; Attribute = 'eol'; Value = 'lf' }
         @{ Path = 'Modules/StorageHealth/StorageHealth.psd1'; Attribute = 'eol'; Value = 'lf' }
