@@ -23,7 +23,8 @@
 
 .PARAMETER ServiceNowUrl
     Host name of the ServiceNow instance, without https:// (for example
-    <instance>.service-now.com). Defaults to a placeholder that must be replaced.
+    <instance>.service-now.com). It has no default, because the script sends your user name
+    and password to it.
 
 .EXAMPLE
     .\Get-ServiceNowUserList.ps1 -ServiceNowUrl <instance>.service-now.com |
@@ -50,7 +51,8 @@
 [CmdletBinding()]
 param(
     # ServiceNow instance host name, without https://.
-    [string]$ServiceNowUrl = 'contoso.service-now.com'
+    [Parameter(Mandatory)]
+    [string]$ServiceNowUrl
 )
 
 Set-StrictMode -Version 3.0

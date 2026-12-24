@@ -181,10 +181,12 @@ Describe 'Get-ServiceNowUserList.ps1' {
         $script:Ast = $ast
     }
 
-    It 'takes the ServiceNow host name as a parameter that defaults to a placeholder' {
+    It 'requires the ServiceNow host name, without a default' {
         $parameter = $script:Ast.ParamBlock.Parameters[0]
         $parameter.Name.VariablePath.UserPath | Should -Be 'ServiceNowUrl'
-        $parameter.DefaultValue.Value | Should -Be 'contoso.service-now.com'
+        # No default: the script sends the user name and password to this host.
+        $parameter.DefaultValue | Should -BeNullOrEmpty
+        $parameter.Attributes.NamedArguments.ArgumentName | Should -Contain 'Mandatory'
     }
 
     It 'requires the ServiceNow module, version 5.0.0 or later' {
@@ -232,7 +234,7 @@ Describe 'Get-ServiceNowUserList.ps1 run' {
     It 'writes the records when called by a relative path, which also starts with a dot' {
         Push-Location -LiteralPath (Split-Path -Parent $script:ScriptPath)
         try {
-            $result = @(& ([scriptblock]::Create('./Get-ServiceNowUserList.ps1')))
+            $result = @(& ([scriptblock]::Create("./Get-ServiceNowUserList.ps1 -ServiceNowUrl 'example.service-now.com'")))
         } finally {
             Pop-Location
         }
@@ -241,12 +243,12 @@ Describe 'Get-ServiceNowUserList.ps1 run' {
 
     It 'writes nothing, not even a null, when there are no records' {
         $testRecords = @()
-        @(& $script:ScriptPath).Count | Should -Be 0
+        @(& $script:ScriptPath -ServiceNowUrl 'example.service-now.com').Count | Should -Be 0
     }
 
     It 'writes nothing when dot-sourced, and leaves the records in $users' {
         $run = & {
-            $written = @(. $script:ScriptPath)
+            $written = @(. $script:ScriptPath -ServiceNowUrl 'example.service-now.com')
             [pscustomobject]@{ Written = $written; Kept = $users }
         }
         $run.Written.Count | Should -Be 0
@@ -256,7 +258,7 @@ Describe 'Get-ServiceNowUserList.ps1 run' {
     It 'sets strict mode at script level, which a dot-sourcing caller gets too' {
         $strict = & {
             Set-StrictMode -Off
-            . $script:ScriptPath
+            . $script:ScriptPath -ServiceNowUrl 'example.service-now.com'
             try { $null = $neverAssigned; $false } catch { $true }
         }
         $strict | Should -BeTrue

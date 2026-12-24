@@ -15,19 +15,19 @@ A normal run writes the records to the pipeline, and nothing when there are none
 ## Syntax
 
 ```powershell
-Get-ServiceNowUserList.ps1 [[-ServiceNowUrl] <string>] [<CommonParameters>]
+Get-ServiceNowUserList.ps1 [-ServiceNowUrl] <string> [<CommonParameters>]
 ```
 
 ## Parameters
 
 ### -ServiceNowUrl
 
-Host name of the ServiceNow instance, without https:// (for example &lt;instance&gt;.service-now.com). Defaults to a placeholder that must be replaced.
+Host name of the ServiceNow instance, without https:// (for example &lt;instance&gt;.service-now.com). It has no default, because the script sends your user name and password to it.
 
 - Type: `string`
-- Mandatory: No
+- Mandatory: Yes
 - Position: 0
-- Default value: `'contoso.service-now.com'`
+- Default value: None
 - Pipeline input: No
 
 ## Examples
