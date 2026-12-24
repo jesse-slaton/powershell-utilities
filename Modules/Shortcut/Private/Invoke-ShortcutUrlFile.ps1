@@ -48,16 +48,16 @@ function Invoke-ShortcutUrlFile {
         return
     }
 
-    # Code page 0 is the ANSI code page of the system. A byte order mark in the file wins.
+    $file = Read-ShortcutUrlText -Path $Path
     $section = $null
     $values = @{}
-    foreach ($line in [System.IO.File]::ReadAllLines($Path, [System.Text.Encoding]::GetEncoding(0))) {
-        if ($line -match '^\s*\[(.*?)\]') {
+    foreach ($line in $file.Lines) {
+        if ($line -match '^[ \t]*\[(.*?)\]') {
             # Windows ignores a second section of the same name.
             $section = if ($values.ContainsKey($Matches[1])) { @{} } else { $values[$Matches[1]] = @{}; $values[$Matches[1]] }
-        } elseif ($null -ne $section -and $line.Contains('=') -and -not $line.TrimStart().StartsWith(';')) {
+        } elseif ($null -ne $section -and $line.Contains('=') -and -not $line.TrimStart(' ', "`t").StartsWith(';')) {
             # Split, because a pattern takes minutes for a long line of spaces.
-            $key, $value = $line.Split('=', 2).Trim()
+            $key, $value = $line.Split('=', 2).Trim(' ', "`t")
             if (-not $section.ContainsKey($key)) { $section[$key] = $value -replace '^(["''])(.*)\1$', '$2' }
         }
     }
@@ -69,12 +69,20 @@ function Invoke-ShortcutUrlFile {
     # It uses the copy only while the ANSI texts are equal: otherwise another program changed the main one.
     $ansi = $values['InternetShortcut.A']
     $wide = $values['InternetShortcut.W']
+    $copied = @{}
     $read = foreach ($name in 'URL', 'IconFile') {
         $copy = if ($ansi -and $wide -and $wide[$name] -and $ansi[$name] -ceq $main[$name]) {
             [System.Text.UTF7Encoding]::new().GetString([System.Text.Encoding]::ASCII.GetBytes($wide[$name]))
         }
         # A damaged copy could hold a line break.
-        if ($copy -and $copy -notmatch '\p{Cc}') { $copy } else { [string]$main[$name] }
+        if ($copy -and $copy -notmatch '\p{Cc}') {
+            $copied[$name] = $copy
+            $copy
+        } elseif ($file.Raw) {
+            ConvertFrom-ShortcutRawText -Text ([string]$main[$name])
+        } else {
+            [string]$main[$name]
+        }
     }
     if ($Operation -eq 'Change') {
         $new = @{}
@@ -82,8 +90,7 @@ function Invoke-ShortcutUrlFile {
         if ($Link.Contains('IconPath')) { $new['IconFile'] = $Link['IconPath'] }
         if ($Link.Contains('IconIndex')) { $new['IconIndex'] = [string]$Link['IconIndex'] }
         # A value read from its UTF-7 copy moves to the main section, so that no copy is left to go stale.
-        if (-not $new.ContainsKey('URL') -and $read[0] -cne $main['URL']) { $new['URL'] = $read[0] }
-        if (-not $new.ContainsKey('IconFile') -and $read[1] -cne [string]$main['IconFile']) { $new['IconFile'] = $read[1] }
+        foreach ($name in $copied.Keys) { if (-not $new.ContainsKey($name)) { $new[$name] = $copied[$name] } }
         Save-ShortcutUrlChange -Path $Path -NewPath $NewPath -Value $new
         return
     }
@@ -93,6 +100,59 @@ function Invoke-ShortcutUrlFile {
         TargetPath = $read[0]; IconPath = $read[1]; IconIndex = $index
         Arguments = $null; WorkingDirectory = $null; Description = $null; ShowCommand = $null; HotkeyCode = $null
     }
+}
+
+function Read-ShortcutUrlText {
+    <#
+    .SYNOPSIS
+        Returns the lines of a .url file, the encoding to write them with, and whether they are raw.
+    .DESCRIPTION
+        Without a byte order mark each byte becomes one character (Latin-1), so that reading and
+        changing a file find the same lines and names, and untouched lines keep their bytes. Raw
+        is then true, and ConvertFrom-ShortcutRawText gives the real text.
+    .PARAMETER Path
+        The .url file.
+    .EXAMPLE
+        Read-ShortcutUrlText -Path 'C:\Users\Public\Desktop\Site.url'
+    .EXAMPLE
+        (Read-ShortcutUrlText -Path $path).Lines
+    .NOTES
+        Runs on any system.
+    #>
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param([Parameter(Mandatory)][string]$Path)
+
+    $reader = [System.IO.StreamReader]::new($Path, [System.Text.Encoding]::GetEncoding(28591), $true)
+    try {
+        $text = $reader.ReadToEnd()
+        $encoding = $reader.CurrentEncoding
+    } finally {
+        $reader.Dispose()
+    }
+    [pscustomobject]@{ Lines = $text -split '\r\n|\r|\n'; Encoding = $encoding; Raw = $encoding.CodePage -eq 28591 }
+}
+
+function ConvertFrom-ShortcutRawText {
+    <#
+    .SYNOPSIS
+        Turns text that holds one byte per character into the text of the ANSI code page.
+    .DESCRIPTION
+        Code page 0 is the ANSI code page of the system, which Windows uses for these files.
+    .PARAMETER Text
+        A part of a line from Read-ShortcutUrlText.
+    .EXAMPLE
+        ConvertFrom-ShortcutRawText -Text $line
+    .EXAMPLE
+        ConvertFrom-ShortcutRawText -Text 'plain ASCII stays as it is'
+    .NOTES
+        Runs on any system.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$Text)
+
+    [System.Text.Encoding]::GetEncoding(0).GetString([System.Text.Encoding]::GetEncoding(28591).GetBytes($Text))
 }
 
 function Save-ShortcutUrlChange {
@@ -123,15 +183,9 @@ function Save-ShortcutUrlChange {
         [Parameter(Mandatory)][hashtable]$Value
     )
 
-    # Latin-1 (28591) keeps every byte of the other lines. Only a move to UTF-16 needs the real ANSI text.
+    $file = Read-ShortcutUrlText -Path $Path
+    $encoding = $file.Encoding
     $needsUnicode = ($Value.Values -join '') -match '[^\x00-\x7F]'
-    $reader = [System.IO.StreamReader]::new($Path, [System.Text.Encoding]::GetEncoding($(if ($needsUnicode) { 0 } else { 28591 })), $true)
-    try {
-        $text = $reader.ReadToEnd()
-        $encoding = $reader.CurrentEncoding
-    } finally {
-        $reader.Dispose()
-    }
     if ($needsUnicode) { $encoding = [System.Text.UnicodeEncoding]::new($false, $true, $true) }
 
     $left = @{} + $Value
@@ -140,13 +194,13 @@ function Save-ShortcutUrlChange {
     $lines = [System.Collections.Generic.List[string]]::new()
     $section = ''
     $start = -1
-    foreach ($line in $text -split '\r\n|\r|\n') {
-        if ($line -match '^\s*\[(.*?)\]') {
+    foreach ($line in $file.Lines) {
+        if ($line -match '^[ \t]*\[(.*?)\]') {
             $section = $Matches[1]
             # Only the first section counts.
             if ($section -eq 'InternetShortcut') { if ($start -ge 0) { $section = '' } else { $start = $lines.Count } }
         } elseif ($line.Contains('=')) {
-            $name = $line.Split('=', 2)[0].Trim()
+            $name = $line.Split('=', 2)[0].Trim(' ', "`t")
             if ($section -eq 'InternetShortcut' -and $left.ContainsKey($name)) {
                 $item = $left[$name]
                 # Without a new value every line of this name goes, or the next one would count.
@@ -155,7 +209,7 @@ function Save-ShortcutUrlChange {
             }
             if ($section -in 'InternetShortcut.A', 'InternetShortcut.W' -and $Value.ContainsKey($name)) { continue }
         }
-        $lines.Add($line)
+        $lines.Add($(if ($needsUnicode -and $file.Raw) { ConvertFrom-ShortcutRawText -Text $line } else { $line }))
     }
     foreach ($name in $left.Keys) {
         if ($left[$name]) { $lines.Insert($start + 1, "$name=$($left[$name])") }

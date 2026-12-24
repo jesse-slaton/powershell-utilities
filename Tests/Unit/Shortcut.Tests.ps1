@@ -739,6 +739,24 @@ Describe 'Internet shortcuts (.url)' {
         [System.IO.File]::ReadAllText($script:Url) | Should -BeExactly "  [internetshortcut] x`r`nurl=https://b.example/`r`n"
     }
 
+    It 'changes the address that is read when byte <Byte> stands before a section or a name' -ForEach @{ Byte = 0x85 }, @{ Byte = 0xA0 } {
+        # Both bytes are white space in Latin-1. In code page 1252 the first one is an ellipsis.
+        $latin = [System.Text.Encoding]::GetEncoding(28591)
+        $odd = [char]$Byte
+        [System.IO.File]::WriteAllText($script:Url, "${odd}[InternetShortcut]`r`nURL=https://no.example/`r`n[InternetShortcut]`r`n${odd}URL=https://no.example/`r`nURL=https://a.example/", $latin)
+        (Get-Shortcut -LiteralPath $script:Url -ErrorAction Stop).TargetPath | Should -BeExactly 'https://a.example/'
+        (Set-Shortcut -LiteralPath $script:Url -TargetPath 'https://b.example/' -PassThru -ErrorAction Stop).TargetPath | Should -BeExactly 'https://b.example/'
+        [System.IO.File]::ReadAllText($script:Url, $latin) | Should -BeExactly "${odd}[InternetShortcut]`r`nURL=https://no.example/`r`n[InternetShortcut]`r`n${odd}URL=https://no.example/`r`nURL=https://b.example/"
+    }
+
+    It 'keeps the other text when a new value moves the file to UTF-16' {
+        $ansi = [System.Text.Encoding]::GetEncoding(0)
+        $note = $ansi.GetString($ansi.GetBytes("; caf$([char]0xE9)"))
+        [System.IO.File]::WriteAllText($script:Url, "$note`r`n[InternetShortcut]`r`nURL=https://a.example/", $ansi)
+        Set-Shortcut -LiteralPath $script:Url -TargetPath $script:Japanese -ErrorAction Stop
+        [System.IO.File]::ReadAllText($script:Url) | Should -BeExactly "$note`r`n[InternetShortcut]`r`nURL=$($script:Japanese)"
+    }
+
     It 'removes every icon path line with an empty text' {
         [System.IO.File]::WriteAllText($script:Url, "[InternetShortcut]`r`nIconFile=a.ico`r`nURL=https://a.example/`r`nIconFile=b.ico")
         (Set-Shortcut -LiteralPath $script:Url -IconPath '' -PassThru -ErrorAction Stop).IconPath | Should -BeExactly ''
