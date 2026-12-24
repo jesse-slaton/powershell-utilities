@@ -79,7 +79,7 @@ nav = [
         { "Reset-Display" = "reference/scripts/System/Reset-Display.md" },
         { "Set-BaselineSettings" = "reference/scripts/System/Set-BaselineSettings.md" },
         { "Set-DisaStigSettings" = "reference/scripts/System/Set-DisaStigSettings.md" },
-        { "UpdatePSModules" = "reference/scripts/System/UpdatePSModules.md" },
+        { "Update-PSModule" = "reference/scripts/System/Update-PSModule.md" },
       ] },
       { "Utilities" = [
         { "GPOAudit" = "reference/scripts/Utilities/GPOAudit.md" },
@@ -233,3 +233,4 @@ enabled = true
 "reference/scripts/System/PSWindowsUpdateModule-Package.md" = "reference/scripts/System/Install-PSWindowsUpdateModule-Package.md"
 "reference/scripts/System/RemoveWSUSSettings.md" = "reference/scripts/System/Remove-WsusSetting.md"
 "reference/scripts/System/ResetDisplay.md" = "reference/scripts/System/Reset-Display.md"
+"reference/scripts/System/UpdatePSModules.md" = "reference/scripts/System/Update-PSModule.md"

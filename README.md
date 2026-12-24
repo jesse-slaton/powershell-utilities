@@ -105,7 +105,7 @@ Some commands also answer to an older name through an alias (for example `Colori
 | `System` | `Remove-WsusSetting` | Removes the Windows Update (WSUS) policy settings and restarts the Windows Update service. |
 | `System` | `Reset-AclInheritance` | Defines `Reset-AclInheritance`, which removes explicit ACEs and re-enables inheritance. |
 | `System` | `Reset-Display` | Disables and re-enables every monitor device to reset the displays. |
-| `System` | `UpdatePSModules` | Defines `Update-Modules`, which updates Gallery modules and removes older versions. |
+| `System` | `Update-PSModule` | Defines `Update-PSModule`, which updates Gallery modules and removes older versions. |
 | `Utilities` | `GPOAudit` | Exports an HTML report for every Group Policy Object in the domain. |
 
 ### Renamed scripts
@@ -124,6 +124,7 @@ A scheduled task or a deployment that uses the old path has to be changed.
 | `Scripts/System/PSWindowsUpdateModule-Package.ps1` | `Scripts/System/Install-PSWindowsUpdateModule-Package.ps1` |
 | `Scripts/System/RemoveWSUSSettings.ps1` | `Scripts/System/Remove-WsusSetting.ps1` |
 | `Scripts/System/ResetDisplay.ps1` | `Scripts/System/Reset-Display.ps1` |
+| `Scripts/System/UpdatePSModules.ps1` | `Scripts/System/Update-PSModule.ps1` |
 
 ## Repository layout
 
