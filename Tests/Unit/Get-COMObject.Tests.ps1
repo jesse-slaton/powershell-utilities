@@ -24,7 +24,7 @@ Describe 'Get-ComObject' {
             New-ClassKey -Name 'CLSID'
             New-ClassKey -Name 'Orphan.Object'
         } -ParameterFilter { $Path -eq 'HKLM:\Software\Classes' }
-        Mock Test-Path { $Path -notlike '*Orphan.Object\CLSID' }
+        Mock Test-Path { $LiteralPath -notlike '*Orphan.Object\CLSID' }
     }
 
     It 'lists every ProgID that has a CLSID subkey with -ListAll' {
@@ -39,7 +39,7 @@ Describe 'Get-ComObject' {
 
     It 'checks the CLSID subkey of each ProgID-shaped key' {
         $null = Get-ComObject -ListAll
-        Should -Invoke Test-Path -Times 1 -Exactly -ParameterFilter { $Path -eq 'Registry::HKLM\Software\Classes\Word.Application\CLSID' }
+        Should -Invoke Test-Path -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq 'Registry::HKLM\Software\Classes\Word.Application\CLSID' }
     }
 
     It 'skips version-suffixed ProgIDs (more than one dot), extension keys and keys with no dot' {
@@ -85,14 +85,55 @@ Describe 'Get-ComObject' {
     }
 }
 
+Describe 'Get-ComObject CLSID test' {
+    # The real Test-Path, against a provider path that has wildcard characters in it. The file
+    # system provider stands in for the registry, which not every test platform has.
+    It 'takes the provider path literally' {
+        $key = [System.IO.Path]::Combine("$TestDrive", '[a]', 'Word.Application')
+        $null = [System.IO.Directory]::CreateDirectory([System.IO.Path]::Combine($key, 'CLSID'))
+        Mock Get-ChildItem {
+            [pscustomobject]@{ PSChildName = 'Word.Application'; PSPath = "Microsoft.PowerShell.Core\FileSystem::$key" }
+        } -ParameterFilter { $Path -eq 'HKLM:\Software\Classes' }
+        @(Get-ComObject -ListAll) | Should -Be @('Word.Application')
+    }
+}
+
 Describe 'Get-COMObject.ps1' {
-    BeforeAll {
-        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
-        $script:Top = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] -and "$_" -ne 'Set-StrictMode -Version 3.0' })
+    BeforeEach {
+        Mock Get-ChildItem {
+            New-ClassKey -Name 'Word.Application'
+            New-ClassKey -Name 'WScript.Shell'
+        } -ParameterFilter { $Path -eq 'HKLM:\Software\Classes' }
+        Mock Test-Path { $true }
     }
 
-    It 'stores the full list of ProgIDs in $ComObjects as an array' {
-        $script:Top.Count | Should -Be 1
-        "$($script:Top[0])" | Should -BeExactly '$ComObjects = @(Get-ComObject -ListAll)'
+    It 'writes the ProgIDs to the pipeline when called with & and a full path' {
+        $result = @(& $script:ScriptPath)
+        $result | Should -Be @('Word.Application', 'WScript.Shell')
+    }
+
+    It 'writes the ProgIDs when called by a relative path, which also starts with a dot' {
+        Push-Location -LiteralPath (Split-Path -Parent $script:ScriptPath)
+        try {
+            $result = @(& ([scriptblock]::Create('./Get-COMObject.ps1')))
+        } finally {
+            Pop-Location
+        }
+        $result | Should -Be @('Word.Application', 'WScript.Shell')
+    }
+
+    It 'writes nothing when no ProgID is found' {
+        Mock Get-ChildItem { } -ParameterFilter { $Path -eq 'HKLM:\Software\Classes' }
+        @(& $script:ScriptPath).Count | Should -Be 0
+    }
+
+    It 'writes nothing when dot-sourced, and leaves the array in $comObjects' {
+        $run = & {
+            $written = @(. $script:ScriptPath)
+            [pscustomobject]@{ Written = $written; Kept = $comObjects }
+        }
+        $run.Written.Count | Should -Be 0
+        , $run.Kept | Should -BeOfType [object[]]
+        $run.Kept | Should -Be @('Word.Application', 'WScript.Shell')
     }
 }
