@@ -57,18 +57,18 @@
     The most targets to connect to and run on at once. Defaults to 32.
 
 .EXAMPLE
-    .\GetTZConfiguration.ps1
+    .\Get-TimeZoneConfiguration.ps1
 
     Outputs a line such as <StartType>|<Status>|True|True|False.
 
 .EXAMPLE
-    .\GetTZConfiguration.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential)
+    .\Get-TimeZoneConfiguration.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential)
 
     Checks PC01 and PC02 over WinRM, on their PowerShell.7 endpoint. Each line has
     PSComputerName set to the target.
 
 .EXAMPLE
-    .\GetTZConfiguration.ps1 -HostName admin@server01 -KeyFilePath ~/.ssh/id_ed25519
+    .\Get-TimeZoneConfiguration.ps1 -HostName admin@server01 -KeyFilePath ~/.ssh/id_ed25519
 
     Checks server01 over SSH. Needs PowerShell 7 here and on server01.
 
@@ -86,7 +86,7 @@
     enough to open a session on that endpoint. SSH needs PowerShell 7 on both ends, with the powershell SSH subsystem
     configured on the target.
 .LINK
-    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Network/GetTZConfiguration/
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Network/Get-TimeZoneConfiguration/
 #>
 
 #Requires -Version 7.0

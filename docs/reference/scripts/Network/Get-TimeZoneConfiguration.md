@@ -1,10 +1,10 @@
-# GetTZConfiguration
+# Get-TimeZoneConfiguration
 
-<!-- Generated from the comment-based help in Scripts/Network/GetTZConfiguration.ps1. Edit the help there, not this page. -->
+<!-- Generated from the comment-based help in Scripts/Network/Get-TimeZoneConfiguration.ps1. Edit the help there, not this page. -->
 
 Reports the automatic time zone and NTP settings of this or remote computers as one pipe-delimited line.
 
-Script: [`Scripts/Network/GetTZConfiguration.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/Network/GetTZConfiguration.ps1)
+Script: [`Scripts/Network/Get-TimeZoneConfiguration.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/Network/Get-TimeZoneConfiguration.ps1)
 
 ## Description
 
@@ -23,11 +23,11 @@ With no target parameter it runs on this computer. With -ComputerName, -HostName
 ## Syntax
 
 ```powershell
-GetTZConfiguration.ps1 [<CommonParameters>]
-GetTZConfiguration.ps1 -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [<CommonParameters>]
-GetTZConfiguration.ps1 [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [<CommonParameters>]
-GetTZConfiguration.ps1 -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [<CommonParameters>]
-GetTZConfiguration.ps1 -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [<CommonParameters>]
+Get-TimeZoneConfiguration.ps1 [<CommonParameters>]
+Get-TimeZoneConfiguration.ps1 -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [<CommonParameters>]
+Get-TimeZoneConfiguration.ps1 [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [<CommonParameters>]
+Get-TimeZoneConfiguration.ps1 -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [<CommonParameters>]
+Get-TimeZoneConfiguration.ps1 -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [<CommonParameters>]
 ```
 
 ## Parameters
@@ -169,7 +169,7 @@ The most targets to connect to and run on at once. Defaults to 32.
 ### Example 1
 
 ```powershell
-.\GetTZConfiguration.ps1
+.\Get-TimeZoneConfiguration.ps1
 ```
 
 Outputs a line such as &lt;StartType&gt;\|&lt;Status&gt;\|True\|True\|False.
@@ -177,7 +177,7 @@ Outputs a line such as &lt;StartType&gt;\|&lt;Status&gt;\|True\|True\|False.
 ### Example 2
 
 ```powershell
-.\GetTZConfiguration.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential)
+.\Get-TimeZoneConfiguration.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential)
 ```
 
 Checks PC01 and PC02 over WinRM, on their PowerShell.7 endpoint. Each line has PSComputerName set to the target.
@@ -185,7 +185,7 @@ Checks PC01 and PC02 over WinRM, on their PowerShell.7 endpoint. Each line has P
 ### Example 3
 
 ```powershell
-.\GetTZConfiguration.ps1 -HostName admin@server01 -KeyFilePath ~/.ssh/id_ed25519
+.\Get-TimeZoneConfiguration.ps1 -HostName admin@server01 -KeyFilePath ~/.ssh/id_ed25519
 ```
 
 Checks server01 over SSH. Needs PowerShell 7 here and on server01.

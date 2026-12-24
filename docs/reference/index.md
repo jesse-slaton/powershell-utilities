@@ -34,8 +34,8 @@ One page per script and per exported module function, generated from the comment
 | [EnableTimeZoneUpdate](scripts/Network/EnableTimeZoneUpdate.md) | Network | If the tzautoupdate service is not already set to Automatic, sets it to Automatic, allows location access if it is denied, and starts the service. |
 | [Find-WMIPigs](scripts/Network/Find-WMIPigs.md) | Network | Records WMI activity for a configurable number of seconds, matches it to the processes that made each call, and writes the result to a CSV file, a JSON file and the pipeline. |
 | [Get-CrestronAPIData](scripts/Network/Get-CrestronAPIData.md) | Network | Reads account, device, group and device status data from the Crestron XiO Cloud API. |
+| [Get-TimeZoneConfiguration](scripts/Network/Get-TimeZoneConfiguration.md) | Network | Reports the automatic time zone and NTP settings of this or remote computers as one pipe-delimited line. |
 | [GetLocation](scripts/Network/GetLocation.md) | Network | Reports the computer's approximate street address, coordinates and public IP address as one pipe-delimited line. |
-| [GetTZConfiguration](scripts/Network/GetTZConfiguration.md) | Network | Reports the automatic time zone and NTP settings of this or remote computers as one pipe-delimited line. |
 | [multipleips](scripts/Network/multipleips.md) | Network | Lists Active Directory computers whose DNS name resolves to the same IPv4 address as another computer. |
 | [Test-DomainSecureChannel](scripts/Network/Test-DomainSecureChannel.md) | Network | Tests the computer's secure channel to its domain when domain controller SRV records resolve. |
 | [ChangeOLP](scripts/Office/ChangeOLP.md) | Office | Shows a Windows Forms dialog that adds or removes an Office 365 language pack. |
