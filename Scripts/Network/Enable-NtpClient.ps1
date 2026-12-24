@@ -64,17 +64,17 @@
     The most targets to connect to and run on at once. Defaults to 32.
 
 .EXAMPLE
-    .\EnableNTPClient.ps1
+    .\Enable-NtpClient.ps1
 
     Applies the time server, poll interval and startup type.
 
 .EXAMPLE
-    .\EnableNTPClient.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential)
+    .\Enable-NtpClient.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential)
 
     Applies the settings on PC01 and PC02 over WinRM.
 
 .EXAMPLE
-    .\EnableNTPClient.ps1 -HostName admin@PC01 -KeyFilePath ~/.ssh/id_ed25519 -WhatIf
+    .\Enable-NtpClient.ps1 -HostName admin@PC01 -KeyFilePath ~/.ssh/id_ed25519 -WhatIf
 
     Shows what would change on PC01, over SSH, and changes nothing. Needs PowerShell 7
     here and on PC01.
@@ -90,7 +90,7 @@
     administrator on the target. SSH needs the powershell SSH subsystem configured on the
     target.
 .LINK
-    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Network/EnableNTPClient/
+    https://jesse-slaton.github.io/powershell-utilities/reference/scripts/Network/Enable-NtpClient/
 #>
 
 #Requires -Version 7.0

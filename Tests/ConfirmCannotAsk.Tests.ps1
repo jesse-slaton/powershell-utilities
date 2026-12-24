@@ -39,7 +39,7 @@ BeforeDiscovery {
             Changes = @('Stop-Service', 'Start-Service', 'Remove-Item', 'Start-Process', 'Invoke-CimMethod')
             Setup = "function Get-Service { [pscustomobject]@{ Status = 'Running' } }; function Get-Item { }; function Get-CimInstance { }"
         }
-        @{ Script = 'Scripts/Network/EnableNTPClient.ps1'; Site = 'Enable-NtpClient'; Call = 'Enable-NtpClient'
+        @{ Script = 'Scripts/Network/Enable-NtpClient.ps1'; Site = 'Enable-NtpClient'; Call = 'Enable-NtpClient'
             Changes = @('Set-ItemProperty', 'Set-Service'); Setup = ''
         }
         @{ Script = 'Scripts/Network/EnableTimeZoneUpdate.ps1'; Site = 'Enable-TimeZoneUpdate'; Call = 'Enable-TimeZoneUpdate'

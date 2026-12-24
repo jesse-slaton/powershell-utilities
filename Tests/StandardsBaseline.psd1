@@ -34,9 +34,6 @@
     'Scripts/Network/DisableNetBIOS.ps1' = @{
         'FileName' = 1
     }
-    'Scripts/Network/EnableNTPClient.ps1' = @{
-        'FileName' = 1
-    }
     'Scripts/Network/EnableTimeZoneUpdate.ps1' = @{
         'FileName' = 1
     }

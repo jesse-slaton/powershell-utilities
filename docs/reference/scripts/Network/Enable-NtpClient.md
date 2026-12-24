@@ -1,10 +1,10 @@
-# EnableNTPClient
+# Enable-NtpClient
 
-<!-- Generated from the comment-based help in Scripts/Network/EnableNTPClient.ps1. Edit the help there, not this page. -->
+<!-- Generated from the comment-based help in Scripts/Network/Enable-NtpClient.ps1. Edit the help there, not this page. -->
 
 Points the Windows Time service at time.windows.com, sets a 15-minute poll interval, and sets the service to start automatically.
 
-Script: [`Scripts/Network/EnableNTPClient.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/Network/EnableNTPClient.ps1)
+Script: [`Scripts/Network/Enable-NtpClient.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/Network/Enable-NtpClient.ps1)
 
 ## Description
 
@@ -26,11 +26,11 @@ With no target parameter it runs on this computer. With -ComputerName, -HostName
 ## Syntax
 
 ```powershell
-EnableNTPClient.ps1 [-WhatIf] [-Confirm] [<CommonParameters>]
-EnableNTPClient.ps1 -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-EnableNTPClient.ps1 [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-EnableNTPClient.ps1 -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-EnableNTPClient.ps1 -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Enable-NtpClient.ps1 [-WhatIf] [-Confirm] [<CommonParameters>]
+Enable-NtpClient.ps1 -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Enable-NtpClient.ps1 [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Enable-NtpClient.ps1 -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Enable-NtpClient.ps1 -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ## Parameters
@@ -172,7 +172,7 @@ The most targets to connect to and run on at once. Defaults to 32.
 ### Example 1
 
 ```powershell
-.\EnableNTPClient.ps1
+.\Enable-NtpClient.ps1
 ```
 
 Applies the time server, poll interval and startup type.
@@ -180,7 +180,7 @@ Applies the time server, poll interval and startup type.
 ### Example 2
 
 ```powershell
-.\EnableNTPClient.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential)
+.\Enable-NtpClient.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential)
 ```
 
 Applies the settings on PC01 and PC02 over WinRM.
@@ -188,7 +188,7 @@ Applies the settings on PC01 and PC02 over WinRM.
 ### Example 3
 
 ```powershell
-.\EnableNTPClient.ps1 -HostName admin@PC01 -KeyFilePath ~/.ssh/id_ed25519 -WhatIf
+.\Enable-NtpClient.ps1 -HostName admin@PC01 -KeyFilePath ~/.ssh/id_ed25519 -WhatIf
 ```
 
 Shows what would change on PC01, over SSH, and changes nothing. Needs PowerShell 7 here and on PC01.

@@ -51,7 +51,7 @@ nav = [
       ] },
       { "Network" = [
         { "DisableNetBIOS" = "reference/scripts/Network/DisableNetBIOS.md" },
-        { "EnableNTPClient" = "reference/scripts/Network/EnableNTPClient.md" },
+        { "Enable-NtpClient" = "reference/scripts/Network/Enable-NtpClient.md" },
         { "EnableTimeZoneUpdate" = "reference/scripts/Network/EnableTimeZoneUpdate.md" },
         { "Find-WMIPigs" = "reference/scripts/Network/Find-WMIPigs.md" },
         { "Get-CrestronAPIData" = "reference/scripts/Network/Get-CrestronAPIData.md" },
@@ -224,4 +224,5 @@ enabled = true
 # Old addresses of renamed reference pages: a copy of the script still links to them.
 [project.plugins.redirects.redirect_maps]
 "reference/scripts/Network/CheckDomainTrust.md" = "reference/scripts/Network/Test-DomainSecureChannel.md"
+"reference/scripts/Network/EnableNTPClient.md" = "reference/scripts/Network/Enable-NtpClient.md"
 "reference/scripts/Network/GetTZConfiguration.md" = "reference/scripts/Network/Get-TimeZoneConfiguration.md"
