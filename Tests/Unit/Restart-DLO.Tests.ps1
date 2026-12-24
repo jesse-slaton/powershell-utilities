@@ -225,6 +225,7 @@ function Invoke-CimMethod { Add-Content -LiteralPath $Marker -Value 'Invoke-CimM
 Invoke-DloRestart -Confirm
 '@
         $shell = (Get-Process -Id $PID).Path
+        $ErrorActionPreference = 'Continue' # PowerShell 7.0 would stop at the error text of the child
         $output = (& $shell -NoProfile -NonInteractive -File $child "$PSScriptRoot/../TestHelpers.psm1" $script:ScriptPath $marker *>&1) -join "`n"
         $LASTEXITCODE | Should -Not -Be 0
         $output | Should -Match 'NonInteractive'
