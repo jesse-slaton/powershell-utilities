@@ -339,13 +339,16 @@ Describe 'Set-Shortcut' {
         [System.IO.File]::ReadAllText($script:First) | Should -BeExactly 'old'
     }
 
-    It 'does not bring back a file that is deleted during the save' {
+    It 'keeps the new file, and names it, when the old one is gone after a failure' {
         Mock -ModuleName Shortcut -CommandName Invoke-ShortcutShellLink -MockWith {
             [System.IO.File]::WriteAllText($NewPath, 'new')
             [System.IO.File]::Delete($Path)
         }
-        { Set-Shortcut -LiteralPath $script:First -Arguments 'a' -ErrorAction Stop } | Should -Throw -ErrorId 'ShortcutSaveFailed,Set-Shortcut'
-        @(Get-ChildItem -LiteralPath $script:Folder -Name) | Should -Be @('second.lnk')
+        $problem = { Set-Shortcut -LiteralPath $script:First -Arguments 'a' -ErrorAction Stop } | Should -Throw -ErrorId 'ShortcutSaveFailed,Set-Shortcut' -PassThru
+        $kept = @(Get-ChildItem -LiteralPath $script:Folder | Where-Object { $_.Name -ne 'second.lnk' })
+        $kept.Count | Should -Be 1
+        [System.IO.File]::ReadAllText($kept[0].FullName) | Should -BeExactly 'new'
+        "$problem".Contains("is in '$($kept[0].FullName)'") | Should -BeTrue -Because "$problem"
     }
 
     It 'names a temporary file that it cannot delete' {
@@ -536,12 +539,14 @@ Describe 'Set-Shortcut with the real shell' -Skip:(-not $IsWindows) {
     BeforeAll {
         $script:Full = @{
             TargetPath = '%SYSTEMROOT%\System32\rundll32.exe'; Arguments = "a $([char]0x65E5)"; WorkingDirectory = '%TEMP%'
-            Description = "caf$([char]0xE9)"; IconPath = 'C:\Windows\System32\imageres.dll'; IconIndex = 74
+            Description = "caf$([char]0xE9)"; IconPath = '%SYSTEMROOT%\System32\imageres.dll'; IconIndex = 74
             WindowStyle = 'Minimized'; Hotkey = 'Ctrl+Alt+F'
         }
         function Get-RawText {
             param($Path)
-            [System.Text.Encoding]::Unicode.GetString([System.IO.File]::ReadAllBytes($Path))
+            # A text can start at an even or an odd byte.
+            $bytes = [System.IO.File]::ReadAllBytes($Path)
+            [System.Text.Encoding]::Unicode.GetString($bytes) + [System.Text.Encoding]::Unicode.GetString($bytes, 1, $bytes.Length - 1)
         }
     }
 
@@ -582,7 +587,8 @@ Describe 'Set-Shortcut with the real shell' -Skip:(-not $IsWindows) {
         $store = [System.IO.MemoryStream]::new()
         $writer = [System.IO.BinaryWriter]::new($store)
         # PropertyStoreDataBlock with System.AppUserModel.ID (property 5, VT_LPWSTR), then the terminal block.
-        foreach ($number in ($storageSize + 12), 0xA0000009L, $storageSize, 0x53505331) { $writer.Write([uint32]$number) }
+        # 2684354569 is 0xA0000009, which PowerShell 7.0 reads as a negative number.
+        foreach ($number in ($storageSize + 12), 2684354569, $storageSize, 0x53505331) { $writer.Write([uint32]$number) }
         $writer.Write([guid]::new('9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3').ToByteArray())
         foreach ($number in $valueSize, 5) { $writer.Write([uint32]$number) }
         $writer.Write([byte]0)
@@ -624,7 +630,7 @@ Describe 'Set-Shortcut with the real shell' -Skip:(-not $IsWindows) {
         $everyone = [System.Security.Principal.SecurityIdentifier]::new('S-1-1-0')
         $acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($everyone, 'Read', 'Allow'))
         Set-Acl -LiteralPath $script:Link -AclObject $acl
-        [System.IO.File]::SetCreationTimeUtc($script:Link, [datetime]::new(2020, 1, 2, 3, 4, 5, 'Utc'))
+        [System.IO.File]::SetCreationTimeUtc($script:Link, [datetime]::new(2020, 1, 2, 3, 4, 5, [System.DateTimeKind]::Utc))
         [System.IO.File]::SetAttributes($script:Link, 'Hidden, Archive')
         $before = (Get-Acl -LiteralPath $script:Link).Sddl
         Set-Shortcut -LiteralPath $script:Link -Arguments 'b' -ErrorAction Stop
@@ -635,13 +641,18 @@ Describe 'Set-Shortcut with the real shell' -Skip:(-not $IsWindows) {
 
     It 'keeps the old file when <Name>' -ForEach @(
         @{ Name = 'it is locked'; Change = @{ Arguments = 'b' }; Lock = $true }
+        @{ Name = 'it is read-only'; Change = @{ Arguments = 'b' }; Lock = $false; ReadOnly = $true }
         @{ Name = 'the target cannot be held'; Change = @{ TargetPath = 'https://example.com' }; Lock = $false }
     ) {
         $before = [System.IO.File]::ReadAllBytes($script:Link)
+        [System.IO.File]::SetAttributes($script:Link, $(if ($_['ReadOnly']) { 'ReadOnly' } else { 'Normal' }))
         $handle = if ($Lock) { [System.IO.File]::Open($script:Link, 'Open', 'Read', 'Read') }
         try {
             { Set-Shortcut -LiteralPath $script:Link @Change -ErrorAction Stop } | Should -Throw -ErrorId 'ShortcutSaveFailed,Set-Shortcut'
-        } finally { if ($handle) { $handle.Dispose() } }
+        } finally {
+            if ($handle) { $handle.Dispose() }
+            [System.IO.File]::SetAttributes($script:Link, 'Normal')
+        }
         [System.IO.File]::ReadAllBytes($script:Link) | Should -Be $before
         @(Get-ChildItem -LiteralPath $script:Folder).Count | Should -Be 1
     }

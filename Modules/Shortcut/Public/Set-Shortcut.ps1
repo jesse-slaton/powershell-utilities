@@ -7,9 +7,10 @@ function Set-Shortcut {
         also settings not offered here, such as "Run as administrator". The changed shortcut is
         saved to a new file in the same folder, which then replaces the old one and keeps its
         permissions, attributes and creation time, so a failure keeps the old shortcut. A missing
-        file, a file that is not a shortcut, or a failed save writes a non-terminating error and
-        the next file is changed. A value that Windows would cut off is refused: over 260
-        characters, or 32767 for Arguments.
+        file, a file that is not a shortcut, a symbolic link, or a failed save writes a
+        non-terminating error and the next file is changed. A value that Windows would cut off is refused: over 260
+        characters, or 32767 for Arguments. $null counts as given: it clears a text and sets
+        IconIndex to 0.
     .PARAMETER LiteralPath
         The shortcut files. Wildcards are not expanded. Accepts pipeline input.
     .PARAMETER TargetPath
@@ -126,7 +127,12 @@ function Set-Shortcut {
             } catch {
                 $failure = $_.Exception.GetBaseException()
             } finally {
-                try { [System.IO.File]::Delete($newPath) } catch { $leftover = " The temporary file '$newPath' could not be deleted." }
+                if ($failure -and -not [System.IO.File]::Exists($path) -and [System.IO.File]::Exists($newPath)) {
+                    # Windows can fail after it removed the old file. The new one is then the only copy.
+                    $leftover = " The old file is gone. The changed shortcut is in '$newPath'."
+                } else {
+                    try { [System.IO.File]::Delete($newPath) } catch { $leftover = " The temporary file '$newPath' could not be deleted." }
+                }
             }
             if ($failure) {
                 $id, $category, $reason = if ($failure -is [System.FormatException]) {
