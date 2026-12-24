@@ -1,10 +1,10 @@
-# GPOAudit
+# Export-GPOAudit
 
-<!-- Generated from the comment-based help in Scripts/Utilities/GPOAudit.ps1. Edit the help there, not this page. -->
+<!-- Generated from the comment-based help in Scripts/Utilities/Export-GPOAudit.ps1. Edit the help there, not this page. -->
 
 Exports an HTML report for every Group Policy Object in the domain.
 
-Script: [`Scripts/Utilities/GPOAudit.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/Utilities/GPOAudit.ps1)
+Script: [`Scripts/Utilities/Export-GPOAudit.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/Utilities/Export-GPOAudit.ps1)
 
 ## Description
 
@@ -17,7 +17,7 @@ Supports -WhatIf and -Confirm: the whole export is one confirmed operation.
 ## Syntax
 
 ```powershell
-GPOAudit.ps1 [[-OutputPath] <string>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Export-GPOAudit.ps1 [[-OutputPath] <string>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ## Parameters
@@ -37,7 +37,7 @@ Folder that receives the HTML reports. Must already exist. When blank, the machi
 ### Example 1
 
 ```powershell
-.\GPOAudit.ps1
+.\Export-GPOAudit.ps1
 ```
 
 Writes one HTML report per GPO to the machine SUPPORT\_PATH folder, or the temp folder when that variable is not set.
@@ -45,7 +45,7 @@ Writes one HTML report per GPO to the machine SUPPORT\_PATH folder, or the temp 
 ### Example 2
 
 ```powershell
-.\GPOAudit.ps1 -OutputPath 'D:\Reports\GPO'
+.\Export-GPOAudit.ps1 -OutputPath 'D:\Reports\GPO'
 ```
 
 Writes one HTML report per GPO to D:\\Reports\\GPO.
