@@ -20,9 +20,9 @@ One page per script and per exported module function, generated from the comment
 | [ConvertTo-TextCase](scripts/General/ConvertTo-TextCase.md) | General | Defines ConvertTo-TextCase, which converts text to a chosen case, and Set-ProperCase. |
 | [CreateSupportPath](scripts/General/CreateSupportPath.md) | General | Creates the support folder and its compressed logs folder and publishes both as machine environment variables. |
 | [DSQuery Shortcut](scripts/General/DSQuery-Shortcut.md) | General | Creates "Manage Distribution Lists" shortcuts that open the Active Directory Find dialog. |
-| [Get-COMObject](scripts/General/Get-COMObject.md) | General | Defines Get-ComObject and stores the list of registered COM ProgIDs in \$ComObjects. |
+| [Get-COMObject](scripts/General/Get-COMObject.md) | General | Lists the COM ProgIDs registered on the computer. |
 | [Get-IndexedItem](scripts/General/Get-IndexedItem.md) | General | Defines Get-IndexedItem. |
-| [Get-ServiceNowUserList](scripts/General/Get-ServiceNowUserList.md) | General | Prompts for domain credentials, checks them against Active Directory, and reads every ServiceNow user record into \$Users. |
+| [Get-ServiceNowUserList](scripts/General/Get-ServiceNowUserList.md) | General | Prompts for domain credentials, checks them against Active Directory, and returns every ServiceNow user record. |
 | [Get-Weather](scripts/General/Get-Weather.md) | General | Defines Get-Weather, which returns the current weather for a postal code from OpenWeatherMap. |
 | [Get-WindowsErrorCodeInfo](scripts/General/Get-WindowsErrorCodeInfo.md) | General | Defines Get-WindowsErrorCodeInfo, which looks up Windows error codes in a downloaded JSON list. |
 | [New-MtrWallpaper](scripts/General/New-MtrWallpaper.md) | General | Sets a random custom wallpaper on a Microsoft Teams Room (MTR) system by running New-MtrWallpaper once against the default LocalState folder, on this computer or on remote computers. |

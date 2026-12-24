@@ -71,15 +71,8 @@
     'Scripts/General/DSQuery Shortcut.ps1' = @{
         'FileName' = 1
     }
-    'Scripts/General/Get-COMObject.ps1' = @{
-        'LocalCasing' = 1
-    }
     'Scripts/General/Get-IndexedItem.ps1' = @{
         'MissingParamBlock' = 1
-        'MissingStrictMode' = 1
-    }
-    'Scripts/General/Get-ServiceNowUserList.ps1' = @{
-        'LocalCasing' = 1
         'MissingStrictMode' = 1
     }
     'Scripts/General/Get-Weather.ps1' = @{
