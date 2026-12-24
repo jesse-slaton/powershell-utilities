@@ -38,7 +38,7 @@ Describe 'Format-MsiLog' {
             'MSI (s) (A4:B8) [10:00:00:000]: Product: Example -- Installation failed.'
             'Notice unknown level word'
         )
-        Set-Content -Path $fixture -Value $lines
+        Set-Content -LiteralPath $fixture -Value $lines
     }
 
     It 'writes <Line> in <Color>' -ForEach @(
@@ -162,8 +162,8 @@ Describe 'Get-MsiFileInfo' {
     BeforeAll {
         $msi = Join-Path -Path $TestDrive -ChildPath 'app.msi'
         $mst = Join-Path -Path $TestDrive -ChildPath 'custom.mst'
-        Set-Content -Path $msi -Value 'not a real msi'
-        Set-Content -Path $mst -Value 'not a real mst'
+        Set-Content -LiteralPath $msi -Value 'not a real msi'
+        Set-Content -LiteralPath $mst -Value 'not a real mst'
     }
 
     BeforeEach {
@@ -233,7 +233,7 @@ Describe 'Get-MsiFileInfo' {
         # A subfolder keeps this extra .msi out of the pipeline test's Get-ChildItem of $TestDrive.
         $folder = New-Item -ItemType Directory -Path (Join-Path -Path $TestDrive -ChildPath 'close-fails') -Force
         $second = Join-Path -Path $folder.FullName -ChildPath 'second-close.msi'
-        Set-Content -Path $second -Value 'not a real msi'
+        Set-Content -LiteralPath $second -Value 'not a real msi'
         $out = @($msi, $second | Get-MsiFileInfo -ErrorAction Continue 2>&1)
         $err = @($out | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] })
         @(($out.Count - $err.Count), $err.Count) | Should -Be @(2, 2)
@@ -272,7 +272,7 @@ Describe 'Get-MsiFileInfo' {
 
     It 'applies each transform in order with error conditions suppressed before reading' {
         $second = Join-Path -Path $TestDrive -ChildPath 'second.mst'
-        Set-Content -Path $second -Value 'not a real mst'
+        Set-Content -LiteralPath $second -Value 'not a real mst'
         $result = Get-MsiFileInfo -Path $msi -Transform $mst, $second
         $result['AppliedTransforms'] | Should -Be ('{0};{1}' -f (Get-Item $mst).FullName, (Get-Item $second).FullName)
         Should -Invoke Invoke-MsiComMember -ModuleName MsiTools -Times 2 -Exactly -ParameterFilter { $Name -eq 'ApplyTransform' -and $Arguments[1] -eq 63 }
@@ -305,7 +305,7 @@ Describe 'Get-MsiFileInfo' {
 
     It 'accepts MSI files from the pipeline and returns one result per file' {
         $second = Join-Path -Path $TestDrive -ChildPath 'second.msi'
-        Set-Content -Path $second -Value 'not a real msi'
+        Set-Content -LiteralPath $second -Value 'not a real msi'
         $results = @(Get-ChildItem -Path $TestDrive -Filter '*.msi' | Get-MsiFileInfo)
         $results.Count | Should -Be 2
         Should -Invoke Get-MsiInstallerObject -ModuleName MsiTools -Times 1 -Exactly
