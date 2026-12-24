@@ -84,7 +84,7 @@
 
 .NOTES
     Requires administrator rights and PowerShell 7. Allowing location access affects the whole device.
-    GetTZConfiguration.ps1 reports on these settings.
+    Get-TimeZoneConfiguration.ps1 reports on these settings.
 
     Remote targets need the repository's Modules folder next to Scripts on this computer,
     and PowerShell 7 on each target. Over WinRM, run Enable-PSRemoting in PowerShell 7 on

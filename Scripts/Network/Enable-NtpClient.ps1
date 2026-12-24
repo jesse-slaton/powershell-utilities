@@ -81,7 +81,7 @@
 
 .NOTES
     Requires administrator rights and PowerShell 7.
-    GetTZConfiguration.ps1 reports on these settings, as does
+    Get-TimeZoneConfiguration.ps1 reports on these settings, as does
     GetWindowsTimeSettings-Package.ps1, now in jesse-slaton/tanium-powershell.
 
     Remote targets need the repository's Modules folder next to Scripts on this computer,
