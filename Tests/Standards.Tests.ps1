@@ -1090,6 +1090,77 @@ Describe 'PowerShell standards: test files and module function files' {
         $found | Should -Contain "$Path|MissingRequires"
         $found | Should -Contain "$Path|MissingParamBlock"
     }
+
+    # A script that only defines functions has no top-level param() or strict mode (#395).
+    It 'accepts a function library whose functions set strict mode <Where>' -ForEach @(
+        @{ Where = 'first'; Body = "    param()`n    Set-StrictMode -Version 3.0`n    'x'" }
+        @{ Where = 'in begin'; Body = "    param()`n    begin {`n        Set-StrictMode -Version 3.0`n    }`n    process { 'x' }" }
+        @{ Where = 'in dynamicparam and in begin'; Body = "    [CmdletBinding()]`n    param()`n    dynamicparam { Set-StrictMode -Version 3.0 }`n    begin { Set-StrictMode -Version 3.0 }`n    end { 'x' }" }
+    ) {
+        $files = @{ 'Scripts/General/Get-Probe.ps1' = "#Requires -Version 7.0`n`nfunction Get-Probe {`n$Body`n}`n`nfunction Get-Other {`n$Body`n}`n" }
+        $found = foreach ($check in 'Get-HeaderViolation', 'Get-NamingViolation') { Get-ExemptionRule -Name ('library-' + [guid]::NewGuid()) -Check $check -File $files }
+        $found | Should -BeNullOrEmpty
+    }
+
+    It 'flags a function library with a function that <Case>' -ForEach @(
+        @{ Case = 'does not set strict mode'; Body = "'x'" }
+        @{ Case = 'sets another version'; Body = 'Set-StrictMode -Version Latest' }
+        @{ Case = 'sets it only in a nested function'; Body = "function Get-Inner { Set-StrictMode -Version 3.0 }" }
+        @{ Case = 'sets it only in a condition'; Body = 'if ($true) { Set-StrictMode -Version 3.0 }' }
+        @{ Case = 'sets it only in process'; Body = "process { Set-StrictMode -Version 3.0 }`nend { 'x' }" }
+        @{ Case = 'does work before it'; Body = "return 1`nSet-StrictMode -Version 3.0" }
+        @{ Case = 'does work before it in begin'; Body = "begin {`n'x'`nSet-StrictMode -Version 3.0`n}`nend { 'x' }" }
+        @{ Case = 'has a dynamicparam block without it'; Body = "dynamicparam { 'x' }`nbegin { Set-StrictMode -Version 3.0 }`nend { 'x' }" }
+        @{ Case = 'sets it only in end, after begin'; Body = "begin { 'x' }`nend { Set-StrictMode -Version 3.0 }" }
+    ) {
+        $files = @{ 'Scripts/General/Get-Probe.ps1' = "#Requires -Version 7.0`nfunction Get-Probe { Set-StrictMode -Version 3.0 }`nfunction Get-Other {`n$Body`n}`n" }
+        Get-ExemptionRule -Name ('library-' + [guid]::NewGuid()) -Check 'Get-NamingViolation' -File $files | Should -Be 'Scripts/General/Get-Probe.ps1|MissingStrictMode'
+    }
+
+    It 'still needs both in a script that also <Case>' -ForEach @(
+        @{ Case = 'runs a statement'; Tail = 'Get-Probe' }, @{ Case = 'sets a variable'; Tail = '$probe = 1' }
+    ) {
+        $files = @{ 'Scripts/General/Get-Probe.ps1' = "#Requires -Version 7.0`nfunction Get-Probe { Set-StrictMode -Version 3.0 }`n$Tail`n" }
+        $found = foreach ($check in 'Get-HeaderViolation', 'Get-NamingViolation') { Get-ExemptionRule -Name ('library-' + [guid]::NewGuid()) -Check $check -File $files }
+        $found | Should -Be @('Scripts/General/Get-Probe.ps1|MissingParamBlock', 'Scripts/General/Get-Probe.ps1|MissingStrictMode')
+    }
+
+    # Only PowerShell 7.3 and later know the clean block.
+    It 'still needs both in a script with a clean block' -Skip:($PSVersionTable.PSVersion -lt [version]'7.3') {
+        $files = @{ 'Scripts/General/Get-Probe.ps1' = "#Requires -Version 7.0`nend {`nfunction Get-Probe { Set-StrictMode -Version 3.0 }`n}`nclean { 'x' }`n" }
+        $found = foreach ($check in 'Get-HeaderViolation', 'Get-NamingViolation') { Get-ExemptionRule -Name ('library-' + [guid]::NewGuid()) -Check $check -File $files }
+        $found | Should -Be @('Scripts/General/Get-Probe.ps1|MissingParamBlock', 'Scripts/General/Get-Probe.ps1|MissingStrictMode')
+    }
+
+    It 'still needs [CmdletBinding()] on the param() block of a script that only defines functions' {
+        $files = @{ 'Scripts/General/Get-Probe.ps1' = "#Requires -Version 7.0`nparam()`nfunction Get-Probe { Set-StrictMode -Version 3.0 }`n" }
+        Get-ExemptionRule -Name 'library-param' -Check 'Get-HeaderViolation' -File $files | Should -Be 'Scripts/General/Get-Probe.ps1|MissingCmdletBinding'
+    }
+
+    It 'accepts the file name <Path> with <Count> function(s)' -ForEach @(
+        @{ Path = 'Modules/Probe/Private/ProbeHelpers.ps1'; Count = 2; Function = 'Get-Probe' }
+        @{ Path = 'Modules/Probe/Private/Get-Probe.ps1'; Count = 2; Function = 'Get-Probe' }
+        @{ Path = 'Modules/Probe/Private/Get-Probe.ps1'; Count = 1; Function = 'Get-Probe' }
+        @{ Path = '.build.ps1'; Count = 0; Function = '' }
+    ) {
+        $text = (@(1..2 | Select-Object -First $Count | ForEach-Object { "function $Function$(if ($_ -eq 2) { 'Two' }) { }" }) -join "`n") + "`n"
+        Get-ExemptionRule -Name ('name-' + [guid]::NewGuid()) -Check 'Get-NamingViolation' -File @{ $Path = $text } | Should -Not -Contain "$Path|FileName"
+    }
+
+    It 'flags the file name <Path> with <Count> function(s)' -ForEach @(
+        @{ Path = 'Modules/Probe/Private/ProbeHelpers.ps1'; Count = 1 }
+        @{ Path = 'Modules/Probe/Private/Get-Other.ps1'; Count = 1 }
+        @{ Path = 'Modules/Probe/Private/ProbeHelpers.ps1'; Count = 0 }
+        @{ Path = 'Modules/Probe/Private/probeHelpers.ps1'; Count = 2 }
+        @{ Path = 'Modules/Probe/Private/Probe_Helpers.ps1'; Count = 2 }
+        @{ Path = 'Modules/Probe/Private/Fetch-Probe.ps1'; Count = 2 }
+        @{ Path = 'Modules/Probe/Public/ProbeHelpers.ps1'; Count = 2 }
+        @{ Path = 'Scripts/General/ProbeHelpers.ps1'; Count = 2 }
+        @{ Path = 'Scripts/.build.ps1'; Count = 0 }
+    ) {
+        $text = (@('function Get-Probe { }', 'function Get-ProbeTwo { }' | Select-Object -First $Count) -join "`n") + "`n"
+        Get-ExemptionRule -Name ('name-' + [guid]::NewGuid()) -Check 'Get-NamingViolation' -File @{ $Path = $text } | Should -Contain "$Path|FileName"
+    }
 }
 
 Describe 'PowerShell standards: comment-based help' {

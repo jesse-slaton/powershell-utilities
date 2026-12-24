@@ -1232,6 +1232,57 @@ function Test-TopLevelStrictMode {
     $strict.Count -gt 0
 }
 
+function Test-FunctionStrictMode {
+    <#
+    .SYNOPSIS
+        Returns $true when a function calls Set-StrictMode -Version 3.0 before it does anything else.
+    .DESCRIPTION
+        The call has to be the first statement of begin, or of the body when there are no blocks.
+        process does not count, because it does not run without input. A dynamicparam block runs
+        in a scope of its own before begin, so it needs the call too.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)]
+        [System.Management.Automation.Language.ScriptBlockAst] $Body
+    )
+
+    if ($Body.ProcessBlock -and -not $Body.BeginBlock) { return $false }
+    $main = if ($Body.BeginBlock) { $Body.BeginBlock } else { $Body.EndBlock }
+    foreach ($block in @($main) + @($Body.DynamicParamBlock | Where-Object { $_ })) {
+        $first = if ($block) { $block.Statements | Select-Object -First 1 }
+        if ("$($first)" -notmatch '^Set-StrictMode\s+-Version\s+3\.0\s*$') { return $false }
+    }
+    $true
+}
+
+function Get-LibraryFunction {
+    <#
+    .SYNOPSIS
+        Returns the functions of a script under Scripts/ that only defines functions, or nothing.
+    .DESCRIPTION
+        A user dot-sources such a file. A top-level param() or Set-StrictMode would change that
+        user's session, so each function sets strict mode itself (rules 8 and 9, #395).
+    #>
+    [CmdletBinding()]
+    [OutputType([System.Management.Automation.Language.FunctionDefinitionAst])]
+    param(
+        [Parameter(Mandatory)]
+        [System.Management.Automation.Language.ScriptBlockAst] $Ast,
+
+        [Parameter(Mandatory)]
+        [string] $NormalizedPath
+    )
+
+    if ($NormalizedPath -notlike 'Scripts/*' -or $Ast.ParamBlock -or $Ast.BeginBlock -or $Ast.ProcessBlock -or $Ast.DynamicParamBlock -or -not $Ast.EndBlock) { return }
+    # PowerShell 7.3 added the clean block, which also runs when the file is dot-sourced.
+    $clean = $Ast.PSObject.Properties['CleanBlock']
+    if ($clean -and $clean.Value) { return }
+    $other = @($Ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
+    if ($other.Count -eq 0) { $Ast.EndBlock.Statements }
+}
+
 function Test-IsModuleFunctionFile {
     <#
     .SYNOPSIS
@@ -1315,24 +1366,29 @@ function Get-NamingViolation {
             $name = [System.IO.Path]::GetFileNameWithoutExtension($normalized)
             $base = $name -creplace '-(Sensor|Package)$', ''
             $shape = '^[A-Z][a-zA-Z0-9]*-[A-Z][a-zA-Z0-9]*$'
-            $verb = if ($base -match '^([^-]+)-') { $Matches[1] } else { $null }
-            if ($base -cnotmatch $shape) {
+            # An unknown verb is not an error, it is the finding.
+            $approved = if ($base -match '^([^-]+)-') { Get-Verb -Verb $Matches[1] -ErrorAction SilentlyContinue }
+            # A Private/ file with several helpers has no single Verb-Noun name, and Invoke-Build
+            # looks for .build.ps1 (#395).
+            $isPrivate = $normalized -match '^Modules/[^/]+/Private/[^/]+$'
+            $defined = @(if ($isPrivate -and $ast.EndBlock) {
+                    $ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.FunctionDefinitionAst] }
+                })
+            $problem = if ($normalized -ceq '.build.ps1' -or ($defined.Count -gt 1 -and $base -cmatch '^[A-Z][a-zA-Z0-9]*$')) {
+                $null
+            } elseif ($defined.Count -eq 1 -and $defined[0].Name -cne $name) {
+                "is not the name of its only function, '$($defined[0].Name)'"
+            } elseif ($base -cnotmatch $shape) {
+                'is not Verb-Noun'
+            } elseif (-not $approved) {
+                'does not start with an approved verb'
+            }
+            if ($problem) {
                 [pscustomobject]@{
                     Path    = $normalized
                     Line    = 1
                     Rule    = 'FileName'
-                    Message = "file name '$name' is not Verb-Noun"
-                }
-            } else {
-                # An unknown verb is not an error, it is the finding.
-                $approved = Get-Verb -Verb $verb -ErrorAction SilentlyContinue
-                if (-not $approved) {
-                    [pscustomobject]@{
-                        Path    = $normalized
-                        Line    = 1
-                        Rule    = 'FileName'
-                        Message = "file name '$name' does not start with an approved verb"
-                    }
+                    Message = "file name '$name' $problem"
                 }
             }
         }
@@ -1345,7 +1401,18 @@ function Get-NamingViolation {
         $isFunctionFile = Test-IsModuleFunctionFile -NormalizedPath $normalized
         $strictExempt = $normalized -like '*.Tests.ps1' -or
             ($isFunctionFile -and (Test-ModuleLoaderStrictMode -RepositoryRoot $RepositoryRoot -NormalizedPath $normalized))
-        if (-not $strictExempt -and -not (Test-TopLevelStrictMode -Ast $ast)) {
+        $library = @(Get-LibraryFunction -Ast $ast -NormalizedPath $normalized)
+        if ($library.Count -gt 0) {
+            $loose = @($library | Where-Object { -not (Test-FunctionStrictMode -Body $_.Body) } | ForEach-Object { $_.Name })
+            if ($loose.Count -gt 0) {
+                [pscustomobject]@{
+                    Path    = $normalized
+                    Line    = 1
+                    Rule    = 'MissingStrictMode'
+                    Message = "no Set-StrictMode -Version 3.0 at the start of $($loose -join ', ')"
+                }
+            }
+        } elseif (-not $strictExempt -and -not (Test-TopLevelStrictMode -Ast $ast)) {
             [pscustomobject]@{
                 Path    = $normalized
                 Line    = 1
@@ -1575,7 +1642,8 @@ function Get-HeaderViolation {
     .SYNOPSIS
         Reports the header rules (STANDARDS.md rule 8) that a parser can see: a #Requires
         line, [CmdletBinding()] and a param() block on every script. A module function file
-        needs no param() block and no #Requires line (#262).
+        needs no param() block and no #Requires line (#262). A script that only defines
+        functions needs no param() block (#395).
     #>
     [CmdletBinding()]
     param(
@@ -1649,7 +1717,7 @@ function Get-HeaderViolation {
         }
 
         if (-not $ast.ParamBlock) {
-            if (-not $isFunctionFile) {
+            if (-not $isFunctionFile -and @(Get-LibraryFunction -Ast $ast -NormalizedPath $normalized).Count -eq 0) {
                 [pscustomobject]@{
                     Path    = $normalized
                     Line    = 1
