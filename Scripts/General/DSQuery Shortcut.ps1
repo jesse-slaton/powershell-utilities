@@ -21,7 +21,8 @@
 
     With no target parameter it runs on this computer. With -ComputerName, -HostName or
     -Session it runs the same function on each target through Invoke-ScriptOnTarget
-    (Modules/RemoteTarget). The Public desktop and Start Menu paths are read from
+    (Modules/RemoteTarget), which sends this repository's Shortcut module into the session, so
+    nothing is installed on the target. The Public desktop and Start Menu paths are read from
     $env:PUBLIC and $env:ProgramData on the target, not on this computer. A target that
     cannot be reached writes an error and the others still run.
     An error that would stop a local run is written as an error for that target;
@@ -85,10 +86,10 @@
 
 .NOTES
     Requires administrator rights (writes to the Public desktop and the all-users Start
-    Menu). The dialog is only useful on a domain-joined computer. Uses the WScript.Shell
-    COM object, so Windows only. The shortcut dependency is the Windows Script Host COM
-    object model (WScript.Shell), not the VBScript engine; verified with the VBScript
-    feature removed on Windows Server 2025, build 26100.33828.
+    Menu). The dialog is only useful on a domain-joined computer. Writes the shortcuts with
+    New-Shortcut of the repository's Shortcut module (Modules/Shortcut), which needs Windows
+    and does not use Windows Script Host. The module folder must be next to Scripts; where it
+    cannot be loaded, nothing is changed.
 
     Remote targets need the repository's Modules folder next to Scripts on this computer,
     and PowerShell 7 on each target. Over WinRM, run Enable-PSRemoting in PowerShell 7 on
@@ -159,18 +160,6 @@ param (
 
 Set-StrictMode -Version 3.0
 
-function Move-Shortcut {
-    <#
-    .SYNOPSIS
-        Moves a file over another one in a single step, so the old file is never missing.
-    #>
-    param (
-        [string]$Path,
-        [string]$Destination
-    )
-    [IO.File]::Move($Path, $Destination, $true)
-}
-
 function Install-DistributionListShortcut {
     <#
     .SYNOPSIS
@@ -190,8 +179,9 @@ function Install-DistributionListShortcut {
         Shortcut arguments. Use an empty string when none are needed.
 
     .PARAMETER Icon
-        Shortcut icon: a .ico, .icl, .exe or .dll that is on the PATH or given by full path,
-        and an icon index.
+        Shortcut icon as 'path,index': a .ico, .icl, .exe or .dll that is on the PATH or given by
+        full path, and an icon index. It is split at the last comma; without a number there, the
+        whole text is the path and the index is 0.
 
     .PARAMETER ShortcutName
         Name of the shortcut, without .lnk. Spaces are allowed.
@@ -220,29 +210,23 @@ function Install-DistributionListShortcut {
     $pubDesktop = "$env:PUBLIC" + '\Desktop'
     $startMenuPath = "$env:ProgramData" + '\Microsoft\Windows\Start Menu\Programs'
 
-    # Created before anything is changed, so a computer without it keeps its old shortcuts.
-    $wshShell = New-Object -ComObject WScript.Shell -ErrorAction Stop
+    # A shortcut stores the file and the number of its icon apart. A path may hold a comma itself.
+    $iconPath = $Icon
+    $iconIndex = 0
+    $comma = $Icon.LastIndexOf(',')
+    if ($comma -ge 0 -and [int]::TryParse($Icon.Substring($comma + 1), [ref]$iconIndex)) { $iconPath = $Icon.Substring(0, $comma) }
 
     $replacedIn = @(
         foreach ($folder in $pubDesktop, $startMenuPath) {
-            # Saved beside the old shortcut and then moved over it, so a failure leaves the old one.
-            # The same folder, because a file moved from elsewhere would keep the permissions it had there.
-            $newPath = "$folder\$([guid]::NewGuid()).lnk"
             try {
-                $shortcut = $wshShell.CreateShortcut($newPath)
-                $shortcut.TargetPath = "$Program"
-                $shortcut.Arguments = "$Arguments"
-                $shortcut.IconLocation = "$Icon"
-                $null = $shortcut.Save()
-                Move-Shortcut -Path $newPath -Destination "$folder\$ShortcutName.lnk"
+                # New-Shortcut keeps the old file when it fails. It runs in its module, which does not see this
+                # script's preferences: without -WhatIf:$false a global preference would skip the save.
+                # pattern-ok: nested-confirm the whole change is gated by the ShouldProcess at the top of Install-DistributionListShortcut
+                New-Shortcut -LiteralPath "$folder\$ShortcutName.lnk" -TargetPath $Program -Arguments $Arguments -IconPath $iconPath -IconIndex $iconIndex -Force -Confirm:$false -WhatIf:$false -ErrorAction Stop
                 $folder
             } catch {
-                # The error of a failed move does not name the file.
+                # Not every error of New-Shortcut names the file.
                 Write-Error -Message "The shortcut '$folder\$ShortcutName.lnk' could not be replaced. $($_.Exception.Message)"
-            } finally {
-                # Still there only when the move did not happen.
-                # pattern-ok: nested-confirm the whole change is gated by the ShouldProcess at the top of Install-DistributionListShortcut
-                if (Test-Path -LiteralPath $newPath) { Remove-Item -Force -LiteralPath $newPath -ErrorAction Continue -Confirm:$false }
             }
         }
     )
@@ -264,18 +248,21 @@ function Install-DistributionListShortcut {
 if ($PSCmdlet.ParameterSetName -eq 'Local') {
     # In a try, so that a refusal in the function ends the run: outside a try, a throw does not
     # stop a script or function run with -ErrorAction SilentlyContinue, and the run carries on.
-    try { Install-DistributionListShortcut } catch { $PSCmdlet.ThrowTerminatingError($_) }
+    try {
+        Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/Shortcut/Shortcut.psd1') -ErrorAction Stop
+        Install-DistributionListShortcut
+    } catch { $PSCmdlet.ThrowTerminatingError($_) }
 } else {
     if ($PSBoundParameters.ContainsKey('ComputerName') -and -not $SSHTransport -and -not $PSBoundParameters.ContainsKey('ConfigurationName')) {
         # This script requires PowerShell 7, and the default WinRM endpoint is Windows PowerShell 5.1.
         # The switch value is checked, not the parameter set: -SSHTransport:$false still means WinRM.
         $PSBoundParameters['ConfigurationName'] = 'PowerShell.7'
     }
-    # The target receives the functions as text, so it needs nothing that exists only here.
+    # The target receives the function as text, so it needs nothing that exists only here. The
+    # Shortcut module travels with -Module, so New-Shortcut exists on the target.
     $probe = [scriptblock]::Create(@"
 param([hashtable]`$Arguments)
 Set-StrictMode -Version 3.0
-function Move-Shortcut {${function:Move-Shortcut}}
 function Install-DistributionListShortcut {${function:Install-DistributionListShortcut}}
 Install-DistributionListShortcut @Arguments
 "@)
@@ -285,5 +272,5 @@ Install-DistributionListShortcut @Arguments
     Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/RemoteTarget/RemoteTarget.psd1') -ErrorAction Stop
     # A module does not see this script's error preference, so it is passed on: an
     # unreachable target then stops the run only when the caller asked for that.
-    Invoke-ScriptOnTarget -ScriptBlock $probe -ArgumentList $arguments -BoundParameters $PSBoundParameters -ErrorAction $ErrorActionPreference
+    Invoke-ScriptOnTarget -ScriptBlock $probe -ArgumentList $arguments -Module (Join-Path -Path $PSScriptRoot -ChildPath '../../Modules/Shortcut/Shortcut.psd1') -BoundParameters $PSBoundParameters -ErrorAction $ErrorActionPreference
 }
