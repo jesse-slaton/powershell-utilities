@@ -102,7 +102,7 @@ Describe 'Get-UserCredential' {
     It 'stops after three wrong passwords, without a fourth prompt or a wait' {
         $script:Passwords = @('a', 'b', 'c', 'secret')
         $script:DirectoryResults = @($null, $null, $null, 'CORP')
-        { Get-UserCredential } | Should -Throw -ErrorId 'TooManyWrongPasswords,Get-UserCredential' -ExpectedMessage '*jsmith*3 times*Wait*'
+        { Get-UserCredential } | Should -Throw -ErrorId 'TooManyFailedAttempts,Get-UserCredential' -ExpectedMessage '*jsmith*3 times*wrong*reached*Wait*'
         Should -Invoke Read-Host -Times 3 -Exactly -ParameterFilter { $Prompt -eq 'Please enter your password' }
         $script:DirectoryCalls.Count | Should -Be 3
         Should -Invoke Write-Warning -Times 2 -Exactly -ParameterFilter { $Message -like '*Please try again.' }
@@ -115,6 +115,18 @@ Describe 'Get-UserCredential' {
         Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -like 'There was a problem with what you entered: *' }
         Should -Invoke Read-Host -Times 2 -Exactly -ParameterFilter { $Prompt -eq 'Please enter your domain\username' }
         $script:DirectoryCalls.Count | Should -Be 1
+    }
+
+    It 'asks again after a blank password, without asking the domain or counting it' {
+        $answers = [System.Collections.Generic.Queue[securestring]]::new()
+        foreach ($text in 'a', '', '', 'b', 'secret') {
+            $answers.Enqueue($(if ($text) { New-TestSecret -Text $text } else { [securestring]::new() }))
+        }
+        Mock Read-Host { $answers.Dequeue() } -ParameterFilter { $AsSecureString }
+        $script:DirectoryResults = @($null, $null, 'CORP')
+        (Get-UserCredential).GetNetworkCredential().Password | Should -Be 'secret'
+        $script:DirectoryCalls.Count | Should -Be 3
+        Should -Invoke Write-Warning -Times 2 -Exactly -ParameterFilter { $Message -like '*password is blank*' }
     }
 
     It 'returns the credential under strict mode' {
@@ -267,7 +279,7 @@ Describe 'Get-ServiceNowUserList.ps1 run' {
         $child = @'
 param($Manifest, $Path, $Action)
 Import-Module $Manifest
-function Read-Host { param($Prompt, [switch]$AsSecureString) if ($AsSecureString) { 'ASKED' | Out-Host; [securestring]::new() } else { 'CORP\jsmith' } }
+function Read-Host { param($Prompt, [switch]$AsSecureString) if ($AsSecureString) { 'ASKED' | Out-Host; $s = [securestring]::new(); $s.AppendChar('x'); $s } else { 'CORP\jsmith' } }
 function New-Object {
     param($TypeName, $ArgumentList)
     if ($TypeName -like '*DirectoryEntry') { [pscustomobject]@{ name = $null } } else { Microsoft.PowerShell.Utility\New-Object @PSBoundParameters }
