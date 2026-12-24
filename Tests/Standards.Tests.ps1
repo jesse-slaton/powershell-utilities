@@ -121,7 +121,7 @@ BeforeAll {
         $repository = Get-RepositoryFromFixture -Name ("rule-" + [guid]::NewGuid()) -Fixture $Fixture
         $rule = @(& $Check -RepositoryRoot $repository | ForEach-Object { $_.Rule })
         # Best effort: the fixture may already be gone after a failed assertion.
-        Remove-Item $repository -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $repository -Recurse -Force -ErrorAction SilentlyContinue
         $rule
     }
 
