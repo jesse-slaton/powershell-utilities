@@ -220,3 +220,7 @@ toggle.name = "Switch to system preference"
 
 [project.plugins.search]
 enabled = true
+
+# Old addresses of renamed reference pages: a copy of the script still links to them.
+[project.plugins.redirects.redirect_maps]
+"reference/scripts/Network/CheckDomainTrust.md" = "reference/scripts/Network/Test-DomainSecureChannel.md"
