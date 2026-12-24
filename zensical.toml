@@ -37,13 +37,13 @@ nav = [
       ] },
       { "General" = [
         { "ConvertTo-TextCase" = "reference/scripts/General/ConvertTo-TextCase.md" },
-        { "CreateSupportPath" = "reference/scripts/General/CreateSupportPath.md" },
         { "DSQuery Shortcut" = "reference/scripts/General/DSQuery-Shortcut.md" },
         { "Get-COMObject" = "reference/scripts/General/Get-COMObject.md" },
         { "Get-IndexedItem" = "reference/scripts/General/Get-IndexedItem.md" },
         { "Get-ServiceNowUserList" = "reference/scripts/General/Get-ServiceNowUserList.md" },
         { "Get-Weather" = "reference/scripts/General/Get-Weather.md" },
         { "Get-WindowsErrorCodeInfo" = "reference/scripts/General/Get-WindowsErrorCodeInfo.md" },
+        { "Initialize-SupportPath" = "reference/scripts/General/Initialize-SupportPath.md" },
         { "New-MtrWallpaper" = "reference/scripts/General/New-MtrWallpaper.md" },
         { "Restart-DLO" = "reference/scripts/General/Restart-DLO.md" },
         { "Search-WindowsIndex" = "reference/scripts/General/Search-WindowsIndex.md" },
@@ -225,6 +225,7 @@ enabled = true
 [project.plugins.redirects.redirect_maps]
 "reference/scripts/ActiveDirectory/GetLastComputerPolicyRefresh.md" = "reference/scripts/ActiveDirectory/Get-LastComputerPolicyRefresh.md"
 "reference/scripts/Application/RemoveTableauDesktop.md" = "reference/scripts/Application/Remove-TableauDesktop.md"
+"reference/scripts/General/CreateSupportPath.md" = "reference/scripts/General/Initialize-SupportPath.md"
 "reference/scripts/Network/CheckDomainTrust.md" = "reference/scripts/Network/Test-DomainSecureChannel.md"
 "reference/scripts/Network/DisableNetBIOS.md" = "reference/scripts/Network/Disable-NetBiosOverTcpIp.md"
 "reference/scripts/Network/EnableNTPClient.md" = "reference/scripts/Network/Enable-NtpClient.md"

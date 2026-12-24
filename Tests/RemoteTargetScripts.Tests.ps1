@@ -5,7 +5,7 @@ Set-StrictMode -Version 3.0
 BeforeDiscovery {
     $scripts = @(
         @{ Script = 'Scripts/Application/Remove-TableauDesktop.ps1'; Entry = 'Remove-TableauDesktop'; OwnArgs = @{ UninstallString = 'C:\Tableau\uninstall.exe' } }
-        @{ Script = 'Scripts/General/CreateSupportPath.ps1'; Entry = 'Initialize-SupportPath' }
+        @{ Script = 'Scripts/General/Initialize-SupportPath.ps1'; Entry = 'Initialize-SupportPath' }
         @{ Script = 'Scripts/General/DSQuery Shortcut.ps1'; Entry = 'Install-DistributionListShortcut'; Modules = @('Modules/Shortcut/Shortcut.psd1') }
         @{ Script = 'Scripts/General/New-MtrWallpaper.ps1'; Entry = 'New-MtrWallpaper' }
         @{ Script = 'Scripts/Network/Disable-NetBiosOverTcpIp.ps1'; Entry = 'Disable-NetBiosOverTcpIp' }

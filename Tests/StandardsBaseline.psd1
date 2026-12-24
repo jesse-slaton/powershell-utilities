@@ -19,9 +19,6 @@
     'Scripts/FileSystem/Get-WiredLANProfile.ps1' = @{
         'PSUseSingularNouns' = 1
     }
-    'Scripts/General/CreateSupportPath.ps1' = @{
-        'FileName' = 1
-    }
     'Scripts/General/DSQuery Shortcut.ps1' = @{
         'FileName' = 1
     }

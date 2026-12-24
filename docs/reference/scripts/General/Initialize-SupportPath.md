@@ -1,10 +1,10 @@
-# CreateSupportPath
+# Initialize-SupportPath
 
-<!-- Generated from the comment-based help in Scripts/General/CreateSupportPath.ps1. Edit the help there, not this page. -->
+<!-- Generated from the comment-based help in Scripts/General/Initialize-SupportPath.ps1. Edit the help there, not this page. -->
 
 Creates the support folder and its compressed logs folder and publishes both as machine environment variables.
 
-Script: [`Scripts/General/CreateSupportPath.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/General/CreateSupportPath.ps1)
+Script: [`Scripts/General/Initialize-SupportPath.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/General/Initialize-SupportPath.ps1)
 
 ## Description
 
@@ -25,11 +25,11 @@ With no target parameter it runs on this computer. With -ComputerName, -HostName
 ## Syntax
 
 ```powershell
-CreateSupportPath.ps1 [[-Path] <string>] [[-LogsPath] <string>] [-WhatIf] [-Confirm] [<CommonParameters>]
-CreateSupportPath.ps1 [[-Path] <string>] [[-LogsPath] <string>] -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-CreateSupportPath.ps1 [[-Path] <string>] [[-LogsPath] <string>] [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-CreateSupportPath.ps1 [[-Path] <string>] [[-LogsPath] <string>] -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
-CreateSupportPath.ps1 [[-Path] <string>] [[-LogsPath] <string>] -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Initialize-SupportPath.ps1 [[-Path] <string>] [[-LogsPath] <string>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Initialize-SupportPath.ps1 [[-Path] <string>] [[-LogsPath] <string>] -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Initialize-SupportPath.ps1 [[-Path] <string>] [[-LogsPath] <string>] [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Initialize-SupportPath.ps1 [[-Path] <string>] [[-LogsPath] <string>] -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Initialize-SupportPath.ps1 [[-Path] <string>] [[-LogsPath] <string>] -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ## Parameters
@@ -191,7 +191,7 @@ The most targets to connect to and run on at once. Defaults to 32.
 ### Example 1
 
 ```powershell
-.\CreateSupportPath.ps1
+.\Initialize-SupportPath.ps1
 ```
 
 Sets up %ProgramData%\\Support (or the folder the machine SUPPORT\_PATH already names) and its Logs folder, and publishes both variables. Run it from an elevated console.
@@ -199,7 +199,7 @@ Sets up %ProgramData%\\Support (or the folder the machine SUPPORT\_PATH already 
 ### Example 2
 
 ```powershell
-.\CreateSupportPath.ps1 -Path D:\Support -LogsPath D:\SupportLogs
+.\Initialize-SupportPath.ps1 -Path D:\Support -LogsPath D:\SupportLogs
 ```
 
 Uses D:\\Support and D:\\SupportLogs and sets SUPPORT\_PATH and SUPPORT\_LOGS\_PATH to them.
@@ -207,7 +207,7 @@ Uses D:\\Support and D:\\SupportLogs and sets SUPPORT\_PATH and SUPPORT\_LOGS\_P
 ### Example 3
 
 ```powershell
-.\CreateSupportPath.ps1 -Path D:\Support -WhatIf
+.\Initialize-SupportPath.ps1 -Path D:\Support -WhatIf
 ```
 
 Shows what would be created, compressed and set without changing anything.
@@ -215,7 +215,7 @@ Shows what would be created, compressed and set without changing anything.
 ### Example 4
 
 ```powershell
-.\CreateSupportPath.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential)
+.\Initialize-SupportPath.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential)
 ```
 
 Sets up the folders and variables on PC01 and PC02 over WinRM.
@@ -223,7 +223,7 @@ Sets up the folders and variables on PC01 and PC02 over WinRM.
 ### Example 5
 
 ```powershell
-.\CreateSupportPath.ps1 -HostName admin@PC01 -KeyFilePath ~/.ssh/id_ed25519 -WhatIf
+.\Initialize-SupportPath.ps1 -HostName admin@PC01 -KeyFilePath ~/.ssh/id_ed25519 -WhatIf
 ```
 
 Shows what would change on PC01, over SSH, and changes nothing. Needs PowerShell 7 here and on PC01.

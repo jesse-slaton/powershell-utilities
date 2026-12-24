@@ -1,5 +1,5 @@
 Set-StrictMode -Version 3.0
-# Behavior tests for Scripts/General/CreateSupportPath.ps1. The script is loaded through the AST
+# Behavior tests for Scripts/General/Initialize-SupportPath.ps1. The script is loaded through the AST
 # (functions only), so nothing here changes the machine environment: every environment read and
 # write, the elevation check, the CIM calls and folder creation are mocked, and the real folder
 # helpers run only under TestDrive.
@@ -222,7 +222,7 @@ Describe 'Enable-FolderCompression' {
     }
 }
 
-Describe 'CreateSupportPath.ps1' {
+Describe 'Initialize-SupportPath.ps1' {
     BeforeAll {
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ScriptPath, [ref]$null, [ref]$null)
         $script:Ast = $ast
