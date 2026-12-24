@@ -1,10 +1,10 @@
-# CheckDomainTrust
+# Test-DomainSecureChannel
 
-<!-- Generated from the comment-based help in Scripts/Network/CheckDomainTrust.ps1. Edit the help there, not this page. -->
+<!-- Generated from the comment-based help in Scripts/Network/Test-DomainSecureChannel.ps1. Edit the help there, not this page. -->
 
 Tests the computer's secure channel to its domain when domain controller SRV records resolve.
 
-Script: [`Scripts/Network/CheckDomainTrust.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/Network/CheckDomainTrust.ps1)
+Script: [`Scripts/Network/Test-DomainSecureChannel.ps1`](https://github.com/jesse-slaton/powershell-utilities/blob/main/Scripts/Network/Test-DomainSecureChannel.ps1)
 
 ## Description
 
@@ -19,11 +19,11 @@ With no target parameter it runs on this computer. With -ComputerName, -HostName
 ## Syntax
 
 ```powershell
-CheckDomainTrust.ps1 [[-DomainName] <string>] [<CommonParameters>]
-CheckDomainTrust.ps1 [[-DomainName] <string>] -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [<CommonParameters>]
-CheckDomainTrust.ps1 [[-DomainName] <string>] [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [<CommonParameters>]
-CheckDomainTrust.ps1 [[-DomainName] <string>] -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [<CommonParameters>]
-CheckDomainTrust.ps1 [[-DomainName] <string>] -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [<CommonParameters>]
+Test-DomainSecureChannel.ps1 [[-DomainName] <string>] [<CommonParameters>]
+Test-DomainSecureChannel.ps1 [[-DomainName] <string>] -ComputerName <string[]> [-Credential <pscredential>] [-Port <int>] [-UseSSL] [-ConfigurationName <string>] [-ThrottleLimit <int>] [<CommonParameters>]
+Test-DomainSecureChannel.ps1 [[-DomainName] <string>] [-Port <int>] -HostName <string[]> [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [<CommonParameters>]
+Test-DomainSecureChannel.ps1 [[-DomainName] <string>] -Session <System.Management.Automation.Runspaces.PSSession[]> [-ThrottleLimit <int>] [<CommonParameters>]
+Test-DomainSecureChannel.ps1 [[-DomainName] <string>] -ComputerName <string[]> [-Port <int>] -SSHTransport [-UserName <string>] [-KeyFilePath <string>] [-Subsystem <string>] [-ThrottleLimit <int>] [<CommonParameters>]
 ```
 
 ## Parameters
@@ -175,7 +175,7 @@ The most targets to connect to and run on at once. Defaults to 32.
 ### Example 1
 
 ```powershell
-.\CheckDomainTrust.ps1
+.\Test-DomainSecureChannel.ps1
 ```
 
 Checks the secure channel to the domain this computer is joined to.
@@ -183,7 +183,7 @@ Checks the secure channel to the domain this computer is joined to.
 ### Example 2
 
 ```powershell
-.\CheckDomainTrust.ps1 -DomainName corp.contoso.com
+.\Test-DomainSecureChannel.ps1 -DomainName corp.contoso.com
 ```
 
 Outputs True when the secure channel is healthy, False when it is broken, or the resolution message when no domain controller is found.
@@ -191,7 +191,7 @@ Outputs True when the secure channel is healthy, False when it is broken, or the
 ### Example 3
 
 ```powershell
-.\CheckDomainTrust.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential)
+.\Test-DomainSecureChannel.ps1 -ComputerName PC01, PC02 -Credential (Get-Credential)
 ```
 
 Checks PC01 and PC02 over WinRM.
@@ -199,7 +199,7 @@ Checks PC01 and PC02 over WinRM.
 ### Example 4
 
 ```powershell
-.\CheckDomainTrust.ps1 -HostName admin@server01 -KeyFilePath ~/.ssh/id_ed25519
+.\Test-DomainSecureChannel.ps1 -HostName admin@server01 -KeyFilePath ~/.ssh/id_ed25519
 ```
 
 Checks server01 over SSH. Needs PowerShell 7 here and on server01.

@@ -31,9 +31,6 @@
     'Scripts/General/DSQuery Shortcut.ps1' = @{
         'FileName' = 1
     }
-    'Scripts/Network/CheckDomainTrust.ps1' = @{
-        'FileName' = 1
-    }
     'Scripts/Network/DisableNetBIOS.ps1' = @{
         'FileName' = 1
     }

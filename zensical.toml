@@ -50,7 +50,6 @@ nav = [
         { "Test-VPNConnection" = "reference/scripts/General/Test-VPNConnection.md" },
       ] },
       { "Network" = [
-        { "CheckDomainTrust" = "reference/scripts/Network/CheckDomainTrust.md" },
         { "DisableNetBIOS" = "reference/scripts/Network/DisableNetBIOS.md" },
         { "EnableNTPClient" = "reference/scripts/Network/EnableNTPClient.md" },
         { "EnableTimeZoneUpdate" = "reference/scripts/Network/EnableTimeZoneUpdate.md" },
@@ -59,6 +58,7 @@ nav = [
         { "GetLocation" = "reference/scripts/Network/GetLocation.md" },
         { "GetTZConfiguration" = "reference/scripts/Network/GetTZConfiguration.md" },
         { "multipleips" = "reference/scripts/Network/multipleips.md" },
+        { "Test-DomainSecureChannel" = "reference/scripts/Network/Test-DomainSecureChannel.md" },
       ] },
       { "Office" = [
         { "ChangeOLP" = "reference/scripts/Office/ChangeOLP.md" },
@@ -220,3 +220,7 @@ toggle.name = "Switch to system preference"
 
 [project.plugins.search]
 enabled = true
+
+# Old addresses of renamed reference pages: a copy of the script still links to them.
+[project.plugins.redirects.redirect_maps]
+"reference/scripts/Network/CheckDomainTrust.md" = "reference/scripts/Network/Test-DomainSecureChannel.md"

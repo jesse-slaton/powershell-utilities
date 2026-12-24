@@ -29,7 +29,6 @@ One page per script and per exported module function, generated from the comment
 | [Restart-DLO](scripts/General/Restart-DLO.md) | General | Restarts the DLO (Desktop and Laptop Option) backup client and clears the current user's DLO settings. |
 | [Search-WindowsIndex](scripts/General/Search-WindowsIndex.md) | General | Defines the Search-WindowsIndex function, which finds files through the Windows Search index. |
 | [Test-VPNConnection](scripts/General/Test-VPNConnection.md) | General | Defines Test-VPNConnection, a function that checks for an active VPN connection on this computer or on remote targets. |
-| [CheckDomainTrust](scripts/Network/CheckDomainTrust.md) | Network | Tests the computer's secure channel to its domain when domain controller SRV records resolve. |
 | [DisableNetBIOS](scripts/Network/DisableNetBIOS.md) | Network | Disables NetBIOS over TCP/IP on every IP-enabled network adapter of this computer or of remote computers. |
 | [EnableNTPClient](scripts/Network/EnableNTPClient.md) | Network | Points the Windows Time service at time.windows.com, sets a 15-minute poll interval, and sets the service to start automatically. |
 | [EnableTimeZoneUpdate](scripts/Network/EnableTimeZoneUpdate.md) | Network | If the tzautoupdate service is not already set to Automatic, sets it to Automatic, allows location access if it is denied, and starts the service. |
@@ -38,6 +37,7 @@ One page per script and per exported module function, generated from the comment
 | [GetLocation](scripts/Network/GetLocation.md) | Network | Reports the computer's approximate street address, coordinates and public IP address as one pipe-delimited line. |
 | [GetTZConfiguration](scripts/Network/GetTZConfiguration.md) | Network | Reports the automatic time zone and NTP settings of this or remote computers as one pipe-delimited line. |
 | [multipleips](scripts/Network/multipleips.md) | Network | Lists Active Directory computers whose DNS name resolves to the same IPv4 address as another computer. |
+| [Test-DomainSecureChannel](scripts/Network/Test-DomainSecureChannel.md) | Network | Tests the computer's secure channel to its domain when domain controller SRV records resolve. |
 | [ChangeOLP](scripts/Office/ChangeOLP.md) | Office | Shows a Windows Forms dialog that adds or removes an Office 365 language pack. |
 | [Get-OutlookInbox](scripts/Office/Get-OutlookInbox.md) | Office | Defines Search-Office2016, which searches indexed Outlook items through Windows Search. |
 | [Get-PowerShellType](scripts/Office/Get-PowerShellType.md) | Office | Defines Get-PowerShellType, which reports the PowerShell edition and platform in use. |

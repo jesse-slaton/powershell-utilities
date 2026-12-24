@@ -28,7 +28,7 @@ AfterAll {
     Remove-CommandStub -Name Get-CimInstance
 }
 
-Describe 'CheckDomainTrust.ps1' {
+Describe 'Test-DomainSecureChannel.ps1' {
     It 'no longer calls Test-ComputerSecureChannel, which PowerShell 7 does not have' {
         $tokens = $null
         $parseErrors = $null
@@ -209,7 +209,7 @@ Describe 'Test-DomainSecureChannel' {
     }
 }
 
-Describe 'CheckDomainTrust.ps1 on targets' {
+Describe 'Test-DomainSecureChannel.ps1 on targets' {
     BeforeAll {
         Import-Module (Join-Path -Path (Get-RepoRoot) -ChildPath 'Modules/RemoteTarget/RemoteTarget.psd1') -Force
     }
@@ -244,7 +244,7 @@ Describe 'CheckDomainTrust.ps1 on targets' {
     It 'runs on this computer with no target, without a session or the RemoteTarget module' {
         # A copy with no Modules folder beside it: importing the module would fail.
         Copy-Item -LiteralPath $script:ScriptPath -Destination $TestDrive
-        $result = @(& (Join-Path -Path $TestDrive -ChildPath 'CheckDomainTrust.ps1'))
+        $result = @(& (Join-Path -Path $TestDrive -ChildPath 'Test-DomainSecureChannel.ps1'))
         $result | Should -BeExactly @('Unable to resolve domain controller addresses.')
         $opened.Count | Should -Be 0
         $sent.Count | Should -Be 0
@@ -318,7 +318,7 @@ Describe 'A refusal stops the whole script under SilentlyContinue (#346)' {
         $mode = $_
         $root = Join-Path -Path $TestDrive -ChildPath ([guid]::NewGuid())
         $null = New-Item -ItemType Directory -Path $root
-        $copy = Join-Path -Path $root -ChildPath 'CheckDomainTrust.ps1'
+        $copy = Join-Path -Path $root -ChildPath 'Test-DomainSecureChannel.ps1'
         [System.IO.File]::WriteAllText($copy, ([System.IO.File]::ReadAllText($script:ScriptPath) + "`n[Console]::Out.WriteLine('CARRIED-ON')`n"))
         $scriptPath = $copy -replace "'", "''"
         $call = if ($mode -eq 'Parameter') {

@@ -84,7 +84,6 @@ Some commands also answer to an older name through an alias (for example `Colori
 | `General` | `Search-WindowsIndex` | Defines `Search-WindowsIndex`, which finds files through the Windows Search index. |
 | `General` | `ConvertTo-TextCase` | Defines `ConvertTo-TextCase`, which converts text to a chosen case, and `Set-ProperCase`. |
 | `General` | `Test-VPNConnection` | Defines `Test-VPNConnection`, which checks for an active VPN connection. |
-| `Network` | `CheckDomainTrust` | Tests the computer's secure channel to its domain. |
 | `Network` | `DisableNetBIOS` | Disables NetBIOS over TCP/IP on every IP-enabled adapter. |
 | `Network` | `EnableNTPClient` | Points the Windows Time service at time.windows.com with a 15-minute poll interval. |
 | `Network` | `EnableTimeZoneUpdate` | Turns on automatic time zone updates (the tzautoupdate service and location access). |
@@ -93,6 +92,7 @@ Some commands also answer to an older name through an alias (for example `Colori
 | `Network` | `GetLocation` | Reports the computer's approximate address, coordinates and public IP address. |
 | `Network` | `GetTZConfiguration` | Reports the automatic time zone and NTP settings. |
 | `Network` | `multipleips` | Lists Active Directory computers whose DNS name resolves to another computer's IPv4 address. |
+| `Network` | `Test-DomainSecureChannel` | Tests the computer's secure channel to its domain. |
 | `Office` | `ChangeOLP` | Shows a dialog that adds or removes an Office 365 language pack. |
 | `Office` | `Get-OutlookInbox` | Defines `Search-Office2016`, which searches indexed Outlook items through Windows Search. |
 | `Office` | `Get-PowerShellType` | Defines `Get-PowerShellType`, which reports the PowerShell edition and platform. |
@@ -107,6 +107,14 @@ Some commands also answer to an older name through an alias (for example `Colori
 | `System` | `ResetDisplay` | Disables and re-enables every monitor device to reset the displays. |
 | `System` | `UpdatePSModules` | Defines `Update-Modules`, which updates Gallery modules and removes older versions. |
 | `Utilities` | `GPOAudit` | Exports an HTML report for every Group Policy Object in the domain. |
+
+### Renamed scripts
+
+A scheduled task or a deployment that uses the old path has to be changed.
+
+| Old path | New path |
+| --- | --- |
+| `Scripts/Network/CheckDomainTrust.ps1` | `Scripts/Network/Test-DomainSecureChannel.ps1` |
 
 ## Repository layout
 
