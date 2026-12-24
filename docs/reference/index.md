@@ -104,6 +104,8 @@ One page per script and per exported module function, generated from the comment
 | [Get-SettingRegistryValue](modules/SettingsBackup/Get-SettingRegistryValue.md) | [SettingsBackup](modules/SettingsBackup/index.md) | Reads one registry value under HKEY\_LOCAL\_MACHINE with its exact kind and data. |
 | [Get-SettingValueText](modules/SettingsBackup/Get-SettingValueText.md) | [SettingsBackup](modules/SettingsBackup/index.md) | Returns one text for the kind and data of a registry value, to compare two values. |
 | [Restore-SettingRegistryValue](modules/SettingsBackup/Restore-SettingRegistryValue.md) | [SettingsBackup](modules/SettingsBackup/index.md) | Puts one recorded registry value back, or deletes a value that did not exist. |
+| [Get-Shortcut](modules/Shortcut/Get-Shortcut.md) | [Shortcut](modules/Shortcut/index.md) | Reads Windows shortcut (.lnk) files. |
+| [New-Shortcut](modules/Shortcut/New-Shortcut.md) | [Shortcut](modules/Shortcut/index.md) | Creates a Windows shortcut (.lnk) file. |
 | [Enable-SystemDriveRestore](modules/StorageHealth/Enable-SystemDriveRestore.md) | [StorageHealth](modules/StorageHealth/index.md) | Turns on System Restore for the system drive and caps its shadow storage at 10 percent. |
 | [Get-DriveHealth](modules/StorageHealth/Get-DriveHealth.md) | [StorageHealth](modules/StorageHealth/index.md) | Returns selected SMART health attributes for each disk, read from WMI or from smartctl. |
 | [Get-LastShadowCopyDate](modules/StorageHealth/Get-LastShadowCopyDate.md) | [StorageHealth](modules/StorageHealth/index.md) | Returns the creation date of the newest Volume Shadow Copy on the local computer. |

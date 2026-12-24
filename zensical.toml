@@ -162,6 +162,11 @@ nav = [
         { "Get-SettingValueText" = "reference/modules/SettingsBackup/Get-SettingValueText.md" },
         { "Restore-SettingRegistryValue" = "reference/modules/SettingsBackup/Restore-SettingRegistryValue.md" },
       ] },
+      { "Shortcut" = [
+        { "Overview" = "reference/modules/Shortcut/index.md" },
+        { "Get-Shortcut" = "reference/modules/Shortcut/Get-Shortcut.md" },
+        { "New-Shortcut" = "reference/modules/Shortcut/New-Shortcut.md" },
+      ] },
       { "StorageHealth" = [
         { "Overview" = "reference/modules/StorageHealth/index.md" },
         { "Enable-SystemDriveRestore" = "reference/modules/StorageHealth/Enable-SystemDriveRestore.md" },
