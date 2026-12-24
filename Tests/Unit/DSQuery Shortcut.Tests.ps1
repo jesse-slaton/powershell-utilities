@@ -261,6 +261,7 @@ Import-Module $Helpers
 function New-Shortcut { Add-Content -LiteralPath $Marker -Value 'New-Shortcut' -Confirm:$false; throw 'stub' }
 Install-DistributionListShortcut -Confirm -ErrorAction $Action
 '@
+        $ErrorActionPreference = 'Continue' # PowerShell 7.0 would stop at the error text of the child
         $output = (& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File $child "$PSScriptRoot/../TestHelpers.psm1" $script:ScriptPath $marker $Action *>&1) -join "`n"
         Test-Path -LiteralPath $marker | Should -BeFalse
         $LASTEXITCODE -ne 0 | Should -Be $Reported
