@@ -1209,8 +1209,7 @@ function Test-InvokeExpressionJustified {
 function Test-TopLevelStrictMode {
     <#
     .SYNOPSIS
-        Returns $true when a parsed file calls Set-StrictMode -Version 3.0 at its top level, or a
-        function body in the block that runs first.
+        Returns $true when a parsed file calls Set-StrictMode -Version 3.0 at its top level.
     #>
     [CmdletBinding()]
     [OutputType([bool])]
@@ -1219,11 +1218,10 @@ function Test-TopLevelStrictMode {
         [System.Management.Automation.Language.ScriptBlockAst] $Ast
     )
 
-    $first = @($Ast.BeginBlock, $Ast.ProcessBlock, $Ast.EndBlock | Where-Object { $_ }) | Select-Object -First 1
-    if (-not $first) {
+    if (-not $Ast.EndBlock) {
         return $false
     }
-    $strict = @($first.Statements | Where-Object {
+    $strict = @($Ast.EndBlock.Statements | Where-Object {
             $_ -is [System.Management.Automation.Language.PipelineAst] -and
             @($_.PipelineElements | Where-Object {
                     $_ -is [System.Management.Automation.Language.CommandAst] -and
@@ -1232,6 +1230,31 @@ function Test-TopLevelStrictMode {
                 }).Count -gt 0
         })
     $strict.Count -gt 0
+}
+
+function Test-FunctionStrictMode {
+    <#
+    .SYNOPSIS
+        Returns $true when a function calls Set-StrictMode -Version 3.0 before it does anything else.
+    .DESCRIPTION
+        The call has to be the first statement of begin, or of the body when there are no blocks.
+        process does not count, because it does not run without input. A dynamicparam block runs
+        in a scope of its own before begin, so it needs the call too.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)]
+        [System.Management.Automation.Language.ScriptBlockAst] $Body
+    )
+
+    if ($Body.ProcessBlock -and -not $Body.BeginBlock) { return $false }
+    $main = if ($Body.BeginBlock) { $Body.BeginBlock } else { $Body.EndBlock }
+    foreach ($block in @($main) + @($Body.DynamicParamBlock | Where-Object { $_ })) {
+        $first = if ($block) { $block.Statements | Select-Object -First 1 }
+        if ("$($first)" -notmatch '^Set-StrictMode\s+-Version\s+3\.0\s*$') { return $false }
+    }
+    $true
 }
 
 function Get-LibraryFunction {
@@ -1252,7 +1275,10 @@ function Get-LibraryFunction {
         [string] $NormalizedPath
     )
 
-    if ($NormalizedPath -notlike 'Scripts/*' -or $Ast.ParamBlock -or $Ast.BeginBlock -or $Ast.ProcessBlock -or -not $Ast.EndBlock) { return }
+    if ($NormalizedPath -notlike 'Scripts/*' -or $Ast.ParamBlock -or $Ast.BeginBlock -or $Ast.ProcessBlock -or $Ast.DynamicParamBlock -or -not $Ast.EndBlock) { return }
+    # PowerShell 7.3 added the clean block, which also runs when the file is dot-sourced.
+    $clean = $Ast.PSObject.Properties['CleanBlock']
+    if ($clean -and $clean.Value) { return }
     $other = @($Ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] })
     if ($other.Count -eq 0) { $Ast.EndBlock.Statements }
 }
@@ -1377,7 +1403,7 @@ function Get-NamingViolation {
             ($isFunctionFile -and (Test-ModuleLoaderStrictMode -RepositoryRoot $RepositoryRoot -NormalizedPath $normalized))
         $library = @(Get-LibraryFunction -Ast $ast -NormalizedPath $normalized)
         if ($library.Count -gt 0) {
-            $loose = @($library | Where-Object { -not (Test-TopLevelStrictMode -Ast $_.Body) } | ForEach-Object { $_.Name })
+            $loose = @($library | Where-Object { -not (Test-FunctionStrictMode -Body $_.Body) } | ForEach-Object { $_.Name })
             if ($loose.Count -gt 0) {
                 [pscustomobject]@{
                     Path    = $normalized

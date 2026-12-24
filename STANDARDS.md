@@ -394,7 +394,8 @@ Three kinds of file are exempt:
   function files keep their `MissingStrictMode` finding in the baseline (#262).
 - A script under `Scripts/` that only defines functions (#395). A top-level line would turn strict mode
   on in the session that dot-sources it. Instead, every function in it calls `Set-StrictMode -Version
-  3.0` itself, at the start of its body or of its `begin` block. The check names a function that does not.
+  3.0` itself, as the first statement of its `begin` block, or of its body when it has no blocks. A
+  `dynamicparam` block needs it too. The check names a function that does not.
 
 How it is checked: a custom AST check in `Tests/Test-PowerShellStandards.ps1` for a top-level
 `Set-StrictMode -Version 3.0` (#155), with the three exemptions above.

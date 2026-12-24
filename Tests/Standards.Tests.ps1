@@ -1095,6 +1095,7 @@ Describe 'PowerShell standards: test files and module function files' {
     It 'accepts a function library whose functions set strict mode <Where>' -ForEach @(
         @{ Where = 'first'; Body = "    param()`n    Set-StrictMode -Version 3.0`n    'x'" }
         @{ Where = 'in begin'; Body = "    param()`n    begin {`n        Set-StrictMode -Version 3.0`n    }`n    process { 'x' }" }
+        @{ Where = 'in dynamicparam and in begin'; Body = "    [CmdletBinding()]`n    param()`n    dynamicparam { Set-StrictMode -Version 3.0 }`n    begin { Set-StrictMode -Version 3.0 }`n    end { 'x' }" }
     ) {
         $files = @{ 'Scripts/General/Get-Probe.ps1' = "#Requires -Version 7.0`n`nfunction Get-Probe {`n$Body`n}`n`nfunction Get-Other {`n$Body`n}`n" }
         $found = foreach ($check in 'Get-HeaderViolation', 'Get-NamingViolation') { Get-ExemptionRule -Name ('library-' + [guid]::NewGuid()) -Check $check -File $files }
@@ -1106,6 +1107,10 @@ Describe 'PowerShell standards: test files and module function files' {
         @{ Case = 'sets another version'; Body = 'Set-StrictMode -Version Latest' }
         @{ Case = 'sets it only in a nested function'; Body = "function Get-Inner { Set-StrictMode -Version 3.0 }" }
         @{ Case = 'sets it only in a condition'; Body = 'if ($true) { Set-StrictMode -Version 3.0 }' }
+        @{ Case = 'sets it only in process'; Body = "process { Set-StrictMode -Version 3.0 }`nend { 'x' }" }
+        @{ Case = 'does work before it'; Body = "return 1`nSet-StrictMode -Version 3.0" }
+        @{ Case = 'does work before it in begin'; Body = "begin {`n'x'`nSet-StrictMode -Version 3.0`n}`nend { 'x' }" }
+        @{ Case = 'has a dynamicparam block without it'; Body = "dynamicparam { 'x' }`nbegin { Set-StrictMode -Version 3.0 }`nend { 'x' }" }
         @{ Case = 'sets it only in end, after begin'; Body = "begin { 'x' }`nend { Set-StrictMode -Version 3.0 }" }
     ) {
         $files = @{ 'Scripts/General/Get-Probe.ps1' = "#Requires -Version 7.0`nfunction Get-Probe { Set-StrictMode -Version 3.0 }`nfunction Get-Other {`n$Body`n}`n" }
@@ -1116,6 +1121,13 @@ Describe 'PowerShell standards: test files and module function files' {
         @{ Case = 'runs a statement'; Tail = 'Get-Probe' }, @{ Case = 'sets a variable'; Tail = '$probe = 1' }
     ) {
         $files = @{ 'Scripts/General/Get-Probe.ps1' = "#Requires -Version 7.0`nfunction Get-Probe { Set-StrictMode -Version 3.0 }`n$Tail`n" }
+        $found = foreach ($check in 'Get-HeaderViolation', 'Get-NamingViolation') { Get-ExemptionRule -Name ('library-' + [guid]::NewGuid()) -Check $check -File $files }
+        $found | Should -Be @('Scripts/General/Get-Probe.ps1|MissingParamBlock', 'Scripts/General/Get-Probe.ps1|MissingStrictMode')
+    }
+
+    # Only PowerShell 7.3 and later know the clean block.
+    It 'still needs both in a script with a clean block' -Skip:($PSVersionTable.PSVersion -lt [version]'7.3') {
+        $files = @{ 'Scripts/General/Get-Probe.ps1' = "#Requires -Version 7.0`nend {`nfunction Get-Probe { Set-StrictMode -Version 3.0 }`n}`nclean { 'x' }`n" }
         $found = foreach ($check in 'Get-HeaderViolation', 'Get-NamingViolation') { Get-ExemptionRule -Name ('library-' + [guid]::NewGuid()) -Check $check -File $files }
         $found | Should -Be @('Scripts/General/Get-Probe.ps1|MissingParamBlock', 'Scripts/General/Get-Probe.ps1|MissingStrictMode')
     }
