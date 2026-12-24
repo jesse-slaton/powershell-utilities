@@ -366,7 +366,8 @@ task Standards {
 task Analyze {
     $scriptAnalyzerVersion = Get-PinnedModuleVersion -ParameterName 'ScriptAnalyzerVersion'
     Import-Module -Name PSScriptAnalyzer -RequiredVersion $scriptAnalyzerVersion
-    $warnings = @('./Scripts', './Modules' | ForEach-Object { Invoke-ScriptAnalyzer -Path $_ -Recurse -Severity Warning })
+    # The settings leave out the rules that are turned off. The enforced ones are in the Standards task.
+    $warnings = @('./Scripts', './Modules', './Tools' | ForEach-Object { Invoke-ScriptAnalyzer -Path $_ -Recurse -Severity Warning -Settings ./PSScriptAnalyzerSettings.psd1 })
     "$($warnings.Count) warnings"
     $warnings | Sort-Object -Property ScriptName, Line | Format-Table -AutoSize -Property ScriptName, Line, RuleName, Message | Out-String -Width 400
     $rules = 'PSUseCompatibleSyntax', 'PSUseCompatibleCommands', 'PSUseCompatibleTypes'

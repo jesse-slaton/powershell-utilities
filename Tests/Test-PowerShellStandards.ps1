@@ -76,6 +76,17 @@ $script:AnalyzerRules = @(
     'PSUseCorrectCasing'
 )
 
+# Rules that apply outside Tests/ only (STANDARDS.md, "Analyzer rules", #396): a mock needs the
+# parameter names of the real command, and a test shares variables between its blocks.
+$script:AnalyzerRulesOutsideTests = @(
+    'PSUseDeclaredVarsMoreThanAssignments'
+    'PSAvoidAssignmentToAutomaticVariable'
+    'PSShouldProcess'
+    'PSUseSingularNouns'
+    'PSAvoidUsingComputerNameHardcoded'
+    'PSAvoidGlobalVars'
+)
+
 # The comment-based help grading lives in Analyze-HelpCoverage.ps1, the one implementation of the
 # help standard, so the gate dot-sources it instead of restating the rules (#156).
 $script:HelpAnalyzerPath = Join-Path -Path (Split-Path -Parent $PSScriptRoot) -ChildPath 'Analyze-HelpCoverage.ps1'
@@ -128,7 +139,7 @@ function Get-LayoutViolation {
         $null = $tracked.Add(($relative -replace '\\', '/'))
     }
 
-    $analyzer = @(Invoke-ScriptAnalyzer -Path $RepositoryRoot -Recurse -Settings $settings -IncludeRule $script:AnalyzerRules)
+    $analyzer = @(Invoke-ScriptAnalyzer -Path $RepositoryRoot -Recurse -Settings $settings -IncludeRule ($script:AnalyzerRules + $script:AnalyzerRulesOutsideTests))
     foreach ($finding in $analyzer) {
         $relative = $finding.ScriptPath.Substring($RepositoryRoot.Length).TrimStart('\', '/') -replace '\\', '/'
         if (-not $tracked.Contains($relative)) {
@@ -139,7 +150,7 @@ function Get-LayoutViolation {
         }
         # STANDARDS.md exempts all of Tests/** from rule 8, which covers the ShouldProcess and
         # header checks; the analyzer rule for functions is part of rule 8 too.
-        if ($relative -like 'Tests/*' -and $finding.RuleName -eq 'PSUseShouldProcessForStateChangingFunctions') {
+        if ($relative -like 'Tests/*' -and $finding.RuleName -in (@('PSUseShouldProcessForStateChangingFunctions') + $script:AnalyzerRulesOutsideTests)) {
             continue
         }
         [pscustomobject]@{
